@@ -70,6 +70,23 @@ Removing persistent volumes permanently deletes their data. There's no additiona
 
 For a non-bundle .NET AppHost older than Aspire.Hosting 13.6, the CLI can't determine whether the AppHost created the volume-ownership records required for cleanup and displays a compatibility warning before still attempting cleanup.
 
+### Wait for resource teardown
+
+Use `--wait` to have the command return only after the AppHost's non-persistent resources, such as containers, are torn down:
+
+```bash title="Aspire CLI"
+aspire stop --wait
+```
+
+Persistent resources are kept unless you also specify `--force`, which removes them after the AppHost stops. When the teardown finishes, the command reports that the non-persistent resources were torn down.
+
+Behavior to be aware of:
+
+- Concurrent `aspire stop --wait` calls for the same AppHost share a single resource cleanup. The AppHost stops once that cleanup completes, so one caller doesn't interrupt another.
+- The command stops waiting when the timeout passes and exits with code 17. After a timeout, or when the command can't confirm that its teardown request was received, it only observes the AppHost: it doesn't signal or force-kill it. If the AppHost is still running, for example because another `--wait` caller is still waiting, the command leaves it running and exits with code 2. As a result, `--force` skips persistent resource cleanup and `--all` reports failure.
+- If the AppHost shuts down for another reason while the command is waiting, such as a plain `aspire stop` from another client, the teardown is reported as unconfirmed and the command exits with code 2.
+- With `--all`, failures are aggregated with this precedence for the exit code: unconfirmed (2), then timeout (17), then unsupported AppHost (9).
+
 Before scanning for AppHosts to stop, `aspire stop` also detects and cleans up any orphaned AppHosts whose launching CLI process has died, so leaked processes are removed even if a normal stop can't reach one of them.
 
 ## Options
@@ -102,6 +119,10 @@ The following options are available:
 
 - <Include relativePath="reference/cli/includes/option-banner.md" />
 
+- **`--wait`**
+
+  Wait until the AppHost's non-persistent resources, such as containers, are torn down before returning. Persistent resources are kept unless you also specify `--force`.
+
 - <Include relativePath="reference/cli/includes/option-wait.md" />
 
 ## Examples
@@ -122,6 +143,12 @@ The following options are available:
 
   ```bash title="Aspire CLI"
   aspire stop --all
+  ```
+
+- Stop the AppHost and wait for its non-persistent resources to be torn down:
+
+  ```bash title="Aspire CLI"
+  aspire stop --wait
   ```
 
 - Stop the AppHost and clean up its persistent resources, preserving volumes:
