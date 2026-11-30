@@ -14,7 +14,7 @@ The MCP server that was previously built into the Aspire dashboard has been remo
 The Aspire <abbr title="Model Context Protocol" data-tooltip-placement="top">MCP</abbr> server exposes application observability to AI coding agents. Agents can query resource status and health, read application logs, inspect distributed traces, and execute resource commands. They use the same runtime evidence you inspect in the [Aspire dashboard](/dashboard/overview/), rather than inferring application behavior from source code alone.
 
 :::tip[Aspire skills are preferred]
-For most AI coding-agent workflows, install [Aspire skills](/get-started/aspire-skills/) first. Skills teach agents Aspire CLI commands, workflows, and TypeScript or C# AppHost conventions, including how to query live runtime data. Add the optional MCP server when you prefer to expose that data through MCP tools instead.
+For most AI coding-agent workflows, install [Aspire skills](/get-started/aspire-skills/) and skip the MCP server. Skills teach agents Aspire CLI commands, workflows, and TypeScript or C# AppHost conventions, including how to query live runtime data. Add the MCP server only when your agent can't run Aspire CLI commands. For details, see [Skills or MCP?](#skills-or-mcp).
 :::
 
 <LearnMore>
@@ -22,9 +22,49 @@ For most AI coding-agent workflows, install [Aspire skills](/get-started/aspire-
   For a request-level investigation, see [Debug application failures with AI coding agents](/dashboard/ai-coding-agents/).
 </LearnMore>
 
+## Skills or MCP?
+
+Skills and the MCP server read the same runtime data. Both use the running AppHost and the dashboard's telemetry, so neither one sees more of your app than the other. The difference is how the agent reaches that data:
+
+- **Skills and the CLI**: The agent runs Aspire CLI commands in a terminal, guided by the [Aspire skills](/get-started/aspire-skills/).
+- **MCP server**: The agent calls MCP tools on a local `aspire agent mcp` process, without a terminal.
+
+The following table maps each MCP tool group to the CLI commands that return the same data:
+
+| Runtime data | MCP tools | Aspire CLI commands |
+| ------------ | --------- | ------------------- |
+| Resource state, health, endpoints | `list_resources` | [`aspire describe`](/reference/cli/commands/aspire-describe/) |
+| Console logs | `list_console_logs` | [`aspire logs`](/reference/cli/commands/aspire-logs/) |
+| Structured logs and traces | `list_structured_logs`, `list_traces`, `list_trace_structured_logs` | [`aspire otel logs`](/reference/cli/commands/aspire-otel-logs/), [`aspire otel traces`](/reference/cli/commands/aspire-otel-traces/), [`aspire otel spans`](/reference/cli/commands/aspire-otel-spans/) |
+| Resource commands | `execute_resource_command` | [`aspire resource`](/reference/cli/commands/aspire-resource/) |
+| Documentation | `list_docs`, `search_docs`, `get_doc` | [`aspire docs`](/reference/cli/commands/aspire-docs/) |
+| Environment checks | `doctor` | [`aspire doctor`](/reference/cli/commands/aspire-doctor/) |
+
+The CLI also covers work that has no MCP tool, such as starting an AppHost with `aspire start`, waiting for resources with `aspire wait`, and adding integrations with `aspire add`. Skills teach the agent those workflows, so install skills whether or not you add MCP.
+
+### When MCP helps
+
+MCP is useful when the CLI route isn't available to the agent:
+
+- The agent or its policy doesn't allow terminal commands, but it can call MCP tools.
+- Your team approves agent access per MCP tool rather than per shell command.
+- You want to hide specific resources and their telemetry from the agent with `ExcludeFromMcp`. For more information, see [Exclude resources from MCP](#exclude-resources-from-mcp).
+
+### Using both
+
+Using both is safe but mostly redundant for runtime data. Skills remain useful because they cover AppHost authoring and the start, wait, and verify loop. If you add MCP, the agent can use either path to read resource status, logs, and traces.
+
+### Why `aspire agent init` asks about MCP
+
+MCP setup is opt-in. `aspire new` and `aspire init` keep first-run setup on the recommended path, so they configure skills and never offer MCP. Standalone `aspire agent init` is where you deliberately change agent configuration, so it asks whether to configure the MCP server after you choose skills. The answer defaults to no. Non-interactive runs skip MCP unless you pass `--mcp`.
+
+:::tip[Recommendation]
+Skip MCP unless your agent can't run Aspire CLI commands, or you need MCP tool-level approval or `ExcludeFromMcp` filtering.
+:::
+
 ## Configuration
 
-When you select **Install Aspire MCP server**, the `aspire agent init` command creates MCP server configuration files for your detected AI environment:
+When you answer yes to **Configure the Aspire MCP server for selected agent environments?** or pass `--mcp`, the `aspire agent init` command creates MCP server configuration files for your detected AI environment:
 
 <Tabs syncKey='ai-ide'>
   <TabItem label="VS Code" id="vscode">
@@ -300,17 +340,17 @@ If your AI assistant doesn't detect your AppHost, verify it's running with `aspi
 
    If it starts without errors, the issue is in your AI assistant's configuration.
 
-1. Regenerate configuration and select **Install Aspire MCP server**:
+1. Regenerate the MCP configuration:
 
    ```bash title="Aspire CLI"
-   aspire agent init
+   aspire agent init --mcp
    ```
 
 </Steps>
 
 ### Claude Code issues
 
-- Ensure `.mcp.json` exists in your project root — run `aspire agent init` and select **Install Aspire MCP server** to regenerate
+- Ensure `.mcp.json` exists in your project root — run `aspire agent init --mcp` to regenerate it
 - On Windows, commands like `npx` require a `cmd.exe /c` prefix
 - Restart Claude Code to re-establish stale MCP connections
 
