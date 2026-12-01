@@ -35,6 +35,19 @@ export function youtubeEmbedUrl({
   return `https://www.youtube-nocookie.com/embed/${embedPath}?${params}`;
 }
 
+/**
+ * Loads a click-to-play YouTube embed. Until activated, the iframe has no
+ * `src`, so YouTube's player markup (which has its own accessibility issues)
+ * isn't in the page. `src` defaults to the canonical `data-yt-src` URL.
+ */
+export function activateYouTubeEmbed(iframe: HTMLIFrameElement, src?: string): void {
+  const nextSrc = src ?? iframe.dataset.ytSrc;
+  if (!nextSrc) return;
+  iframe.hidden = false;
+  iframe.closest('.yt-embed')?.querySelector('.yt-embed-play')?.remove();
+  if (iframe.getAttribute('src') !== nextSrc) iframe.src = nextSrc;
+}
+
 export function initializeTwitchEmbed(iframe: HTMLIFrameElement): void {
   const deferredSource = iframe.dataset.twitchSrc;
   if (!deferredSource || iframe.hasAttribute('src')) return;

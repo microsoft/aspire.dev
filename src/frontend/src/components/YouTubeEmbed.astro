@@ -29,21 +29,60 @@ const {
 } = Astro.props;
 
 const src = youtubeEmbedUrl({ videoId, channelId, playlistId, autoplay });
+const visibleTitle = title?.trim();
+const label = visibleTitle || 'YouTube video player';
+const poster = videoId ? `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg` : undefined;
 ---
 
 <div
   class="yt-embed not-content"
   style={`--aspect-ratio: ${aspectRatio}; --max-width: ${maxWidth};`}
 >
+  {/* Click-to-play facade: the player loads only on demand (or when a live
+      stream activates it), keeping YouTube's third-party markup out of the page. */}
   <iframe
-    src={src}
-    aria-label={title?.trim() || 'YouTube video player'}
+    src={autoplay ? src : undefined}
+    data-yt-src={src}
+    hidden={!autoplay}
+    aria-label={label}
     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
     referrerpolicy="strict-origin-when-cross-origin"
     allowfullscreen
     loading="lazy"
     data-stream-provider="youtube"></iframe>
+  {
+    !autoplay && (
+      <button type="button" class="yt-embed-play" aria-label={`Play: ${label}`}>
+        {poster && <img src={poster} alt="" loading="lazy" decoding="async" />}
+        <svg viewBox="0 0 68 48" width="68" height="48" aria-hidden="true">
+          <path
+            class="yt-embed-play-bg"
+            d="M66.52 7.74c-.78-2.93-2.49-5.41-5.42-6.19C55.79.13 34 0 34 0S12.21.13 6.9 1.55c-2.93.78-4.63 3.26-5.42 6.19C.06 13.05 0 24 0 24s.06 10.95 1.48 16.26c.78 2.93 2.49 5.41 5.42 6.19C12.21 47.87 34 48 34 48s21.79-.13 27.1-1.55c2.93-.78 4.64-3.26 5.42-6.19C67.94 34.95 68 24 68 24s-.06-10.95-1.48-16.26z"
+          />
+          <path d="M45 24 27 14v20" fill="#fff" />
+        </svg>
+        {visibleTitle && <span class="yt-embed-play-title">{visibleTitle}</span>}
+      </button>
+    )
+  }
 </div>
+
+<script>
+  import { activateYouTubeEmbed } from '@components/stream-embeds';
+
+  if (!(window as any).__ytEmbedFacadeInit) {
+    (window as any).__ytEmbedFacadeInit = true;
+    document.addEventListener('click', (event) => {
+      const button = (event.target as Element | null)?.closest<HTMLButtonElement>('.yt-embed-play');
+      const iframe = button?.closest('.yt-embed')?.querySelector<HTMLIFrameElement>('iframe');
+      if (!iframe?.dataset.ytSrc) return;
+      const url = new URL(iframe.dataset.ytSrc);
+      url.searchParams.set('autoplay', '1');
+      activateYouTubeEmbed(iframe, url.toString());
+      iframe.focus();
+    });
+  }
+</script>
 
 <style>
   .yt-embed {
@@ -64,5 +103,67 @@ const src = youtubeEmbedUrl({ videoId, channelId, playlistId, autoplay });
     width: 100%;
     height: 100%;
     border: 0;
+  }
+
+  .yt-embed-play {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    cursor: pointer;
+    color: #fff;
+    background: #0f0f0f;
+  }
+
+  .yt-embed-play img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .yt-embed-play svg {
+    position: relative;
+    width: 4.25rem;
+    height: auto;
+  }
+
+  .yt-embed-play-bg {
+    fill: #212121;
+    fill-opacity: 0.8;
+    transition: fill 0.15s, fill-opacity 0.15s;
+  }
+
+  .yt-embed-play:hover .yt-embed-play-bg,
+  .yt-embed-play:focus-visible .yt-embed-play-bg {
+    fill: #f00;
+    fill-opacity: 1;
+  }
+
+  .yt-embed-play:focus-visible {
+    outline: 3px solid var(--sl-color-accent);
+    outline-offset: -3px;
+  }
+
+  .yt-embed-play-title {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    padding: 2rem 1rem 0.75rem;
+    text-align: start;
+    font-size: var(--sl-text-base);
+    font-weight: 600;
+    background: linear-gradient(transparent, rgb(0 0 0 / 0.8));
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .yt-embed-play-bg {
+      transition: none;
+    }
   }
 </style>

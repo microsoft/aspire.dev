@@ -68,7 +68,9 @@ async function emit(page: Page, snapshot: LiveSnapshot): Promise<void> {
 async function expectYouTube(page: Page, videoId: string | null, autoplay: boolean): Promise<void> {
   await expect
     .poll(async () => {
-      const src = await page.locator(youtubeSelector).getAttribute('src');
+      const frame = page.locator(youtubeSelector);
+      // Idle players are click-to-play facades with no `src` until activated.
+      const src = (await frame.getAttribute('src')) ?? (await frame.getAttribute('data-yt-src'));
       if (!src) return null;
       const url = new URL(src);
       return {
@@ -146,6 +148,28 @@ test('hidden YouTube switches sources without autoplay and stays offline when se
   await expectYouTube(page, null, false);
   await page.getByRole('tab', { name: 'YouTube', exact: true }).click();
   await expectYouTube(page, null, false);
+});
+
+test('play button loads the uploads player once without status updates reloading it', async ({
+  page,
+}) => {
+  await page.goto('/community/videos/');
+  await dismissCookieConsentIfVisible(page);
+  await expect(page.locator('#aspire-live-tabs')).toHaveAttribute('data-bound', '1');
+  const frame = page.locator(youtubeSelector);
+  await expect(frame).toBeHidden();
+
+  await page.getByRole('button', { name: 'Play: Aspire on YouTube' }).click();
+  await expect(frame).toBeVisible();
+  await expect(frame).toBeFocused();
+  await expect(frame).toHaveAttribute('src', /\/embed\/videoseries\?.*autoplay=1/);
+  await expect(page.getByRole('button', { name: 'Play: Aspire on YouTube' })).toHaveCount(0);
+
+  const writes = await page.evaluate(() => window.__youtubeEmbedWrites);
+  await emit(page, { ...idle, updatedAt: new Date().toISOString() });
+  await page.getByRole('tab', { name: 'Twitch', exact: true }).click();
+  await page.getByRole('tab', { name: 'YouTube', exact: true }).click();
+  expect(await page.evaluate(() => window.__youtubeEmbedWrites)).toBe(writes);
 });
 
 test('Twitch uses the current hostname on its first request and after client navigation', async ({
