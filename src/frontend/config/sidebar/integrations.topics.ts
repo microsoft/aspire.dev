@@ -355,15 +355,15 @@ export const integrationTopics: StarlightSidebarTopicsUserConfig = {
                   items: [
                     {
                       label: 'Get started',
-                      slug: 'integrations/cloud/azure/azure-ai-foundry/azure-ai-foundry-get-started',
+                      slug: 'integrations/ai/foundry/foundry-get-started',
                     },
                     {
                       label: 'Set up Azure in the AppHost',
-                      slug: 'integrations/cloud/azure/azure-ai-foundry/azure-ai-foundry-host',
+                      slug: 'integrations/ai/foundry/foundry-host',
                     },
                     {
                       label: 'Connect to Azure',
-                      slug: 'integrations/cloud/azure/azure-ai-foundry/azure-ai-foundry-connect',
+                      slug: 'integrations/ai/foundry/foundry-connect',
                     },
                   ],
                 },
