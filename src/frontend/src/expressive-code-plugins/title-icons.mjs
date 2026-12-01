@@ -1,11 +1,9 @@
 /**
- * Code block titles that use a site-specific icon instead of the one
+ * Code block title patterns that use a site-specific icon instead of the one
  * starlight-plugin-icons infers from the title or language.
- * Keys are lowercase titles; values are UnoCSS icon classes (see uno.config.ts).
+ * Values are UnoCSS icon classes (see uno.config.ts).
  */
-export const TITLE_ICONS = {
-  'aspire cli': 'i-aspire:logo',
-};
+export const TITLE_ICONS = [[/^aspire cli(?:$|[^\p{L}\p{N}])/iu, 'i-aspire:logo']];
 
 const SHELL_LANGUAGES = new Set([
   'bash', 'sh', 'shell', 'zsh', 'fish', 'console', 'shellsession',
@@ -25,10 +23,12 @@ export function isAspireCliCommand(code, language) {
   return /^(?:\$\s*|PS[^>]*>\s*|>\s*)?aspire(?:\.exe)?(?:\s|$)/.test(firstCommand ?? '');
 }
 
-function resolveIcon({ props, code, language }) {
-  const titleIcon = TITLE_ICONS[props.title?.trim().toLowerCase()];
+export function resolveIcon({ props, code, language }) {
+  const title = props.title?.trim();
+  if (!title) return;
+  const titleIcon = TITLE_ICONS.find(([pattern]) => pattern.test(title))?.[1];
   if (titleIcon) return titleIcon;
-  if (props.title && isAspireCliCommand(code, language)) return 'i-aspire:logo';
+  if (isAspireCliCommand(code, language)) return 'i-aspire:logo';
 }
 
 /**

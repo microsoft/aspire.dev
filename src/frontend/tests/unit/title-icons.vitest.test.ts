@@ -1,5 +1,18 @@
 import { describe, expect, test } from 'vitest';
-import { isAspireCliCommand } from '../../src/expressive-code-plugins/title-icons.mjs';
+import { isAspireCliCommand, resolveIcon } from '../../src/expressive-code-plugins/title-icons.mjs';
+
+describe('resolveIcon title matching', () => {
+  test.each(['Aspire CLI', 'Aspire CLI - Empty deployment output', 'Aspire CLI — Output', 'aspire cli: run'])(
+    'uses the Aspire logo for %j',
+    (title) => {
+      expect(resolveIcon({ props: { title }, code: 'output', language: 'text' })).toBe('i-aspire:logo');
+    }
+  );
+
+  test.each(['Aspire CLIs', 'Install Aspire CLI', 'Terminal', 'constructor', '__proto__'])('falls through for %j', (title) => {
+    expect(resolveIcon({ props: { title }, code: 'output', language: 'text' })).toBeUndefined();
+  });
+});
 
 describe('isAspireCliCommand', () => {
   test.each([
