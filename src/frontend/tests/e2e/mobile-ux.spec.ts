@@ -122,7 +122,6 @@ test('phone toolbar keeps primary actions and consistent icon geometry', async (
         expect((await header.locator('site-search svg').boundingBox())!.width).toBe(18);
       }
       expect((await menu.locator('.open-menu').boundingBox())!.width).toBe(18);
-      await expect(header.locator('.title-wrapper .sl-badge')).toBeHidden();
       await expect(header.locator('.right-group-mobile a')).toHaveCount(1);
       await expectReflow(page);
     }
@@ -169,7 +168,7 @@ test('shared menus announce state, keep filters usable and restore focus after n
   await expect(returnedMenu).toHaveAttribute('aria-expanded', 'false');
 });
 
-test('environment badges remain visible on desktop and hide only in compact headers', async ({
+test('the floating environment badge stays in view beneath the scroll-to-top button', async ({
   page,
 }, testInfo) => {
   test.skip(
@@ -179,26 +178,27 @@ test('environment badges remain visible on desktop and hide only in compact head
   for (const path of ['/', '/get-started/install-cli/', '/reference/api/csharp/']) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await open(page, path);
-    // Public production builds omit the label; use the same badge markup to exercise its CSS.
-    await page.locator('header .title-wrapper').evaluate((wrapper) => {
-      if (wrapper.querySelector('.sl-badge')) return;
-      const badge = document.createElement('span');
-      badge.className = 'sl-badge tip small';
-      badge.textContent = 'staging';
-      wrapper.classList.add('has-environment-badge');
-      wrapper.append(badge);
-    });
-    const badge = page.locator('header .title-wrapper .sl-badge');
-    for (const width of [1440, 1024, 390, 320, 1440]) {
+    const badge = page.locator('body > aspire-environment-badge');
+    test.skip((await badge.count()) === 0, 'Builds without PUBLIC_ENVIRONMENT_BADGE omit it.');
+    await expect(page.locator('header .sl-badge')).toHaveCount(0);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const scrollTop = page.locator('#scroll-to-top-button.visible');
+    for (const width of [1440, 1024, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
-      if (width >= 800) await expect(badge).toBeVisible();
-      else await expect(badge).toBeHidden();
+      await expect(badge).toBeVisible();
+      await expect(scrollTop).toBeVisible();
+      await expect
+        .poll(async () => {
+          const [b, s] = [(await badge.boundingBox())!, (await scrollTop.boundingBox())!];
+          return (
+            Math.abs(b.x + b.width - (s.x + s.width)) < 1 &&
+            b.y >= s.y + s.height &&
+            b.y + b.height <= 900
+          );
+        })
+        .toBe(true);
+      await expectReflow(page);
     }
-    await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
-    await expect(page.locator('html')).toHaveAttribute('data-mobile-layout', '');
-    await expect(badge).toBeHidden();
-    await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
-    await expect(badge).toBeVisible();
   }
 });
 

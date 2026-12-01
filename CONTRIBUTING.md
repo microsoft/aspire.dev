@@ -28,8 +28,9 @@ We welcome translation contributions! Please see our [Translation guide](https:/
 
 ## Environment badge
 
-Set `PUBLIC_ENVIRONMENT_BADGE` to display a small text badge beside the header logo
-and wordmark, for example `staging`, `test`, or `release/13.6`. The value is public
+Set `PUBLIC_ENVIRONMENT_BADGE` to display a small text badge floating in the
+bottom-right corner of every page (beneath the scroll-to-top button), for example
+`staging`, `test`, or `release/13.6`. The value is public
 and rendered as text when Astro builds the site.
 
 Local development (`bun run dev`, including the frontend started by Aspire) defaults
