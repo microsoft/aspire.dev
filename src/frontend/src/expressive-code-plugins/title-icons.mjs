@@ -15,7 +15,7 @@ const SHELL_LANGUAGES = new Set([
 // Skips leading blank/comment lines, then matches an optional prompt and `aspire`.
 // Anchored and stops at the first command, so long output blocks aren't scanned.
 const ASPIRE_COMMAND =
-  /^(?:[ \t]*(?:(?:#|REM(?=[ \t\r]|$))[^\n]*)?\r?\n)*[ \t]*(?:\$[ \t]*|PS[^>\n]*>[ \t]*|>[ \t]*)?aspire(?:\.exe)?(?:\s|$)/;
+  /^(?:[ \t]*(?:(?:#|REM(?=[ \t\r]|$))[^\r\n]*)?\r?\n)*[ \t]*(?:\$[ \t]*|PS[^>\r\n]*>[ \t]*|>[ \t]*)?aspire(?:\.exe)?(?:\s|$)/;
 
 /**
  * Shell blocks whose first command (ignoring blank lines, comments, and

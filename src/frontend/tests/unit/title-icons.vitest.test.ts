@@ -36,4 +36,11 @@ describe('isAspireCliCommand', () => {
   ])('does not match %j (%s)', (code, language) => {
     expect(isAspireCliCommand(code, language)).toBe(false);
   });
+
+  test('stays linear on long runs of CRLF comment lines', () => {
+    const code = `#${'\r\n#'.repeat(50_000)}\r\nx`;
+    const start = performance.now();
+    expect(isAspireCliCommand(code, 'bash')).toBe(false);
+    expect(performance.now() - start).toBeLessThan(100);
+  });
 });
