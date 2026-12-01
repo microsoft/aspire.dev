@@ -119,6 +119,9 @@ const showAppHostLangSelector =
     const header = document.querySelector<HTMLElement>('header.header');
     if (!header) return;
     const mobile = window.matchMedia('(max-width: 49.999rem)');
+    const sidebarContent = header.querySelector('[data-apphost-lang-select]')
+      ? document.querySelector<HTMLElement>('#starlight__sidebar .sidebar-content')
+      : null;
     let frame = 0;
     const update = () => {
       frame = 0;
@@ -131,12 +134,20 @@ const showAppHostLangSelector =
       } else {
         root.style.removeProperty('--sl-nav-height');
       }
+      // The header AppHost selector right-aligns with the sidebar's inner controls; the sidebar's
+      // scrollbar gutter width is platform-specific, so measure the content edge directly.
+      if (sidebarContent && !compact) {
+        const end = sidebarContent.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(sidebarContent).paddingInlineEnd);
+        const value = `${end}px`;
+        if (root.style.getPropertyValue('--aspire-sidebar-inner-end') !== value) root.style.setProperty('--aspire-sidebar-inner-end', value);
+      }
     };
     const requestUpdate = () => {
       if (!frame) frame = window.requestAnimationFrame(update);
     };
     const observer = new ResizeObserver(requestUpdate);
     observer.observe(header);
+    if (sidebarContent) observer.observe(sidebarContent);
     mobile.addEventListener('change', requestUpdate);
     window.addEventListener('resize', requestUpdate);
     update();
@@ -146,6 +157,7 @@ const showAppHostLangSelector =
       mobile.removeEventListener('change', requestUpdate);
       window.removeEventListener('resize', requestUpdate);
       document.documentElement.style.removeProperty('--sl-nav-height');
+      document.documentElement.style.removeProperty('--aspire-sidebar-inner-end');
       document.documentElement.removeAttribute('data-mobile-layout');
     };
   }
@@ -571,6 +583,24 @@ const showAppHostLangSelector =
 </style>
 
 <style>
+  /* Right-align the AppHost selector with the expanded docs sidebar's inner controls. The
+     title wrapper's -0.25rem margin and 0.25rem padding offset its content box by 0.5rem. */
+  @media (min-width: 50rem) {
+    :global(:root:not([data-mobile-layout]):not([data-topic-sidebar-collapsed]))
+      .title-wrapper:has([data-apphost-lang-select]) {
+      justify-self: start;
+      width: calc(
+        var(--aspire-sidebar-inner-end, calc(var(--sl-sidebar-width) - var(--sl-sidebar-pad-x) - 1px)) -
+          var(--sl-nav-pad-x) + 0.5rem
+      );
+    }
+    :global(:root:not([data-mobile-layout]):not([data-topic-sidebar-collapsed]))
+      .title-wrapper:has([data-apphost-lang-select])
+      :global([data-apphost-lang-select]) {
+      margin-inline-start: auto;
+    }
+  }
+
   :global(:root[data-mobile-layout]) .header {
     display: flex;
     flex-wrap: wrap;
