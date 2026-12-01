@@ -18,6 +18,8 @@ describe('isAspireCliCommand', () => {
   test.each([
     ['aspire new aspire-ts-starter -n aspire-app', 'bash'],
     ['# Create the app\n\naspire run', 'bash'],
+    ['\r\n  # comment\r\n\r\naspire run\r\n', 'bash'],
+    ['REM setup\naspire run', 'cmd'],
     ['$ aspire doctor', 'sh'],
     ['PS C:\\app> aspire start', 'powershell'],
     ['aspire', 'pwsh'],
@@ -29,6 +31,7 @@ describe('isAspireCliCommand', () => {
     ['curl -sSL https://aspire.dev/install.sh | bash\naspire --version', 'bash'],
     ['aspire-dashboard --help', 'bash'],
     ['dotnet new aspire', 'bash'],
+    ['REMOVE\naspire run', 'cmd'],
     ['aspire run', 'csharp'],
   ])('does not match %j (%s)', (code, language) => {
     expect(isAspireCliCommand(code, language)).toBe(false);

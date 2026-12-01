@@ -1,34 +1,37 @@
+const ASPIRE_ICON = 'i-aspire:logo';
+
 /**
  * Code block title patterns that use a site-specific icon instead of the one
  * starlight-plugin-icons infers from the title or language.
  * Values are UnoCSS icon classes (see uno.config.ts).
  */
-export const TITLE_ICONS = [[/^aspire cli(?:$|[^\p{L}\p{N}])/iu, 'i-aspire:logo']];
+export const TITLE_ICONS = [[/^aspire cli(?:$|[^\p{L}\p{N}])/iu, ASPIRE_ICON]];
 
 const SHELL_LANGUAGES = new Set([
   'bash', 'sh', 'shell', 'zsh', 'fish', 'console', 'shellsession',
   'powershell', 'pwsh', 'ps', 'ps1', 'cmd', 'bat',
 ]);
 
+// Skips leading blank/comment lines, then matches an optional prompt and `aspire`.
+// Anchored and stops at the first command, so long output blocks aren't scanned.
+const ASPIRE_COMMAND =
+  /^(?:[ \t]*(?:(?:#|REM(?=[ \t\r]|$))[^\n]*)?\r?\n)*[ \t]*(?:\$[ \t]*|PS[^>\n]*>[ \t]*|>[ \t]*)?aspire(?:\.exe)?(?:\s|$)/;
+
 /**
  * Shell blocks whose first command (ignoring blank lines, comments, and
  * prompts) invokes the Aspire CLI.
  */
 export function isAspireCliCommand(code, language) {
-  if (!SHELL_LANGUAGES.has(language)) return false;
-  const firstCommand = code
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .find((line) => line && !line.startsWith('#') && !line.startsWith('REM '));
-  return /^(?:\$\s*|PS[^>]*>\s*|>\s*)?aspire(?:\.exe)?(?:\s|$)/.test(firstCommand ?? '');
+  return SHELL_LANGUAGES.has(language) && ASPIRE_COMMAND.test(code);
 }
 
 export function resolveIcon({ props, code, language }) {
   const title = props.title?.trim();
   if (!title) return;
-  const titleIcon = TITLE_ICONS.find(([pattern]) => pattern.test(title))?.[1];
-  if (titleIcon) return titleIcon;
-  if (isAspireCliCommand(code, language)) return 'i-aspire:logo';
+  for (const [pattern, icon] of TITLE_ICONS) {
+    if (pattern.test(title)) return icon;
+  }
+  if (isAspireCliCommand(code, language)) return ASPIRE_ICON;
 }
 
 /**
