@@ -2495,7 +2495,9 @@ $("#browse-open").addEventListener("click", () => {
 // top-level URL input, advance the embedded frame to the new page, and refresh
 // every preview from it.
 window.addEventListener("message", (e) => {
-    if (e.source !== browseFrame.contentWindow) return;
+    // The frame is only ever loaded via srcdoc and sandboxed without
+    // allow-same-origin, so its messages always carry the opaque origin "null".
+    if (e.origin !== "null" || e.source !== browseFrame.contentWindow) return;
     const m = e && e.data;
     if (!m || m.source !== "og-browse" || m.type !== "nav" || !m.url) return;
     if (!/^https?:\/\//i.test(m.url)) return; // ignore non-http targets (e.g. about:srcdoc)
