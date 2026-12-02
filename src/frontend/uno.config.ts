@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { defineConfig, presetIcons } from 'unocss';
 import { icons as deviconIcons } from '@iconify-json/devicon';
 import { presetStarlightIcons } from 'starlight-plugin-icons/uno';
@@ -13,10 +14,14 @@ export default defineConfig({
       },
       collections: {
         devicon: deviconIcons,
+        aspire: {
+          logo: () => readFile(new URL('./src/assets/aspire-logo-icon.svg', import.meta.url), 'utf-8'),
+        },
       },
     }),
   ],
   safelist: [
+    'i-aspire:logo',
     'i-devicon:csharp',
     'i-devicon:typescript',
     'i-devicon:python',

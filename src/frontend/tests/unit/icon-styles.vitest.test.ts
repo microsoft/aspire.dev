@@ -11,6 +11,7 @@ test.each([
   'i-starlight-plugin-icons:folder',
   'i-starlight-plugin-icons:folder-open',
   'i-devicon:typescript',
+  'i-aspire:logo',
   'i-mdi:book-open-page-variant-outline',
 ])('%s renders as a sized inline icon', async (icon) => {
   const uno = await createGenerator(unoConfig);
