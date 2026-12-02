@@ -98,8 +98,7 @@ import zhCnTranslations from '../../src/content/i18n/zh-CN.json';
 import { normalizeHtml, renderComponent, type StarlightRoute } from './astro-test-utils';
 import {
   currentAspireMajorMinorVersion,
-  currentAspireReleaseDate,
-  currentAspireVersion,
+  latestAspireReleaseDate,
   latestAspireReleaseVersion,
 } from '../../config/aspire-versions.mjs';
 
@@ -947,8 +946,8 @@ const basicRenderCases: BasicRenderCase[] = [
       'data-version="staging"',
       'More installation options',
       'data-quality="release"',
-      `>${currentAspireVersion}</strong>`,
-      `datetime="${currentAspireReleaseDate}"`,
+      `>${latestAspireReleaseVersion}</strong>`,
+      `datetime="${latestAspireReleaseDate}"`,
       `href="/whats-new/aspire-${currentAspireMajorMinorVersion.replace('.', '-').replace(/-0$/, '')}/"`,
     ],
   },
@@ -1973,15 +1972,6 @@ describe('custom Astro component render coverage', () => {
     expect(html).toContain('home-hero-story');
     expect(html).toContain('Compose distributed apps in');
     expect(html).toContain('code.');
-    expect(html).toContain(`v${latestAspireReleaseVersion}`);
-    expect(html).toContain(
-      `href="https://github.com/microsoft/aspire/releases/tag/v${latestAspireReleaseVersion}"`
-    );
-    expect(html).toContain(
-      `title="View the Aspire ${latestAspireReleaseVersion} release on GitHub"`
-    );
-    expect(html).toContain('data-tooltip-placement="top"');
-    expect(html).not.toContain('home-release-support');
     expect(html).toContain('home-hero-product');
     expect(html).toContain('The AppHost defines how your resources connect.');
     expect(html).not.toContain('home-apphost-intro');

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { latestAspireReleaseVersion } from '../../config/aspire-versions.mjs';
 import {
   getSiteNavigationLink,
   emulateConsentNotRequiredRegion,
@@ -478,8 +479,13 @@ test('desktop header actions use consistent spacing', async ({ page }) => {
     await expect(hubLink).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     const dev = (await hubLink.boundingBox())!;
     expect(dev.width).toBeCloseTo(dev.height, 0);
-    const install = (await banner.getByRole('button', { name: 'Open install Aspire CLI dialog', exact: true }).boundingBox())!;
-    expect(dev.width).toBeCloseTo(install.width, 0);
+    const installButton = banner.getByRole('button', {
+      name: `Open install Aspire CLI v${latestAspireReleaseVersion} dialog`,
+      exact: true,
+    });
+    await expect(installButton).toContainText(`v${latestAspireReleaseVersion}`);
+    const install = (await installButton.boundingBox())!;
+    expect(install.width).toBeGreaterThan(dev.width);
     expect(dev.height).toBeCloseTo(install.height, 0);
     const hubIcon = (await hubLink.locator('svg').boundingBox())!;
     expect(hubIcon.width).toBeCloseTo(20, 0);
