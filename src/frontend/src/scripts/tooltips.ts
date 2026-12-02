@@ -107,7 +107,16 @@ function initializeTooltips() {
       onShown: startMonitor,
       onHidden: (instance) => {
         stopMonitor(instance);
-        if (instance.popper.matches(':popover-open')) instance.popper.hidePopover();
+        // Only promoted tooltips need demoting; guard support first because evaluating
+        // ':popover-open' throws in browsers without the Popover API.
+        const { popper } = instance;
+        if (
+          inPopover &&
+          typeof popper.hidePopover === 'function' &&
+          popper.matches(':popover-open')
+        ) {
+          popper.hidePopover();
+        }
       },
       onDestroy: stopMonitor,
     });

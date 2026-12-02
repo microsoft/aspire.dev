@@ -246,6 +246,16 @@ describe('title tooltip navigation lifecycle', () => {
     await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(2));
     inPopover.onHidden({ popper });
     expect(popper.hidePopover).toHaveBeenCalledOnce();
+
+    // Browsers without the Popover API throw on ':popover-open' and lack hidePopover().
+    const legacyPopper = {
+      matches: (query: string) => {
+        if (query === ':popover-open') throw new SyntaxError('unknown pseudo-class');
+        return false;
+      },
+    };
+    expect(() => inPopover.onHidden({ popper: legacyPopper })).not.toThrow();
+    expect(() => outside.onHidden({ popper: legacyPopper })).not.toThrow();
   });
 
   describe('stuck tooltip monitor', () => {
