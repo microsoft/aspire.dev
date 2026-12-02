@@ -12,6 +12,8 @@ interface TooltipOptions {
   onClickOutside: (instance: { hide(): void }) => void;
   onShown: (instance: unknown) => void;
   onHidden: (instance: unknown) => void;
+  popperOptions?: { strategy: string };
+  onMount?: (instance: unknown) => void;
 }
 
 class TooltipElement {
@@ -221,10 +223,7 @@ describe('title tooltip navigation lifecycle', () => {
     const plain = new TooltipElement('Plain title');
     elements.push(plain);
     await import('@scripts/tooltips');
-    const [[, inPopover], [, outside]] = createTooltip.mock.calls as unknown as [
-      [unknown, Record<string, any>],
-      [unknown, Record<string, any>],
-    ];
+    const [[, inPopover], [, outside]] = createTooltip.mock.calls;
     expect(inPopover.popperOptions).toEqual({ strategy: 'fixed' });
     expect(outside.popperOptions).toBeUndefined();
     expect(outside.onMount).toBeUndefined();
@@ -238,7 +237,8 @@ describe('title tooltip navigation lifecycle', () => {
       matches: (query: string) => query === ':popover-open' && open,
     };
     const update = vi.fn();
-    inPopover.onMount({ popper, popperInstance: { update }, reference: elements[0] });
+    expect(inPopover.onMount).toBeTypeOf('function');
+    inPopover.onMount?.({ popper, popperInstance: { update }, reference: elements[0] });
     expect(popper.setAttribute).toHaveBeenCalledWith('popover', 'manual');
     expect(popper.showPopover).toHaveBeenCalledOnce();
     expect(update).toHaveBeenCalledOnce();
