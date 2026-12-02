@@ -2,12 +2,13 @@ using System.Security.Cryptography;
 using System.Text;
 
 using Aspire.Hosting.Azure;
+using Aspire.Hosting.Dotnet;
 using Azure.Provisioning.KeyVault;
 
 internal static class LiveExtensions
 {
-    public static IResourceBuilder<ProjectResource> WithProductionLiveStatus(
-        this IResourceBuilder<ProjectResource> staticHostWebsite,
+    public static IResourceBuilder<DotnetProjectResource> WithProductionLiveStatus(
+        this IResourceBuilder<DotnetProjectResource> staticHostWebsite,
         IDistributedApplicationBuilder builder,
         IResourceBuilder<AzureKeyVaultResource> secrets)
     {
@@ -65,7 +66,7 @@ internal static class LiveExtensions
             .WithEnvironment("Live__YouTube__OfflineConfirmationCount", youtubeOfflineConfirmationCount);
     }
 
-    public static IResourceBuilder<ProjectResource> WithLocalLiveStatusDevCommands(this IResourceBuilder<ProjectResource> staticHostWebsite)
+    public static IResourceBuilder<DotnetProjectResource> WithLocalLiveStatusDevCommands(this IResourceBuilder<DotnetProjectResource> staticHostWebsite)
     {
         var liveDevCommandSecret = LiveDevCommands.NewSecret();
         var liveDevTwitchWebhookSecret = LiveDevCommands.NewSecret();
@@ -87,7 +88,7 @@ internal static class LiveExtensions
                 liveDevYouTubeWebhookSecret);
     }
 
-    private static IResourceBuilder<ProjectResource> WithLiveStatusUrls(this IResourceBuilder<ProjectResource> staticHostWebsite) =>
+    private static IResourceBuilder<DotnetProjectResource> WithLiveStatusUrls(this IResourceBuilder<DotnetProjectResource> staticHostWebsite) =>
         staticHostWebsite.WithUrls(ctx =>
         {
             if (ctx.Resource is not IResourceWithEndpoints withEndpoints)
@@ -109,8 +110,8 @@ internal static class LiveExtensions
             ctx.Urls.Add(new() { Url = "/scalar/v1", DisplayText = "API reference (Scalar)", Endpoint = endpoint });
         });
 
-    private static IResourceBuilder<ProjectResource> WithLiveStatusCommands(
-        this IResourceBuilder<ProjectResource> staticHostWebsite,
+    private static IResourceBuilder<DotnetProjectResource> WithLiveStatusCommands(
+        this IResourceBuilder<DotnetProjectResource> staticHostWebsite,
         string liveDevCommandSecret,
         string liveDevTwitchWebhookSecret,
         string liveDevYouTubeWebhookSecret) =>
