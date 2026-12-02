@@ -172,6 +172,24 @@ test('play button loads the uploads player once without status updates reloading
   expect(await page.evaluate(() => window.__youtubeEmbedWrites)).toBe(writes);
 });
 
+test('going live moves focus from the play link to the player only when it had focus', async ({
+  page,
+}) => {
+  await page.goto('/community/videos/');
+  await dismissCookieConsentIfVisible(page);
+  await expect(page.locator('#aspire-live-tabs')).toHaveAttribute('data-bound', '1');
+  await page.getByRole('link', { name: 'Play: Aspire on YouTube' }).focus();
+
+  await emit(page, {
+    ...idle,
+    isLive: true,
+    primarySource: 'youtube',
+    youtube: { live: true, videoId: 'focused-live-video' },
+  });
+  await expectYouTube(page, 'focused-live-video', true);
+  await expect(page.locator(youtubeSelector)).toBeFocused();
+});
+
 test('Twitch uses the current hostname on its first request and after client navigation', async ({
   page,
 }) => {

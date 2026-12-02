@@ -44,7 +44,11 @@ export function activateYouTubeEmbed(iframe: HTMLIFrameElement, src?: string): v
   const nextSrc = src ?? iframe.dataset.ytSrc;
   if (!nextSrc) return;
   iframe.hidden = false;
-  iframe.closest('.yt-embed')?.querySelector('.yt-embed-play')?.remove();
+  const play = iframe.closest('.yt-embed')?.querySelector<HTMLElement>('.yt-embed-play');
+  // Keep keyboard users anchored if the control they focused is removed.
+  const hadFocus = !!play && play.contains(document.activeElement);
+  play?.remove();
+  if (hadFocus) iframe.focus();
   if (iframe.getAttribute('src') !== nextSrc) iframe.src = nextSrc;
 }
 
