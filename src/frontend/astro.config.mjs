@@ -105,6 +105,9 @@ export default defineConfig({
   prefetch: true,
   site: 'https://aspire.dev',
   trailingSlash: 'always',
+  // Starlight <0.43 forced `:where(.astro-HASH)` scoping; keep it so component style specificity
+  // and class passing to child components behave the same after the upgrade.
+  scopedStyleStrategy: 'where',
   markdown: {
     processor: unified({
       remarkPlugins: [remarkTypeScriptFirstAppHostTabs, remarkAspireVersionPlaceholders, remarkMermaid],
