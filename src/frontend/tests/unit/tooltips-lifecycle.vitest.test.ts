@@ -12,10 +12,13 @@ interface TooltipOptions {
   onClickOutside: (instance: { hide(): void }) => void;
   onShown: (instance: unknown) => void;
   onHidden: (instance: unknown) => void;
+  popperOptions?: { strategy: string };
+  onMount?: (instance: unknown) => void;
 }
 
 class TooltipElement {
   attributes = new Map<string, string>();
+  popoverHost: object | null = null;
   _tippy?: {
     state: { isDestroyed: boolean };
     hide: ReturnType<typeof vi.fn>;
@@ -32,6 +35,10 @@ class TooltipElement {
 
   setAttribute(name: string, value: string) {
     this.attributes.set(name, value);
+  }
+
+  closest(selector: string) {
+    return selector === '[popover]' ? this.popoverHost : null;
   }
 }
 
@@ -208,6 +215,47 @@ describe('title tooltip navigation lifecycle', () => {
     document.activeElement = elements[0];
     document.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' }));
     expect(elements[0]._tippy!.hide).toHaveBeenCalledOnce();
+  });
+
+  it('promotes tooltips for references inside a popover into the top layer', async () => {
+    const settle = Promise.withResolvers<void>();
+    elements[0].popoverHost = { getAnimations: () => [{ finished: settle.promise }] };
+    const plain = new TooltipElement('Plain title');
+    elements.push(plain);
+    await import('@scripts/tooltips');
+    const [[, inPopover], [, outside]] = createTooltip.mock.calls;
+    expect(inPopover.popperOptions).toEqual({ strategy: 'fixed' });
+    expect(outside.popperOptions).toBeUndefined();
+    expect(outside.onMount).toBeUndefined();
+
+    let open = false;
+    const popper = {
+      setAttribute: vi.fn(),
+      classList: { add: vi.fn() },
+      showPopover: vi.fn(() => (open = true)),
+      hidePopover: vi.fn(() => (open = false)),
+      matches: (query: string) => query === ':popover-open' && open,
+    };
+    const update = vi.fn();
+    expect(inPopover.onMount).toBeTypeOf('function');
+    inPopover.onMount?.({ popper, popperInstance: { update }, reference: elements[0] });
+    expect(popper.setAttribute).toHaveBeenCalledWith('popover', 'manual');
+    expect(popper.showPopover).toHaveBeenCalledOnce();
+    expect(update).toHaveBeenCalledOnce();
+    settle.resolve();
+    await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+    inPopover.onHidden({ popper });
+    expect(popper.hidePopover).toHaveBeenCalledOnce();
+
+    // Browsers without the Popover API throw on ':popover-open' and lack hidePopover().
+    const legacyPopper = {
+      matches: (query: string) => {
+        if (query === ':popover-open') throw new SyntaxError('unknown pseudo-class');
+        return false;
+      },
+    };
+    expect(() => inPopover.onHidden({ popper: legacyPopper })).not.toThrow();
+    expect(() => outside.onHidden({ popper: legacyPopper })).not.toThrow();
   });
 
   describe('stuck tooltip monitor', () => {
