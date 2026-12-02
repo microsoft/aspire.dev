@@ -784,7 +784,9 @@ test('shared footer stays contained across docs page layouts', async ({ page }) 
       const copyright = element.querySelector<HTMLElement>('.copyright')?.getBoundingClientRect();
       return {
         order: Array.from(element.children).map((child) =>
-          child.classList.contains('commit-link') ? 'commit-link' : 'copyright'
+          child.matches('.commit-link') || child.querySelector('.commit-link')
+            ? 'commit-link'
+            : 'copyright'
         ),
         shaBeforeCopyright:
           Boolean(sha && copyright) &&

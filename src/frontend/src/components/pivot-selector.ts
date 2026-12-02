@@ -1,45 +1,11 @@
 import { getStoredPreference, setStoredPreference } from '@utils/browser-storage';
-
-const headingSelector = 'main h1, main h2, main h3, main h4, main h5, main h6';
+import { findScrollAnchor, restoreScrollAnchor } from '@utils/scroll-anchor';
 
 const appHostLanguageLabels: Record<string, string> = {
   csharp: 'C#',
   typescript: 'TypeScript',
   go: 'Go',
 };
-
-function findScrollAnchor() {
-  let nearest: HTMLElement | undefined;
-  let minDistance = Infinity;
-  for (const heading of document.querySelectorAll<HTMLElement>(headingSelector)) {
-    if (heading.offsetParent === null) continue;
-    const distance = -heading.getBoundingClientRect().top;
-    if (distance >= -100 && distance < minDistance) {
-      minDistance = distance;
-      nearest = heading;
-    }
-  }
-  return nearest
-    ? { id: nearest.id, text: nearest.textContent, offset: nearest.getBoundingClientRect().top }
-    : undefined;
-}
-
-function restoreScrollAnchor(anchor: ReturnType<typeof findScrollAnchor>) {
-  if (!anchor) return;
-  let heading = document.getElementById(anchor.id);
-  if (!heading || heading.offsetParent === null) {
-    heading =
-      [...document.querySelectorAll<HTMLElement>(headingSelector)].find(
-        (candidate) => candidate.offsetParent !== null && candidate.textContent === anchor.text
-      ) ?? null;
-  }
-  if (heading) {
-    window.scrollTo({
-      top: window.scrollY + heading.getBoundingClientRect().top - anchor.offset,
-      behavior: 'instant',
-    });
-  }
-}
 
 export class PivotSelector extends HTMLElement {
   private controller?: AbortController;
