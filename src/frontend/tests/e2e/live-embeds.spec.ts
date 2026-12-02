@@ -24,20 +24,19 @@ declare global {
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.removeItem('starlight-synced-tabs__stream-source');
-    class MockEventSource {
+    class MockWebSocket {
       onopen: (() => void) | null = null;
+      onmessage: ((event: MessageEvent<string>) => void) | null = null;
       constructor() {
         setTimeout(() => this.onopen?.(), 0);
-      }
-      addEventListener(type: string, listener: (event: MessageEvent<string>) => void) {
-        if (type === 'state') {
-          window.__emitLiveEmbedState = (snapshot) =>
-            listener(new MessageEvent('state', { data: JSON.stringify(snapshot) }));
-        }
+        window.__emitLiveEmbedState = (snapshot) =>
+          this.onmessage?.(
+            new MessageEvent('message', { data: JSON.stringify({ type: 'state', data: snapshot }) })
+          );
       }
       close() {}
     }
-    Object.defineProperty(window, 'EventSource', { configurable: true, value: MockEventSource });
+    Object.defineProperty(window, 'WebSocket', { configurable: true, value: MockWebSocket });
     window.__youtubeEmbedWrites = 0;
     const src = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'src')!;
     Object.defineProperty(HTMLIFrameElement.prototype, 'src', {
@@ -69,7 +68,9 @@ async function emit(page: Page, snapshot: LiveSnapshot): Promise<void> {
 async function expectYouTube(page: Page, videoId: string | null, autoplay: boolean): Promise<void> {
   await expect
     .poll(async () => {
-      const src = await page.locator(youtubeSelector).getAttribute('src');
+      const frame = page.locator(youtubeSelector);
+      // Idle players are click-to-play facades with no `src` until activated.
+      const src = (await frame.getAttribute('src')) ?? (await frame.getAttribute('data-yt-src'));
       if (!src) return null;
       const url = new URL(src);
       return {
@@ -147,6 +148,46 @@ test('hidden YouTube switches sources without autoplay and stays offline when se
   await expectYouTube(page, null, false);
   await page.getByRole('tab', { name: 'YouTube', exact: true }).click();
   await expectYouTube(page, null, false);
+});
+
+test('play button loads the uploads player once without status updates reloading it', async ({
+  page,
+}) => {
+  await page.goto('/community/videos/');
+  await dismissCookieConsentIfVisible(page);
+  await expect(page.locator('#aspire-live-tabs')).toHaveAttribute('data-bound', '1');
+  const frame = page.locator(youtubeSelector);
+  await expect(frame).toBeHidden();
+
+  await page.getByRole('link', { name: 'Play: Aspire on YouTube' }).click();
+  await expect(frame).toBeVisible();
+  await expect(frame).toBeFocused();
+  await expect(frame).toHaveAttribute('src', /\/embed\/videoseries\?.*autoplay=1/);
+  await expect(page.getByRole('link', { name: 'Play: Aspire on YouTube' })).toHaveCount(0);
+
+  const writes = await page.evaluate(() => window.__youtubeEmbedWrites);
+  await emit(page, { ...idle, updatedAt: new Date().toISOString() });
+  await page.getByRole('tab', { name: 'Twitch', exact: true }).click();
+  await page.getByRole('tab', { name: 'YouTube', exact: true }).click();
+  expect(await page.evaluate(() => window.__youtubeEmbedWrites)).toBe(writes);
+});
+
+test('going live moves focus from the play link to the player only when it had focus', async ({
+  page,
+}) => {
+  await page.goto('/community/videos/');
+  await dismissCookieConsentIfVisible(page);
+  await expect(page.locator('#aspire-live-tabs')).toHaveAttribute('data-bound', '1');
+  await page.getByRole('link', { name: 'Play: Aspire on YouTube' }).focus();
+
+  await emit(page, {
+    ...idle,
+    isLive: true,
+    primarySource: 'youtube',
+    youtube: { live: true, videoId: 'focused-live-video' },
+  });
+  await expectYouTube(page, 'focused-live-video', true);
+  await expect(page.locator(youtubeSelector)).toBeFocused();
 });
 
 test('Twitch uses the current hostname on its first request and after client navigation', async ({
