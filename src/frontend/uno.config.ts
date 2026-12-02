@@ -15,11 +15,7 @@ export default defineConfig({
       collections: {
         devicon: deviconIcons,
         aspire: {
-          // Drop the SVG's fixed 32px size so the icon scales like the others (1em).
-          logo: async () =>
-            (
-              await readFile(new URL('./src/assets/aspire-logo-32.svg', import.meta.url), 'utf-8')
-            ).replace(/<svg([^>]*?)\s+width="\d+"\s+height="\d+"/, '<svg$1'),
+          logo: () => readFile(new URL('./src/assets/aspire-logo-icon.svg', import.meta.url), 'utf-8'),
         },
       },
     }),
