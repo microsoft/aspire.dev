@@ -149,6 +149,7 @@ export function fetchUrl(rawUrl, options = {}) {
             }
 
             const lib = parsed.protocol === "https:" ? https : http;
+            // CodeQL [SM04580] Safe use per threat model: local developer tool fetching user-selected URLs; private ranges blocked, DNS pinned, redirects revalidated
             const req = lib.request(
                 parsed,
                 {
