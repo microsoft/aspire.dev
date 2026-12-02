@@ -168,7 +168,7 @@ test('shared menus announce state, keep filters usable and restore focus after n
   await expect(returnedMenu).toHaveAttribute('aria-expanded', 'false');
 });
 
-test('the floating environment badge stays in view beneath the scroll-to-top button', async ({
+test('the environment badge sits in the footer to the left of the commit SHA', async ({
   page,
 }, testInfo) => {
   test.skip(
@@ -178,25 +178,19 @@ test('the floating environment badge stays in view beneath the scroll-to-top but
   for (const path of ['/', '/get-started/install-cli/', '/reference/api/csharp/']) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await open(page, path);
-    const badge = page.locator('body > aspire-environment-badge');
+    const badge = page.locator('.footer-bottom .environment-badge');
     test.skip((await badge.count()) === 0, 'Builds without PUBLIC_ENVIRONMENT_BADGE omit it.');
     await expect(page.locator('header .sl-badge')).toHaveCount(0);
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    const scrollTop = page.locator('#scroll-to-top-button.visible');
+    const sha = page.locator('.footer-bottom .commit-link');
     for (const width of [1440, 1024, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
+      await badge.scrollIntoViewIfNeeded();
       await expect(badge).toBeVisible();
-      await expect(scrollTop).toBeVisible();
-      await expect
-        .poll(async () => {
-          const [b, s] = [(await badge.boundingBox())!, (await scrollTop.boundingBox())!];
-          return (
-            Math.abs(b.x + b.width - (s.x + s.width)) < 1 &&
-            b.y >= s.y + s.height &&
-            b.y + b.height <= 900
-          );
-        })
-        .toBe(true);
+      if (await sha.count()) {
+        const [b, s] = [(await badge.boundingBox())!, (await sha.boundingBox())!];
+        expect(b.x + b.width).toBeLessThanOrEqual(s.x);
+        expect(Math.abs(b.y + b.height / 2 - (s.y + s.height / 2))).toBeLessThan(2);
+      }
       await expectReflow(page);
     }
   }

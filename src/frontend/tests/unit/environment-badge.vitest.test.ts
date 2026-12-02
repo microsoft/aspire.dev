@@ -13,7 +13,7 @@ async function renderBadge() {
   return { html, tree: unified().use(rehypeParse).parse(html) };
 }
 
-describe('Floating environment badge', () => {
+describe('Footer environment badge', () => {
   test.each([
     { dev: true, value: undefined, expected: 'localhost' },
     { dev: false, value: undefined, expected: undefined },
@@ -29,14 +29,14 @@ describe('Floating environment badge', () => {
     vi.stubEnv('PUBLIC_ENVIRONMENT_BADGE', value);
 
     const { tree } = await renderBadge();
-    const badge = select('aspire-environment-badge .sl-badge', tree);
+    const badge = select('.environment-badge .sl-badge', tree);
     if (expected) {
       expect(badge?.properties.className).toEqual(
         expect.arrayContaining(['sl-badge', 'tip', 'small'])
       );
       expect(badge?.children).toMatchObject([{ type: 'text', value: expected }]);
     } else {
-      expect(select('aspire-environment-badge', tree)).toBeUndefined();
+      expect(select('.environment-badge', tree)).toBeUndefined();
     }
   });
 
@@ -45,7 +45,7 @@ describe('Floating environment badge', () => {
 
     const { html, tree } = await renderBadge();
     expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
-    expect(select('aspire-environment-badge .sl-badge', tree)?.children).toMatchObject([
+    expect(select('.environment-badge .sl-badge', tree)?.children).toMatchObject([
       { type: 'text', value: '<img src=x onerror=alert(1)>' },
     ]);
   });
