@@ -488,8 +488,8 @@ test('desktop header actions use consistent spacing', async ({ page }) => {
     expect(install.width).toBeGreaterThan(dev.width);
     expect(dev.height).toBeCloseTo(install.height, 0);
     const hubIcon = (await hubLink.locator('svg').boundingBox())!;
-    expect(hubIcon.width).toBeCloseTo(20, 0);
-    expect(hubIcon.height).toBeCloseTo(20, 0);
+    expect(hubIcon.width).toBeCloseTo(16, 0);
+    expect(hubIcon.height).toBeCloseTo(16, 0);
     const docs = (await banner.getByRole('link', { name: 'Docs', exact: true }).boundingBox())!;
     const videos = (await banner.locator('.live-btn:visible').boundingBox())!;
     const start = (await banner.getByRole('link', { name: 'Try Aspire', exact: true }).boundingBox())!;

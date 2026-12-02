@@ -49,3 +49,25 @@ test('install modal owns one set of listeners and disposes outgoing controls', a
   }
   expect(errors).toEqual([]);
 });
+
+test('install modal widens to fit every channel command on one line', async ({ page, isMobile }) => {
+  test.skip(isMobile || page.viewportSize()!.width < 800, 'Touch layouts use the full installation page.');
+  await page.goto('/');
+  await dismissCookieConsentIfVisible(page);
+  await page.locator('header [data-open-install-modal]:visible').click();
+  const modal = page.locator('#install-cli-modal');
+  await expect(modal).toBeVisible();
+
+  for (const channel of ['release', 'staging', 'dev']) {
+    await modal.locator('#version-select').evaluate((select: HTMLSelectElement, value) => {
+      select.value = value;
+      select.dispatchEvent(new Event('change'));
+    }, channel);
+    const commands = modal.locator(`.code-wrapper[data-version="${channel}"] pre`);
+    await expect(commands).toHaveCount(3);
+    for (const command of await commands.all()) {
+      await expect(command).toBeVisible();
+      expect(await command.evaluate((pre) => pre.scrollWidth - pre.clientWidth), channel).toBeLessThanOrEqual(0);
+    }
+  }
+});
