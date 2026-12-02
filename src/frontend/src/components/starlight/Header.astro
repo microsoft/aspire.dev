@@ -126,12 +126,26 @@ const showAppHostLangSelector =
       } else {
         root.style.removeProperty('--sl-nav-height');
       }
-      // The header AppHost selector right-aligns with the sidebar's inner controls; the sidebar's
-      // scrollbar gutter width is platform-specific, so measure the content edge directly.
+      // The header AppHost selector right-aligns with the expanded sidebar's inner controls. The
+      // sidebar's border + scrollbar gutter is platform-specific, so measure it while expanded;
+      // when the page starts collapsed, estimate it from a scrollbar probe. Keeping the last
+      // value while collapsed stops the selector from moving when the sidebar collapses.
       if (sidebarContent && !compact) {
-        const end = sidebarContent.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(sidebarContent).paddingInlineEnd);
-        const value = `${end}px`;
-        if (root.style.getPropertyValue('--aspire-sidebar-inner-end') !== value) root.style.setProperty('--aspire-sidebar-inner-end', value);
+        const pane = sidebarContent.closest<HTMLElement>('#starlight__sidebar');
+        let gutter: number | undefined;
+        if (pane && !root.hasAttribute('data-topic-sidebar-collapsed')) {
+          gutter = pane.getBoundingClientRect().width - sidebarContent.getBoundingClientRect().width;
+        } else if (!root.style.getPropertyValue('--aspire-sidebar-gutter')) {
+          const probe = document.createElement('div');
+          probe.style.cssText = 'position:absolute;visibility:hidden;overflow:scroll;width:100px;height:100px;top:-200px';
+          document.body.append(probe);
+          gutter = 1 + probe.offsetWidth - probe.clientWidth;
+          probe.remove();
+        }
+        if (gutter !== undefined) {
+          const value = `${gutter}px`;
+          if (root.style.getPropertyValue('--aspire-sidebar-gutter') !== value) root.style.setProperty('--aspire-sidebar-gutter', value);
+        }
       }
     };
     const requestUpdate = () => {
@@ -149,7 +163,7 @@ const showAppHostLangSelector =
       mobile.removeEventListener('change', requestUpdate);
       window.removeEventListener('resize', requestUpdate);
       document.documentElement.style.removeProperty('--sl-nav-height');
-      document.documentElement.style.removeProperty('--aspire-sidebar-inner-end');
+      document.documentElement.style.removeProperty('--aspire-sidebar-gutter');
       document.documentElement.removeAttribute('data-mobile-layout');
     };
   }
@@ -555,18 +569,18 @@ const showAppHostLangSelector =
 </style>
 
 <style>
-  /* Right-align the AppHost selector with the expanded docs sidebar's inner controls. The
-     title wrapper's -0.25rem margin and 0.25rem padding offset its content box by 0.5rem. */
+  /* Right-align the AppHost selector with the expanded docs sidebar's inner controls, and keep
+     it there when the sidebar collapses. The title wrapper's -0.25rem margin and 0.25rem
+     padding offset its content box by 0.5rem. */
   @media (min-width: 50rem) {
-    :global(:root:not([data-mobile-layout]):not([data-topic-sidebar-collapsed]))
-      .title-wrapper:has([data-apphost-lang-select]) {
+    :global(:root:not([data-mobile-layout])) .title-wrapper:has([data-apphost-lang-select]) {
       justify-self: start;
       width: calc(
-        var(--aspire-sidebar-inner-end, calc(var(--sl-sidebar-width) - var(--sl-sidebar-pad-x) - 1px)) -
-          var(--sl-nav-pad-x) + 0.5rem
+        var(--aspire-topic-sidebar-width, var(--sl-sidebar-width)) -
+          var(--aspire-sidebar-gutter, 1px) - var(--sl-sidebar-pad-x) - var(--sl-nav-pad-x) + 0.5rem
       );
     }
-    :global(:root:not([data-mobile-layout]):not([data-topic-sidebar-collapsed]))
+    :global(:root:not([data-mobile-layout]))
       .title-wrapper:has([data-apphost-lang-select])
       :global([data-apphost-lang-select]) {
       margin-inline-start: auto;
