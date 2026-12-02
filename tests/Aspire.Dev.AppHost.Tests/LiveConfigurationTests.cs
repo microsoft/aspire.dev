@@ -1,5 +1,6 @@
 using Aspire.Hosting;
 using Aspire.Hosting.Azure;
+using Aspire.Hosting.Dotnet;
 
 namespace Aspire.Dev.AppHost.Tests;
 
@@ -16,7 +17,11 @@ public sealed class LiveConfigurationTests
         var secrets = builder.AddAzureKeyVault("secrets");
         var cache = builder.AddAzureManagedRedis("cache")
             .RunAsContainer();
-        var website = builder.AddProject<Projects.StaticHost>("aspiredev")
+        var staticHostProject = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory,
+            "..", "..", "..", "..", "..",
+            "src", "statichost", "StaticHost", "StaticHost.csproj"));
+        var website = builder.AddDotnetProject("aspiredev", staticHostProject)
             .WithReference(cache)
             .WithExternalHttpEndpoints()
             .WithProductionLiveStatus(builder, secrets);
@@ -26,7 +31,7 @@ public sealed class LiveConfigurationTests
         Assert.Same(cache.Resource, redis);
         Assert.Equal("cache", redis.Name);
         Assert.False(redis.UseAccessKeyAuthentication);
-        Assert.Single(builder.Resources.OfType<ProjectResource>());
+        Assert.Single(builder.Resources.OfType<DotnetProjectResource>());
 
         var vault = Assert.Single(builder.Resources.OfType<AzureKeyVaultResource>());
         Assert.Same(secrets.Resource, vault);

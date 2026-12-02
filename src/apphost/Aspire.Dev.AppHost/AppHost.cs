@@ -7,7 +7,7 @@ builder.AddAzureAppServiceEnvironment("production")
 var cache = builder.AddAzureManagedRedis("cache")
     .RunAsContainer();
 
-var staticHostWebsite = builder.AddProject<Projects.StaticHost>("aspiredev")
+var staticHostWebsite = builder.AddDotnetProject("aspiredev", "../../statichost/StaticHost/StaticHost.csproj")
     .WithReference(cache)
     .WithExternalHttpEndpoints()
     .PublishAsAzureAppServiceWebsite((infra, website) =>
