@@ -1272,11 +1272,19 @@ test('topic sidebar custom controls persist collapse state and filter reset on r
   await expect(clearButton).toBeVisible();
   await expect(emptyState).toBeVisible();
 
+  // aria-hidden toggles must not stay in the tab order (axe: aria-hidden-focus).
+  await expect(expandButton).toHaveAttribute('aria-hidden', 'true');
+  await expect(expandButton).toHaveAttribute('tabindex', '-1');
+  await expect(collapseButton).not.toHaveAttribute('tabindex');
+
   await collapseButton.click();
 
   await expect.poll(() => hasTopicSidebarCollapsed(page)).toBe(true);
   await expect.poll(() => readTopicSidebarCollapsedPreference(page)).toBe('1');
   await expect(expandButton).toBeVisible();
+  await expect(expandButton).not.toHaveAttribute('tabindex');
+  await expect(collapseButton).toHaveAttribute('aria-hidden', 'true');
+  await expect(collapseButton).toHaveAttribute('tabindex', '-1');
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await waitForTopicSidebarReady(page);
