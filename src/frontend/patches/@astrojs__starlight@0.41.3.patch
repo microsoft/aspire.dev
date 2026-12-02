@@ -187,6 +187,45 @@ index 457ab20fd3583f521bd756cd2acb5cc57643d60b..f384d361dcc9d7b252a605b9a8c7dbf1
  
  		a {
  			display: block;
+diff --git a/components-internals/TableOfContents/starlight-toc.ts b/components-internals/TableOfContents/starlight-toc.ts
+index 415c5cf93a20c401c7e72830db85125bfb081fbd..4854f2d6ef52ed0cfd75d604bcc059075c70d593 100644
+--- a/components-internals/TableOfContents/starlight-toc.ts
++++ b/components-internals/TableOfContents/starlight-toc.ts
+@@ -38,8 +38,6 @@ export class StarlightTOC extends HTMLElement {
+ 
+ 		/** Walk up the DOM to find the nearest heading. */
+ 		const getElementHeading = (el: Element | null): HTMLHeadingElement | null => {
+-			if (!el) return null;
+-			const origin = el;
+ 			while (el) {
+ 				// Short circuit if we reach the top-level content container or one of the other containers in main.
+ 				if (el.matches('.sl-markdown-content, main > *')) {
+@@ -49,17 +47,16 @@ export class StarlightTOC extends HTMLElement {
+ 				// Find the first heading that is a child of this element, and return it if there is one.
+ 				const childHeading = el.querySelector<HTMLHeadingElement>(this.tocHeadingSelector);
+ 				if (childHeading) return childHeading;
+-				// Assign the previous sibling’s last, most deeply nested child to el.
+-				el = el.previousElementSibling;
+-				while (el?.lastElementChild) {
+-					el = el.lastElementChild;
++				// Iterate (not recurse) to the previous sibling’s last, most deeply nested child, or the
++				// parent: recursion depth grew with the section's DOM size and overflowed the stack on
++				// pages with many code blocks between headings (backport of withastro/starlight#4211).
++				let prev = el.previousElementSibling;
++				while (prev?.lastElementChild) {
++					prev = prev.lastElementChild;
+ 				}
+-				// Look for headings amongst siblings.
+-				const h = getElementHeading(el);
+-				if (h) return h;
++				el = prev ?? el.parentElement;
+ 			}
+-			// Walk back up the parent.
+-			return getElementHeading(origin.parentElement);
++			return null;
+ 		};
+ 
+ 		/** Handle intersections and set the current link to the heading for the current intersection. */
 diff --git a/utils/routing/index.ts b/utils/routing/index.ts
 index c4af65f6c1c711399b58a984a3301ff56e39e2d5..a56582378a8514b88d5c188484d87a565b5e46c0 100644
 --- a/utils/routing/index.ts
