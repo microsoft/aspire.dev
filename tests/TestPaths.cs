@@ -1,3 +1,5 @@
+namespace Aspire.Dev.Tests;
+
 internal static class TestPaths
 {
     public static string GetRepositoryRoot()

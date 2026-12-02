@@ -1,3 +1,4 @@
+using Aspire.Dev.Tests;
 using Aspire.Hosting;
 using Aspire.Hosting.Azure;
 using Aspire.Hosting.Dotnet;
