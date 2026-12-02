@@ -37,30 +37,32 @@ The Aspire RavenDB Cloud hosting integration publishes the RavenDB server resour
 
 ## Installation
 
-Install the [📦 CommunityToolkit.Aspire.Hosting.RavenDB.Cloud](https://nuget.org/packages/CommunityToolkit.Aspire.Hosting.RavenDB.Cloud) NuGet package in the AppHost:
+Install the [📦 CommunityToolkit.Aspire.Hosting.RavenDB.Cloud](https://nuget.org/packages/CommunityToolkit.Aspire.Hosting.RavenDB.Cloud) NuGet package in the AppHost. The package ships only prerelease versions, while a `release` quality CLI and the `*` version that most package references use select only stable releases, so name a prerelease version:
 
 <Tabs syncKey="aspire-lang">
 <TabItem id="typescript" label="TypeScript">
 
 ```bash title="Terminal"
-aspire add CommunityToolkit.Aspire.Hosting.RavenDB.Cloud
+aspire add CommunityToolkit.Aspire.Hosting.RavenDB.Cloud --version <prerelease-version>
 ```
 
 </TabItem>
 <TabItem id="csharp" label="C#">
 
 ```bash title="Terminal"
-aspire add CommunityToolkit.Aspire.Hosting.RavenDB.Cloud
+aspire add CommunityToolkit.Aspire.Hosting.RavenDB.Cloud --version <prerelease-version>
 ```
 
 Or add the package manually:
 
 ```xml title="AppHost.csproj"
-<PackageReference Include="CommunityToolkit.Aspire.Hosting.RavenDB.Cloud" Version="*" />
+<PackageReference Include="CommunityToolkit.Aspire.Hosting.RavenDB.Cloud" Version="<prerelease-version>" />
 ```
 
 </TabItem>
 </Tabs>
+
+Replace `<prerelease-version>` with the latest prerelease version listed on NuGet. A `staging` or `dev` quality CLI also finds the package without the `--version` option. For more information, see the [install script options](/reference/cli/install-script/#options).
 
 <LearnMore>
   Learn more about [`aspire add`](/reference/cli/commands/aspire-add/) in the
@@ -246,6 +248,8 @@ Every resource that references the server or one of its databases gets:
 - `ConnectionStrings__<name>`: the URLs of the product's nodes, separated by commas, so that the app reaches the cluster while one node is down, and the database.
 - `Aspire__RavenDB__Client__<name>__CertificateBase64`: its own client certificate as base64-encoded .pfx content, under the same name as the connection string. When the app uses no other RavenDB server, the certificate also goes to `Aspire__RavenDB__Client__CertificateBase64`.
 
+When you add this package, update the [RavenDB client integration](../ravendb-connect/) in the apps too: older versions ignore `CertificateBase64`.
+
 The certificate grants admin access to the databases the app references, and nothing else. Databases declared with `ensureCreated` are created by the deployment. Every deployment issues new certificates and revokes the previous ones once the apps run with the new ones.
 
 With Docker Compose the values are written to `aspire-output/.env.<environment>` in plain text on the machine that runs `aspire deploy`: protect that machine, keep `aspire-output/` out of source control, and do not upload it as a CI artifact.
@@ -306,7 +310,7 @@ Pass the API key as the `Parameters__ravendb-cloud-api-key` environment variable
 ```yaml title=".github/workflows/deploy.yml"
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     concurrency: deploy-production
     steps:
       - uses: actions/checkout@v4
@@ -317,7 +321,7 @@ jobs:
           Parameters__ravendb-cloud-api-key: ${{ secrets.RAVENDB_CLOUD_API_KEY }}
 ```
 
-The runner needs Docker and an outbound address in the product's allowed IP ranges, so use a runner with a static outbound address. `concurrency` keeps two runs from deploying at once. Aspire saves parameter values, the API key included, in its [deployment state](/deployment/deployment-state-caching/), and a saved value wins over a new one from the environment: after replacing the key, deploy once with `aspire deploy --clear-cache`.
+`aspire deploy` starts the apps with Docker Compose on the Docker that the runner uses, so the apps run where that Docker runs. A GitHub-hosted runner is discarded when the job ends, together with the apps, while the RavenDB Cloud product keeps running. Run the job on a self-hosted runner on the machine that hosts the apps, with its outbound address in the product's allowed IP ranges. `concurrency` keeps two runs from deploying at once. Aspire saves parameter values, the API key included, in its [deployment state](/deployment/deployment-state-caching/), and a saved value wins over a new one from the environment: after replacing the key, deploy once with `aspire deploy --clear-cache`.
 
 ## Known limitations
 
