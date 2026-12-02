@@ -1,9 +1,10 @@
 ---
 import SiteTitle from '@astrojs/starlight/components/SiteTitle.astro';
 import Search from 'virtual:starlight/components/Search';
-import { Badge, Icon } from '@astrojs/starlight/components';
+import { Icon } from '@astrojs/starlight/components';
 import InstallCliModal from '@components/InstallCliModal.astro';
 import LivePip from '@components/LivePip.astro';
+import AppHostLangSelector from '@components/AppHostLangSelector.astro';
 import CookiesSvg from '@assets/icons/cookies.svg';
 import LiveSvg from '@assets/icons/live.svg';
 import SiteNavHelpSvg from '@assets/icons/site-nav-help.svg';
@@ -12,9 +13,6 @@ import { addLocaleToPath } from '@utils/locale-routes';
 import { devTitle } from '@data/dev-hub';
 
 const isSiteTourEnabled = import.meta.env.PUBLIC_ENABLE_SITE_TOUR === 'true';
-const environmentBadge = (
-  import.meta.env.PUBLIC_ENVIRONMENT_BADGE ?? (import.meta.env.DEV ? 'localhost' : '')
-).trim();
 const t = Astro.locals.t;
 const locale = Astro.locals.starlightRoute?.locale;
 const docsUrl = addLocaleToPath('/docs/', locale);
@@ -23,16 +21,17 @@ const docsLabel = t('header.docs' as any);
 const devCenterLabel = devTitle;
 const tryAspireLabel = t('home.hero.tryAspire' as any);
 const tryLabel = t('header.try' as any);
+// Docs pages (those with a sidebar) are where AppHost-language-specific content appears; API
+// reference routes are already scoped to one language by their URL.
+const showAppHostLangSelector =
+  Astro.locals.starlightRoute?.hasSidebar === true &&
+  !Astro.url.pathname.includes('/reference/api/');
 ---
 
 <div class="header">
-  <div class:list={['title-wrapper sl-flex', { 'has-environment-badge': environmentBadge }]}>
+  <div class="title-wrapper sl-flex">
     <SiteTitle />
-    {
-      environmentBadge && (
-        <Badge text={environmentBadge} title={environmentBadge} variant="tip" size="small" />
-      )
-    }
+    {showAppHostLangSelector && <AppHostLangSelector />}
   </div>
   <div class="sl-flex print:hidden" data-tour-target="search" data-tour-step="search">
     <Search />
@@ -112,6 +111,9 @@ const tryLabel = t('header.try' as any);
     const header = document.querySelector<HTMLElement>('header.header');
     if (!header) return;
     const mobile = window.matchMedia('(max-width: 49.999rem)');
+    const sidebarContent = header.querySelector('[data-apphost-lang-select]')
+      ? document.querySelector<HTMLElement>('#starlight__sidebar .sidebar-content')
+      : null;
     let frame = 0;
     const update = () => {
       frame = 0;
@@ -124,12 +126,34 @@ const tryLabel = t('header.try' as any);
       } else {
         root.style.removeProperty('--sl-nav-height');
       }
+      // The header AppHost selector right-aligns with the expanded sidebar's inner controls. The
+      // sidebar's border + scrollbar gutter is platform-specific, so measure it while expanded;
+      // when the page starts collapsed, estimate it from a scrollbar probe. Keeping the last
+      // value while collapsed stops the selector from moving when the sidebar collapses.
+      if (sidebarContent && !compact) {
+        const pane = sidebarContent.closest<HTMLElement>('#starlight__sidebar');
+        let gutter: number | undefined;
+        if (pane && !root.hasAttribute('data-topic-sidebar-collapsed')) {
+          gutter = pane.getBoundingClientRect().width - sidebarContent.getBoundingClientRect().width;
+        } else if (!root.style.getPropertyValue('--aspire-sidebar-gutter')) {
+          const probe = document.createElement('div');
+          probe.style.cssText = 'position:absolute;visibility:hidden;overflow:scroll;width:100px;height:100px;top:-200px';
+          document.body.append(probe);
+          gutter = 1 + probe.offsetWidth - probe.clientWidth;
+          probe.remove();
+        }
+        if (gutter !== undefined) {
+          const value = `${gutter}px`;
+          if (root.style.getPropertyValue('--aspire-sidebar-gutter') !== value) root.style.setProperty('--aspire-sidebar-gutter', value);
+        }
+      }
     };
     const requestUpdate = () => {
       if (!frame) frame = window.requestAnimationFrame(update);
     };
     const observer = new ResizeObserver(requestUpdate);
     observer.observe(header);
+    if (sidebarContent) observer.observe(sidebarContent);
     mobile.addEventListener('change', requestUpdate);
     window.addEventListener('resize', requestUpdate);
     update();
@@ -139,6 +163,7 @@ const tryLabel = t('header.try' as any);
       mobile.removeEventListener('change', requestUpdate);
       window.removeEventListener('resize', requestUpdate);
       document.documentElement.style.removeProperty('--sl-nav-height');
+      document.documentElement.style.removeProperty('--aspire-sidebar-gutter');
       document.documentElement.removeAttribute('data-mobile-layout');
     };
   }
@@ -166,18 +191,6 @@ const tryLabel = t('header.try' as any);
       min-width: 0;
       align-items: center;
       gap: 0.5rem;
-    }
-
-    .title-wrapper :global(.sl-badge) {
-      min-width: 0;
-      max-width: 12rem;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .has-environment-badge :global(.site-title) {
-      flex-shrink: 0;
     }
 
     .right-group,
@@ -458,10 +471,6 @@ const tryLabel = t('header.try' as any);
         flex: 1 1 8rem;
       }
 
-      .title-wrapper :global(.sl-badge) {
-        display: none;
-      }
-
       .header > [data-tour-target='search'] {
         margin-inline-start: 0;
         justify-self: end;
@@ -560,6 +569,24 @@ const tryLabel = t('header.try' as any);
 </style>
 
 <style>
+  /* Right-align the AppHost selector with the expanded docs sidebar's inner controls, and keep
+     it there when the sidebar collapses. The title wrapper's -0.25rem margin and 0.25rem
+     padding offset its content box by 0.5rem. */
+  @media (min-width: 50rem) {
+    :global(:root:not([data-mobile-layout])) .title-wrapper:has([data-apphost-lang-select]) {
+      justify-self: start;
+      width: calc(
+        var(--aspire-topic-sidebar-width, var(--sl-sidebar-width)) -
+          var(--aspire-sidebar-gutter, 1px) - var(--sl-sidebar-pad-x) - var(--sl-nav-pad-x) + 0.5rem
+      );
+    }
+    :global(:root:not([data-mobile-layout]))
+      .title-wrapper:has([data-apphost-lang-select])
+      :global([data-apphost-lang-select]) {
+      margin-inline-start: auto;
+    }
+  }
+
   :global(:root[data-mobile-layout]) .header {
     display: flex;
     flex-wrap: wrap;
@@ -569,7 +596,6 @@ const tryLabel = t('header.try' as any);
   :global(:root[data-mobile-layout]) .title-wrapper { flex: 1 1 8rem; }
   :global(:root[data-mobile-layout]) .right-group { display: none; }
   :global(:root[data-mobile-layout]) .right-group-mobile { display: flex; }
-  :global(:root[data-mobile-layout]) .title-wrapper :global(.sl-badge) { display: none; }
   :global(:root[data-mobile-layout]) .title-wrapper :global(.site-title) {
     min-width: 0; max-width: 100%; min-height: var(--aspire-touch-target); font-size: 1.25rem;
   }

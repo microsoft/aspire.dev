@@ -8,6 +8,7 @@ export interface CustomSelectOption {
   detector?: string;
   disabled?: boolean;
   selected?: boolean;
+  title?: string;
 }
 
 interface Props {
@@ -17,6 +18,8 @@ interface Props {
   class?: string;
   menuWidth?: 'trigger' | 'content';
   placement?: 'auto' | 'up' | 'down';
+  title?: string;
+  tooltipPlacement?: string;
 }
 
 const {
@@ -26,6 +29,8 @@ const {
   class: className,
   menuWidth = 'trigger',
   placement = 'auto',
+  title,
+  tooltipPlacement,
 } = Astro.props;
 const selectedOption = options.find((option) => option.selected && !option.disabled) ?? options[0];
 const listboxId = `${id}-listbox`;
@@ -70,6 +75,8 @@ const hasIcon = Astro.slots.has('icon');
     aria-expanded="false"
     aria-haspopup="listbox"
     aria-autocomplete="none"
+    title={title}
+    data-tooltip-placement={tooltipPlacement}
     data-custom-select-trigger
   >
     {
@@ -105,6 +112,8 @@ const hasIcon = Astro.slots.has('icon');
           aria-selected={String(option.value === selectedOption?.value)}
           aria-disabled={option.disabled ? 'true' : undefined}
           disabled={option.disabled}
+          title={option.title}
+          data-tooltip-placement={option.title ? tooltipPlacement : undefined}
           data-custom-select-option
           data-value={option.value}
           data-detector={option.detector}
@@ -401,10 +410,19 @@ const hasIcon = Astro.slots.has('icon');
         close();
       };
       const handleSync = () => syncFromNative();
+      // Pointer hover moves the active option; once the pointer leaves, fall back to the
+      // selected option so a hovered row doesn't stay highlighted.
+      const handleListboxPointerLeave = () => {
+        const selectedIndex = options.findIndex(
+          (option) => option.dataset.value === nativeSelect.value
+        );
+        if (selectedIndex >= 0) setActive(selectedIndex, false);
+      };
       const handleBeforeSwap = () => {
         window.clearTimeout(typeaheadTimer);
         trigger.removeEventListener('click', handleTriggerClick);
         trigger.removeEventListener('keydown', handleTriggerKeydown);
+        listbox.removeEventListener('pointerleave', handleListboxPointerLeave);
         nativeSelect.removeEventListener('change', handleSync);
         nativeSelect.removeEventListener(syncEventName, handleSync);
         document.removeEventListener('pointerdown', handleDocumentPointer);
@@ -423,6 +441,7 @@ const hasIcon = Astro.slots.has('icon');
       });
       trigger.addEventListener('click', handleTriggerClick);
       trigger.addEventListener('keydown', handleTriggerKeydown);
+      listbox.addEventListener('pointerleave', handleListboxPointerLeave);
       nativeSelect.addEventListener('change', handleSync);
       nativeSelect.addEventListener(syncEventName, handleSync);
       document.addEventListener('pointerdown', handleDocumentPointer);
@@ -598,8 +617,8 @@ const hasIcon = Astro.slots.has('icon');
     justify-items: stretch;
     gap: 0.15rem;
     margin: 0;
-    padding: 0.55rem 0.7rem;
-    border: 0;
+    padding: 0.55rem 0.85rem;
+    border: 1px solid transparent;
     border-radius: 0.4rem;
     background: transparent;
     color: inherit;
@@ -609,22 +628,32 @@ const hasIcon = Astro.slots.has('icon');
     cursor: pointer;
   }
 
+  .custom-select-option + .custom-select-option {
+    margin-top: 0.125rem;
+  }
+
   .custom-select-option:is(:hover, [data-active]) {
-    background: color-mix(in srgb, var(--aspire-color-primary, #7455dd) 16%, transparent);
+    background: var(--option-hover-bg);
+    color: var(--option-hover-text);
   }
 
   .custom-select-option[aria-selected='true'] {
-    background: color-mix(in srgb, var(--aspire-color-primary, #7455dd) 24%, transparent);
-    color: var(--custom-select-selected-text, var(--sl-color-white));
+    border-color: var(--option-selected-border);
+    background: var(--option-selected-bg);
+    color: var(--option-selected-text);
+  }
+
+  .custom-select-option[aria-selected='true']:hover {
+    background: var(--option-selected-hover-bg);
   }
 
   .custom-select-option[aria-selected='true']::before {
     content: '';
     position: absolute;
-    top: 0.55rem;
-    bottom: 0.55rem;
-    left: 0.2rem;
-    width: 2px;
+    top: 0.5rem;
+    bottom: 0.5rem;
+    left: 0.3rem;
+    width: 3px;
     border-radius: 999px;
     background: var(--aspire-color-primary, #7455dd);
   }
@@ -653,6 +682,9 @@ const hasIcon = Astro.slots.has('icon');
     .custom-select-trigger, .custom-select-option {
       min-height: var(--aspire-touch-target);
       padding: 0.3125rem 0.625rem;
+    }
+    .custom-select-option {
+      padding-inline: 0.85rem;
     }
     .custom-select-trigger {
       font-size: var(--aspire-text-control);

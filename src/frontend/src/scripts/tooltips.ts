@@ -74,6 +74,9 @@ function initializeTooltips() {
 
     const placement = element.getAttribute('data-tooltip-placement') as Placement | null;
     const interactive = element.getAttribute('data-tooltip-interactive');
+    // References inside a popover (e.g. custom select menus) live in the top layer, above any
+    // z-index, so their tooltips must join the top layer too.
+    const inPopover = !!element.closest('[popover]');
     const instance = tippy(element, {
       content: title,
       allowHTML: element.getAttribute('data-tippy-allowhtml') !== 'false',
@@ -86,8 +89,35 @@ function initializeTooltips() {
       hideOnClick: true,
       animation: 'scale',
       onClickOutside: (instance) => instance.hide(),
+      ...(inPopover && {
+        popperOptions: { strategy: 'fixed' as const },
+        onMount: ({ popper, popperInstance, reference }: Instance) => {
+          popper.setAttribute('popover', 'manual');
+          popper.classList.add('tippy-top-layer');
+          popper.showPopover?.();
+          // Promotion changes layout context, and the host popover may still be animating in;
+          // re-measure now and once it settles so the tooltip and arrow stay centered.
+          void popperInstance?.update();
+          const animations = reference.closest('[popover]')?.getAnimations() ?? [];
+          void Promise.allSettled(animations.map((animation) => animation.finished)).then(
+            () => popperInstance?.update()
+          );
+        },
+      }),
       onShown: startMonitor,
-      onHidden: stopMonitor,
+      onHidden: (instance) => {
+        stopMonitor(instance);
+        // Only promoted tooltips need demoting; guard support first because evaluating
+        // ':popover-open' throws in browsers without the Popover API.
+        const { popper } = instance;
+        if (
+          inPopover &&
+          typeof popper.hidePopover === 'function' &&
+          popper.matches(':popover-open')
+        ) {
+          popper.hidePopover();
+        }
+      },
       onDestroy: stopMonitor,
     });
     tooltips.set(element, { instance, title });
