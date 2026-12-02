@@ -17,20 +17,8 @@ public sealed class LiveConfigurationTests
         var secrets = builder.AddAzureKeyVault("secrets");
         var cache = builder.AddAzureManagedRedis("cache")
             .RunAsContainer();
-        DirectoryInfo? repositoryRoot = new(AppContext.BaseDirectory);
-        while (repositoryRoot is not null &&
-               !File.Exists(Path.Combine(repositoryRoot.FullName, "Aspire.Dev.slnx")))
-        {
-            repositoryRoot = repositoryRoot.Parent;
-        }
-
-        if (repositoryRoot is null)
-        {
-            throw new DirectoryNotFoundException("Could not locate the Aspire.Dev.slnx repository root.");
-        }
-
         var staticHostProject = Path.Combine(
-            repositoryRoot.FullName, "src", "statichost", "StaticHost", "StaticHost.csproj");
+            TestPaths.GetRepositoryRoot(), "src", "statichost", "StaticHost", "StaticHost.csproj");
         var website = builder.AddDotnetProject("aspiredev", staticHostProject)
             .WithReference(cache)
             .WithExternalHttpEndpoints()
