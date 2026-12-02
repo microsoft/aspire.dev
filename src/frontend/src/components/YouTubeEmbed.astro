@@ -32,6 +32,12 @@ const src = youtubeEmbedUrl({ videoId, channelId, playlistId, autoplay });
 const visibleTitle = title?.trim();
 const label = visibleTitle || 'YouTube video player';
 const poster = videoId ? `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg` : undefined;
+// Without JavaScript, the play control still opens the video on YouTube.
+const watchUrl = playlistId
+  ? `https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}`
+  : channelId
+    ? `https://www.youtube.com/channel/${encodeURIComponent(channelId)}/live`
+    : `https://www.youtube.com/watch?v=${encodeURIComponent(videoId!)}`;
 ---
 
 <div
@@ -52,7 +58,7 @@ const poster = videoId ? `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/
     data-stream-provider="youtube"></iframe>
   {
     !autoplay && (
-      <button type="button" class="yt-embed-play" aria-label={`Play: ${label}`}>
+      <a class="yt-embed-play" href={watchUrl} aria-label={`Play: ${label}`}>
         {poster && <img src={poster} alt="" loading="lazy" decoding="async" />}
         <svg viewBox="0 0 68 48" width="68" height="48" aria-hidden="true">
           <path
@@ -62,7 +68,7 @@ const poster = videoId ? `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/
           <path d="M45 24 27 14v20" fill="#fff" />
         </svg>
         {visibleTitle && <span class="yt-embed-play-title">{visibleTitle}</span>}
-      </button>
+      </a>
     )
   }
 </div>
@@ -73,9 +79,14 @@ const poster = videoId ? `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/
   if (!(window as any).__ytEmbedFacadeInit) {
     (window as any).__ytEmbedFacadeInit = true;
     document.addEventListener('click', (event) => {
-      const button = (event.target as Element | null)?.closest<HTMLButtonElement>('.yt-embed-play');
-      const iframe = button?.closest('.yt-embed')?.querySelector<HTMLIFrameElement>('iframe');
+      // Let modified clicks open the watch link in a new tab/window.
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+        return;
+      }
+      const link = (event.target as Element | null)?.closest<HTMLAnchorElement>('.yt-embed-play');
+      const iframe = link?.closest('.yt-embed')?.querySelector<HTMLIFrameElement>('iframe');
       if (!iframe?.dataset.ytSrc) return;
+      event.preventDefault();
       const url = new URL(iframe.dataset.ytSrc);
       url.searchParams.set('autoplay', '1');
       activateYouTubeEmbed(iframe, url.toString());
@@ -116,6 +127,7 @@ const poster = videoId ? `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/
     border: 0;
     cursor: pointer;
     color: #fff;
+    text-decoration: none;
     background: #0f0f0f;
   }
 

@@ -698,7 +698,7 @@ const basicRenderCases: BasicRenderCase[] = [
     name: 'YouTubeEmbed defers the player behind an accessible play button',
     Component: YouTubeEmbed,
     props: { videoId: 'dQw4w9WgXcQ', title: 'Conference replay' },
-    includes: ['data-yt-src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ', 'hidden', 'aria-label="Play: Conference replay"', 'i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'],
+    includes: ['data-yt-src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ', 'hidden', 'aria-label="Play: Conference replay"', 'href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"', 'i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'],
     excludes: [' src="https://www.youtube-nocookie.com'],
   },
   {

@@ -811,7 +811,7 @@ test.describe('live status', () => {
     );
     await expect(youtubeFrame).not.toHaveAttribute('src');
     await expect(
-      page.getByRole('button', { name: 'Play: Aspire on YouTube' })
+      page.getByRole('link', { name: 'Play: Aspire on YouTube' })
     ).toBeVisible();
     await expect(twitchFrame).toHaveAttribute('src', /player\.twitch\.tv\/\?channel=aspiredotdev/);
     expect(new URL((await twitchFrame.getAttribute('src'))!).searchParams.get('parent')).toBe(

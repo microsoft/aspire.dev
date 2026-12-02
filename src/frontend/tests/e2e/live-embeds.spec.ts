@@ -159,11 +159,11 @@ test('play button loads the uploads player once without status updates reloading
   const frame = page.locator(youtubeSelector);
   await expect(frame).toBeHidden();
 
-  await page.getByRole('button', { name: 'Play: Aspire on YouTube' }).click();
+  await page.getByRole('link', { name: 'Play: Aspire on YouTube' }).click();
   await expect(frame).toBeVisible();
   await expect(frame).toBeFocused();
   await expect(frame).toHaveAttribute('src', /\/embed\/videoseries\?.*autoplay=1/);
-  await expect(page.getByRole('button', { name: 'Play: Aspire on YouTube' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Play: Aspire on YouTube' })).toHaveCount(0);
 
   const writes = await page.evaluate(() => window.__youtubeEmbedWrites);
   await emit(page, { ...idle, updatedAt: new Date().toISOString() });
