@@ -16,6 +16,7 @@ interface TooltipOptions {
 
 class TooltipElement {
   attributes = new Map<string, string>();
+  popoverHost: object | null = null;
   _tippy?: {
     state: { isDestroyed: boolean };
     hide: ReturnType<typeof vi.fn>;
@@ -32,6 +33,10 @@ class TooltipElement {
 
   setAttribute(name: string, value: string) {
     this.attributes.set(name, value);
+  }
+
+  closest(selector: string) {
+    return selector === '[popover]' ? this.popoverHost : null;
   }
 }
 
@@ -208,6 +213,39 @@ describe('title tooltip navigation lifecycle', () => {
     document.activeElement = elements[0];
     document.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' }));
     expect(elements[0]._tippy!.hide).toHaveBeenCalledOnce();
+  });
+
+  it('promotes tooltips for references inside a popover into the top layer', async () => {
+    const settle = Promise.withResolvers<void>();
+    elements[0].popoverHost = { getAnimations: () => [{ finished: settle.promise }] };
+    const plain = new TooltipElement('Plain title');
+    elements.push(plain);
+    await import('@scripts/tooltips');
+    const [[, inPopover], [, outside]] = createTooltip.mock.calls as unknown as [
+      [unknown, Record<string, any>],
+      [unknown, Record<string, any>],
+    ];
+    expect(inPopover.popperOptions).toEqual({ strategy: 'fixed' });
+    expect(outside.popperOptions).toBeUndefined();
+    expect(outside.onMount).toBeUndefined();
+
+    let open = false;
+    const popper = {
+      setAttribute: vi.fn(),
+      classList: { add: vi.fn() },
+      showPopover: vi.fn(() => (open = true)),
+      hidePopover: vi.fn(() => (open = false)),
+      matches: (query: string) => query === ':popover-open' && open,
+    };
+    const update = vi.fn();
+    inPopover.onMount({ popper, popperInstance: { update }, reference: elements[0] });
+    expect(popper.setAttribute).toHaveBeenCalledWith('popover', 'manual');
+    expect(popper.showPopover).toHaveBeenCalledOnce();
+    expect(update).toHaveBeenCalledOnce();
+    settle.resolve();
+    await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+    inPopover.onHidden({ popper });
+    expect(popper.hidePopover).toHaveBeenCalledOnce();
   });
 
   describe('stuck tooltip monitor', () => {
