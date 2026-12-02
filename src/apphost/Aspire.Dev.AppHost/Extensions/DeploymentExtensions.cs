@@ -1,4 +1,5 @@
 using Aspire.Hosting.Azure;
+using Aspire.Hosting.Dotnet;
 using Azure.Provisioning.Cdn;
 using Azure.Provisioning.Monitor;
 using Azure.Provisioning.RedisEnterprise;
@@ -7,7 +8,7 @@ internal static class DeploymentExtensions
 {
     public static IResourceBuilder<AzureFrontDoorResource> AddAzureFrontDoor(
         this IDistributedApplicationBuilder builder,
-        IResourceBuilder<ProjectResource> appServiceWebsite)
+        IResourceBuilder<DotnetProjectResource> appServiceWebsite)
     {
         return builder.AddAzureFrontDoor("frontdoor-afd")
             .WithOrigin(appServiceWebsite)

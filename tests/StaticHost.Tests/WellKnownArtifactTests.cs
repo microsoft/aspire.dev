@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Aspire.Dev.Tests;
 using Microsoft.Extensions.FileProviders;
 
 namespace StaticHost.Tests;
@@ -16,15 +17,7 @@ public sealed class WellKnownArtifactTests
     {
         get
         {
-            // The test binary lives under tests/StaticHost.Tests/bin/<config>/<tfm>/
-            // Walk up to repo root, then descend to src/frontend/public.
-            var dir = new DirectoryInfo(AppContext.BaseDirectory);
-            while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Aspire.Dev.slnx")))
-            {
-                dir = dir.Parent;
-            }
-            Assert.NotNull(dir);
-            return Path.Combine(dir.FullName, "src", "frontend", "public");
+            return Path.Combine(TestPaths.GetRepositoryRoot(), "src", "frontend", "public");
         }
     }
 
