@@ -19,6 +19,8 @@ const port = 17170;
 let manifest: any;
 const docsRoot = join(repoRoot, "src/frontend/src/content/docs");
 const log = (m: string) => console.log(`[dashboard-shots] ${m}`);
+// What's new release notes (whats-new/aspire-X-Y.mdx, any locale) are point-in-time: their images must never be recaptured.
+const isReleaseNotes = (p: string) => /[\\/]whats-new[\\/]aspire-[^\\/]+\.mdx$/.test(p);
 
 // Discovery: inventory the images that exist, join them with the capture recipes, and write an
 // ephemeral shots.json in the work dir. Nothing is committed; the file is removed after the run.
@@ -44,6 +46,11 @@ async function discover() {
   const unmapped = [...existing].filter((f) => !claimed.has(f)).sort();
   const isNew = recipes.filter((s) => !existing.has(s.out.dark)).map((s) => s.id);
   const unreferenced = [...existing].filter((f) => !f.startsWith("landing/") && !mdx.some((m) => m.text.includes(f.split("/").pop()!.replace(/\.png$/, "")))).sort();
+  const frozen = mdx.filter((m) => isReleaseNotes(m.file)).flatMap((m) =>
+    [...existing].filter((f) => m.text.includes(`assets/dashboard/${f}`)).map((f) => `${m.file.slice(repoRoot.length + 1)} -> ${f}`));
+  if (frozen.length) {
+    throw new Error(`What's new pages embed shared dashboard images that a recapture would overwrite. Copy each image as it shipped in that release into src/frontend/src/assets/whats-new/aspire-X.Y/ and repoint the page before running:\n  ${frozen.join("\n  ")}`);
+  }
 
   const resolved = { ...recipeLib, shots: recipes, discovered: { existing: existing.size, unmapped, newShots: isNew, unreferenced } };
   mkdirSync(scratch, { recursive: true });
@@ -244,7 +251,7 @@ function checkThemePairs(): string[] {
   const walk = (d: string) => readdirSync(d).forEach((f) => {
     const p = join(d, f);
     if (statSync(p).isDirectory()) return f === "node_modules" || f === "assets" ? undefined : walk(p);
-    if (/\.(mdx|astro)$/.test(f)) text.push({ file: p, body: readFileSync(p, "utf8") });
+    if (/\.(mdx|astro)$/.test(f) && !isReleaseNotes(p)) text.push({ file: p, body: readFileSync(p, "utf8") });
   });
   walk(docs);
   for (const s of manifest.shots) {
