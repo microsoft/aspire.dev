@@ -20,8 +20,9 @@ This diagnostic warning is reported when using experimental certificate configur
 
 - `IDeveloperCertificateService` interface
 - `HttpsCertificateAnnotation` class
-- Certificate-related extension methods like `WithHttpsCertificate`, <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpsDeveloperCertificate" />, <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithoutHttpsCertificate" />
 - Certificate configuration builder extensions like <ApiReference name="Aspire.Hosting.ApplicationModel.ExecutionConfigurationBuilderExtensions.WithHttpsCertificateConfig" /> and <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpsCertificateConfiguration" />
+
+The `WithHttpsCertificate`, <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpsDeveloperCertificate" />, and <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithoutHttpsCertificate" /> selection methods are stable and don't require suppressing this diagnostic. Advanced certificate integration contracts, such as certificate annotations and configuration callbacks, endpoint-update callbacks, developer-certificate services, execution configuration, custom trust bundle generation, and container certificate filesystem contexts, remain experimental.
 
 These APIs enable configuring HTTPS/TLS server certificates for resources in your Aspire application, including support for custom certificates and developer certificates for local development scenarios.
 
@@ -32,24 +33,17 @@ The following code generates `ASPIRECERTIFICATES001`:
 ```csharp title="AppHost.cs"
 var builder = DistributedApplication.CreateBuilder(args);
 
-// Using developer certificate
-builder.AddViteApp("frontend")
-    .WithHttpsDeveloperCertificate();
-
-// Using a custom certificate
-var certificate = new X509Certificate2("path/to/certificate.pfx", "password");
-builder.AddYarp("gateway")
-    .WithHttpsCertificate(certificate);
-
-// Disabling HTTPS certificate configuration
-builder.AddRedis("cache")
-    .WithoutHttpsCertificate();
+// Using an HTTPS configuration callback
+builder.AddContainer("service", "my-image")
+    .WithHttpsCertificateConfiguration(ctx => Task.CompletedTask);
 
 // Using IDeveloperCertificateService
 var developerCertService = builder.Services
     .BuildServiceProvider()
     .GetRequiredService<IDeveloperCertificateService>();
 ```
+
+The `WithHttpsDeveloperCertificate`, `WithHttpsCertificate`, and `WithoutHttpsCertificate` methods don't generate this warning. The resource must already support certificate configuration, and later selection replaces earlier selection.
 
 ## Understanding certificate configuration
 
