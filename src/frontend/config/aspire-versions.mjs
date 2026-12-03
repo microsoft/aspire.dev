@@ -1,7 +1,7 @@
 export const currentAspireMajorMinorVersion = '17.0';
 export const currentAspireVersion = '17.0.0';
-// Latest public patch release and its release date (YYYY-MM-DD), shown in the header and
-// Install CLI dialog; update together.
+// Stable install commands are unpinned, so keep this version and date in sync with
+// the stable installer channel as part of every public release.
 export const latestAspireReleaseVersion = '17.0.0';
 export const latestAspireReleaseDate = '2026-11-17';
 export const currentAspirePreviewVersion = '17.0.0-preview.1.26567.5';

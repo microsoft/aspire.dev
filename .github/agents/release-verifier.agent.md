@@ -179,8 +179,12 @@ version constants match the release being verified:
 | `currentAspireMajorMinorVersion` | `{VERSION}` (for example, `13.2`) |
 | `currentAspireVersion` | Stable `{VERSION}.PATCH` package version pinned by the site AppHost |
 | `latestAspireReleaseVersion` | Latest public `{VERSION}.PATCH` release tag (shown in the header and Install CLI dialog) |
-| `latestAspireReleaseDate` | Publish date (`YYYY-MM-DD`) of `latestAspireReleaseVersion` |
+| `latestAspireReleaseDate` | Pacific Time calendar date (`YYYY-MM-DD`) of `latestAspireReleaseVersion` |
 | `currentAspirePreviewVersion` | Matching full `{VERSION}.PATCH-preview.*` package version |
+
+Use the Pacific Time calendar date from Aspire's release announcement for
+`latestAspireReleaseDate` and the what's-new page's `publishDate`. GitHub and NuGet
+timestamps are UTC and can fall on the following date.
 
 These constants drive the `%ASPIRE_VERSION_MAJOR_MINOR%`, `%ASPIRE_VERSION%`,
 and `%ASPIRE_VERSION_PREVIEW%` documentation placeholders. Verify the stable

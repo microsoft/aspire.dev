@@ -50,8 +50,8 @@ test('install modal owns one set of listeners and disposes outgoing controls', a
   expect(errors).toEqual([]);
 });
 
-test('install modal widens to fit every channel command on one line', async ({ page, isMobile }) => {
-  test.skip(isMobile || page.viewportSize()!.width < 800, 'Touch layouts use the full installation page.');
+test('install modal widens to fit every channel command on one line', async ({ page }) => {
+  test.skip(page.viewportSize()!.width < 800, 'The full installation page is used below 800px.');
   await page.goto('/');
   await dismissCookieConsentIfVisible(page);
   await page.locator('header [data-open-install-modal]:visible').click();
