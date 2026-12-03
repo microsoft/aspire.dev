@@ -713,7 +713,7 @@ Aspire is built in the open, and this release wouldn't be what it is without you
 | Polyglot `addNodePool` takes a callback                                            | Configure the node pool in a callback instead of an options object.                                              |
 | SQL Server REPL no longer discovers older `sqlcmd` paths                           | Select `SqlServerReplCommand.Version17` for images with only the older client.                                   |
 | OpenTelemetry 1.18 halves the default maximum OTLP request size to 64 MiB          | Set `OtlpExporterOptions.MaxRequestSizeBytes` if your app exports larger batches.                                |
-| Required parameters reject empty values                                            | Supply a nonempty value, or mark the parameter optional with `AsOptional` when an empty value is valid.          |
+| Required parameters need a value                                                   | Supply a value (an explicit empty string counts), or mark the parameter optional with `AsOptional` when absent is valid. |
 
 ### `ResourceUrlAnnotation.DisplayOrder` is now a property
 
@@ -871,11 +871,11 @@ builder.Services.Configure<OtlpExporterOptions>(options =>
     options.MaxRequestSizeBytes = 128 * 1024 * 1024);
 ```
 
-### Required parameters reject empty values
+### Required parameters and empty values
 
-Parameters are required by default, and in Aspire 17.0 an explicit empty string no longer satisfies a required value. This applies to ordinary, secret, and connection-string parameters.
+Parameters are required by default. An absent required value is still rejected, but an explicitly configured empty string counts as a value and is passed through unchanged, so AppHosts that deliberately supplied an empty value before Aspire 17 start without code changes. This applies to ordinary, secret, and connection-string parameters.
 
-- Supply a nonempty value. During `aspire run`, a missing or empty required value puts the parameter in the `ValueMissing` state, and the dashboard prompts for it. Without dashboard interaction, initialization fails with a `MissingParameterValueException` that names the parameter.
+- Supply a value for every required parameter. During `aspire run`, a missing required value puts the parameter in the `ValueMissing` state, and the dashboard prompts for it. Without dashboard interaction, initialization fails with a `MissingParameterValueException` that names the parameter.
 - Mark a parameter optional only when an empty or absent value is valid. Call `AsOptional()` in C# and Go, or `asOptional()` in TypeScript. An explicitly configured empty optional value stays `""`, and an unset optional value resolves to `null` and is omitted from environment variables. Don't make required credentials optional just to avoid the check.
 - The manifest publisher doesn't support optional parameters, so supply values for required deployment parameters instead.
 
