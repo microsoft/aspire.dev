@@ -98,8 +98,8 @@ import zhCnTranslations from '../../src/content/i18n/zh-CN.json';
 import { normalizeHtml, renderComponent, type StarlightRoute } from './astro-test-utils';
 import {
   currentAspireMajorMinorVersion,
-  currentAspireReleaseDate,
-  currentAspireVersion,
+  latestAspireReleaseDate,
+  latestAspireReleaseVersion,
 } from '../../config/aspire-versions.mjs';
 
 type BasicRenderCase = {
@@ -946,8 +946,8 @@ const basicRenderCases: BasicRenderCase[] = [
       'data-version="staging"',
       'More installation options',
       'data-quality="release"',
-      `>${currentAspireVersion}</strong>`,
-      `datetime="${currentAspireReleaseDate}"`,
+      `>${latestAspireReleaseVersion}</strong>`,
+      `datetime="${latestAspireReleaseDate}"`,
       `href="/whats-new/aspire-${currentAspireMajorMinorVersion.replace('.', '-').replace(/-0$/, '')}/"`,
     ],
   },

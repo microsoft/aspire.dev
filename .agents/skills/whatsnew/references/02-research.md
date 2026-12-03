@@ -11,7 +11,9 @@ This is the phase that turns the skeleton into a real, reviewable page.
 
 - `microsoft/aspire` **`release/{N.N}` branch** — the actual code that shipped.
 - **GitHub release notes** — `https://github.com/microsoft/aspire/releases/tag/vN.N.0`
-  (also the canonical **release date** and the header's release-tag URL).
+  (the canonical release announcement and the header's release-tag URL). Use its
+  Pacific Time calendar date for the website; GitHub and NuGet timestamps are UTC and
+  may fall on the following date.
 - **Automated wiki change-log** — `https://github.com/microsoft/aspire/wiki/{N.N}-Change-log`.
 - **Merged PRs + labels**, milestone/issues for `N.N`. Also, the `microsoft/dcp` repo when relevant.
 - **`src/frontend/src/data/container-images.json`** — diff prior vs new release to
@@ -38,9 +40,10 @@ This is the phase that turns the skeleton into a real, reviewable page.
 4. **Default container image tag bumps.** Diff `container-images.json`; list every
    default image whose **tag** changed (old → new) with any data-volume/migration
    caveat. → "🐳 Default container image updates".
-5. **Release date.** Record the **release date** → the page's `publishDate`
-   frontmatter (the badge + GitHub release-notes link then render automatically; the
-   release-tag URL is derived from the slug, so there's nothing to hand-author).
+5. **Release date.** Record the release's **Pacific Time calendar date** in the page's
+   `publishDate` frontmatter, even if GitHub or NuGet shows the next date in UTC. The
+   badge and GitHub release-notes link render automatically; the release-tag URL is
+   derived from the slug, so there's nothing to hand-author.
 6. **Edges.** Note preview-only/experimental packages, Community Toolkit changes,
    and **breaking changes** (what changed, who's affected, remediation). If the
    release ships **no** breaking changes, record that explicitly so the draft omits

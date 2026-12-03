@@ -46,12 +46,13 @@ duplicating.
    reads its image and `publishDate`; no separate catalog entry is needed.
 3. **Version constants.** Update `src/frontend/config/aspire-versions.mjs`:
    `currentAspireMajorMinorVersion = 'N.N'`, `currentAspireVersion` to the latest
-   stable `N.N.PATCH`, `currentAspireReleaseDate` to that patch's NuGet publish
-   date (`YYYY-MM-DD`, shown in the Install CLI dialog), and `currentAspirePreviewVersion` to the matching full
+   stable `N.N.PATCH`, and `currentAspirePreviewVersion` to the matching full
    `N.N.PATCH-preview.*` package version. Set both package versions to the initial
    release patch when N.N becomes current, then keep them aligned with the site
    AppHost during servicing updates. These drive the Aspire version remark
-   placeholders site-wide.
+   placeholders site-wide. Also set `latestAspireReleaseVersion` to the latest public
+   `N.N.PATCH` release and `latestAspireReleaseDate` to its publish date
+   (`YYYY-MM-DD`); these drive the header install button and the Install CLI dialog.
 4. **Site-wide announcement banner.** The banner is **per-page frontmatter**, not a
    global config. Update the `banner.content` string **and its link** to point at
    `/whats-new/{SLUG}/` across every landing page that carries it, and set
