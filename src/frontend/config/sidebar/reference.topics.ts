@@ -770,10 +770,6 @@ export const referenceTopics: StarlightSidebarTopicsUserConfig[number] = {
               link: '/diagnostics/aspireacanaming001',
             },
             {
-              label: 'ASPIREAZUREFUNCTIONS001',
-              link: '/diagnostics/aspireazurefunctions001',
-            },
-            {
               label: 'ASPIREBLAZOR001',
               link: '/diagnostics/aspireblazor001',
             },
@@ -898,7 +894,7 @@ export const referenceTopics: StarlightSidebarTopicsUserConfig[number] = {
             { label: 'ASPIRE011', link: '/diagnostics/aspire011' },
             { label: 'ASPIRE013', link: '/diagnostics/aspire013' },
             {
-              label: 'ASPIREACADOMAIN001',
+              label: 'ASPIREACADOMAINS001',
               link: '/diagnostics/aspireacadomains001',
             },
             {
@@ -977,6 +973,10 @@ export const referenceTopics: StarlightSidebarTopicsUserConfig[number] = {
             { label: 'ASPIREAZURE005', link: '/diagnostics/aspireazure005' },
             { label: 'ASPIREAZURE006', link: '/diagnostics/aspireazure006' },
             { label: 'ASPIREAZURE007', link: '/diagnostics/aspireazure007' },
+            {
+              label: 'ASPIREAZUREFUNCTIONS001',
+              link: '/diagnostics/aspireazurefunctions001',
+            },
             {
               label: 'ASPIREBROWSERLOGS001',
               link: '/diagnostics/aspirebrowserlogs001',
