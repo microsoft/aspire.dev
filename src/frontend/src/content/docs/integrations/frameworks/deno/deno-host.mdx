@@ -24,7 +24,7 @@ import ApiReference from '@components/ApiReference.astro';
 This reference covers the Deno AppHost API in the [`Aspire.Hosting.JavaScript`](/integrations/frameworks/javascript/) package. For an introduction, see [Get started with the Deno integration](/integrations/frameworks/deno/deno-get-started/).
 
 <Aside type="caution">
-  The Deno APIs are experimental and report the `ASPIREDENO001` diagnostic. In C#, suppress it with `#pragma warning disable ASPIREDENO001` or the `NoWarn` MSBuild property.
+  In Aspire 13.6, the Deno APIs are experimental and report the `ASPIREDENO001` diagnostic. In C#, suppress it with `#pragma warning disable ASPIREDENO001` or the `NoWarn` MSBuild property. Later versions no longer mark `AddDenoApp` as experimental, so the pragmas in the samples are only needed on 13.6.
 </Aside>
 
 ## Installation
@@ -118,11 +118,11 @@ await builder.build().run();
 </TabItem>
 </Tabs>
 
-Task mode runs the task defined in the app's `deno.json` or `deno.jsonc`; permissions are defined by the task itself and Aspire doesn't emit permission flags for it. Serve mode adds an `http` endpoint if one doesn't exist, sets `PORT`, and passes `--host` and `--port` to `deno serve`. Use <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.WithDenoWatch" /> to add `--watch`, or pass `hmr: true` for `--watch-hmr`.
+Task mode runs the task defined in the app's `deno.json` or `deno.jsonc`; permissions are defined by the task itself and Aspire doesn't emit permission flags for it. Serve mode adds an `http` endpoint if one doesn't exist, sets `PORT`, and passes `--host` and `--port` to `deno serve`. In local run and serve modes, use <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.WithDenoWatch" /> to add `--watch`, or pass `hmr: true` for `--watch-hmr`. It has no effect in task mode or in published containers; for tasks, put the watch options in the task command in `deno.json`.
 
 ## Control permissions
 
-In run mode, Aspire passes `-A` (allow all) to Deno unless you configure a granular allow with `WithDenoAllow` (or call `WithDenoAllowAll(false)`). Deny flags alone don't change the default. Generated containers use the more restrictive `--allow-net --allow-env` default. Use the permission methods to grant or deny specific capabilities:
+In run mode, Aspire passes `-A` (allow all) to Deno unless you configure a granular allow with `WithDenoAllow` (or call `WithDenoAllowAll(false)`). Deny flags alone don't change the default. For direct `run` and `serve` entrypoints, generated containers use the more restrictive `--allow-net --allow-env` default instead. Use the permission methods to grant or deny specific capabilities:
 
 - <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.WithDenoAllow" /> emits `--allow-<kind>`, optionally scoped to values.
 - <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.WithDenoDeny" /> emits `--deny-<kind>`, optionally scoped to values.
@@ -311,7 +311,7 @@ The application must read the `PORT` variable and listen on that port. It also n
 
 ## Publishing behavior
 
-When you publish, Aspire generates a Dockerfile for the Deno app. `WithDeno` configures the `denoland/deno` build image when no image is specified, so Deno is available during the container build. The generated container runs with the restrictive `--allow-net --allow-env` permissions; use the permission methods or a custom Dockerfile if the app needs more. The `manual` node modules mode isn't supported by the generated Dockerfile, so use `auto` or provide your own Dockerfile.
+When you publish, Aspire generates a Dockerfile for the Deno app. `WithDeno` configures the `denoland/deno` build image when no image is specified, so Deno is available during the container build. For direct `run` and `serve` entrypoints, the generated container runs with `--allow-net --allow-env` only when no granular allow is configured. Adding any `WithDenoAllow` call replaces those defaults, so re-grant every permission the app still needs, such as `Net` and `Env`. Task mode gets its permissions from the task itself. The `manual` node modules mode isn't supported by the generated Dockerfile, so use `auto` or provide your own Dockerfile.
 
 <LearnMore>
   For deployment guidance, see the [Aspire deployment overview](/deployment/).
