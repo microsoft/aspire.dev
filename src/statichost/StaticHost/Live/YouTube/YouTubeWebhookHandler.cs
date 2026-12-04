@@ -11,24 +11,43 @@ namespace StaticHost.Live.YouTube;
 public static class YouTubeWebhookHandler
 {
     /// <summary>
-    /// Validates the <c>X-Hub-Signature</c> header (e.g.
-    /// <c>sha1=...</c>) using the shared secret. Constant-time comparison.
+    /// Validates the <c>X-Hub-Signature</c> header (<c>method=hexdigest</c>)
+    /// using the shared secret and the method the hub states, as required by
+    /// W3C WebSub §7.1. Accepts the WebSub-registered methods <c>sha1</c>,
+    /// <c>sha256</c>, <c>sha384</c> and <c>sha512</c>; any other method is
+    /// rejected. Constant-time comparison.
     /// </summary>
+    /// <remarks>
+    /// <c>sha1</c> is accepted because Google's hub (used by YouTube push
+    /// notifications) implements PubSubHubbub 0.4, which mandates
+    /// <c>X-Hub-Signature: sha1=...</c> and offers no way for a subscriber to
+    /// request a stronger algorithm.
+    /// </remarks>
     public static bool IsValidSignature(string secret, byte[] body, string signatureHeader)
     {
         if (string.IsNullOrEmpty(signatureHeader)) return false;
-        const string prefix = "sha1=";
-        if (!signatureHeader.StartsWith(prefix, StringComparison.Ordinal)) return false;
-        var expectedHex = signatureHeader[prefix.Length..];
+        var separator = signatureHeader.IndexOf('=');
+        if (separator <= 0) return false;
+        var method = signatureHeader.AsSpan(0, separator);
+        var expectedHex = signatureHeader.AsSpan(separator + 1);
 
-        using var hmac = new HMACSHA1(Encoding.UTF8.GetBytes(secret));
+        var key = Encoding.UTF8.GetBytes(secret);
+        byte[]? actual = method switch
+        {
+            // CodeQL [SM02200] Required by the external WebSub/PubSubHubbub 0.4 protocol: Google's hub (YouTube push notifications) signs payloads only with HMAC-SHA1. Used solely to authenticate third-party push payloads, not for confidentiality; compared in constant time.
+            "sha1" => HMACSHA1.HashData(key, body),
+            "sha256" => HMACSHA256.HashData(key, body),
+            "sha384" => HMACSHA384.HashData(key, body),
+            "sha512" => HMACSHA512.HashData(key, body),
+            _ => null,
+        };
+        if (actual is null) return false;
 
-        var actual = hmac.ComputeHash(body);
         var actualHex = Convert.ToHexStringLower(actual);
 
         return CryptographicOperations.FixedTimeEquals(
             Encoding.ASCII.GetBytes(actualHex),
-            Encoding.ASCII.GetBytes(expectedHex));
+            Encoding.ASCII.GetBytes(expectedHex.ToString()));
     }
 
     /// <summary>
