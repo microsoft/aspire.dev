@@ -151,7 +151,25 @@ async function waitReady() {
   await Bun.sleep(60_000);
 }
 
-const q = (s: string) => JSON.stringify(s);
+// Embeds a string as a JavaScript string literal in the code passed to `playwright-cli run-code`.
+// JSON.stringify alone leaves characters such as <, > and U+2028/U+2029 unescaped, so escape them too
+// (https://codeql.github.com/codeql-query-help/javascript/js-bad-code-sanitization/).
+const unsafeCharMap: Record<string, string> = {
+  "<": "\\u003C",
+  ">": "\\u003E",
+  "/": "\\u002F",
+  "\\": "\\\\",
+  "\b": "\\b",
+  "\f": "\\f",
+  "\n": "\\n",
+  "\r": "\\r",
+  "\t": "\\t",
+  "\0": "\\0",
+  "\u2028": "\\u2028",
+  "\u2029": "\\u2029",
+};
+const escapeUnsafeChars = (str: string) => str.replace(/[<>\b\f\n\r\t\0\u2028\u2029]/g, (x) => unsafeCharMap[x]);
+const q = (s: string) => escapeUnsafeChars(JSON.stringify(String(s)));
 
 // Clears everything that is not the subject of a shot: top message bars (update, unsecured endpoint,
 // feedback), toasts, and open popups. Runs after navigation and after every step unless a shot sets keepAlerts.
@@ -166,7 +184,10 @@ const DISMISS_JS = `const dismiss=async(move=true)=>{
   if(move) await page.mouse.move(0,0);
 };`;
 function shotCode(shot: any, theme: "dark" | "light", file: string) {
-  const pad = manifest.padding;
+  const pad = Number(manifest.padding);
+  const viewportWidth = Number(manifest.viewport.width);
+  const viewportHeight = Number(manifest.viewport.height);
+  const shotHeight = Number(shot.height ?? manifest.viewport.height);
   const clear = shot.keepAlerts ? "" : "await dismiss();";
   const keepMouse = shot.keepAlerts ? "" : "await dismiss(false);";
   const final = shot.keepAlerts ? "" : "await dismiss(false); await page.waitForTimeout(600); await dismiss(false); await page.addStyleTag({content:'.top-messagebar,.fluent-message-bar-provider,.messagebar-container{display:none!important}'}); await page.waitForTimeout(200);";
@@ -180,12 +201,12 @@ function shotCode(shot: any, theme: "dark" | "light", file: string) {
     s.fill ? `await page.locator(${q(s.fill[0])}).first().fill(${q(s.fill[1])});` :
     s.press ? `await page.keyboard.press(${q(s.press)});` :
     s.js ? `${s.js};` :
-    s.wait ? `await page.waitForTimeout(${s.wait});` : "") + (s.wait ? "" : keepMouse)).join("").replaceAll("{{Theme}}", theme === "dark" ? "Dark" : "Light");
+    s.wait ? `await page.waitForTimeout(${Number(s.wait)});` : "") + (s.wait ? "" : keepMouse)).join("").replaceAll("{{Theme}}", theme === "dark" ? "Dark" : "Light");
   const callouts = (shot.callouts ?? []).map((c: string) => `{const e=page.locator(${q(c)}).first(); const b=await e.boundingBox(); if(b) await page.evaluate(b=>{const d=document.createElement('div');d.style.cssText='position:fixed;z-index:99999;pointer-events:none;border:3px solid #e8212e;left:'+(b.x-3)+'px;top:'+(b.y-3)+'px;width:'+(b.width+6)+'px;height:'+(b.height+6)+'px';document.body.appendChild(d);},b);}`).join("");
   const shoot = shot.clip
-    ? `const e=page.locator(${q(shot.clip)}).first(); const b=await e.boundingBox(); await page.screenshot({path:${q(file)},clip:{x:Math.max(0,b.x-${pad}),y:Math.max(0,b.y-${pad}),width:Math.min(${manifest.viewport.width},b.width+${pad * 2}),height:Math.min(${manifest.viewport.height},b.height+${pad * 2})}});`
+    ? `const e=page.locator(${q(shot.clip)}).first(); const b=await e.boundingBox(); await page.screenshot({path:${q(file)},clip:{x:Math.max(0,b.x-${pad}),y:Math.max(0,b.y-${pad}),width:Math.min(${viewportWidth},b.width+${pad * 2}),height:Math.min(${viewportHeight},b.height+${pad * 2})}});`
     : `await page.screenshot({path:${q(file)}});`;
-  return `async page => { ${DISMISS_JS} await page.setViewportSize({width:${manifest.viewport.width},height:${shot.height ?? manifest.viewport.height}}); await page.emulateMedia({colorScheme:${q(theme)}}); await page.goto(\x27http://localhost:${port}/\x27).catch(()=>{}); await page.evaluate(()=>localStorage.clear()).catch(()=>{}); await page.context().clearCookies(); await page.context().addCookies([{name:'currentTheme',value:'${theme === "dark" ? "Dark" : "Light"}',url:'http://localhost:${port}'}]); await page.goto('http://localhost:${port}/${shot.route}'); await page.waitForTimeout(3500); ${clear} await page.waitForTimeout(500); ${shot.collapseSidebar ? "{const c=page.locator(\"[aria-label=\x27Collapse resource list\x27]\").first(); if(await c.count()){await c.click({force:true}); await page.waitForTimeout(900);} await dismiss(false);}" : ""} ${steps} ${final} ${callouts} ${shoot} return 'ok:' + (await page.evaluate(()=>document.documentElement.dataset.theme)); }`.replace(/\r?\n/g, " ");
+  return `async page => { ${DISMISS_JS} await page.setViewportSize({width:${viewportWidth},height:${shotHeight}}); await page.emulateMedia({colorScheme:${q(theme)}}); await page.goto(\x27http://localhost:${port}/\x27).catch(()=>{}); await page.evaluate(()=>localStorage.clear()).catch(()=>{}); await page.context().clearCookies(); await page.context().addCookies([{name:'currentTheme',value:${q(theme === "dark" ? "Dark" : "Light")},url:'http://localhost:${port}'}]); await page.goto(${q(`http://localhost:${port}/${shot.route}`)}); await page.waitForTimeout(3500); ${clear} await page.waitForTimeout(500); ${shot.collapseSidebar ? "{const c=page.locator(\"[aria-label=\x27Collapse resource list\x27]\").first(); if(await c.count()){await c.click({force:true}); await page.waitForTimeout(900);} await dismiss(false);}" : ""} ${steps} ${final} ${callouts} ${shoot} return 'ok:' + (await page.evaluate(()=>document.documentElement.dataset.theme)); }`.replace(/\r?\n/g, " ");
 }
 
 // Crops trailing blank page area (keeping padding) so sparse pages like Resources do not ship as half-empty images.
