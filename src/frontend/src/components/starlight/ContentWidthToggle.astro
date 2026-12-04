@@ -1,0 +1,166 @@
+---
+const widenLabel = Astro.locals.t('sidebar.contentWiden');
+const centerLabel = Astro.locals.t('sidebar.contentCenter');
+---
+
+<button
+  type="button"
+  class="content-width-toggle"
+  data-content-width-toggle
+  data-widen-label={widenLabel}
+  data-center-label={centerLabel}
+  aria-label={widenLabel}
+  aria-pressed="false"
+  title={widenLabel}
+>
+  <!-- Lucide unfold-horizontal / fold-horizontal: arrows push out to widen and
+       in to centre, matching the stroke style of the sidebar and TOC toggles. -->
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    stroke-width="2"
+    aria-hidden="true"
+  >
+    <path d="M2 12h6M16 12h6M12 2v2M12 8v2M12 14v2M12 20v2"></path>
+    <path class="widen" d="m5 9-3 3 3 3M19 15l3-3-3-3"></path>
+    <path class="narrow" d="m5 15 3-3-3-3M19 9l-3 3 3 3"></path>
+  </svg>
+</button>
+
+<style>
+  .content-width-toggle {
+    display: none;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    margin-block: -0.375rem;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--aspire-radius-md);
+    background: transparent;
+    color: var(--sl-color-gray-2);
+    cursor: pointer;
+  }
+
+  /* Only beside the docs sidebar, and only when the space between the
+     sidebars is wider than the centred column's cap (--aspire-content-measure);
+     narrower, both modes fill the space and the toggle would do nothing. The
+     script below measures that and sets data-has-room. */
+  @media (width >= 50rem) {
+    :global(:root[data-has-sidebar]:has(.topics-sidebar[data-topic-nav]))
+      .content-width-toggle[data-has-room] {
+      display: inline-flex;
+    }
+  }
+
+  .content-width-toggle:hover {
+    transition: var(--aspire-control-transition);
+    color: var(--aspire-control-hover-text);
+    background-color: var(--aspire-control-hover-bg);
+    border-color: var(--aspire-control-hover-border);
+  }
+
+  .content-width-toggle:focus-visible {
+    outline: 2px solid var(--aspire-action-focus);
+    outline-offset: 2px;
+  }
+
+  .content-width-toggle svg {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+
+  /* Widen (arrows out) while centred; centre (arrows in) while wide. */
+  .content-width-toggle[aria-pressed='true'] .widen,
+  .content-width-toggle[aria-pressed='false'] .narrow {
+    display: none;
+  }
+</style>
+
+<script>
+  const STORAGE_KEY = 'content-wide';
+  const ATTR = 'data-content-wide';
+  const SWITCHING = 'content-width-switching';
+  let switchingTimer = 0;
+  type TooltipButton = HTMLElement & {
+    _tippy?: { setContent(content: string): void };
+  };
+
+  function sync(toggle: TooltipButton, wide: boolean): void {
+    const label = (wide ? toggle.dataset.centerLabel : toggle.dataset.widenLabel) ?? '';
+    toggle.setAttribute('aria-pressed', String(wide));
+    toggle.setAttribute('aria-label', label);
+    // scripts/tooltips.ts moves `title` into a tippy instance once; keep it current.
+    if (toggle._tippy) toggle._tippy.setContent(label);
+    else toggle.setAttribute('title', label);
+  }
+
+  function setWide(wide: boolean): void {
+    const root = document.documentElement;
+    try {
+      localStorage.setItem(STORAGE_KEY, wide ? '1' : '0');
+    } catch {
+      /* Storage can be unavailable; the in-page state still applies. */
+    }
+    // site.css transitions the typed layout variables only while this class is
+    // set, so the column (and its text wrapping) resizes smoothly.
+    const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (animate) {
+      window.clearTimeout(switchingTimer);
+      root.classList.add(SWITCHING);
+      void root.offsetWidth;
+    }
+    root.toggleAttribute(ATTR, wide);
+    for (const toggle of document.querySelectorAll<TooltipButton>('[data-content-width-toggle]'))
+      sync(toggle, wide);
+    if (animate) switchingTimer = window.setTimeout(() => root.classList.remove(SWITCHING), 350);
+  }
+
+  /** Show the toggle only when the space between the sidebars exceeds the
+      centred column's cap, i.e. when the two modes actually differ. */
+  let roomObserver: ResizeObserver | undefined;
+
+  function contentMeasure(): number {
+    const value = getComputedStyle(document.documentElement)
+      .getPropertyValue('--aspire-content-measure')
+      .trim();
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    return value.endsWith('rem') ? parseFloat(value) * rem : parseFloat(value);
+  }
+
+  function watchRoom(): void {
+    roomObserver?.disconnect();
+    const toggles = document.querySelectorAll<HTMLElement>('[data-content-width-toggle]');
+    const panel = toggles[0]?.closest<HTMLElement>('.content-panel');
+    if (!panel) return;
+    roomObserver = new ResizeObserver(() => {
+      const style = getComputedStyle(panel);
+      const room =
+        panel.clientWidth - parseFloat(style.paddingInlineStart) - parseFloat(style.paddingInlineEnd);
+      const hasRoom = room > contentMeasure() + 0.5;
+      for (const toggle of toggles) toggle.toggleAttribute('data-has-room', hasRoom);
+    });
+    roomObserver.observe(panel);
+  }
+
+  function init(): void {
+    const wide = document.documentElement.hasAttribute(ATTR);
+    watchRoom();
+    for (const toggle of document.querySelectorAll<TooltipButton>('[data-content-width-toggle]')) {
+      sync(toggle, wide);
+      if (toggle.dataset.bound === 'true') continue;
+      toggle.dataset.bound = 'true';
+      toggle.addEventListener('click', () =>
+        setWide(!document.documentElement.hasAttribute(ATTR))
+      );
+    }
+  }
+
+  document.addEventListener('astro:page-load', init);
+  document.addEventListener('astro:before-swap', () => roomObserver?.disconnect());
+</script>

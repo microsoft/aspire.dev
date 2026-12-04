@@ -48,6 +48,12 @@ export const onRequest = defineRouteMiddleware((context) => {
   // English path so the sidebar never emits a link that 404s.
   canonicalizeApiReferenceLinks(sidebar);
 
+  // --- Step 0.25: Only the current page's groups start open ---
+  // Every navigation shows the active page in context: groups on its path open,
+  // all others collapse, regardless of each group's `collapsed` config. Starlight
+  // opens a collapsed group when it contains the current page.
+  collapseSidebarGroups(sidebar);
+
   // --- Step 0.5: Optimize Open Graph metadata in the emitted head ---
   // Starlight populates `head` with `og:title` from `data.title`,
   // `og:description` from `data.description`, and a hardcoded
@@ -175,7 +181,16 @@ interface SidebarEntry {
   label: string;
   href?: string;
   isCurrent?: boolean;
+  collapsed?: boolean;
   entries?: SidebarEntry[];
+}
+
+function collapseSidebarGroups(entries: SidebarEntry[]): void {
+  for (const entry of entries) {
+    if (entry?.type !== 'group') continue;
+    entry.collapsed = true;
+    if (entry.entries) collapseSidebarGroups(entry.entries);
+  }
 }
 
 /**

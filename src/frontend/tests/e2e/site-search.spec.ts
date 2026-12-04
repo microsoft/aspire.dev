@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { BP } from './helpers';
 import { dismissCookieConsentIfVisible, getSiteNavigationLink } from '@tests/e2e/helpers';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -287,7 +288,7 @@ test.describe('site search dialog', () => {
       await expect(clear).toHaveCSS('font-size', '0px');
       await expect(clear).toHaveText('Clear');
       const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
-      const compact = coarse || page.viewportSize()!.width < 800;
+      const compact = coarse || page.viewportSize()!.width < BP.tablet;
       await expect(clear).toHaveCSS('width', compact ? '34px' : '36px');
       await expect(clear).toHaveCSS('height', compact ? '34px' : '36px');
       const clearIcon = await clear.evaluate((button) => {

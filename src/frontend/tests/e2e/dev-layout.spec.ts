@@ -5,6 +5,7 @@ import {
   getSiteNavigationLink,
   emulateConsentNotRequiredRegion,
   revealMobileSiteMenu,
+  BP,
 } from './helpers';
 
 test.beforeEach(async ({ page }) => {
@@ -100,7 +101,7 @@ test('onboarding offers native task links with visible focus in both themes and 
   const links = section.getByRole('link');
   await expect(links).toHaveCount(4);
   await expect(section.locator('.resource-card, .resource-icon')).toHaveCount(0);
-  for (const width of [320, 390, 768, 1024, 1440]) {
+  for (const width of [320, 390, BP.tablet, BP.desktop, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     for (const theme of ['light', 'dark']) {
       await page.evaluate((value) => document.documentElement.dataset.theme = value, theme);
@@ -311,10 +312,10 @@ test('Developer Hub links directly to existing resources and the latest featured
 
 test('mobile language rows give icons a stable inset and text gap', async ({ page }) => {
   await page.goto('/hub/');
-  for (const width of [320, 390, 767, 768]) {
+  for (const width of [320, 390, BP.tablet - 1, BP.tablet]) {
     await page.setViewportSize({ width, height: 1000 });
     const rows = page.locator('.language-links > li > a');
-    const cloudIcon = width < 768 ? (await page.locator('.cloud-links img').first().boundingBox())! : undefined;
+    const cloudIcon = width < BP.tablet ? (await page.locator('.cloud-links img').first().boundingBox())! : undefined;
     if (cloudIcon) {
       const firstLanguageIcon = (await rows.first().locator(':scope > .language-devicon, :scope > img.language-rust-icon').boundingBox())!;
       expect(Math.abs(firstLanguageIcon.x - cloudIcon.x)).toBeLessThanOrEqual(1);
@@ -333,8 +334,8 @@ test('mobile language rows give icons a stable inset and text gap', async ({ pag
         };
       });
       expect(geometry.overflow).toBe(false);
-      expect(geometry.inset).toBeCloseTo(width < 768 ? 16 : 0, 0);
-      expect(geometry.gap).toBeCloseTo(width < 768 ? 20 : 16, 0);
+      expect(geometry.inset).toBeCloseTo(width < BP.tablet ? 16 : 0, 0);
+      expect(geometry.gap).toBeCloseTo(width < BP.tablet ? 20 : 16, 0);
     }
   }
 });
@@ -357,7 +358,7 @@ test('newcomer paths precede three-column topic cards with responsive layouts', 
   expect(markdown.indexOf('## New to Aspire?')).toBeLessThan(markdown.indexOf('## Browse by topic'));
   expect(markdown).toContain(await intro.locator('.dev-description').innerText());
   for (const description of descriptions) expect(markdown).toContain(description);
-  for (const width of [320, 390, 768, 1024, 1440]) {
+  for (const width of [320, 390, BP.tablet, BP.desktop, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     const search = (await page.getByRole('button', { name: 'Search Aspire documentation' }).boundingBox())!;
     const resourceBrowser = (await page.getByRole('link', { name: 'Browse all resources' }).boundingBox())!;
@@ -371,7 +372,7 @@ test('newcomer paths precede three-column topic cards with responsive layouts', 
     expect(start.y + start.height).toBeLessThanOrEqual(introBox.y + introBox.height);
     expect(start.y + start.height).toBeLessThan(browse.y);
     const columns = await topics.locator('ul').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length);
-    expect(columns).toBe(width >= 1024 ? 3 : width >= 640 ? 2 : 1);
+    expect(columns).toBe(width >= BP.desktop ? 3 : width >= BP.tablet ? 2 : 1);
     const optionColumns = await newcomers.locator('ul').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length);
     expect(optionColumns).toBe(1);
     const primary = (await newcomers.getByRole('link').first().boundingBox())!;
@@ -411,7 +412,7 @@ test('Dev Hub uses consistent heading, body, and action sizes across viewports',
   );
   for (const width of [320, 390, 768, 1440, 2000]) {
     await page.setViewportSize({ width, height: 1000 });
-    await expect(page.locator('main h1')).toHaveCSS('font-size', width < 800 ? '28px' : width < 1000 ? '32px' : '40px');
+    await expect(page.locator('main h1')).toHaveCSS('font-size', width < BP.tablet ? '28px' : width < 1000 ? '32px' : '40px');
     const icon = (await title.locator('svg').boundingBox())!;
     const label = (await title.locator('span').boundingBox())!;
     expect(icon.width).toBeGreaterThan(24);
@@ -468,7 +469,7 @@ test('mobile section headings keep browse links inline when they fit', async ({ 
 test('desktop header actions use consistent spacing', async ({ page }) => {
   await page.goto('/hub/');
   await page.evaluate(() => document.fonts.ready);
-  for (const width of [1024, 1440, 1920]) {
+  for (const width of [BP.desktop, 1440, 1920]) {
     await page.setViewportSize({ width, height: 1000 });
     const banner = page.getByRole('banner');
     const hubLink = banner.getByRole('link', { name: 'Aspire resources', exact: true });
@@ -506,7 +507,7 @@ test('mobile header controls share an inactive border in both themes', async ({ 
   await page.goto('/reference/samples/');
   const banner = page.getByRole('banner');
   const primary = banner.locator('.try-aspire-btn-mobile');
-  for (const width of [320, 640, 799]) {
+  for (const width of [320, 640, BP.tablet - 1]) {
     await page.setViewportSize({ width, height: 900 });
     for (const theme of ['light', 'dark']) {
       await page.locator('html').evaluate((html, value) => html.dataset.theme = value, theme);
@@ -527,9 +528,11 @@ test('mobile header controls share an inactive border in both themes', async ({ 
 });
 
 test('header icon order and Videos selected effect survive client navigation', async ({ page }) => {
-  test.skip(page.viewportSize()!.width < 800, 'Phone site links are covered by the shared-menu regression.');
+  test.skip(page.viewportSize()!.width < BP.tablet, 'Phone site links are covered by the shared-menu regression.');
   for (const theme of ['light', 'dark']) {
     await page.goto('/hub/');
+    // The previous iteration leaves the pointer on the hub; measure it unhovered.
+    await page.mouse.move(0, 0);
     await page.evaluate((value) => {
       localStorage.setItem('starlight-theme', value);
       document.documentElement.dataset.theme = value;
@@ -569,7 +572,7 @@ test('header icon order and Videos selected effect survive client navigation', a
 });
 
 test('Dev Hub has a distinct active header button on hub and browse routes in both themes', async ({ page }) => {
-  test.skip(page.viewportSize()!.width < 800, 'Phone site links are covered by the shared-menu regression.');
+  test.skip(page.viewportSize()!.width < BP.tablet, 'Phone site links are covered by the shared-menu regression.');
   for (const route of ['/hub/', '/hub/browse/', '/']) {
     await page.goto(route);
     const hub = page.getByRole('banner').getByRole('link', { name: 'Aspire resources', exact: true });
@@ -615,7 +618,7 @@ test('Dev Hub has a distinct active header button on hub and browse routes in bo
         expect(colors.foreground).not.toBe(colors.background);
         expect(colors.foreground).toBe('rgb(31, 30, 51)');
         if (theme === 'light') {
-          expect(colors.background).toBe('rgb(213, 210, 246)');
+          expect(colors.background).toBe('rgb(220, 213, 246)');
           expect(colors.foreground).toBe(foreground);
         }
         await hub.focus();
@@ -625,9 +628,21 @@ test('Dev Hub has a distinct active header button on hub and browse routes in bo
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       }
       if (theme === 'light') {
+        const hoverBackground = await hub.evaluate((element) => {
+          const probe = document.createElement('span');
+          probe.style.backgroundColor = 'var(--aspire-control-hover-bg)';
+          element.append(probe);
+          const color = getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          return color;
+        });
         for (const control of await page.locator('header :is(.dev-center-btn, .dev-center-btn-mobile, .install-cli-btn):visible').all()) {
+          // The current page's button keeps its selected fill while hovered.
+          const expectedBackground = await control.getAttribute('aria-current') === 'page'
+            ? await control.evaluate((element) => getComputedStyle(element).backgroundColor)
+            : hoverBackground;
           await control.hover();
-          await expect(control).toHaveCSS('background-color', 'rgb(213, 210, 246)');
+          await expect(control).toHaveCSS('background-color', expectedBackground);
           await expect(control).toHaveCSS('color', foreground);
           await control.focus();
           await expect(control).toHaveCSS('outline-style', 'solid');
@@ -732,7 +747,7 @@ test('Developer Hub typography and glossary controls reflow in both themes', asy
         };
       });
       expect(layout.overflow).toBe(false);
-      expect(layout.headingSize).toBeGreaterThanOrEqual(width < 800 ? 28 : 32);
+      expect(layout.headingSize).toBeGreaterThanOrEqual(width < BP.tablet ? 28 : 32);
       expect(layout.hasTagline).toBe(false);
       expect(layout.pillHeights.every((height) => height === 34)).toBe(true);
       expect(layout.searchClass).toContain('inpage-search-input');
@@ -904,7 +919,7 @@ for (const language of ['', 'python']) {
     const dialog = page.locator('site-search dialog');
     await expect(page.locator('site-search')).toHaveCount(1);
     const headerSearch = page.getByRole('banner').locator('button[data-open-modal]');
-    if (page.viewportSize()!.width < 800) await expect(headerSearch).toBeVisible();
+    if (page.viewportSize()!.width < BP.tablet) await expect(headerSearch).toBeVisible();
     else await expect(headerSearch).toBeHidden();
     await expect(trigger).toBeEnabled();
     await trigger.click();
@@ -1012,7 +1027,7 @@ test('cloud and blog discovery stays readable and responsive', async ({ page }) 
     await image.scrollIntoViewIfNeeded();
     await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth > 0), { timeout: 30_000 }).toBe(true);
   }
-  for (const width of [320, 390, 768, 1024, 1440]) {
+  for (const width of [320, 390, BP.tablet, BP.desktop, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     for (const theme of ['light', 'dark']) {
       await page.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
@@ -1032,7 +1047,7 @@ test('cloud and blog discovery stays readable and responsive', async ({ page }) 
       for (const logo of await clouds.locator('img').all()) {
         await expect(logo).toHaveCSS('outline-style', 'none');
       }
-      if (width >= 1024) {
+      if (width >= BP.desktop) {
         const previews = await blog.locator('.blog-links > li:not(:first-child) a').evaluateAll((links) => links.map((link) => {
           const card = link.getBoundingClientRect();
           const image = link.querySelector('img')!.getBoundingClientRect();

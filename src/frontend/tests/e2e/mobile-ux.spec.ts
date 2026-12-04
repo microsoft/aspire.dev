@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { dismissCookieConsentIfVisible, waitForAccessibilityEnhancements } from './helpers';
+import { dismissCookieConsentIfVisible, waitForAccessibilityEnhancements, BP } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' });
@@ -107,7 +107,7 @@ test('phone toolbar keeps primary actions and consistent icon geometry', async (
     '/reference/api/csharp/',
   ]) {
     await open(page, path);
-    for (const width of [320, 360, 390, 430, 799]) {
+    for (const width of [320, 360, 390, 430, BP.tablet - 1]) {
       await page.setViewportSize({ width, height: 844 });
       const header = page.getByRole('banner');
       const menu = page.locator('starlight-menu-button button');

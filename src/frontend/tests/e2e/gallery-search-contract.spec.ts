@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { BP } from './helpers';
 import AxeBuilder from '@axe-core/playwright';
 import { dismissCookieConsentIfVisible } from '@tests/e2e/helpers';
 
@@ -17,7 +18,7 @@ test('Hub search and glossary filters use the shared control scale at every brea
   test.setTimeout(120_000);
   for (const width of [320, 390, 834, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
-    const compact = width < 800 || await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+    const compact = width < BP.tablet || await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
     let fieldHeight: number | undefined;
     for (const [route, selector] of [
       ['/hub/browse/', '#browse-search-input'],
@@ -344,7 +345,7 @@ test('sidebar zero matches have one query recovery and retain focus', async ({ p
   const field = input.locator('..');
   await expect(field).toHaveAttribute('data-search-size', 'sm');
   const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
-  await expect(input).toHaveCSS('height', coarse || page.viewportSize()!.width < 800 ? '34px' : '40px');
+  await expect(input).toHaveCSS('height', coarse || page.viewportSize()!.width < BP.tablet ? '34px' : '40px');
   await expect(input).toHaveCSS('font-size', '16px');
   await expect(field.locator('.search-field-icon')).toHaveCSS('width', '18px');
   await expect(field.locator('.search-field-icon polygon')).toHaveAttribute(
@@ -433,7 +434,7 @@ for (const theme of ['light', 'dark']) {
           iconColor: iconStyle.color,
         };
       });
-      const compact = page.viewportSize()!.width < 800 || await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+      const compact = page.viewportSize()!.width < BP.tablet || await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
       expect(metrics.height, path).toBe(compact ? 34 : 48);
       expect(metrics.fontSize, path).toBe('16px');
       expect(metrics.iconWidth, path).toBe(18);

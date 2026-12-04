@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { BP } from './helpers';
 import { dismissCookieConsentIfVisible } from '@tests/e2e/helpers';
 
 test('install modal owns one set of listeners and disposes outgoing controls', async ({
@@ -51,7 +52,7 @@ test('install modal owns one set of listeners and disposes outgoing controls', a
 });
 
 test('install modal widens to fit every channel command on one line', async ({ page }) => {
-  test.skip(page.viewportSize()!.width < 800, 'The full installation page is used below 800px.');
+  test.skip(page.viewportSize()!.width < BP.tablet, 'The full installation page is used below 800px.');
   await page.goto('/');
   await dismissCookieConsentIfVisible(page);
   await page.locator('header [data-open-install-modal]:visible').click();

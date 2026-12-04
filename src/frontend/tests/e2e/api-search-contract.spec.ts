@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { BP } from './helpers';
 import AxeBuilder from '@axe-core/playwright';
 import { dismissCookieConsentIfVisible } from '@tests/e2e/helpers';
 
@@ -36,7 +37,7 @@ for (const { path, prefix } of surfaces) {
     const input = page.locator(`#${prefix}-search-input`);
     const field = input.locator('..');
     const clear = page.locator(`#${prefix}-search-clear`);
-    const compact = page.viewportSize()!.width < 800 || await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+    const compact = page.viewportSize()!.width < BP.tablet || await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
 
     for (const theme of ['light', 'dark']) {
       await page.evaluate(value => document.documentElement.dataset.theme = value, theme);

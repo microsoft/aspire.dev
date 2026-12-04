@@ -9,6 +9,14 @@ async function openSidebar(page: Page, path: string) {
   return page.locator('#starlight__sidebar');
 }
 
+// The tree scrolls in `.sidebar-scroll` beside the static footer on wider
+// viewports and in the whole pane on phones.
+async function treeScroller(page: Page) {
+  const inner = page.locator('#starlight__sidebar .topics-sidebar > .sidebar-scroll');
+  const scrolls = await inner.evaluate((el) => getComputedStyle(el).overflowY !== 'visible');
+  return scrolls ? inner : page.locator('#starlight__sidebar');
+}
+
 test.describe('sidebar controls', () => {
   test('expand/collapse all toggles every group and tracks manual changes', async ({ page }) => {
     const sidebar = await openSidebar(page, '/integrations/');
@@ -36,13 +44,14 @@ test.describe('sidebar controls', () => {
   test('filter row stays pinned while long lists scroll and labels wrap', async ({ page }) => {
     const sidebar = await openSidebar(page, '/integrations/');
     await sidebar.locator('.sidebar-toggle-all').click();
-    await sidebar.evaluate((pane) => (pane.scrollTop = 1500));
+    const scroller = await treeScroller(page);
+    await scroller.evaluate((el) => (el.scrollTop = 1500));
 
     const row = sidebar.locator('.sidebar-filter-row');
     await expect
       .poll(async () => {
-        const [rowBox, paneBox] = await Promise.all([row.boundingBox(), sidebar.boundingBox()]);
-        return Math.round((rowBox?.y ?? -1) - (paneBox?.y ?? 0));
+        const [rowBox, scrollerBox] = await Promise.all([row.boundingBox(), scroller.boundingBox()]);
+        return Math.round((rowBox?.y ?? -1) - (scrollerBox?.y ?? 0));
       })
       .toBe(0);
 
@@ -65,26 +74,22 @@ test.describe('sidebar controls', () => {
     expect(await sidebar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   });
 
-  test('collapse button aligns with the pinned filter on wide screens', async ({
-    page,
-  }, testInfo) => {
+  test('sidebar footer stays pinned while the page list scrolls', async ({ page }, testInfo) => {
     test.skip(
       testInfo.project.name !== 'desktop-chromium',
       'Persistent sidebar toggle is desktop-only'
     );
     await page.setViewportSize({ width: 1800, height: 900 });
     const sidebar = await openSidebar(page, '/integrations/');
-    const center = (selector: string) =>
-      page.locator(selector).evaluate((el) => {
-        const box = el.getBoundingClientRect();
-        return Math.round((box.top + box.bottom) / 2);
-      });
+    const bottom = (selector: string) =>
+      page.locator(selector).evaluate((el) => Math.round(el.getBoundingClientRect().bottom));
     await sidebar.locator('.sidebar-toggle-all').click();
-    await sidebar.evaluate((pane) => (pane.scrollTop = 1500));
-    await expect
-      .poll(() => center('#topic-sidebar-collapse-btn'))
-      .toBe(await center('.sidebar-filter-wrap'));
-  });
+    const before = await bottom('#sidebar-toggle');
+    const scroller = await treeScroller(page);
+    await scroller.evaluate((el) => (el.scrollTop = 1500));
+    await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await expect.poll(() => bottom('#sidebar-toggle')).toBe(before);
+    expect(before).toBeGreaterThan(900 - 80);  });
 });
 
 test.describe('tooltips', () => {

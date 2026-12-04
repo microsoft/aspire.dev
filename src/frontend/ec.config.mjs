@@ -86,6 +86,8 @@ export default {
   // preview themes here: https://textmate-grammars-themes.netlify.app/
   themes: ['laserwave', 'slack-ochin'],
   styleOverrides: { borderRadius: '0.5rem', codeFontSize: '1rem' },
+  // Code blocks use the site-wide scrollbar style (site.css) instead of their own.
+  useThemedScrollbars: false,
   plugins: [
     pluginCollapsibleSections(),
     pluginLineNumbers(),

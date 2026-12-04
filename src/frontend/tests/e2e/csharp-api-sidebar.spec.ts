@@ -28,7 +28,7 @@ async function sidebarOn(page: Page): Promise<Locator> {
   )).toBe(true);
   await dismissCookieConsentIfVisible(page);
   await setMobileMenuOpen(page, true);
-  const expandButton = page.locator('#sidebar-expand-btn');
+  const expandButton = page.locator('#sidebar-toggle[aria-expanded="false"]');
   if (await expandButton.isVisible()) await expandButton.click();
   return page.locator(sidebarSelector);
 }
