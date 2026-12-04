@@ -1365,6 +1365,10 @@ export const integrationTopics: StarlightSidebarTopicsUserConfig = {
               label: 'Connect to RavenDB',
               slug: 'integrations/databases/ravendb/ravendb-connect',
             },
+            {
+              label: 'Deploy to RavenDB Cloud',
+              slug: 'integrations/databases/ravendb/ravendb-cloud',
+            },
           ],
         },
         {
