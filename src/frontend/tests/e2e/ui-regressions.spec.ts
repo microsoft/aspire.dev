@@ -5,7 +5,18 @@ import {
   resetCookieConsentState,
   waitForApiSidebarReady,
   waitForTopicSidebarReady,
+  BP,
 } from '@tests/e2e/helpers';
+
+/** The centred docs column's cap (--aspire-content-measure), in px. */
+function contentCap(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const style = getComputedStyle(document.documentElement);
+    return (
+      parseFloat(style.getPropertyValue('--aspire-content-measure')) * parseFloat(style.fontSize)
+    );
+  });
+}
 
 async function hasCollapsedSidebar(page: Page): Promise<boolean | null> {
   try {
@@ -365,7 +376,8 @@ test('mobile docs chrome prioritizes reading and keeps navigation geometry consi
     const groupSummary = page
       .locator('#starlight__sidebar .top-level > li > details > summary')
       .first();
-    const nestedLink = page.locator('#starlight__sidebar .top-level li li a').first();
+    // Only the current page's groups start open.
+    const nestedLink = page.locator('#starlight__sidebar .top-level details[open] li a').first();
 
     await expect(sidebar.locator('starlight-theme-select, starlight-lang-select')).toHaveCount(0);
     await expect
@@ -577,25 +589,24 @@ test('footer preferences persist theme and keyboard style selections', async ({ 
   expect(
     await languageListbox.evaluate((element) => {
       const scrollbarButton = getComputedStyle(element, '::-webkit-scrollbar-button');
-      const scrollbarColor = getComputedStyle(element).scrollbarColor;
-      const colorProbe = document.createElement('span');
-      colorProbe.style.backgroundColor = 'var(--aspire-color-primary)';
-      element.append(colorProbe);
-      const primaryColor = getComputedStyle(colorProbe).backgroundColor;
-      colorProbe.remove();
-
       return {
         button: {
           display: scrollbarButton.display,
           height: scrollbarButton.height,
           width: scrollbarButton.width,
         },
-        thumbUsesPrimaryColor: scrollbarColor.startsWith(primaryColor),
+        // The site-wide ::-webkit-scrollbar styling only applies while
+        // scrollbar-color is left at its default.
+        scrollbarColor: getComputedStyle(element).scrollbarColor,
+        thumbIsPainted:
+          getComputedStyle(element, '::-webkit-scrollbar-thumb').backgroundColor !==
+          'rgba(0, 0, 0, 0)',
       };
     })
   ).toEqual({
     button: { display: 'none', height: '0px', width: '0px' },
-    thumbUsesPrimaryColor: true,
+    scrollbarColor: 'auto',
+    thumbIsPainted: true,
   });
   await page.evaluate(() => window.scrollBy(0, -8));
   await expect(languageTrigger).toHaveAttribute('aria-expanded', 'false');
@@ -824,20 +835,24 @@ test('aligns the scroll-to-top control with the header action at each breakpoint
 
     const scrollToTop = page.locator('#scroll-to-top-button');
     const headerAction = page.locator(
-      viewport.width >= 800 ? '.try-aspire-btn' : 'starlight-menu-button button'
+      viewport.width >= BP.tablet ? '.try-aspire-btn' : 'starlight-menu-button button'
     );
     await expect(scrollToTop).toBeVisible();
     await expect(headerAction).toBeVisible();
+    // Measure after the entrance scale animation settles.
+    await expect
+      .poll(() => scrollToTop.evaluate((button) => getComputedStyle(button).transform))
+      .toMatch(/^(none|matrix\(1, 0, 0, 1, 0, 0\))$/);
 
-    const placement = await scrollToTop.evaluate((button, expected) => {
+    const placement = await scrollToTop.evaluate((button, { expected, tabletEdge }) => {
       const action = document.querySelector<HTMLElement>(
-        window.innerWidth >= 800 ? '.try-aspire-btn' : 'starlight-menu-button button'
+        window.innerWidth >= tabletEdge ? '.try-aspire-btn' : 'starlight-menu-button button'
       );
       const buttonBounds = button.getBoundingClientRect();
       const actionBounds = action?.getBoundingClientRect();
       const buttonStyle = getComputedStyle(button);
       const primary = document.querySelector(
-        window.innerWidth >= 800 ? '.try-aspire-btn' : '.try-aspire-btn-mobile'
+        window.innerWidth >= tabletEdge ? '.try-aspire-btn' : '.try-aspire-btn-mobile'
       );
       const primaryStyle = primary ? getComputedStyle(primary) : null;
       return {
@@ -852,7 +867,7 @@ test('aligns the scroll-to-top control with the header action at each breakpoint
           ? Math.abs(actionBounds.right - buttonBounds.right)
           : Number.POSITIVE_INFINITY,
       };
-    }, viewport.bottom);
+    }, { expected: viewport.bottom, tabletEdge: BP.tablet });
 
     expect(placement.bottomGap).toBeCloseTo(placement.expectedBottom, 0);
     expect(placement.colorsMatch).toBe(true);
@@ -1159,7 +1174,7 @@ test('API sidebar collapse state persists across reloads', async ({ page }) => {
 
   const viewport = page.viewportSize();
   test.skip(
-    !viewport || viewport.width < 1152,
+    !viewport || viewport.width < BP.desktop,
     'Sidebar collapse is only available on wide desktop layouts.'
   );
 
@@ -1167,26 +1182,32 @@ test('API sidebar collapse state persists across reloads', async ({ page }) => {
   await dismissCookieConsentIfVisible(page);
   await waitForApiSidebarReady(page);
 
-  const collapseButton = page.locator('#sidebar-collapse-btn');
-  const expandButton = page.locator('#sidebar-expand-btn');
+  const toggle = page.locator('#sidebar-toggle');
 
-  await collapseButton.click();
+  await toggle.click();
 
   await expect.poll(() => hasCollapsedSidebar(page)).toBe(true);
   await expect.poll(() => readSidebarCollapsedPreference(page)).toBe('1');
-  await expect(expandButton).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle).toHaveAccessibleName('Expand sidebar');
+  await toggle.hover();
+  await expect(page.locator('[data-tippy-root]').filter({ visible: true })).toHaveText(
+    'Expand sidebar'
+  );
+  await expect(toggle).toBeFocused();
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await waitForApiSidebarReady(page);
 
   await expect.poll(() => hasCollapsedSidebar(page)).toBe(true);
   await expect.poll(() => readSidebarCollapsedPreference(page)).toBe('1');
-  await expect(page.locator('#sidebar-expand-btn')).toBeVisible();
+  await expect(toggle).toBeVisible();
 
-  await page.locator('#sidebar-expand-btn').click();
+  await toggle.click();
 
   await expect.poll(() => hasCollapsedSidebar(page)).toBe(false);
   await expect.poll(() => readSidebarCollapsedPreference(page)).toBe('0');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await waitForApiSidebarReady(page);
@@ -1194,7 +1215,6 @@ test('API sidebar collapse state persists across reloads', async ({ page }) => {
   await expect.poll(() => hasCollapsedSidebar(page)).toBe(false);
   await expect.poll(() => readSidebarCollapsedPreference(page)).toBe('0');
 });
-
 test('API sidebar filter empty state and topics list controls respond correctly', async ({
   page,
 }) => {
@@ -1202,7 +1222,7 @@ test('API sidebar filter empty state and topics list controls respond correctly'
 
   const viewport = page.viewportSize();
   test.skip(
-    !viewport || viewport.width < 1152,
+    !viewport || viewport.width < BP.desktop,
     'Sidebar custom controls are only available on wide desktop layouts.'
   );
 
@@ -1245,7 +1265,7 @@ test('topic sidebar custom controls persist collapse state and filter reset on r
 }) => {
   const viewport = page.viewportSize();
   test.skip(
-    !viewport || viewport.width < 1152,
+    !viewport || viewport.width < BP.desktop,
     'Sidebar custom controls are only available on wide desktop layouts.'
   );
 
@@ -1256,8 +1276,7 @@ test('topic sidebar custom controls persist collapse state and filter reset on r
   const filterInput = page.locator('#sidebar-filter-input');
   const clearButton = page.locator('#sidebar-filter-clear');
   const emptyState = page.locator('#sidebar-filter-empty');
-  const collapseButton = page.locator('#topic-sidebar-collapse-btn');
-  const expandButton = page.locator('#topic-sidebar-expand-btn');
+  const toggle = page.locator('#sidebar-toggle');
   const topicsList = page
     .locator('.topics-sidebar[data-topic-nav] .starlight-sidebar-topics')
     .first();
@@ -1274,19 +1293,15 @@ test('topic sidebar custom controls persist collapse state and filter reset on r
   await expect(clearButton).toBeVisible();
   await expect(emptyState).toBeVisible();
 
-  // aria-hidden toggles must not stay in the tab order (axe: aria-hidden-focus).
-  await expect(expandButton).toHaveAttribute('aria-hidden', 'true');
-  await expect(expandButton).toHaveAttribute('tabindex', '-1');
-  await expect(collapseButton).not.toHaveAttribute('tabindex');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(toggle).toHaveAttribute('aria-controls', 'starlight__sidebar');
 
-  await collapseButton.click();
+  await toggle.click();
 
   await expect.poll(() => hasTopicSidebarCollapsed(page)).toBe(true);
   await expect.poll(() => readTopicSidebarCollapsedPreference(page)).toBe('1');
-  await expect(expandButton).toBeVisible();
-  await expect(expandButton).not.toHaveAttribute('tabindex');
-  await expect(collapseButton).toHaveAttribute('aria-hidden', 'true');
-  await expect(collapseButton).toHaveAttribute('tabindex', '-1');
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await waitForTopicSidebarReady(page);
@@ -1297,7 +1312,7 @@ test('topic sidebar custom controls persist collapse state and filter reset on r
   await expect(page.locator('#sidebar-filter-clear')).toBeHidden();
   await expect(page.locator('#sidebar-filter-empty')).toBeHidden();
 
-  await page.locator('#topic-sidebar-expand-btn').click();
+  await toggle.click();
 
   await expect.poll(() => hasTopicSidebarCollapsed(page)).toBe(false);
   await expect.poll(() => readTopicSidebarCollapsedPreference(page)).toBe('0');
@@ -1321,7 +1336,7 @@ test('persisted collapsed sidebar preference rails the topic sidebar cleanly at 
   // full-width labels wrapping one letter per line.
   const viewport = page.viewportSize();
   test.skip(
-    !viewport || viewport.width < 800 || viewport.width >= 1152,
+    !viewport || viewport.width < BP.tablet || viewport.width >= BP.desktop,
     'Bug only reproduces between the Starlight mobile breakpoint (50rem) and the desktop collapse breakpoint (72rem).'
   );
 
@@ -1392,7 +1407,7 @@ test('clicking the topic sidebar toggle at sub-72rem viewports rails the sidebar
   // the same code path through the user-facing toggle.
   const viewport = page.viewportSize();
   test.skip(
-    !viewport || viewport.width < 800 || viewport.width >= 1152,
+    !viewport || viewport.width < BP.tablet || viewport.width >= BP.desktop,
     'Toggle interaction at the topic-nav sub-72rem breakpoint only reproduces between 50rem and 72rem (~800–1152px).'
   );
 
@@ -1400,24 +1415,23 @@ test('clicking the topic sidebar toggle at sub-72rem viewports rails the sidebar
   await dismissCookieConsentIfVisible(page);
   await waitForTopicSidebarReady(page);
 
-  const collapseButton = page.locator('#topic-sidebar-collapse-btn');
-  const expandButton = page.locator('#topic-sidebar-expand-btn');
+  const toggle = page.locator('#sidebar-toggle');
   const topicSidebar = page.locator('.topics-sidebar[data-topic-nav]');
 
-  // Baseline: sidebar starts expanded with the collapse toggle visible.
-  await expect(collapseButton).toBeVisible();
+  // Baseline: sidebar starts expanded with the toggle visible.
+  await expect(toggle).toBeVisible();
   await expect.poll(() => hasTopicSidebarCollapsed(page)).toBe(false);
 
   const expandedWidth = (await topicSidebar.boundingBox())?.width ?? 0;
   expect(expandedWidth).toBeGreaterThan(120);
 
   // Collapse via the toggle. The data attribute must flip, the
-  // sidebar must shrink to the 5rem rail, and the expand button
-  // must replace the collapse button.
-  await collapseButton.click();
+  // sidebar must shrink to the 5rem rail, and the toggle must stay
+  // reachable in the rail footer.
+  await toggle.click();
 
   await expect.poll(() => hasTopicSidebarCollapsed(page)).toBe(true);
-  await expect(expandButton).toBeVisible();
+  await expect(toggle).toBeVisible();
 
   await expect
     .poll(async () => {
@@ -1427,10 +1441,10 @@ test('clicking the topic sidebar toggle at sub-72rem viewports rails the sidebar
     .toBeLessThan(100);
 
   // Expand again and verify the rail unwinds back to the original width.
-  await expandButton.click();
+  await toggle.click();
 
   await expect.poll(() => hasTopicSidebarCollapsed(page)).toBe(false);
-  await expect(collapseButton).toBeVisible();
+  await expect(toggle).toBeVisible();
 
   await expect
     .poll(async () => {
@@ -1440,172 +1454,201 @@ test('clicking the topic sidebar toggle at sub-72rem viewports rails the sidebar
     .toBeGreaterThan(120);
 });
 
-test('sidebar collapse toggle does not overlap the mobile "On this page" control', async ({
-  page,
-}) => {
-  // Regression for the "toggle covers the mobile TOC dropdown" bug. At
-  // viewports in [50rem, 100rem) on topic-nav pages, the persistent
-  // sidebar and Starlight's mobile TOC bar
-  // (`#starlight__on-this-page--mobile`) are both visible, and so is
-  // the floating sidebar collapse/expand toggle
-  // (`#topic-sidebar-collapse-btn`). Before the inline-with-TOC fix,
-  // the toggle was parked a row below the bar where it overlaid the
-  // "On this page > <current heading>" dropdown trigger.
-  //
-  // The bug range covers both:
-  //   - tablet (≥ 50rem, < 72rem): topic-nav sidebar visible at
-  //     Starlight's default sub-desktop sizing, mobile TOC visible at
-  //     Starlight's default `--sl-mobile-toc-height: 3rem`.
-  //   - desktop (≥ 72rem, < 100rem): mobile TOC forced visible by
-  //     aspire.dev's `--sl-mobile-toc-height: 3rem` override.
+for (const path of ['/app-host/certificate-configuration/', '/deployment/']) {
+  test(`sidebar toggle stays pinned in the sidebar footer on ${path}`, async ({ page }) => {
+    // The collapse toggle lives in the sidebar's sticky footer next to the
+    // GitHub link, so it never floats over page content (the H1, the mobile
+    // "On this page" bar) at any width where the sidebar is persistent.
+    const viewport = page.viewportSize();
+    test.skip(
+      !viewport || viewport.width < BP.tablet,
+      'The topic-nav sidebar is persistent from 50rem (~800px) upward.'
+    );
+
+    await page.goto(path);
+    await dismissCookieConsentIfVisible(page);
+    await waitForTopicSidebarReady(page);
+
+    const toggle = page.locator('#sidebar-toggle');
+    const footer = page.locator('.topics-sidebar[data-topic-nav] .sidebar-bottom');
+    await expect(footer.locator('#sidebar-toggle')).toHaveCount(1);
+    await expect(toggle).toBeVisible();
+
+    const toggleBox = (await toggle.boundingBox())!;
+    const sidebarBox = (await page.locator('#starlight__sidebar').boundingBox())!;
+    expect(toggleBox.x + toggleBox.width).toBeLessThanOrEqual(sidebarBox.x + sidebarBox.width + 1);
+    // Sticky footer: the toggle sits at the bottom of the viewport even
+    // before the sidebar list is scrolled.
+    expect(toggleBox.y + toggleBox.height).toBeGreaterThan(viewport!.height - 80);
+
+    const h1Box = (await page.locator('h1#_top').boundingBox())!;
+    expect(toggleBox.x + toggleBox.width).toBeLessThanOrEqual(h1Box.x + 1);
+  });
+}
+
+test('sidebar toggle disappears below the topic-nav sidebar breakpoint', async ({ page }) => {
   const viewport = page.viewportSize();
   test.skip(
-    !viewport || viewport.width < 800 || viewport.width >= 1600,
-    'Bug only reproduces where the topic-nav sidebar and the mobile TOC are simultaneously visible (≥ 50rem and < 100rem).'
-  );
-
-  await page.goto('/app-host/certificate-configuration/');
-  await dismissCookieConsentIfVisible(page);
-  await waitForTopicSidebarReady(page);
-
-  const collapseButton = page.locator('#topic-sidebar-collapse-btn');
-  const mobileTocSummary = page.locator('#starlight__on-this-page--mobile');
-  // The visible "On this page" pill that the padding shift actually
-  // moves. The summary element itself spans the full bar width and
-  // anchors its left edge to the sidebar's right edge — same as the
-  // toggle — so comparing against the summary's bounding box would
-  // measure the bar itself, not the trigger label. Target the inner
-  // `.toggle` span (the styled pill) instead so the assertion sees
-  // the effect of the `padding-inline-start` rule.
-  const mobileTocTrigger = mobileTocSummary.locator('.toggle');
-
-  // Sanity check: both controls must be visible together for the
-  // overlap to be a real concern. If the breakpoint stops rendering the
-  // mobile TOC at this width in the future, this guard makes the
-  // failure mode obvious.
-  await expect(collapseButton).toBeVisible();
-  await expect(mobileTocSummary).toBeVisible();
-  await expect(mobileTocTrigger).toBeVisible();
-
-  const collapseBox = await collapseButton.boundingBox();
-  const summaryBox = await mobileTocSummary.boundingBox();
-  const triggerBox = await mobileTocTrigger.boundingBox();
-  expect(collapseBox).not.toBeNull();
-  expect(summaryBox).not.toBeNull();
-  expect(triggerBox).not.toBeNull();
-  if (!collapseBox || !summaryBox || !triggerBox) return;
-
-  // Horizontal: the toggle's right edge must sit at or before the
-  // visible trigger pill's left edge so the two controls don't visually
-  // overlap. The 1-pixel tolerance accommodates sub-pixel rounding.
-  expect(collapseBox.x + collapseBox.width).toBeLessThanOrEqual(triggerBox.x + 1);
-
-  // Vertical: the toggle must overlap the TOC bar's y-range, not be
-  // stacked above OR below it. Asserting bounding-box overlap is the
-  // geometric definition of "in the same row" and catches regressions
-  // where the toggle jumps off the bar in either direction.
-  const collapseBottom = collapseBox.y + collapseBox.height;
-  const summaryBottom = summaryBox.y + summaryBox.height;
-  expect(collapseBox.y).toBeLessThan(summaryBottom);
-  expect(collapseBottom).toBeGreaterThan(summaryBox.y);
-});
-
-test('sidebar collapse toggle disappears below the topic-nav sidebar breakpoint', async ({
-  page,
-}) => {
-  // The topic-nav sidebar is moved into Starlight's mobile menu below
-  // 50rem (~800px). When the sidebar isn't persistently visible, the
-  // floating collapse/expand toggle has nothing to control — verify it
-  // hides together with the sidebar at narrow viewports.
-  const viewport = page.viewportSize();
-  test.skip(
-    !viewport || viewport.width >= 800,
+    !viewport || viewport.width >= BP.tablet,
     'Sidebar visibility breakpoint only relevant at viewports narrower than 50rem (~800px).'
   );
 
   await page.goto('/app-host/certificate-configuration/');
   await dismissCookieConsentIfVisible(page);
 
-  // The persistent collapse/expand toggle should NOT be visible below
-  // 50rem on topic-nav pages — Starlight serves the sidebar through
-  // the mobile menu (hamburger) in that range.
-  const collapseButton = page.locator('#topic-sidebar-collapse-btn');
-  const expandButton = page.locator('#topic-sidebar-expand-btn');
-  await expect(collapseButton).toBeHidden();
-  await expect(expandButton).toBeHidden();
+  await expect(page.locator('#sidebar-toggle')).toBeHidden();
 });
 
-test('sidebar collapse toggle stays visible without overlapping the H1 on no-TOC landing pages', async ({
-  page,
-}) => {
-  // Regression for the "toggle covers the page H1" bug. The
-  // inline-with-TOC override in Sidebar.astro that anchors the toggle
-  // inside the mobile TOC bar at 50–100rem only fires when
-  // `html[data-has-toc]` is set. Landing pages such as `/deployment/`
-  // set `tableOfContents: false`, so before this fix the toggle fell
-  // back to its floating-tab base position at the top of the article
-  // column where its leftmost ~48px overlapped the page H1's first
-  // letter at narrow widths.
-  //
-  // The fix keeps the toggle visible (it still controls the sidebar)
-  // by anchoring it into a TOC-bar-height row on no-TOC pages too
-  // (see Sidebar.astro), and padding the first `.content-panel`
-  // container so the H1 starts below the toggle (see site.css). At
-  // >= 100rem the article column is wide enough that the floating tab
-  // clears the H1 on its own, and below 50rem the topic sidebar is in
-  // the mobile menu, so the no-TOC anchor + padding rules are scoped
-  // to the 50–100rem range.
-  const viewport = page.viewportSize();
-  test.skip(
-    !viewport || viewport.width < 800 || viewport.width >= 1600,
-    'Bug only reproduces where the topic-nav sidebar is persistent but the mobile TOC bar is unavailable (≥ 50rem and < 100rem on no-TOC pages).'
-  );
-
-  await page.goto('/deployment/');
+test('table of contents collapses to a rail and persists across reloads', async ({ page }) => {
+  // The desktop TOC (and its toggle) only shows from 100rem upward.
+  await page.setViewportSize({ width: 1700, height: 1000 });
+  await page.goto('/app-host/certificate-configuration/');
   await dismissCookieConsentIfVisible(page);
   await waitForTopicSidebarReady(page);
 
-  // Sanity check: this is a no-TOC page on the topic-nav layout —
-  // both conditions the no-TOC anchor + padding rules depend on.
-  const hasToc = await page.evaluate(() => document.documentElement.hasAttribute('data-has-toc'));
-  expect(hasToc).toBe(false);
-  await expect(page.locator('.topics-sidebar[data-topic-nav]')).toBeVisible();
+  const toggle = page.locator('#toc-toggle');
+  const tocList = page.locator('#aspire-toc-list');
+  const mainPane = page.locator('.main-pane');
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(tocList).toBeVisible();
+  const expandedWidth = (await mainPane.boundingBox())!.width;
 
-  const collapseButton = page.locator('#topic-sidebar-collapse-btn');
-  // Starlight tags the page-title H1 with `id="_top"`. On landing pages
-  // like `/deployment/` the H1 lives in the first `.content-panel`
-  // container (not inside `<article>`, which only wraps the body
-  // content), so an `article h1` selector misses it.
-  const h1 = page.locator('h1#_top');
+  await toggle.click();
 
-  // The persistent collapse/expand toggle must remain visible — the
-  // reader still needs to be able to hide the sidebar to gain reading
-  // width. Hiding the toggle would be a usability regression in its
-  // own right.
-  await expect(collapseButton).toBeVisible();
-  await expect(h1).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-toc-collapsed', '');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle).toHaveAccessibleName('Expand table of contents');
+  // The tippy tooltip must follow the state too, not keep its initial text.
+  await toggle.hover();
+  await expect(page.locator('[data-tippy-root]').filter({ visible: true })).toHaveText(
+    'Expand table of contents'
+  );
+  await expect(toggle).toBeInViewport();
+  await expect(tocList).toBeHidden();
+  await expect.poll(async () => (await mainPane.boundingBox())!.width).toBeGreaterThan(expandedWidth);
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('toc-collapsed')))
+    .toBe('1');
 
-  const collapseBox = await collapseButton.boundingBox();
-  const h1Box = await h1.boundingBox();
-  expect(collapseBox).not.toBeNull();
-  expect(h1Box).not.toBeNull();
-  if (!collapseBox || !h1Box) return;
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await waitForTopicSidebarReady(page);
+  await expect(page.locator('html')).toHaveAttribute('data-toc-collapsed', '');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 
-  // The toggle and the H1 must not overlap. Assert bounding-box
-  // separation: either the toggle sits entirely above the H1, or
-  // entirely to its left. The current fix anchors the toggle into a
-  // synthesized TOC-bar-height row at the top of the article column
-  // and pads the title container so the H1 drops below the toggle,
-  // satisfying the "above" condition. A 1-pixel tolerance covers
-  // sub-pixel rounding.
-  const collapseBottom = collapseBox.y + collapseBox.height;
-  const collapseRight = collapseBox.x + collapseBox.width;
-  const above = collapseBottom <= h1Box.y + 1;
-  const leftOf = collapseRight <= h1Box.x + 1;
-  expect(
-    above || leftOf,
-    `Toggle (${JSON.stringify(collapseBox)}) overlaps H1 (${JSON.stringify(h1Box)}); expected toggle to be above or left of H1.`
-  ).toBe(true);
+  await toggle.click();
+  await expect(page.locator('html')).not.toHaveAttribute('data-toc-collapsed', '');
+  await expect(tocList).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('toc-collapsed')))
+    .toBe('0');
+});
+
+test('content width toggle widens the column and persists across reloads and navigation', async ({
+  page,
+}) => {
+  test.skip(
+    page.viewportSize()?.width !== 1440,
+    'Covered once from the desktop project with explicit viewport sizes.'
+  );
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('content-width-test')) {
+      sessionStorage.setItem('content-width-test', '1');
+      localStorage.setItem('content-wide', '0');
+      localStorage.setItem('topic-sidebar-collapsed', '0');
+      localStorage.setItem('toc-collapsed', '0');
+    }
+  });
+  await page.goto('/app-host/certificate-configuration/');
+  await dismissCookieConsentIfVisible(page);
+  await waitForTopicSidebarReady(page);
+
+  const root = page.locator('html');
+  const toggle = page.locator('[data-content-width-toggle]');
+  const columnWidth = () =>
+    page.evaluate(
+      () =>
+        document
+          .querySelector('.content-panel:has(.sl-markdown-content) > .sl-container')!
+          .getBoundingClientRect().width
+    );
+  const cap = await contentCap(page);
+
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(toggle).toHaveAccessibleName('Widen content');
+  expect(Math.round(await columnWidth())).toBe(Math.round(cap));
+
+  await toggle.click();
+  await expect(root).toHaveAttribute('data-content-wide', '');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(toggle).toHaveAccessibleName('Center content');
+  await expect.poll(columnWidth).toBeGreaterThan(cap + 1);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('content-wide'))).toBe('1');
+
+  await page.reload();
+  await waitForTopicSidebarReady(page);
+  await expect(root).toHaveAttribute('data-content-wide', '');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  expect(await columnWidth()).toBeGreaterThan(cap + 1);
+
+  const next = page
+    .locator('#starlight__sidebar sl-sidebar-state-persist details[open] a:not([aria-current])')
+    .first();
+  const href = await next.getAttribute('href');
+  await next.click();
+  await expect(page).toHaveURL(new RegExp(`${href}$`));
+  await waitForTopicSidebarReady(page);
+  await expect(root).toHaveAttribute('data-content-wide', '');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(columnWidth).toBeGreaterThan(cap + 1);
+
+  await toggle.click();
+  await expect(root).not.toHaveAttribute('data-content-wide', '');
+  await expect.poll(columnWidth).toBeLessThanOrEqual(cap + 1);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('content-wide'))).toBe('0');
+});
+
+test('content width toggle only shows when the modes differ', async ({ page }) => {
+  test.skip(
+    page.viewportSize()?.width !== 1440,
+    'Covered once from the desktop project with explicit viewport sizes.'
+  );
+  await page.addInitScript(() => {
+    localStorage.setItem('content-wide', '1');
+    localStorage.setItem('topic-sidebar-collapsed', '0');
+    localStorage.setItem('toc-collapsed', '0');
+  });
+  const toggle = page.locator('[data-content-width-toggle]');
+
+  // The space beside the expanded sidebar is narrower than the centred cap, so
+  // both modes fill it and the toggle would do nothing.
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto('/app-host/certificate-configuration/');
+  await dismissCookieConsentIfVisible(page);
+  await waitForTopicSidebarReady(page);
+  await expect(toggle).toBeHidden();
+
+  // Collapsing the sidebar frees enough room for the modes to differ.
+  await page.locator('#sidebar-toggle').click();
+  await expect(page.locator('html')).toHaveAttribute('data-topic-sidebar-collapsed', '');
+  await expect(toggle).toBeVisible();
+
+  await page.setViewportSize({ width: BP.desktop, height: 900 });
+  await expect(toggle).toBeHidden();
+
+  // Pages without the toggle ignore a saved wide preference.
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await page.goto('/reference/api/csharp/');
+  await waitForApiSidebarReady(page);
+  await expect(toggle).toBeHidden();
+  const apiColumnWidth = await page.evaluate(
+    () =>
+      document.querySelector('.content-panel:last-of-type > .sl-container')!.getBoundingClientRect()
+        .width
+  );
+  expect(apiColumnWidth).toBeLessThanOrEqual((await contentCap(page)) + 1);
 });
 
 test('mobile TOC replaces the right TOC across zoom levels and display sizes', async ({ page }) => {
@@ -1763,6 +1806,7 @@ test('docs reading hierarchy adapts across themes and responsive widths', async 
           inlineCodeFontSize: spacing(inlineCodeStyle?.fontSize),
           letterSpacing: spacing(paragraphStyle?.letterSpacing),
           paragraphWidth: paragraph?.getBoundingClientRect().width ?? 0,
+          paragraphMaxWidth: Number.parseFloat(paragraphStyle?.maxWidth ?? ''),
           strongWeight: strong ? Number.parseInt(getComputedStyle(strong).fontWeight, 10) : 0,
           wordSpacing: spacing(paragraphStyle?.wordSpacing),
         };
@@ -1781,7 +1825,7 @@ test('docs reading hierarchy adapts across themes and responsive widths', async 
       expect(metrics.asideLinkPadding).toBe('0px');
       expect(metrics.documentOverflows).toBe(false);
 
-      if (viewport.width < 800) {
+      if (viewport.width < BP.tablet) {
         expect(metrics.letterSpacing).toBeGreaterThan(0);
         expect(metrics.wordSpacing).toBeGreaterThan(0);
         expect(metrics.codeTitleIconDisplay).toBe('none');
@@ -1816,7 +1860,9 @@ test('docs reading hierarchy adapts across themes and responsive widths', async 
       }
 
       if (viewport.width === 1920) {
-        expect(Math.abs(metrics.paragraphWidth - metrics.contentWidth)).toBeLessThanOrEqual(1);
+        // Prose spans the content column, like code blocks and asides.
+        expect(Number.isNaN(metrics.paragraphMaxWidth)).toBe(true);
+        expect(Math.abs(metrics.contentWidth - metrics.paragraphWidth)).toBeLessThanOrEqual(1);
       }
     }
   }

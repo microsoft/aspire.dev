@@ -1,5 +1,6 @@
 import { getStoredPreference, setStoredPreference } from '@utils/browser-storage';
 import { findScrollAnchor, restoreScrollAnchor } from '@utils/scroll-anchor';
+import { MEDIA, matchesMedia } from '@utils/breakpoints';
 
 const appHostLanguageLabels: Record<string, string> = {
   csharp: 'C#',
@@ -176,7 +177,9 @@ export class PivotSelector extends HTMLElement {
           this.after(placeholder);
         }
         placeholder.style.height = `${rect.height}px`;
-        placeholder.style.marginBottom = getComputedStyle(this).marginBottom;
+        const { marginTop, marginBottom } = getComputedStyle(this);
+        placeholder.style.marginTop = marginTop;
+        placeholder.style.marginBottom = marginBottom;
         placeholder.style.display = 'block';
       } else if (placeholder) {
         placeholder.style.display = 'none';
@@ -192,7 +195,7 @@ export class PivotSelector extends HTMLElement {
     };
 
     const updateTitles = () => {
-      const isDesktop = window.matchMedia('(min-width: 72rem)').matches;
+      const isDesktop = matchesMedia(MEDIA.desktop);
       for (const [button, title] of [
         [collapseButton, 'Collapse selector'],
         [expandButton, 'Show selector'],

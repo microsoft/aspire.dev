@@ -120,9 +120,11 @@ Custom overrides live in `src/components/starlight/` and are registered in `astr
 - `Head.astro` — git metadata, auto-language detection, accessibility
 - `Header.astro` — custom nav with cookie/CLI buttons
 - `Hero.astro` — enhanced hero with image variants
-- `MarkdownContent.astro` — image zoom wrapper
+- `MarkdownContent.astro` — image zoom wrapper; breadcrumbs only on hero pages
+- `PageSidebar.astro` — right-hand "On this page" TOC that collapses to a rail (`data-toc-collapsed`, persisted as `toc-collapsed`)
+- `PageTitle.astro` — breadcrumbs above the H1, then page actions
 - `Search.astro` — search with API docs notice
-- `Sidebar.astro` — enhanced sidebar with API filter & collapse
+- `Sidebar.astro` — enhanced sidebar with API filter; collapse toggle lives in the sticky sidebar footer
 - `SocialIcons.astro` — additional social/misc buttons
 
 When modifying these, study the corresponding Starlight source component to understand the expected props and slots.
@@ -348,12 +350,13 @@ Configured in `ec.config.mjs` with:
 
 ## Styling
 
-- Global styles in `src/styles/site.css`
+- Global styles in `src/styles/site.css`; design tokens in `src/styles/aspire-brand.css`
+- **All colors come from tokens.** Use semantic tokens (`--aspire-surface-*`, `--aspire-text*`, `--aspire-border*`, `--aspire-accent*`, `--aspire-action-*`) or the Starlight bridge (`--sl-color-*`); derive variants with `color-mix()`. Raw hex/`rgb()`/`hsl()` outside the token file fails `tests/unit/design-tokens.vitest.test.ts`.
 - Custom font: `@fontsource-variable/outfit`
 - Scoped `<style>` blocks in `.astro` components
 - **WCAG AA contrast** required in both light and dark themes
-- **Starlight breakpoints**: `50em` (800px) and `72rem` (1152px) — use these for consistency
-- Mobile-first approach with `min-width` media queries
+- **Breakpoints: four viewport tiers, range syntax only.** Mobile `(width < 50rem)` (800px), tablet `(width >= 50rem)`, desktop `(width >= 72rem)` (1152px), wide `(width >= 100rem)` (1600px, where the table of contents gets its own column). 50rem and 72rem match Starlight. Don't add other viewport widths or the old `min-width`/`max-width: 49.999rem` forms; use container queries for component-size layouts. In scripts, import `MEDIA`/`matchesMedia` from `@utils/breakpoints` instead of comparing `innerWidth`. In e2e specs, compare viewport widths against `BP` from `tests/e2e/helpers.ts` (the same edges in px) instead of literal `800`/`1152`/`1600`; inside `page.evaluate` callbacks, pass the value in as an argument.
+- Mobile-first approach with `width >=` media queries
 
 ## Sidebar Configuration
 

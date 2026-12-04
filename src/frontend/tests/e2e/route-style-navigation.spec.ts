@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { BP } from './helpers';
 
 const home = '/';
 const docs = '/docs/';
@@ -245,15 +246,9 @@ for (const theme of ['light', 'dark']) {
         await expect(page.locator('html[data-sidebar-collapsed]')).toHaveCount(isApi ? 1 : 0);
         await expect(page.locator('html[data-topic-sidebar-collapsed]')).toHaveCount(isDoc ? 1 : 0);
         if (isApi || isDoc) {
-          const prefix = isApi ? 'sidebar' : 'topic-sidebar';
-          await expect(page.locator(`#${prefix}-expand-btn`)).toHaveAttribute(
-            'aria-expanded',
-            'false'
-          );
-          await expect(page.locator(`#${prefix}-collapse-btn`)).toHaveAttribute(
-            'aria-hidden',
-            'true'
-          );
+          const toggle = page.locator(`#sidebar-toggle[data-sidebar-kind="${isApi ? 'api' : 'topic'}"]`);
+          await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+          await expect(toggle).toHaveAttribute('aria-label', 'Expand sidebar');
         }
       }
       await navigate(page, '/get-started/app-host/?aspire-lang=typescript');
@@ -271,7 +266,7 @@ for (const theme of ['light', 'dark']) {
       await page.evaluate(() => Reflect.set(window, '__routeStyleSession', true));
       const dialog = page.locator('#install-cli-modal');
       const trigger = page.locator('header [data-open-install-modal]:visible');
-      if (page.viewportSize()!.width < 800) {
+      if (page.viewportSize()!.width < BP.tablet) {
         // The compact header intentionally omits the install action.
         for (const route of [api('csharp'), docs, home]) {
           await expect(trigger).toHaveCount(0);

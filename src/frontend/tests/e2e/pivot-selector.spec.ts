@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { dismissCookieConsentIfVisible } from '@tests/e2e/helpers';
+import { dismissCookieConsentIfVisible, BP } from '@tests/e2e/helpers';
 
 test('deployment pivots share one output heading and Go reuses the React verification images', async ({
   page,
@@ -353,7 +353,7 @@ test('floating pivot controls clear the TOC across its responsive breakpoint', a
   const collapse = root.getByRole('button', { name: 'Collapse selector', exact: true });
   const toc = page.locator('#starlight__on-this-page--mobile');
 
-  for (const width of [390, 834, 1152, 1440, 1599, 1600]) {
+  for (const width of [390, 834, BP.desktop, 1440, BP.wide - 1, BP.wide]) {
     await page.setViewportSize({ width, height: 900 });
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
     await expect(root).not.toHaveClass(/floating/);
@@ -361,7 +361,7 @@ test('floating pivot controls clear the TOC across its responsive breakpoint', a
     await expect(root).toHaveClass(/floating/);
     await expect(root).toHaveClass(/collapsed/);
 
-    if (width < 1600) {
+    if (width < BP.wide) {
       await expect(toc).toBeVisible();
       await expect
         .poll(async () => {
@@ -380,7 +380,7 @@ test('floating pivot controls clear the TOC across its responsive breakpoint', a
     await collapse.click();
     await expect(root).toHaveClass(/collapsed/);
 
-    if (width < 1600) {
+    if (width < BP.wide) {
       await toc.click();
       await expect(page.locator('#starlight__mobile-toc')).toHaveJSProperty('open', true);
       await toc.press('Escape');

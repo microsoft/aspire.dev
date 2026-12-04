@@ -34,7 +34,12 @@ class Element extends EventTarget {
   textContent = '';
   innerHTML = '';
   scrollHeight = 2000;
-  style: Record<string, string> = {};
+  style: Record<string, string> & { setProperty(name: string, value: string): void } =
+    Object.assign(Object.create(null), {
+      setProperty(this: Record<string, string>, name: string, value: string) {
+        this[name] = value;
+      },
+    });
   attributes = new Map<string, string>();
   dataset: Record<string, string | undefined> = {};
   classes = new Set<string>();
@@ -464,6 +469,9 @@ function scrollRuntime({ reducedMotion = false } = {}) {
     window,
     HTMLElement: Element,
     AbortController,
+    MEDIA: { tablet: '(width >= 50rem)' },
+    matchesMedia: () => true,
+    getComputedStyle: () => ({ bottom: '40px' }),
     customElements: {
       define: (_name: string, value: new () => ScrollElement) => {
         Constructor = value;
@@ -560,5 +568,25 @@ describe('site-owned scroll-to-top control', () => {
     fixture.window.dispatchEvent(new Event('scroll'));
     vi.runAllTimers();
     expect(button.classList.contains('visible')).toBe(false);
+  });
+
+  it('lifts above the page footer divider as it scrolls into view', () => {
+    const fixture = scrollRuntime();
+    fixture.document.documentElement.setAttribute('data-has-sidebar', '');
+    const footer = Object.assign(fixture.document.body.appendChild(new Element('div')), {
+      top: 2000,
+      getBoundingClientRect() {
+        return { top: this.top };
+      },
+    });
+    footer.classList.add('footer-bottom');
+    vi.runAllTimers();
+    const button = fixture.button();
+    expect(button.style['--scroll-to-top-lift']).toBe('0px');
+    // 900 - 800 + 16 gap = 116px clearance, 76px above the 40px resting offset.
+    footer.top = 800;
+    fixture.window.dispatchEvent(new Event('scroll'));
+    vi.runAllTimers();
+    expect(button.style['--scroll-to-top-lift']).toBe('76px');
   });
 });

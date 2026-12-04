@@ -38,6 +38,20 @@ export const collections = {
           renderBlocking: z.string().optional(),
           giscus: z.boolean().optional().default(false),
           crumbs: z.boolean().optional().default(true),
+          /**
+           * Explicit breadcrumb trail for generated pages (API reference,
+           * samples) that have no content entry to derive one from. PageTitle
+           * renders it above the H1, like derived crumbs on docs pages.
+           */
+          breadcrumbs: z
+            .array(
+              z.object({
+                label: z.string(),
+                href: z.string().optional(),
+                icon: z.string().optional(),
+              })
+            )
+            .optional(),
           topic: z.string().optional(),
           category: z
             .enum(['conceptual', 'quickstart', 'tutorial', 'blog', 'reference', 'sample'])

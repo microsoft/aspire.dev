@@ -149,6 +149,7 @@ export default defineConfig({
           MarkdownContent: './src/components/starlight/MarkdownContent.astro',
           MobileMenuToggle: './src/components/starlight/MobileMenuToggle.astro',
           PageFrame: './src/components/starlight/PageFrame.astro',
+          PageSidebar: './src/components/starlight/PageSidebar.astro',
           PageTitle: './src/components/starlight/PageTitle.astro',
           Search: './src/components/starlight/Search.astro',
           Sidebar: './src/components/starlight/Sidebar.astro',
