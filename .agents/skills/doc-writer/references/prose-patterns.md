@@ -23,6 +23,7 @@ AI-drafted text falls into recognizable patterns. One instance may be fine but s
 
 - Don't state a count before a list, such as "Four reasons to...". Instead just state it.
 - Don't put evidence before the point. Lead with the point.
+- Don't make readers follow a link to get the main point. Summarize the key takeaway in a few words, then link to the details for readers who want more. A bare "To decide, see [X]" forces a click. Links in asides on pages about other topics can stay short.
 - Don't narrate the writing or your reasoning. For example, "It's worth being precise about...".
 - Don't defend uncontroversial points or answer objections that nobody raised.
 - Cut filler transitions: don't use "It's worth noting", "Importantly", "Interestingly", "Notably", "Here's the thing", "Here's the catch", or similar constructions.
