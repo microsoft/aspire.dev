@@ -264,6 +264,62 @@ When `RunAsContainer` is active, Aspire pulls a SQL Server container image and r
   integration](/integrations/databases/sql-server/sql-server-host/#add-sql-server-resource-with-data-volume).
 </Aside>
 
+## Run Azure SQL server resource as a local Azure SQL Database container
+
+`RunAsContainer` uses the SQL Server engine. To run the Azure SQL Database engine locally instead, call `RunAsEmulator` on the server resource builder. This uses the public-preview `mcr.microsoft.com/mssql/azure-sql-db-server` container image.
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="C# — AppHost.cs"
+var server = builder.AddAzureSqlServer("sql")
+    .RunAsEmulator(container => container.WithDataVolume());
+
+var database = server.AddDatabase("sqldata");
+
+builder.AddProject<Projects.MyService>("myservice")
+    .WithReference(database)
+    .WaitFor(database);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="TypeScript — apphost.ts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const server = await builder.addAzureSqlServer("sql").runAsEmulator();
+const database = await server.addDatabase("sqldata");
+
+await builder.addNodeApp("myservice", "../my-service", "server.js")
+    .withReference(database)
+    .waitFor(database);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+Aspire generates an `sa` password, creates the databases, and supplies SQL-authenticated connection strings to consuming resources. No Azure subscription is needed for the local database. The optional callback supports the SQL Server container customizations, including `WithPassword`, `WithHostPort`, and `WithDataVolume` (mounted at `/var/opt/mssql`).
+
+<Aside type="caution">
+  The container is in public preview and requires a Linux container runtime
+  (native x64 and ARM64 images are supported). Only the mutable `latest` tag is
+  currently published, so the default image is not version-pinned. For
+  reproducible environments, select an approved digest with `WithImageSHA256`
+  in the callback. The container is intended for development and testing, not
+  production, and doesn't emulate Azure-managed capabilities such as high
+  availability or automated backups. Connect directly to each user database; don't
+  use `USE` to switch databases. For resource requirements and limitations, see
+  the [container
+  quickstart](https://learn.microsoft.com/azure/azure-sql/database/azure-sql-database-container-quickstart).
+</Aside>
+
+`RunAsEmulator` has no effect when publishing: the application still provisions Azure SQL Database.
+
 ## Connect to an existing Azure SQL server
 
 You might have an existing Azure SQL Database service that you want to connect to. Chain a call to <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.AsExisting" /> to annotate that your resource already exists in Azure:
