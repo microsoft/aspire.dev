@@ -15,7 +15,7 @@ export function apiDocumentCacheKey(document: object): string {
   let digest = digests.get(document);
   if (!digest) {
     // Bun reads import.meta.env at render time, outside Astro's dependency hash.
-    digest = createHash('sha1')
+    digest = createHash('sha256')
       .update(JSON.stringify([document, deploymentMetadata]))
       .digest('base64url');
     digests.set(document, digest);

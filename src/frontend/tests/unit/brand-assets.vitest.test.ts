@@ -21,8 +21,8 @@ const docsRoot = new URL('src/content/docs/community/brand/', frontendRoot);
 const assetRoot = new URL('public/brand/', frontendRoot);
 const pages = ['index.mdx', 'logos.mdx', 'colors.mdx', 'typography.mdx', 'usage.mdx'];
 
-function gitBlobHash(content: Buffer): string {
-  return createHash('sha1').update(`blob ${content.length}\0`).update(content).digest('hex');
+function sha256(content: Buffer): string {
+  return createHash('sha256').update(content).digest('hex');
 }
 
 describe('official brand snapshot', () => {
@@ -36,7 +36,7 @@ describe('official brand snapshot', () => {
 
     for (const asset of brandAssets) {
       const content = readFileSync(new URL(asset.file, assetRoot));
-      expect(gitBlobHash(content), asset.file).toBe(asset.gitBlob);
+      expect(sha256(content), asset.file).toBe(asset.sha256);
       expect(content.toString(), asset.file).toContain('<svg');
       expect(asset.width).toBeGreaterThan(0);
       expect(asset.height).toBeGreaterThan(0);
