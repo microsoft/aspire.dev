@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { BP } from './helpers';
-import { dismissCookieConsentIfVisible } from '@tests/e2e/helpers';
+import { dismissCookieConsentIfVisible, BP } from '@tests/e2e/helpers';
 
 test('deployment pivots share one output heading and Go reuses the React verification images', async ({
   page,

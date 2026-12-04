@@ -809,8 +809,10 @@ test('localized docs sidebar opens the English Glossary and keeps translated doc
 
   const glossary = sidebarLink('Glossar');
   await expect(glossary).toHaveAttribute('href', '/hub/glossary/');
-  for (const summary of await glossary.locator('xpath=ancestor::details[not(@open)]/summary').all()) {
-    await summary.click();
+  // Only the current page's groups start open; expand the link's ancestors outermost first.
+  const closedAncestor = glossary.locator('xpath=ancestor::details[not(@open)]/summary');
+  while (await closedAncestor.count()) {
+    await closedAncestor.first().click();
   }
   await glossary.click();
 

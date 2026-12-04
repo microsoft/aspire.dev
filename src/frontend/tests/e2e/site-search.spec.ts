@@ -1,7 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { BP } from './helpers';
-import { dismissCookieConsentIfVisible, getSiteNavigationLink } from '@tests/e2e/helpers';
+import { dismissCookieConsentIfVisible, getSiteNavigationLink, BP } from '@tests/e2e/helpers';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 

@@ -1,12 +1,22 @@
 import { expect, test, type Page } from '@playwright/test';
-import { BP } from './helpers';
 import {
   dismissCookieConsentIfVisible,
   isNarrowViewport,
   resetCookieConsentState,
   waitForApiSidebarReady,
   waitForTopicSidebarReady,
+  BP,
 } from '@tests/e2e/helpers';
+
+/** The centred docs column's cap (--aspire-content-measure), in px. */
+function contentCap(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const style = getComputedStyle(document.documentElement);
+    return (
+      parseFloat(style.getPropertyValue('--aspire-content-measure')) * parseFloat(style.fontSize)
+    );
+  });
+}
 
 async function hasCollapsedSidebar(page: Page): Promise<boolean | null> {
   try {
@@ -1533,6 +1543,114 @@ test('table of contents collapses to a rail and persists across reloads', async 
     .poll(() => page.evaluate(() => localStorage.getItem('toc-collapsed')))
     .toBe('0');
 });
+
+test('content width toggle widens the column and persists across reloads and navigation', async ({
+  page,
+}) => {
+  test.skip(
+    page.viewportSize()?.width !== 1440,
+    'Covered once from the desktop project with explicit viewport sizes.'
+  );
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('content-width-test')) {
+      sessionStorage.setItem('content-width-test', '1');
+      localStorage.setItem('content-wide', '0');
+      localStorage.setItem('topic-sidebar-collapsed', '0');
+      localStorage.setItem('toc-collapsed', '0');
+    }
+  });
+  await page.goto('/app-host/certificate-configuration/');
+  await dismissCookieConsentIfVisible(page);
+  await waitForTopicSidebarReady(page);
+
+  const root = page.locator('html');
+  const toggle = page.locator('[data-content-width-toggle]');
+  const columnWidth = () =>
+    page.evaluate(
+      () =>
+        document
+          .querySelector('.content-panel:has(.sl-markdown-content) > .sl-container')!
+          .getBoundingClientRect().width
+    );
+  const cap = await contentCap(page);
+
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(toggle).toHaveAccessibleName('Widen content');
+  expect(Math.round(await columnWidth())).toBe(Math.round(cap));
+
+  await toggle.click();
+  await expect(root).toHaveAttribute('data-content-wide', '');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(toggle).toHaveAccessibleName('Center content');
+  await expect.poll(columnWidth).toBeGreaterThan(cap + 1);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('content-wide'))).toBe('1');
+
+  await page.reload();
+  await waitForTopicSidebarReady(page);
+  await expect(root).toHaveAttribute('data-content-wide', '');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  expect(await columnWidth()).toBeGreaterThan(cap + 1);
+
+  const next = page
+    .locator('#starlight__sidebar sl-sidebar-state-persist details[open] a:not([aria-current])')
+    .first();
+  const href = await next.getAttribute('href');
+  await next.click();
+  await expect(page).toHaveURL(new RegExp(`${href}$`));
+  await waitForTopicSidebarReady(page);
+  await expect(root).toHaveAttribute('data-content-wide', '');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(columnWidth).toBeGreaterThan(cap + 1);
+
+  await toggle.click();
+  await expect(root).not.toHaveAttribute('data-content-wide', '');
+  await expect.poll(columnWidth).toBeLessThanOrEqual(cap + 1);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('content-wide'))).toBe('0');
+});
+
+test('content width toggle only shows when the modes differ', async ({ page }) => {
+  test.skip(
+    page.viewportSize()?.width !== 1440,
+    'Covered once from the desktop project with explicit viewport sizes.'
+  );
+  await page.addInitScript(() => {
+    localStorage.setItem('content-wide', '1');
+    localStorage.setItem('topic-sidebar-collapsed', '0');
+    localStorage.setItem('toc-collapsed', '0');
+  });
+  const toggle = page.locator('[data-content-width-toggle]');
+
+  // The space beside the expanded sidebar is narrower than the centred cap, so
+  // both modes fill it and the toggle would do nothing.
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto('/app-host/certificate-configuration/');
+  await dismissCookieConsentIfVisible(page);
+  await waitForTopicSidebarReady(page);
+  await expect(toggle).toBeHidden();
+
+  // Collapsing the sidebar frees enough room for the modes to differ.
+  await page.locator('#sidebar-toggle').click();
+  await expect(page.locator('html')).toHaveAttribute('data-topic-sidebar-collapsed', '');
+  await expect(toggle).toBeVisible();
+
+  await page.setViewportSize({ width: BP.desktop, height: 900 });
+  await expect(toggle).toBeHidden();
+
+  // Pages without the toggle ignore a saved wide preference.
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await page.goto('/reference/api/csharp/');
+  await waitForApiSidebarReady(page);
+  await expect(toggle).toBeHidden();
+  const apiColumnWidth = await page.evaluate(
+    () =>
+      document.querySelector('.content-panel:last-of-type > .sl-container')!.getBoundingClientRect()
+        .width
+  );
+  expect(apiColumnWidth).toBeLessThanOrEqual((await contentCap(page)) + 1);
+});
+
 test('mobile TOC replaces the right TOC across zoom levels and display sizes', async ({ page }) => {
   test.skip(
     page.viewportSize()?.width !== 1440,

@@ -83,6 +83,7 @@ const FILES: Record<string, string> = {
   'src/assets/fonts/Outfit-Regular.ttf': 'regular',
   'src/assets/fonts/Outfit-Bold.ttf': 'bold',
   'public/og-image.png': 'background',
+  'src/styles/aspire-brand.css': ':root {}',
 };
 
 const directories: string[] = [];

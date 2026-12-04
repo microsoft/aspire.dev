@@ -1,7 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { BP } from './helpers';
 import AxeBuilder from '@axe-core/playwright';
-import { dismissCookieConsentIfVisible } from '@tests/e2e/helpers';
+import { dismissCookieConsentIfVisible, BP } from '@tests/e2e/helpers';
 
 test.beforeEach(async ({ page, isMobile }) => {
   if (isMobile) await page.addInitScript(() => {
