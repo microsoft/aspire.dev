@@ -40,6 +40,11 @@ const label = labels[language] ?? labels[language.split('-')[0]] ?? labels.en;
 </aspire-scroll-to-top>
 
 <script>
+  import { MEDIA, matchesMedia } from '@utils/breakpoints';
+
+  /** Space kept between the button and the page footer's divider. */
+  const FOOTER_GAP = 16;
+
   class ScrollToTop extends HTMLElement {
     private controller?: AbortController;
     private frame?: number;
@@ -54,12 +59,33 @@ const label = labels[language] ?? labels[language.split('-')[0]] ?? labels.en;
       this.controller = new AbortController();
       const { signal } = this.controller;
       const button = this.querySelector('button')!;
+      const root = document.documentElement;
+      let lift = -1;
+      // Beside the docs sidebar the button rests centred on the shared footer
+      // divider (site.css). As the page footer's divider scrolls up it pushes
+      // the button ahead of it, keeping a gap so it never covers the band.
+      const updateLift = () => {
+        const footer = root.hasAttribute('data-has-sidebar')
+          ? document.querySelector<HTMLElement>('.footer-bottom')
+          : null;
+        let next = 0;
+        if (footer && matchesMedia(MEDIA.tablet)) {
+          const rest = parseFloat(getComputedStyle(button).bottom) - Math.max(lift, 0);
+          const clearance = window.innerHeight - footer.getBoundingClientRect().top + FOOTER_GAP;
+          next = Math.max(0, Math.round(clearance - rest));
+        }
+        if (next !== lift) {
+          lift = next;
+          button.style.setProperty('--scroll-to-top-lift', `${next}px`);
+        }
+      };
       const update = () => {
         this.frame = undefined;
         button.classList.toggle(
           'visible',
           window.scrollY > 10 && window.outerWidth / window.innerWidth <= 3
         );
+        updateLift();
       };
       const schedule = () => {
         this.frame ??= window.requestAnimationFrame(update);
@@ -96,11 +122,12 @@ const label = labels[language] ?? labels[language.split('-')[0]] ?? labels.en;
     display: contents;
   }
   button {
+    --scroll-to-top-size: 47px;
     position: fixed;
     bottom: 40px;
     right: 35px;
-    width: 47px;
-    height: 47px;
+    width: var(--scroll-to-top-size);
+    height: var(--scroll-to-top-size);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -111,8 +138,8 @@ const label = labels[language] ?? labels[language.split('-')[0]] ?? labels.en;
     background: var(--sl-color-accent);
     color: white;
     box-shadow:
-      0 0 0 1px rgb(0 0 0 / 4%),
-      0 4px 8px rgb(0 0 0 / 20%);
+      0 0 0 1px color-mix(in srgb, var(--aspire-black) 4%, transparent),
+      0 4px 8px color-mix(in srgb, var(--aspire-black) 20%, transparent);
     cursor: pointer;
     touch-action: manipulation;
     z-index: 100;

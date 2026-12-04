@@ -1,3 +1,4 @@
+import { MEDIA, matchesMedia } from '@utils/breakpoints';
 /**
  * Swaps the server-rendered C# API sidebar spine (search link, package
  * overview, current type) for the package's full tree, loaded once per
@@ -231,7 +232,7 @@ function applyTree(container: HTMLElement, payload: SidebarTreePayload): boolean
   persist.dataset.hash = hash;
 
   // Starlight only restores open state on desktop, where the sidebar is not a menu.
-  const stored = matchMedia('(min-width: 50em)').matches ? readStoredState(hash) : null;
+  const stored = matchesMedia(MEDIA.tablet) ? readStoredState(hash) : null;
   for (const restore of persist.querySelectorAll<HTMLElement>('sl-sidebar-restore')) {
     const details = restore.parentElement;
     if (!(details instanceof HTMLDetailsElement)) continue;

@@ -8,6 +8,8 @@ const RENDERER_ASSETS = [
   path.join('src', 'assets', 'fonts', 'Outfit-Regular.ttf'),
   path.join('src', 'assets', 'fonts', 'Outfit-Bold.ttf'),
   path.join('public', 'og-image.png'),
+  // og-image-renderer.ts resolves its colors from the design tokens.
+  path.join('src', 'styles', 'aspire-brand.css'),
 ];
 
 let assetFingerprint: string | undefined;

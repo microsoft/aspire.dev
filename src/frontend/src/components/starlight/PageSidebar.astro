@@ -1,0 +1,319 @@
+---
+import MobileTableOfContents from '@astrojs/starlight/components/MobileTableOfContents.astro';
+import TableOfContents from '@astrojs/starlight/components/TableOfContents.astro';
+import EditLink from '@components/starlight/EditLink.astro';
+
+const { toc } = Astro.locals.starlightRoute;
+const collapseLabel = Astro.locals.t('sidebar.tocCollapse');
+const expandLabel = Astro.locals.t('sidebar.tocExpand');
+---
+
+{
+  toc && (
+    <>
+      <div class="lg:sl-hidden">
+        <MobileTableOfContents />
+      </div>
+      <div class="right-sidebar-panel sl-hidden lg:sl-block">
+        <div class="toc-shell">
+          <div class="sl-container">
+            <div id="aspire-toc-list">
+              <TableOfContents />
+            </div>
+          </div>
+          <div class="toc-footer">
+            <div class="toc-meta">
+              <EditLink variant="toc" />
+            </div>
+            <div class="toc-footer-bar">
+            <button
+              type="button"
+              class="toc-toggle"
+              id="toc-toggle"
+              data-collapse-label={collapseLabel}
+              data-expand-label={expandLabel}
+              aria-label={collapseLabel}
+              title={collapseLabel}
+              aria-expanded="true"
+              aria-controls="aspire-toc-list"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <rect width="18" height="18" x="3" y="3" rx="2" />
+                <path d="M15 3v18" />
+                <path class="toc-toggle-collapse" d="m8 9 3 3-3 3" />
+                <path class="toc-toggle-expand" d="m10 15-3-3 3-3" />
+              </svg>
+            </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  )
+}
+
+<style>
+  .right-sidebar-panel {
+    position: relative;
+    /* Top padding matches the content panel so "On this page" sits on the
+       breadcrumb's row and their dividers form one line. */
+    padding: 1.5rem var(--sl-sidebar-pad-x) 0;
+  }
+
+  /* "On this page" mirrors the breadcrumb: same size and weight as its
+     current item, same divider, spanning the whole column. */
+  .right-sidebar-panel :global(#starlight__on-this-page) {
+    margin: 0 calc(-1 * var(--sl-sidebar-pad-x)) 0.75rem;
+    padding: 0 var(--sl-sidebar-pad-x) 0.75rem;
+    border-bottom: 1px solid var(--sl-color-gray-5);
+    color: var(--sl-color-white);
+    font-size: var(--aspire-text-small);
+    font-weight: 600;
+    line-height: var(--sl-line-height);
+  }
+
+  /* Outline: a vertical track with an accent bar on the current section. */
+  .right-sidebar-panel :global(starlight-toc nav > ul) {
+    margin: 0;
+    border-inline-start: 1px solid var(--sl-color-gray-5);
+  }
+
+  .right-sidebar-panel :global(starlight-toc a) {
+    display: block;
+    margin-inline-start: -1px;
+    padding: 0.3125rem 0.5rem 0.3125rem calc(0.875rem * var(--depth, 0) + 0.75rem);
+    border-inline-start: 2px solid transparent;
+    border-radius: 0 var(--aspire-radius-sm) var(--aspire-radius-sm) 0;
+    color: var(--sl-color-gray-3);
+    font-size: var(--aspire-text-control);
+    line-height: 1.4;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  .right-sidebar-panel :global(starlight-toc a:hover) {
+    transition: var(--aspire-control-transition);
+    border-inline-start-color: var(--sl-color-gray-3);
+    color: var(--sl-color-white);
+  }
+
+  .right-sidebar-panel :global(starlight-toc a[aria-current='true']) {
+    border-inline-start-color: var(--aspire-accent);
+    background-color: color-mix(in srgb, var(--aspire-accent) 12%, transparent);
+    color: var(--sl-color-white);
+    font-weight: 500;
+  }
+
+  .right-sidebar-panel :global(starlight-toc a:focus-visible) {
+    outline: 2px solid var(--aspire-action-focus);
+    outline-offset: -2px;
+  }
+
+  .right-sidebar-panel .sl-container {
+    width: auto;
+  }
+  /* Stack the column so the footer rests at the bottom without a
+     viewport-height calc (sub-pixel rounding there overflowed the column and
+     produced scrollbars). The footer stays sticky when the list scrolls. */
+  @media (width >= 72rem) {
+    :global(.right-sidebar:has(.toc-shell)) {
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+    }
+
+    .right-sidebar-panel {
+      display: flex;
+      flex: 1 0 auto;
+      flex-direction: column;
+      padding-block-end: 0;
+    }
+
+    .right-sidebar-panel .sl-container {
+      display: flex;
+      flex: 1 0 auto;
+      flex-direction: column;
+    }
+  }
+
+  .toc-shell {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+  }
+  /* Mirrors the left sidebar footer: same divider, height and padding, with
+     the toggle at the column's inner (start) edge. */
+  .toc-footer {
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 1;
+    margin-block-start: auto;
+    margin-inline: calc(-1 * var(--sl-sidebar-pad-x));
+    background-color: var(--sl-color-bg);
+  }
+
+  /* Page links (edit, translate) sit just above the divider. */
+  .toc-meta {
+    padding: 0.5rem calc(var(--sl-sidebar-pad-x) - 0.5rem);
+  }
+
+  .toc-meta:empty {
+    display: none;
+  }
+
+  .toc-footer-bar {
+    display: flex;
+    align-items: center;
+    padding: 0.5rem var(--sl-sidebar-pad-x) max(0.5rem, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--sl-color-gray-5);
+  }
+
+  .toc-toggle {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: var(--aspire-sidebar-footer-control);
+    height: var(--aspire-sidebar-footer-control);
+    /* Pull the button left so its centred glyph sits on the column's text
+       edge, in line with the heading, links, and edit/translate icons. */
+    margin-inline-start: calc(
+      (var(--aspire-sidebar-footer-icon) - var(--aspire-sidebar-footer-control)) / 2
+    );
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--aspire-radius-md);
+    background: transparent;
+    color: var(--sl-color-gray-2);
+    cursor: pointer;
+  }
+
+  .toc-toggle:hover {
+    transition: var(--aspire-control-transition);
+    color: var(--aspire-control-hover-text);
+    background-color: var(--aspire-control-hover-bg);
+    border-color: var(--aspire-control-hover-border);
+  }
+
+  .toc-toggle:focus-visible {
+    outline: 2px solid var(--aspire-action-focus);
+    outline-offset: 2px;
+  }
+
+  .toc-toggle svg {
+    width: var(--aspire-sidebar-footer-icon);
+    height: var(--aspire-sidebar-footer-icon);
+  }
+
+  .toc-toggle[aria-expanded='false'] .toc-toggle-collapse,
+  .toc-toggle[aria-expanded='true'] .toc-toggle-expand {
+    display: none;
+  }
+
+  /* Rail mode: hide the list and centre the toggle in the rail; site.css
+     sizes the rail. */
+  :global(html[data-toc-collapsed]) .toc-meta {
+    display: none;
+  }
+
+  :global(html[data-toc-collapsed]) .toc-footer {
+    margin-inline: 0;
+  }
+
+  :global(html[data-toc-collapsed]) .toc-footer-bar {
+    justify-content: center;
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+
+  :global(html[data-toc-collapsed]) .toc-toggle {
+    margin-inline-start: 0;
+  }
+
+  :global(html[data-toc-collapsed]) #aspire-toc-list {
+    display: none;
+  }
+</style>
+
+<script>
+  const TOC_COLLAPSED_KEY = 'toc-collapsed';
+  const TOC_COLLAPSED_ATTR = 'data-toc-collapsed';
+
+  function syncTocToggle(toggle: HTMLElement, collapsed: boolean): void {
+    const label = collapsed ? toggle.dataset.expandLabel : toggle.dataset.collapseLabel;
+    toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    if (label) {
+      toggle.setAttribute('aria-label', label);
+      // scripts/tooltips.ts moves `title` into a tippy instance once and blanks
+      // the attribute, so update the live tooltip when one exists.
+      const tooltip = (toggle as HTMLElement & { _tippy?: { setContent(content: string): void } })
+        ._tippy;
+      if (tooltip) tooltip.setContent(label);
+      else toggle.setAttribute('title', label);
+    }
+  }
+
+  function initTocToggle(): void {
+    const toggle = document.getElementById('toc-toggle');
+    if (!toggle) return;
+
+    const root = document.documentElement;
+    // apphost-preferences.inline.js replays the persisted attribute before paint.
+    syncTocToggle(toggle, root.hasAttribute(TOC_COLLAPSED_ATTR));
+
+    if (toggle.dataset.bound === 'true') return;
+    toggle.dataset.bound = 'true';
+    toggle.addEventListener('click', () => {
+      const collapsed = !root.hasAttribute(TOC_COLLAPSED_ATTR);
+      root.toggleAttribute(TOC_COLLAPSED_ATTR, collapsed);
+      syncTocToggle(toggle, collapsed);
+      try {
+        localStorage.setItem(TOC_COLLAPSED_KEY, collapsed ? '1' : '0');
+      } catch {
+        /* Storage can be unavailable; the in-page state still applies. */
+      }
+    });
+  }
+
+  document.addEventListener('astro:page-load', initTocToggle);
+
+  // Smoothly scroll to headings picked from "On this page" (desktop and mobile).
+  // Only the jump itself is smoothed: Astro's router still performs the
+  // fragment navigation, so the hash, history and scroll-padding are unchanged.
+  // One capture-phase listener for the document's lifetime (module scripts run
+  // once), so it runs before the router's click handler and never re-binds.
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const rootStyle = document.documentElement.style;
+  let smoothScrollTimer = 0;
+
+  function clearSmoothScroll(): void {
+    window.clearTimeout(smoothScrollTimer);
+    window.removeEventListener('scrollend', clearSmoothScroll);
+    rootStyle.removeProperty('scroll-behavior');
+  }
+
+  document.addEventListener(
+    'click',
+    (event) => {
+      if (reduceMotion.matches || event.button !== 0) return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (!(event.target as Element).closest?.(':is(starlight-toc, mobile-starlight-toc) a[href^="#"]'))
+        return;
+
+      clearSmoothScroll();
+      rootStyle.scrollBehavior = 'smooth';
+      window.addEventListener('scrollend', clearSmoothScroll);
+      // `scrollend` never fires when the heading is already in place.
+      smoothScrollTimer = window.setTimeout(clearSmoothScroll, 1500);
+    },
+    { capture: true }
+  );
+</script>

@@ -63,7 +63,13 @@ const showAppHostLangSelector =
       <LiveSvg />
       <span class="live-dot" aria-hidden="true"></span>
     </a>
-    <a href="/hub/" class="header-icon-btn dev-center-btn" aria-label={devCenterLabel} title={devCenterLabel} aria-current={Astro.url.pathname.startsWith('/hub/') ? 'page' : undefined}>
+    <a
+      href="/hub/"
+      class="header-icon-btn dev-center-btn"
+      aria-label={devCenterLabel}
+      title={devCenterLabel}
+      aria-current={Astro.url.pathname.startsWith('/hub/') ? 'page' : undefined}
+    >
       <DevHubSvg aria-hidden="true" />
     </a>
     <button
@@ -104,6 +110,7 @@ const showAppHostLangSelector =
 <LivePip />
 
 <script>
+  import { MEDIA } from '@utils/breakpoints';
   import '@components/live-status.ts';
 
   let cleanupHeader: (() => void) | undefined;
@@ -111,7 +118,7 @@ const showAppHostLangSelector =
     cleanupHeader?.();
     const header = document.querySelector<HTMLElement>('header.header');
     if (!header) return;
-    const mobile = window.matchMedia('(max-width: 49.999rem)');
+    const mobile = window.matchMedia(MEDIA.mobile);
     const sidebarContent = header.querySelector('[data-apphost-lang-select]')
       ? document.querySelector<HTMLElement>('#starlight__sidebar .sidebar-content')
       : null;
@@ -119,11 +126,13 @@ const showAppHostLangSelector =
     const update = () => {
       frame = 0;
       const root = document.documentElement;
-      const compact = window.innerWidth < 50 * Number.parseFloat(getComputedStyle(root).fontSize);
-      if (root.hasAttribute('data-mobile-layout') !== compact) root.toggleAttribute('data-mobile-layout', compact);
+      const compact = mobile.matches;
+      if (root.hasAttribute('data-mobile-layout') !== compact)
+        root.toggleAttribute('data-mobile-layout', compact);
       if (compact) {
         const height = `${header.getBoundingClientRect().height}px`;
-        if (root.style.getPropertyValue('--sl-nav-height') !== height) root.style.setProperty('--sl-nav-height', height);
+        if (root.style.getPropertyValue('--sl-nav-height') !== height)
+          root.style.setProperty('--sl-nav-height', height);
       } else {
         root.style.removeProperty('--sl-nav-height');
       }
@@ -135,17 +144,25 @@ const showAppHostLangSelector =
         const pane = sidebarContent.closest<HTMLElement>('#starlight__sidebar');
         let gutter: number | undefined;
         if (pane && !root.hasAttribute('data-topic-sidebar-collapsed')) {
-          gutter = pane.getBoundingClientRect().width - sidebarContent.getBoundingClientRect().width;
+          // Border plus scrollbar gutter: the tree scrolls in .sidebar-scroll
+          // (full pane width less the border) on desktop, else in the pane.
+          const scroller = sidebarContent.querySelector<HTMLElement>('.sidebar-scroll');
+          gutter =
+            scroller && getComputedStyle(scroller).overflowY !== 'visible'
+              ? pane.getBoundingClientRect().width - scroller.clientWidth
+              : pane.getBoundingClientRect().width - sidebarContent.getBoundingClientRect().width;
         } else if (!root.style.getPropertyValue('--aspire-sidebar-gutter')) {
           const probe = document.createElement('div');
-          probe.style.cssText = 'position:absolute;visibility:hidden;overflow:scroll;width:100px;height:100px;top:-200px';
+          probe.style.cssText =
+            'position:absolute;visibility:hidden;overflow:scroll;width:100px;height:100px;top:-200px';
           document.body.append(probe);
           gutter = 1 + probe.offsetWidth - probe.clientWidth;
           probe.remove();
         }
         if (gutter !== undefined) {
           const value = `${gutter}px`;
-          if (root.style.getPropertyValue('--aspire-sidebar-gutter') !== value) root.style.setProperty('--aspire-sidebar-gutter', value);
+          if (root.style.getPropertyValue('--aspire-sidebar-gutter') !== value)
+            root.style.setProperty('--aspire-sidebar-gutter', value);
         }
       }
     };
@@ -218,13 +235,14 @@ const showAppHostLangSelector =
       font-size: var(--sl-text-sm);
       text-decoration: none;
       border-radius: 0.5rem;
-      transition: background-color 0.2s ease;
       white-space: nowrap;
     }
 
-    .docs-btn:hover {
-      background: color-mix(in srgb, var(--sl-color-text) 10%, transparent);
-      border-color: var(--sl-color-text-accent);
+    .docs-btn:is(:hover, :focus-visible) {
+      transition: var(--aspire-control-transition);
+      color: var(--aspire-control-hover-text);
+      background: var(--aspire-control-hover-bg);
+      border-color: var(--aspire-control-hover-border);
     }
 
     .header-icon-btn {
@@ -234,15 +252,19 @@ const showAppHostLangSelector =
       align-items: center;
       justify-content: center;
       background: none;
-      border: none;
+      border: 1px solid transparent;
       border-radius: 0.5rem;
       cursor: pointer;
-      padding: 0.5rem;
+      /* Less the hover border, so the icon box matches the borderless size. */
+      padding: calc(0.5rem - 1px);
       color: var(--sl-color-text);
     }
 
     .header-icon-btn:is(:hover, :focus-visible) {
-      background: color-mix(in srgb, var(--sl-color-text) 10%, transparent);
+      transition: var(--aspire-control-transition);
+      color: var(--aspire-control-hover-text);
+      background: var(--aspire-control-hover-bg);
+      border-color: var(--aspire-control-hover-border);
     }
 
     .header-icon-btn :global(svg) {
@@ -280,15 +302,15 @@ const showAppHostLangSelector =
     }
 
     .install-cli-btn:is(:hover, :focus-visible) .install-cli-version {
-      background: var(--aspire-action-primary, #512bd4);
-      color: var(--aspire-action-primary-text, #ffffff);
+      background: var(--aspire-action-primary);
+      color: var(--aspire-action-primary-text);
     }
 
-    @media (min-width: 64rem) {
+    @media (width >= 72rem) {
       .install-cli-btn {
         width: auto;
         gap: 0.375rem;
-        padding-inline: 0.5rem;
+        padding-inline: calc(0.5rem - 1px);
       }
 
       .install-cli-version {
@@ -310,7 +332,7 @@ const showAppHostLangSelector =
       width: 0.5rem;
       height: 0.5rem;
       border-radius: 999px;
-      background: var(--sl-color-orange-high, #f59e0b);
+      background: var(--sl-color-orange-high);
       box-shadow: 0 0 0 2px var(--sl-color-bg-nav);
     }
 
@@ -324,14 +346,14 @@ const showAppHostLangSelector =
       padding: 0 0.18rem;
       font-size: var(--aspire-text-meta);
       font-weight: 700;
-      color: var(--aspire-color-black, #1f1e33);
+      color: var(--aspire-color-black);
       width: auto;
       border-radius: 999px;
     }
 
     :global([data-theme='light'])
       .tour-help-btn[data-tour-state='new'][data-tour-badge-mode='count']::after {
-      color: var(--aspire-color-white, #fff);
+      color: var(--aspire-color-white);
     }
 
     .tour-help-btn[data-tour-state='new'][data-tour-badge-mode='dot']::after {
@@ -350,7 +372,7 @@ const showAppHostLangSelector =
       width: 0.5rem;
       height: 0.5rem;
       border-radius: 999px;
-      background: #ff3b3b;
+      background: var(--aspire-red-500);
       box-shadow: 0 0 0 2px var(--sl-color-bg-nav);
       opacity: 0;
       transition: opacity 0.2s ease;
@@ -368,10 +390,10 @@ const showAppHostLangSelector =
     @keyframes live-pulse {
       0%,
       100% {
-        box-shadow: 0 0 0 0 rgba(255, 59, 59, 0.55);
+        box-shadow: 0 0 0 0 color-mix(in srgb, var(--aspire-red-500) 55%, transparent);
       }
       50% {
-        box-shadow: 0 0 0 6px rgba(255, 59, 59, 0);
+        box-shadow: 0 0 0 6px color-mix(in srgb, var(--aspire-red-500) 0%, transparent);
       }
     }
 
@@ -391,7 +413,7 @@ const showAppHostLangSelector =
         animation: none;
       }
       .live-btn[data-live='true'] {
-        box-shadow: 0 0 0 2px rgba(255, 59, 59, 0.6);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--aspire-red-500) 60%, transparent);
       }
     }
 
@@ -400,9 +422,9 @@ const showAppHostLangSelector =
       align-items: center;
       justify-content: center;
       padding: 0.5rem 1.25rem;
-      background: var(--aspire-action-primary, #512bd4);
-      border: 1px solid var(--aspire-action-primary, #512bd4);
-      color: var(--aspire-action-primary-text, #ffffff);
+      background: var(--aspire-action-primary);
+      border: 1px solid var(--aspire-action-primary);
+      color: var(--aspire-action-primary-text);
       font-weight: 600;
       font-size: var(--sl-text-sm);
       text-decoration: none;
@@ -413,15 +435,24 @@ const showAppHostLangSelector =
 
     .header .try-aspire-btn:hover,
     .header .try-aspire-btn-mobile:hover {
-      background: var(--aspire-action-primary-hover, #4323b4);
-      border-color: var(--aspire-action-primary-hover, #4323b4);
-      color: var(--aspire-action-primary-text, #ffffff);
+      background: var(--aspire-action-primary-hover);
+      border-color: var(--aspire-action-primary-hover);
+      color: var(--aspire-action-primary-text);
       filter: none;
     }
 
     .header
-      :is(.docs-btn, .dev-center-btn, .live-btn, .install-cli-btn, .try-aspire-btn, .docs-btn-mobile, .dev-center-btn-mobile, .try-aspire-btn-mobile):focus-visible {
-      outline: 0.1875rem solid var(--aspire-action-focus, #7455dd);
+      :is(
+        .docs-btn,
+        .dev-center-btn,
+        .live-btn,
+        .install-cli-btn,
+        .try-aspire-btn,
+        .docs-btn-mobile,
+        .dev-center-btn-mobile,
+        .try-aspire-btn-mobile
+      ):focus-visible {
+      outline: 0.1875rem solid var(--aspire-action-focus);
       outline-offset: 0.1875rem;
     }
 
@@ -448,9 +479,9 @@ const showAppHostLangSelector =
     }
 
     .try-aspire-btn-mobile {
-      background: var(--aspire-action-primary, #512bd4);
-      border-color: var(--aspire-action-primary, #512bd4);
-      color: var(--aspire-action-primary-text, #ffffff);
+      background: var(--aspire-action-primary);
+      border-color: var(--aspire-action-primary);
+      color: var(--aspire-action-primary-text);
     }
 
     .dev-center-btn,
@@ -469,7 +500,8 @@ const showAppHostLangSelector =
     }
 
     :global([data-theme='light'])
-      .header :is(.header-icon-btn, .dev-center-btn-mobile):is([aria-current='page'], :hover, :focus-visible) {
+      .header
+      :is(.header-icon-btn, .dev-center-btn-mobile)[aria-current='page'] {
       background: var(--sl-color-accent-low);
       border-radius: 0.5rem;
       color: var(--sl-color-text);
@@ -487,7 +519,7 @@ const showAppHostLangSelector =
       height: 1.25rem;
     }
 
-    @media (max-width: 49.999rem) {
+    @media (width < 50rem) {
       .header {
         display: flex;
         flex-wrap: wrap;
@@ -543,7 +575,9 @@ const showAppHostLangSelector =
 
       .header :global(button[data-open-modal]):hover,
       .header :global(button[data-open-modal]):focus-visible {
-        background: var(--sl-color-gray-6);
+        color: var(--aspire-control-hover-text);
+        background: var(--aspire-control-hover-bg);
+        border-color: var(--aspire-control-hover-border);
       }
 
       .title-wrapper :global(.site-title) {
@@ -565,36 +599,37 @@ const showAppHostLangSelector =
       }
     }
 
-    @media (max-width: 1200px) {
+    @media (width < 72rem) {
       :global(.social-icons) {
         display: none !important;
       }
     }
 
-    @media (min-width: 50rem) {
+    @media (width >= 50rem) {
       :global(:root[data-has-sidebar]) {
         --__sidebar-pad: calc(2 * var(--sl-nav-pad-x));
       }
-      :global(:root:not([data-has-toc])) {
-        --__toc-width: 0rem;
-      }
       .header {
-        --__sidebar-width: max(0rem, var(--sl-content-inline-start, 0rem) - var(--sl-nav-pad-x));
-        --__main-column-fr: calc(
-          (
-              100% + var(--__sidebar-pad, 0rem) - var(--__toc-width, var(--sl-sidebar-width)) -
-                (2 * var(--__toc-width, var(--sl-nav-pad-x))) -
-                var(--sl-content-inline-start, 0rem) - var(--sl-content-width)
-            ) /
-            2
+        /* Shared grid: the search box starts on the content column's left
+           edge. Mirrors the body (site.css): content is centred in the space
+           between the sidebar and the table-of-contents column. 100% is the
+           header's content box, so add back its inline padding. */
+        --__content-left: calc(
+          var(--sl-content-inline-start, 0rem) + var(--sl-content-pad-x) +
+            max(
+              0rem,
+              (
+                  100% + 2 * var(--sl-nav-pad-x) - var(--sl-content-inline-start, 0rem) -
+                    var(--aspire-toc-column, 0rem) - 2 * var(--sl-content-pad-x) -
+                    var(--sl-content-width)
+                ) / 2
+            )
         );
         display: grid;
         grid-template-columns:
-        /* 1 (site title): runs up until the main content column’s left edge or the width of the title, whichever is the largest  */
-          minmax(
-            calc(var(--__sidebar-width) + max(0rem, var(--__main-column-fr) - var(--sl-nav-gap))),
-            auto
-          )
+        /* 1 (site title): runs up to the content column's left edge, or the
+           width of the title, whichever is larger. */
+          minmax(calc(var(--__content-left) - var(--sl-nav-pad-x) - var(--sl-nav-gap)), auto)
           /* 2 (search box): all free space that is available. */
           1fr
           /* 3 (right items): use the space that these need. */
@@ -609,7 +644,7 @@ const showAppHostLangSelector =
   /* Right-align the AppHost selector with the expanded docs sidebar's inner controls, and keep
      it there when the sidebar collapses. The title wrapper's -0.25rem margin and 0.25rem
      padding offset its content box by 0.5rem. */
-  @media (min-width: 50rem) {
+  @media (width >= 50rem) {
     :global(:root:not([data-mobile-layout])) .title-wrapper:has([data-apphost-lang-select]) {
       justify-self: start;
       width: calc(
@@ -622,6 +657,25 @@ const showAppHostLangSelector =
       :global([data-apphost-lang-select]) {
       margin-inline-start: auto;
     }
+    /* With the sidebar collapsed the re-centred content can start left of the
+       expanded sidebar's edge, so let the title shrink to fit. */
+    :global(
+        :root[data-topic-sidebar-collapsed]:has(.topics-sidebar[data-topic-nav]):not(
+            [data-mobile-layout]
+          )
+      )
+      .title-wrapper:has([data-apphost-lang-select]) {
+      width: auto;
+    }
+    :global(
+        :root[data-topic-sidebar-collapsed]:has(.topics-sidebar[data-topic-nav]):not(
+            [data-mobile-layout]
+          )
+      )
+      .title-wrapper:has([data-apphost-lang-select])
+      :global([data-apphost-lang-select]) {
+      margin-inline-start: 0;
+    }
   }
 
   :global(:root[data-mobile-layout]) .header {
@@ -630,21 +684,38 @@ const showAppHostLangSelector =
     gap: 0.5rem;
     height: auto;
   }
-  :global(:root[data-mobile-layout]) .title-wrapper { flex: 1 1 8rem; }
-  :global(:root[data-mobile-layout]) .right-group { display: none; }
-  :global(:root[data-mobile-layout]) .right-group-mobile { display: flex; }
-  :global(:root[data-mobile-layout]) .title-wrapper :global(.site-title) {
-    min-width: 0; max-width: 100%; min-height: var(--aspire-touch-target); font-size: 1.25rem;
+  :global(:root[data-mobile-layout]) .title-wrapper {
+    flex: 1 1 8rem;
   }
-  :global(:root[data-mobile-layout]) .title-wrapper :global(.site-title img) { height: 1.75rem; }
+  :global(:root[data-mobile-layout]) .right-group {
+    display: none;
+  }
+  :global(:root[data-mobile-layout]) .right-group-mobile {
+    display: flex;
+  }
+  :global(:root[data-mobile-layout]) .title-wrapper :global(.site-title) {
+    min-width: 0;
+    max-width: 100%;
+    min-height: var(--aspire-touch-target);
+    font-size: 1.25rem;
+  }
+  :global(:root[data-mobile-layout]) .title-wrapper :global(.site-title img) {
+    height: 1.75rem;
+  }
   :global(:root[data-mobile-layout]) .try-aspire-btn-mobile {
-    min-width: var(--aspire-touch-target); min-height: var(--aspire-touch-target);
-    padding: 0.25rem 0.5rem; white-space: normal;
-    font-size: var(--aspire-text-control); line-height: 1.4;
+    min-width: var(--aspire-touch-target);
+    min-height: var(--aspire-touch-target);
+    padding: 0.25rem 0.5rem;
+    white-space: normal;
+    font-size: var(--aspire-text-control);
+    line-height: 1.4;
   }
   :global(:root[data-mobile-layout]) .header :global(button[data-open-modal]) {
-    width: var(--aspire-touch-target); min-width: var(--aspire-touch-target);
-    height: var(--aspire-touch-target); min-height: var(--aspire-touch-target);
-    padding: 0; justify-content: center;
+    width: var(--aspire-touch-target);
+    min-width: var(--aspire-touch-target);
+    height: var(--aspire-touch-target);
+    min-height: var(--aspire-touch-target);
+    padding: 0;
+    justify-content: center;
   }
 </style>

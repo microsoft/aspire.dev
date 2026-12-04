@@ -122,6 +122,8 @@
         'data-topic-sidebar-collapsed',
         !isApi && localStorage.getItem('topic-sidebar-collapsed') === '1'
       );
+      root.toggleAttribute('data-toc-collapsed', localStorage.getItem('toc-collapsed') === '1');
+      root.toggleAttribute('data-content-wide', localStorage.getItem('content-wide') === '1');
     } catch {}
   }
 
