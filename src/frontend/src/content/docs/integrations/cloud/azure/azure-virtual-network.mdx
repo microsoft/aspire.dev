@@ -840,9 +840,29 @@ The following properties are available on `AzureNspAccessRule`:
 | --------------------------- | --------- | ------------------------------------------------------------------------- |
 | `AddressPrefixes`           | Inbound   | CIDR ranges allowed to reach the perimeter.                               |
 | `Subscriptions`             | Inbound   | Subscription resource IDs (format: `/subscriptions/{id}`) allowed access. |
+| `ServiceTags`               | Inbound   | Azure service tags (for example, `AzureMonitor`) allowed access.          |
 | `FullyQualifiedDomainNames` | Outbound  | FQDNs that resources inside the perimeter can communicate with.           |
 
 Each property also has a corresponding `*References` variant (for example, `AddressPrefixReferences`) that accepts `ReferenceExpression` values resolved at deploy time.
+
+For example, to allow inbound traffic from Azure Monitor using a service tag:
+
+```csharp title="AppHost.cs"
+var nsp = builder.AddNetworkSecurityPerimeter("my-nsp")
+    .WithAccessRule(new AzureNspAccessRule
+    {
+        Name = "allow-azure-monitor",
+        Direction = NetworkSecurityPerimeterAccessRuleDirection.Inbound,
+        ServiceTags = { AzureServiceTags.AzureMonitor }
+    });
+```
+
+<Aside type="note">
+  Service tag inbound rules are supported for NSP-associated Key Vault, Azure
+  Monitor, AI Search, Event Hubs, and Service Bus resources, but not Azure
+  Storage. For details, see [Configure service tag access in Azure Network
+  Security Perimeter](https://learn.microsoft.com/azure/private-link/configure-network-security-perimeter-service-tag).
+</Aside>
 
 <Aside type="note">
   `Name` and `Direction` are required on every rule. Rule names must be unique
