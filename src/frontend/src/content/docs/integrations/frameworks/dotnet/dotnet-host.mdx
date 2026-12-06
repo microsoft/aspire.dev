@@ -328,6 +328,28 @@ IDEs without external build support, such as Visual Studio, still launch project
 
 ## Coordinated builds and restore
 
+### App-wide build environment
+
+Use `WithDotnetBuildEnvironment` on the AppHost builder to supply environment variables, and matching MSBuild global properties, to the shared run-mode builds of every .NET project. This keeps property-conditioned targets consistent with the outer build.
+
+```csharp title="C# — AppHost.cs"
+builder.WithDotnetBuildEnvironment("SkipAssets", "true");
+builder.AddDotnetProject("worker", "../worker/worker.csproj");
+```
+
+```typescript title="TypeScript — apphost.ts"
+await builder.withDotnetBuildEnvironment("SkipAssets", "true");
+await builder.addDotnetProject("worker", "../worker/worker.csproj");
+```
+
+Values set with `WithBuildEnvironment` on an individual project take precedence over app-wide values.
+
+:::caution
+Values are passed to build subprocesses and temporary MSBuild response files, and can appear in diagnostics or IDE launch metadata. Don't use this API for secrets.
+:::
+
+IDE sessions that only build projects (legacy project-only sessions) fail at startup when an app-wide build environment is set, rather than launching output built with different settings. Use `aspire run` or an IDE with external build support.
+
 Before resources start, Aspire groups SDK-style projects that share a compatible SDK and build environment into generated MSBuild traversal projects under the AppHost's intermediate output. Build groups run one after another. Projects within a group build in parallel and share one NuGet graph restore, which avoids restoring overlapping dependency graphs repeatedly. Projects that call `WithBuildEnvironment` build separately from these groups.
 
 Because the group restore doesn't invoke each project's `Restore` target separately, custom targets attached to it, such as `BeforeTargets="Restore"` or `AfterTargets="Restore"`, don't run for each project. If a project relies on those hooks, set `Aspire:Dotnet:RestoreProjectsIndividually` to `true` in the **AppHost's** configuration:
@@ -351,6 +373,8 @@ File-based apps, projects with a custom build environment, individual **Rebuild*
 ### Multithreaded builds
 
 When the `dotnet` SDK selected for a build (honoring `global.json`) supports the MSBuild `-mt` switch, Aspire passes it to coordinated traversal builds, file-based app builds, and [rebuild commands](/app-host/hot-reload-and-watch/#recommended-workflow). Multithreaded task execution can reduce the time it takes for resources to become ready. No configuration is required.
+
+To opt out of multithreaded mode, set `Aspire:Dotnet:DisableMultithreadedBuild` to `true` in the AppHost's configuration, for example with `Aspire__Dotnet__DisableMultithreadedBuild=true aspire run`. The setting applies to Aspire-managed coordinated builds and Rebuild commands. It doesn't disable all build parallelism.
 
 :::note
 Project and traversal builds use `-mt` with .NET SDK `11.0.100-rc.1` or later. File-based app builds require .NET SDK `11.0.100` or later.
