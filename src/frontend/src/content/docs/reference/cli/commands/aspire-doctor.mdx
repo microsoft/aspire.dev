@@ -33,6 +33,7 @@ This command is useful for troubleshooting when you encounter issues with Aspire
 - **AppHost checks**: Reports the AppHost Aspire SDK version when an AppHost project is present in the current directory
 - **SDK checks**: Reports .NET SDK availability and version
 - **Container checks**: Validates container runtime availability, running status, and version. On Windows, this includes WSLc in addition to Docker and Podman; on other platforms only Docker and Podman are checked. Marks the active runtime `← active`, or `← explicitly selected` when chosen via `ASPIRE_CONTAINER_RUNTIME`
+- **Configuration source checks**: Reports whether a machine configuration source is available, and the detected AppHost's saved binding, explicit opt-out, or missing selection
 - **Environment checks**: Reports operating system information (type, version, and Linux distro details when available) and validates environment variables and other settings, including the JavaScript toolchain required by TypeScript AppHosts (npm, pnpm, Yarn, or Bun) and the Go toolchain required by Go AppHosts
 - **Development tools checks**: When VS Code is detected, reports whether the [Aspire VS Code extension](https://aka.ms/aspire/vscode-extension) is installed
 
@@ -106,6 +107,21 @@ This command is useful for troubleshooting when you encounter issues with Aspire
   select WSLc explicitly; it's then marked `← explicitly selected` and checked
   on its own, without probing Docker or Podman. WSLc isn't supported when
   Aspire runs inside a Linux WSL distribution, or on macOS and Linux.
+</Aside>
+
+<Aside type="note">
+  When a machine configuration source is available but the detected AppHost
+  hasn't selected one, `aspire doctor` reports a non-blocking warning in the
+  AppHost section and suggests running [`aspire update`](../aspire-update/) to
+  choose whether the AppHost should use the source. If the AppHost has a saved
+  binding, `aspire doctor` shows the saved repository, ref, and applied version;
+  if it has explicitly opted out, doctor reports that choice without a warning.
+  The check uses the same shallow AppHost discovery as the other checks. If
+  source detection fails or times out, `aspire doctor` reports that failure
+  instead of treating it as a confirmed absence. It doesn't prompt, acquire
+  configuration from Git, or write settings. JSON output includes the
+  diagnostic states and metadata. For more information, see
+  [configuration sources](/extensibility/config-sources/).
 </Aside>
 
 The command displays results with clear status indicators:
@@ -272,6 +288,17 @@ Container Runtime
 
 WSLc is only recognized on Windows; setting `ASPIRE_CONTAINER_RUNTIME=wslc` on
 macOS or Linux reports a blocking failure recommending Docker or Podman instead.
+
+When a configuration source is available but the AppHost hasn't selected one, the AppHost section reports a warning and the Environment section reports the available source:
+
+```bash title="Aspire CLI"
+AppHost
+  🚨 A configuration source is available, but this AppHost has not selected a configuration source.
+       Run 'aspire update' to choose whether this AppHost should use the available configuration source.
+
+Environment
+  ✅ A configuration source is available on this machine.
+```
 
 When VS Code is detected but the Aspire extension isn't installed, the Development tools section reports a warning:
 
