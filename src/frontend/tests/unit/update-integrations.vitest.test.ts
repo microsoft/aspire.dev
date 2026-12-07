@@ -10,6 +10,7 @@ import integrationDocs from '@data/integration-docs.json';
 import {
   DEFAULT_NUGET_ICON_URL,
   ASPIRE_RELEASE_ICON_URL,
+  RETIRED_PACKAGES,
   THIRD_PARTY_PACKAGES,
   filterAndTransform,
   getOfficialAspireDefaultIconPackages,
@@ -19,7 +20,11 @@ import {
   resolveIconUrl,
   selectPreferredPackageVersion,
 } from '../../scripts/update-integrations';
-import { getPinnedReleaseVersion } from '../../scripts/aspire-package-source';
+import {
+  getCurrentBranchName,
+  getPinnedReleaseVersion,
+  isReleaseBranch,
+} from '../../scripts/aspire-package-source';
 
 const testsDir = path.dirname(fileURLToPath(import.meta.url));
 const docsRoot = path.resolve(testsDir, '..', '..', 'src', 'content', 'docs');
@@ -47,6 +52,50 @@ describe('integration catalog integrity', () => {
 
     expect(duplicateIds).toEqual([]);
   });
+
+  test('excludes retired packages even when nuget.org does not mark them deprecated', () => {
+    const pkgs = RETIRED_PACKAGES.map((id) => ({ id, version: '13.6.5', verified: true }));
+    expect(filterAndTransform(pkgs)).toEqual([]);
+  });
+
+  // Official packages that ship outside the Aspire release train and keep their own versions.
+  const independentlyVersionedPackages = new Set(
+    [
+      'Aspire.Elastic.Clients.Elasticsearch',
+      'Aspire.Hosting.AgentFramework.DevUI',
+      'Aspire.Hosting.ClickHouse',
+      'Aspire.Hosting.DocumentDB',
+      'Aspire.Hosting.Elasticsearch',
+    ].map((id) => id.toLowerCase())
+  );
+
+  // Release branches pin official packages to an unreleased build while carrying forward
+  // others, so mixed major versions are expected there.
+  const targetsReleaseBranch = [getCurrentBranchName(), process.env.GITHUB_BASE_REF ?? ''].some(
+    isReleaseBranch
+  );
+
+  test.skipIf(targetsReleaseBranch)(
+    'lists no official package left behind on an older Aspire major version',
+    () => {
+      const official = aspireIntegrations.filter(
+        ({ title, version }) =>
+          title.startsWith('Aspire.') &&
+          version != null &&
+          !independentlyVersionedPackages.has(title.toLowerCase())
+      );
+      const major = (version: string) => Number.parseInt(version, 10);
+      const currentMajor = Math.max(...official.map(({ version }) => major(version!)));
+      const stale = official
+        .filter(({ version }) => major(version!) < currentMajor)
+        .map(({ title, version }) => `${title}@${version}`);
+
+      // A package stuck on an older major has most likely been retired. Add it to
+      // RETIRED_PACKAGES in scripts/update-integrations.ts, or to the allow list above if it
+      // intentionally ships on its own cadence.
+      expect(stale).toEqual([]);
+    }
+  );
 });
 
 describe('release package version pinning', () => {
