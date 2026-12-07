@@ -141,10 +141,13 @@ describe('standalone dashboard sample image', () => {
     expect(sample).toBeDefined();
     for (const field of ['readme', 'readmeRaw'] as const) {
       const source = sample![field];
-      const images = source.match(/mcr\.microsoft\.com\/[^\s`]+/g);
-      expect(images).toEqual([versionedNightlyImage, versionedNightlyImage]);
-      expect(source).toContain(`--name aspire-dashboard ${versionedNightlyImage}`);
-      expect(source).toContain(`\`${versionedNightlyImage}\` prerelease image.`);
+      const images = source.match(/mcr\.microsoft\.com\/[^\s`]+/g) ?? [];
+      // The pinned version tracks upstream samples, so assert its shape rather than a value.
+      const [image] = images;
+      expect(image).toMatch(/^mcr\.microsoft\.com\/aspire\/nightly\/dashboard:\d+\.\d+$/);
+      expect(images).toEqual([image, image]);
+      expect(source).toContain(`--name aspire-dashboard ${image}`);
+      expect(source).toContain(`\`${image}\` prerelease image.`);
     }
   });
 });
