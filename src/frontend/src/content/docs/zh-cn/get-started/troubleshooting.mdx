@@ -1,0 +1,318 @@
+---
+title: Aspire 故障排除指南
+description: 解决常见的 Aspire 设置问题，包括容器运行时问题、端口冲突、证书信任、仪表板身份验证以及开发容器的特殊问题。
+---
+
+import { Aside, Code, Steps } from '@astrojs/starlight/components';
+import { Kbd } from 'starlight-kbd/components';
+import ApiReference from '@components/ApiReference.astro';
+import LearnMore from '@components/LearnMore.astro';
+import OsAwareTabs from '@components/OsAwareTabs.astro';
+
+在开始使用 Aspire 时遇到问题？本页涵盖开发者最常遇到的问题的解决方案。
+
+## 容器运行时未运行
+
+**症状**：`aspire run` 挂起，或显示“正在等待容器运行时”消息。
+
+**解决方案**：在运行 `aspire run` 之前，先启动你选择的[容器运行时](/zh-cn/get-started/prerequisites/)。受支持的选项包括 Docker、Podman 和 WSLc。WSLc 仅在 Windows 上可用于本地开发。
+
+运行 [`aspire doctor`](/zh-cn/reference/cli/commands/aspire-doctor/) 检查运行时的可用性和健康状况。
+
+<Aside type="caution">
+  Aspire 使用容器来运行数据库、缓存和其他资源。没有容器运行时，这些资源
+  无法启动。
+</Aside>
+
+## 端口已被占用
+
+**症状**：出现类似“Address already in use”或“Port 5000 is already bound.”的错误消息。
+
+**解决方案**：
+
+- 停止使用相同端口的其他应用
+- 如果你还有另一个 Aspire 应用在运行，请先用 <Kbd windows="Ctrl+C" mac="⌃+C" /> 停止它
+
+### 如何查找占用端口的进程
+
+<OsAwareTabs syncKey="terminal">
+    <div slot="windows">
+
+    ```powershell
+    netstat -ano | findstr :5000
+    # 在最后一列找到 PID，然后：
+    taskkill /PID <pid> /F
+    ```
+
+    </div>
+    <div slot="unix">
+
+    ```bash
+    lsof -i :5000
+    # 然后终止该进程：
+    kill -9 <pid>
+    ```
+    </div>
+
+</OsAwareTabs>
+
+## 服务在仪表板中显示“Unhealthy”
+
+**症状**：某个服务在 Aspire 仪表板中显示红色状态或“Unhealthy”。
+
+**解决方案**：
+
+<Steps>
+
+1. 在仪表板中单击服务名称以查看其日志
+2. 查找启动错误或异常
+3. 确认健康检查终结点存在（例如 `/health` 返回 200 OK）
+4. 检查所有依赖项是否已成功启动
+
+</Steps>
+
+## “Connection refused”错误
+
+**症状**：前端无法连接到 API，显示连接被拒绝错误。
+
+**解决方案**：确保你在 AppHost 中使用了 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitFor" />：
+
+```csharp title="AppHost.cs"
+builder.AddDotnetProject("frontend", "../WebFrontend/WebFrontend.csproj")
+    .WithReference(apiService)
+    .WaitFor(apiService);  // 添加这一行！
+```
+
+## 环境变量不可用
+
+**症状**：你的服务找不到本应注入的连接字符串或配置。
+
+**解决方案**：确认你使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 连接资源。
+
+### 示例：将数据库连接到你的服务
+
+在你的 AppHost 中：
+
+```csharp title="AppHost.cs"
+var db = builder.AddPostgres("db");
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(db);  // 这会注入连接字符串
+```
+
+在你的服务代码中，通过配置访问连接字符串：
+
+```csharp title="Program.cs"
+var connectionString = builder.Configuration.GetConnectionString("db");
+```
+
+连接字符串会以名为 `ConnectionStrings__db` 的环境变量注入。
+
+## 容器镜像拉取失败
+
+**症状**：出现关于无法拉取容器镜像的错误消息，或“image not found”错误。
+
+**解决方案**：
+
+- 检查你的网络连接
+- 确认 Docker Hub 或你的容器注册表可访问
+- 如果使用企业网络，请检查 Docker Desktop 中的代理设置
+
+### 如何手动拉取并验证镜像
+
+```bash
+# 尝试手动拉取镜像
+docker pull redis:latest
+
+# 如果在代理后面，请配置 Docker Desktop：
+# Settings > Resources > Proxies > Manual proxy configuration
+```
+
+## 仪表板无法加载
+
+**症状**：Aspire 仪表板 URL 无响应或显示空白页面。
+
+**解决方案**：
+
+<Steps>
+
+1. 检查控制台输出中的正确仪表板 URL（它可能使用不同的端口）
+2. 确保没有浏览器扩展阻止该页面
+3. 尝试使用其他浏览器或无痕模式
+4. 检查杀毒软件或防火墙是否阻止了连接
+
+</Steps>
+
+## 服务发现不工作
+
+**症状**：服务无法按名称找到彼此（例如 `http://apiservice` 无法解析）。
+
+**解决方案**：确保使用的服务名称与 AppHost 中定义的完全一致。
+
+### 示例：正确的服务发现设置
+
+```csharp title="AppHost.cs"
+// 在 AppHost 中
+var api = builder.AddDotnetProject("apiservice", "../Api/Api.csproj");  // 名称为 "apiservice"
+```
+
+```csharp title="Program.cs"
+// 在消费方服务中，使用完全相同的名称
+var client = new HttpClient { BaseAddress = new Uri("http://apiservice") };
+```
+
+同时请确认：
+
+- 两个服务都调用了 `AddServiceDefaults()`
+- 消费方服务在 AppHost 中具有 `.WithReference(api)`
+
+<LearnMore>
+  如需深入了解服务发现在 Aspire 中的工作方式，请参阅
+  [服务发现](/zh-cn/fundamentals/service-discovery/)。
+</LearnMore>
+
+## `dotnet run --operation publish` 在发布模式下失败
+
+**症状**：在 AppHost 上运行 `dotnet run --operation publish`，或以发布模式通过 `dotnet run` 启动它时，出现类似下面的错误：
+
+```text title="输出"
+The AppHost is in publish mode and cannot be started with 'aspire run'. Use 'aspire publish' instead.
+```
+
+**原因**：当 AppHost 使用 Aspire CLI 捆绑包时，[`dotnet run` 会将 AppHost 交给 `aspire run`](/zh-cn/get-started/aspire-sdk/#running-with-dotnet-run)，后者会等待仪表板就绪。发布模式永远不会启动仪表板，因此 AppHost 会拒绝该请求，而不是无限期等待。
+
+**解决方案**：使用 [`aspire publish`](/zh-cn/reference/cli/commands/aspire-publish/) 生成部署工件：
+
+```bash title="发布 AppHost"
+aspire publish --apphost ./MyApp.AppHost/MyApp.AppHost.csproj
+```
+
+## 配置了 Azure Artifacts 源时 `aspire add` 找不到包
+
+**症状**：配置了需要身份验证的 Azure DevOps 或 Azure Artifacts NuGet 源时，`aspire add` 报告找不到包，或 Aspire CLI 记录 `JsonReaderException`。
+
+**原因**：NuGet Azure Artifacts 凭据提供程序可能会在 `dotnet package search --format json` 响应之前，将 `[CredentialProvider]` 进度文本写入标准输出。较旧版本的 Aspire CLI 会尝试把所有这些输出都解析为 JSON。
+
+**解决方案**：更新到最新版本的 Aspire CLI：
+
+```bash title="更新 Aspire CLI"
+aspire update --self
+```
+
+### 需要身份验证的源返回 401
+
+捆绑的 NuGet 搜索和还原在进程内运行，并初始化 NuGet 的凭据服务，以便已安装的凭据提供程序插件可以向 Azure Artifacts 等源进行身份验证。
+
+如果经过身份验证的源仍返回 `401`，请检查配置的源 URL、包源映射和凭据提供程序的安装情况。请使用提供程序文档中说明的工作流进行身份验证，并在 Aspire 之外从同一源验证还原，例如对确实引用了该源中某个包的项目运行 `dotnet restore --interactive`。`dotnet nuget locals` 只会检查或清除缓存，不会验证源身份验证。
+
+捆绑的 NuGet 操作以非交互方式初始化凭据。请先完成所需的交互式登录，而不要期望 Aspire 操作会显示凭据提示。非捆绑的搜索仍使用 `dotnet package search`。
+
+## TypeScript AppHost 问题
+
+### “Command not found”错误
+
+确保 Node.js 已安装并位于你的 `PATH` 中：
+
+```bash title="验证 Node.js 安装"
+node --version
+npm --version
+```
+
+### CLI 与 SDK 版本不匹配
+
+**症状**：`aspire add`、`aspire restore` 或 `aspire run` 等命令失败，并出现类似下面的错误：
+
+```
+TypeScript (Node.js) SDK code generation failed because the installed Aspire CLI appears to be incompatible with the configured Aspire SDK. Run 'aspire update' to align the CLI and SDK and try again.
+```
+
+失败之前你可能还会看到一条警告：
+
+```
+The installed Aspire CLI version (X.Y.Z) differs from the Aspire SDK version (A.B.C) used for code generation. If you run into errors, update the Aspire CLI to match or exceed the SDK version.
+```
+
+该警告仅在 CLI 版本低于 SDK 版本时出现。较新的 CLI 运行固定到较旧 SDK 的 AppHost 时不会产生该警告，并且会忽略生成元数据（`+` 之后的部分）。在 `aspire update` 期间，该警告会将 CLI 与目标 SDK 版本比较，而不是与 `aspire.config.json` 中当前记录的版本比较。
+
+**解决方案**：更新 Aspire CLI，使其版本等于或高于 SDK 版本：
+
+```bash title="更新 Aspire CLI"
+aspire update --self
+```
+
+如果所选的 Aspire SDK 比正在运行的 CLI 更新，`aspire update` 会提示你先更新 CLI，并跳过项目更新。请更新 CLI，然后再次运行 `aspire update` 以完成项目对齐。对于独立安装的 CLI，请接受提示或运行：
+
+```bash title="更新 Aspire CLI"
+aspire update --self
+```
+
+如果 Aspire CLI 是以 .NET 工具安装的，请先运行 CLI 打印的更新命令，然后重新运行 `aspire update`。
+
+如需更多诊断细节，请使用 `--debug` 标志重新运行失败的命令：
+
+```bash title="以调试输出运行"
+aspire run --debug
+```
+
+### SDK 编译错误
+
+如果在生成的 `.aspire/modules/` SDK 中遇到编译错误：
+
+1. 确保已安装最新版本的 Aspire CLI。
+2. 删除 `.aspire/modules` 目录，然后再次运行 `aspire run` 以重新生成 SDK。
+3. 在 [Aspire GitHub issues](https://github.com/microsoft/aspire/issues) 中查找已知问题。
+
+### 调试模式
+
+以调试输出运行以诊断问题：
+
+```bash title="以调试输出运行"
+aspire run --log-level Debug
+```
+
+### CLI 日志
+
+持久化的 Aspire CLI 日志存储在 Aspire 主目录的 `logs` 文件夹中。默认位置为：
+
+<OsAwareTabs syncKey="terminal">
+  <Code slot="unix" lang="bash" code="$HOME/.aspire/logs/" />
+  <Code slot="windows" lang="powershell" code="$HOME\\.aspire\\logs\\" />
+</OsAwareTabs>
+
+CLI 日志可能包含敏感信息，包括仪表板登录 URL。分享日志前请先审查。有关安全存储和分享的指导，请参阅[保护诊断日志](/zh-cn/reference/cli/security-considerations/#protect-diagnostic-logs)。
+
+## 从源代码构建
+
+### 在 macOS 或 Linux 上出现“Failed to copy CLI files”错误
+
+本节适用于使用 [microsoft/aspire](https://github.com/microsoft/aspire) 仓库中的
+`localhive.sh` 脚本从源代码构建 Aspire 的贡献者。该脚本会将本地构建的 Aspire CLI
+安装到本地 hive 中。
+
+**症状**：运行 `localhive.sh` 时，脚本退出并显示：
+
+```text title="错误输出"
+Failed to copy CLI files from <publish_dir> to <bin_dir>
+```
+
+此处 `<publish_dir>` 是 CLI 的 `dotnet publish` 输出目录，`<bin_dir>` 是 CLI 安装目录。默认情况下，`<bin_dir>` 为 `$HOME/.aspire/bin`；如果你传入 `-o` 或 `--output`，则它是该输出路径下的 `bin` 目录。
+
+在 macOS/BSD 上，这会表现为 `cp: .../fr is a directory (not copied)`。在 Linux/GNU 上，则表现为 `cp: -r not specified; omitting directory '...'`。
+
+**原因**：CLI 的 `dotnet publish` 输出包含特定于区域性的资源子目录（例如 `fr/`、`de/`）。未使用 `-R` 的普通 `cp` 调用无法复制目录。
+
+**解决方案**：如果你工作在 `release/13.4` 分支，请应用 `localhive.sh` 中
+一行的复制命令修复：
+
+```diff title="localhive.sh"
+-    if ! cp -f "$CLI_PUBLISH_DIR"/* "$CLI_BIN_DIR"/; then
++    if ! cp -Rf "$CLI_PUBLISH_DIR"/. "$CLI_BIN_DIR"/; then
+```
+
+或者，如果你固定使用某个发布分支，请从 [microsoft/aspire 的 `main` 分支](https://github.com/microsoft/aspire/blob/main/localhive.sh)
+更新 `localhive.sh`，或挑选 [microsoft/aspire#17670](https://github.com/microsoft/aspire/pull/17670) 中的更改。
+
+## 另请参阅
+
+- [创建你的第一个 Aspire 应用](/zh-cn/get-started/first-app/)
+- [健康检查](/zh-cn/fundamentals/health-checks/)
+- [服务发现](/zh-cn/fundamentals/service-discovery/)
