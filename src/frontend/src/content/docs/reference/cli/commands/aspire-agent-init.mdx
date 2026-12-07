@@ -55,6 +55,42 @@ Each agent downloads and loads its configured plugins or skills. After the CLI c
 
 In a Copilot agent environment, the Aspire plugin also provides [canvas extensions](/get-started/aspire-skills/#copilot-canvas-extensions) for environment checks, AppHost resources, and wiring proposals.
 
+### Marketplace auto-updates
+
+For GitHub Copilot and Claude Code, a new marketplace registration includes `"autoUpdate": true` so the agent can pick up skill fixes automatically:
+
+```json title="Settings file"
+{
+  "extraKnownMarketplaces": {
+    "aspire-skills": {
+      "source": {
+        "source": "github",
+        "repo": "microsoft/aspire-skills"
+      },
+      "autoUpdate": true
+    }
+  },
+  "enabledPlugins": {
+    "aspire@aspire-skills": true
+  }
+}
+```
+
+The agent, not the Aspire CLI, downloads and applies the updates. The CLI follows these rules:
+
+- It writes `autoUpdate` only at the selected scope and never rewrites an existing `autoUpdate` preference or source pin.
+- An explicit `false` in any settings file the client reads at that scope counts as an opt-out, even if a higher-priority file sets `true`.
+- If `autoUpdate` on the configured marketplace isn't a boolean, the CLI fails that target with an error that names the key (for example, `extraKnownMarketplaces.aspire-skills.autoUpdate`) and leaves the file unchanged.
+- For Claude Code, an opt-out cached in `known_marketplaces.json` is honored unless the highest-priority settings entry for the marketplace sets `autoUpdate`.
+
+<Aside type="caution" title="Automatic updates run trusted code">
+  Automatic updates let trusted marketplace maintainers distribute future skill changes, which may run code when used. To opt out, set `autoUpdate` to `false` on the marketplace entry before you run the command.
+</Aside>
+
+GitHub Copilot honors `autoUpdate` only in user or managed settings and ignores it in repository settings. Use `--scope global` to enable Copilot updates.
+
+At project scope, the CLI writes Claude Code's value to the shared `.claude/settings.json`. An opt-out in the initializing developer's other settings files or Claude cache becomes a shared `false`. The shared value takes precedence over teammates' user settings and cached `/plugin` choices. Developers can override it with a complete marketplace entry, including its source, in `.claude/settings.local.json`. For more information, see [Claude Code: share settings with your team](https://code.claude.com/docs/en/settings#share-settings-with-your-team).
+
 ### Remove copied Aspire skills
 
 Older Aspire CLIs copied Aspire skills into skill folders such as `.agents/skills/aspire`. Configured skill sources replace those copies, but the copies become stale and nothing removes them automatically.
