@@ -23,7 +23,16 @@ const PRERELEASE_PREFERRED_PACKAGES = new Set([
   'communitytoolkit.aspire.microsoft.entityframeworkcore.sqlite',
 ]);
 const THIRD_PARTY_QUERIES = THIRD_PARTY_PACKAGES.map((id) => `packageid:${id}`);
+// Packages no longer built or shipped from microsoft/aspire. They're excluded explicitly so the
+// listing doesn't depend on nuget.org deprecation metadata.
+export const RETIRED_PACKAGES = [
+  'Aspire.Azure.AI.Inference',
+  'Aspire.Azure.AI.OpenAI',
+  'Aspire.MongoDB.Driver.v2',
+  'Aspire.RabbitMQ.Client.v6',
+];
 const EXCLUDED_PACKAGES = [
+  ...RETIRED_PACKAGES,
   'Aspire.Cli',
   'Aspire.Hosting.Azure.AIFoundry',
   'Aspire.Hosting.GitHub.Models',
