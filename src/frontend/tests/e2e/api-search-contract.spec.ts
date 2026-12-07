@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { dismissCookieConsentIfVisible } from '@tests/e2e/helpers';
+import { dismissCookieConsentIfVisible, BP } from '@tests/e2e/helpers';
 
 test.setTimeout(120_000);
 
@@ -36,7 +36,7 @@ for (const { path, prefix } of surfaces) {
     const input = page.locator(`#${prefix}-search-input`);
     const field = input.locator('..');
     const clear = page.locator(`#${prefix}-search-clear`);
-    const compact = page.viewportSize()!.width < 800 || await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+    const compact = page.viewportSize()!.width < BP.tablet || await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
 
     for (const theme of ['light', 'dark']) {
       await page.evaluate(value => document.documentElement.dataset.theme = value, theme);
@@ -249,7 +249,13 @@ test('API clear remains available when text is entered before controller mountin
   let releaseController!: () => void;
   const controllerGate = new Promise<void>(resolve => { releaseController = resolve; });
   await page.route('**/*', async route => {
-    if (route.request().resourceType() === 'script') await controllerGate;
+    // Hold back the API search controller (module scripts) only. The tiny classic pre-paint
+    // bootstrap in <head> (`*.inline.js`) blocks parsing, so holding it would keep the input
+    // from ever existing.
+    const request = route.request();
+    if (request.resourceType() === 'script' && !/\.inline\.[^/]*js(?:\?|$)/.test(request.url())) {
+      await controllerGate;
+    }
     await route.continue();
   });
   await page.goto('/reference/api/typescript/?versions=&keep=1', { waitUntil: 'commit' });

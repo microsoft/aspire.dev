@@ -7,7 +7,6 @@
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 import { getApiReferenceSidebar } from '@utils/api-sidebar';
 import { apiDocumentCacheKey } from '@utils/api-cache-key';
-import Breadcrumb from '@components/Breadcrumb.astro';
 import TypeHero from '@components/api-reference/TypeHero.astro';
 import MemberOverviewList from '@components/api-reference/MemberOverviewList.astro';
 import EnumTable from '@components/api-reference/EnumTable.astro';
@@ -66,7 +65,7 @@ const pkg = await getPackageDocument(packageName);
 const type = getPackageType(pkg, sourceTypeIndex);
 const allTypes = pkg.types;
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
-const apiSidebar = await getApiReferenceSidebar({ packageName: pkg.package.name });
+const apiSidebar = await getApiReferenceSidebar({ packageName: pkg.package.name, type });
 
 /** Flatten doc nodes to a plain-text string (for meta description). */
 function flattenToText(nodes: any): string {
@@ -304,6 +303,13 @@ const hasSearchableMembers = !isEnum && typeIndex.length >= 5;
 
 <StarlightPage
   frontmatter={{
+    breadcrumbs: [
+      { label: 'Docs', href: `${base}/docs/`, icon: 'docs' },
+      { label: 'Reference', href: `${base}/reference/overview/` },
+      { label: 'Search C# APIs', href: `${base}/reference/api/csharp/` },
+      { label: pkg.package.name, href: `${base}/reference/api/csharp/${packageSlug(pkg.package.name)}/` },
+      { label: type.name },
+    ],
     title: displayName,
     description: summaryText,
     prev: false,
@@ -316,13 +322,6 @@ const hasSearchableMembers = !isEnum && typeIndex.length >= 5;
   headings={headings}
 >
   <div class={`type-page kind-tint-${type.kind.replace(/\s+/g, '-')}`}>
-  <Breadcrumb crumbs={[
-    { label: 'Docs', href: `${base}/docs/`, icon: 'docs' },
-    { label: 'Reference', href: `${base}/reference/overview/` },
-    { label: 'Search C# APIs', href: `${base}/reference/api/csharp/` },
-    { label: pkg.package.name, href: `${base}/reference/api/csharp/${packageSlug(pkg.package.name)}/` },
-    { label: type.name },
-  ]} />
 
   {/* Hero */}
   <TypeHero
@@ -559,13 +558,13 @@ const hasSearchableMembers = !isEnum && typeIndex.length >= 5;
   function fmtNum(n: number): string { return n.toLocaleString(); }
 
   const KIND_COLORS: Record<string, string> = {
-    'constructor': '#8b5cf6',
-    'method': '#3b82f6',
-    'property': '#10b981',
-    'field': '#f59e0b',
-    'event': '#ef4444',
-    'indexer': '#06b6d4',
-    'enum member': '#d97706',
+    'constructor': 'var(--aspire-purple-600)',
+    'method': 'var(--aspire-blue-500)',
+    'property': 'color-mix(in srgb, var(--aspire-green-700) 60%, var(--aspire-white))',
+    'field': 'color-mix(in srgb, var(--aspire-yellow-800) 65%, var(--aspire-white))',
+    'event': 'var(--aspire-red-500)',
+    'indexer': 'color-mix(in srgb, var(--aspire-cyan-800) 60%, var(--aspire-white))',
+    'enum member': 'color-mix(in srgb, var(--aspire-orange-700) 70%, var(--aspire-white))',
   };
 
   class TypeSearchController {
@@ -994,7 +993,7 @@ const hasSearchableMembers = !isEnum && typeIndex.length >= 5;
     100% { outline: 2px solid transparent; outline-offset: 4px; }
   }
 
-  @media (max-width: 768px) {
+  @media (width < 50rem) {
     .see-also-grid {
       gap: 0.35rem;
     }

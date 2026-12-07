@@ -29,7 +29,7 @@ Flags:
 
 ## Discovery and recipes (no committed manifest)
 
-Every run starts with a discovery phase: it inventories `src/frontend/src/assets/dashboard`, scans the docs for who embeds each image, joins the images with the capture recipes in `scripts/recipes.ts`, and writes an ephemeral `shots.json` to the work dir (`%TEMP%\aspire-dashboard-shots\w`). The file is deleted when the run ends (kept only with `--keep`) and must never be committed. Discovery reports **UNMAPPED** images (exist, no recipe), **NEW** shots (recipe, no image yet) and **UNREFERENCED** images (no doc embeds them); resolve each before capturing. Add or fix recipes in `scripts/recipes.ts`, which holds only how to capture, not which images exist.
+Every run starts with a discovery phase: it inventories `src/frontend/src/assets/dashboard`, scans the docs for who embeds each image, joins the images with the capture recipes in `scripts/recipes.ts`, and writes an ephemeral `shots.json` to the work dir (`%TEMP%\aspire-dashboard-shots\w`). The file is deleted when the run ends (kept only with `--keep`) and must never be committed. Discovery reports **UNMAPPED** images (exist, no recipe), **NEW** shots (recipe, no image yet) and **UNREFERENCED** images (no doc embeds them); resolve each before capturing. It aborts if a What's new release-notes page embeds an `assets/dashboard` image (see Rules). Add or fix recipes in `scripts/recipes.ts`, which holds only how to capture, not which images exist.
 
 Viewport 1280x800 at 2x, padding 16. Each shot has `id`, `out.dark`/`out.light`, `route`, optional `steps`, `callout`, `height`, `clip`, `autoCrop`, `keepAlerts`.
 
@@ -49,6 +49,7 @@ Recapturing is not enough: the UX may have gained surfaces the docs never showed
 
 ## Rules
 
+- **What's new images are frozen**: release notes (`whats-new/aspire-*.mdx`, any locale) are point-in-time records of a specific version. Never recapture, replace, re-theme or restyle their images, and never add light variants to them. They must import images from `assets/whats-new/aspire-X.Y/`, not from `assets/dashboard`; discovery aborts if a release-notes page embeds a shared dashboard image. To fix that, copy the image as it shipped in that release (`git show <release commit>:<path>`) into `assets/whats-new/aspire-X.Y/` and repoint the page, then run again. Exclude `assets/whats-new` from audits, contact sheets and reviews.
 - **Themes**: capture every shot once per theme. Naming is `<page>-<context>.png` for dark (the default, never a `-dark` suffix) and `<page>-<context>-light.png` for light only. Docs must use `<ThemeImage dark={x} light={xLight} alt="..." />` from `@components/ThemeImage.astro`; verify flags pages that reference only one theme. Fix those in MDX.
 - **Alerts**: before each capture the script dismisses banners, toasts, welcome and update messages (`.dashboard-message-bar-dismiss`). Bars can arrive late or reappear after steps, so a final dismiss pass (plus a CSS hide of the message-bar provider) runs immediately before callouts and the screenshot. Always scan contact sheets (`sheet.ts`) for leftover bars, and sidebar drag/resize applies only to Graph and telemetry pages. Set `keepAlerts: true` only when the alert is the subject. The Notifications panel is not closed by Escape; use a fresh navigation.
 - **Callouts**: red (`#e8212e`, ~3px) rectangles around the selector in `callout`, matching old images that had them.
@@ -66,12 +67,12 @@ Recapturing is not enough: the UX may have gained surfaces the docs never showed
 
 Scripted checks (`verify()`) are not enough. Look at every image and judge it:
 
-1. Build contact sheets (`bun scripts/sheet.ts <out.png> <paths>`) and view each shot next to its original (`git show origin/release/17.0:<path>`).
+1. Build contact sheets (`bun scripts/sheet.ts <out.png> <paths>`) and view each shot next to its original (`git show origin/release/X.Y:<path>`).
 2. For each, answer: Does it show the same UI the docs' alt text and surrounding prose describe (right page, dialog, menu, state)? Is it the right theme for its filename? Are all message bars dismissed? Is it framed well (no big blank areas, not squashed, similar size to the original)? Should the sidebar be collapsed to give the content room (for example traces and landing console)?
 3. Adjust the manifest (steps, route, callouts, `autoCrop`, collapse step) and recapture only the failing ids with `--attach --keep --only`.
 4. Repeat until every image passes. Record anything you could not make right in the report.
 
-Review checklist per image: same subject as the original and the docs' alt text (compare against `git show origin/release/17.0:<path>`); sidebar collapsed (`"collapseSidebar": true` or an explicit collapse step) unless the sidebar is the subject; no message bars or toasts; filters, menus and selections visible when the doc describes them; content rich enough (no trivial one-span traces or empty tables); no large blank areas; correct theme; `landing/*` exactly 2560x1600.
+Review checklist per image: same subject as the original and the docs' alt text (compare against `git show origin/release/X.Y:<path>`); sidebar collapsed (`"collapseSidebar": true` or an explicit collapse step) unless the sidebar is the subject; no message bars or toasts; filters, menus and selections visible when the doc describes them; content rich enough (no trivial one-span traces or empty tables); no large blank areas; correct theme; `landing/*` exactly 2560x1600.
 
 ## Rich demo telemetry
 
@@ -105,7 +106,7 @@ These are captured ad hoc against real starters, not the demo AppHost:
 - `assets/get-started/{csharp,javascript}-aspire-dashboard(-light).png`: `aspire new aspire-starter` / `aspire-ts-starter` with `--non-interactive --use-config-source false`, then `aspire run --non-interactive` (run it in the background; it blocks). Capture `/resources` at 1100x300 (C#) or 1100x400 (JS), 2x, message bars hidden.
 - `assets/fundamentals/dashboard-unresolved-parameters-message(-light).png`: add `addParameter("api-key", { secret: true })` with no value; 1000x520 @2x, hide the feedback bar with `.dashboard-message-bar.intent-info{display:none!important}`.
 - `assets/fundamentals/health-checks-dashboard-status(-light).png`: add `.withHttpHealthCheck({ path: "/health" })`, select the resource, clip 1100x345 so the Status card shows Health state.
-- Still old UI and unrefreshed: `whats-new/dashboard-update-notification` (needs a newer-version "Update now" bar), `integrations/custom-integrations/*` (need the MailDev/MailKit sample apps), `integrations/efcore/dashboard-post-migration-*`. Version-specific `whats-new/aspire-9.x` images stay historical.
+- Still old UI and unrefreshed: `integrations/custom-integrations/*` (need the MailDev/MailKit sample apps), `integrations/efcore/dashboard-post-migration-*`. Everything under `assets/whats-new/` is historical and out of scope (see Rules).
 
 ## Theme gotcha
 
@@ -131,9 +132,9 @@ Never set a small per-shot `height` (under ~700): the dashboard footer and layou
 
 - **Judge by intent, not file existence.** Several early "successful" captures showed the wrong UI (e.g. the Add filter flyout in place of health status, empty notification flyouts). For every image, read the doc that embeds it, open the old image, and compare what it was meant to show.
 - **Find every consumer before renaming.** Search `src/frontend/src` for each asset name (en and `ja` docs, `DashboardCarousel.astro`) and update imports in the same commit. Naming: bare name = dark, `-light` = light, never `-dark`.
-- **Audit the whole site, not just `assets/dashboard`.** Grep all of `src/frontend/src/assets` for dashboard captures (get-started, fundamentals, integrations, whats-new) and the landing carousel; see the manual section above.
+- **Audit the whole site, not just `assets/dashboard`.** Grep all of `src/frontend/src/assets` for dashboard captures (get-started, fundamentals, integrations) and the landing carousel; see the manual section above. Skip `assets/whats-new` and the What's new pages entirely.
 - **Add new UI to docs and carousel in the same pass.** New dashboard features (density, overview panels, metrics filters, show-empty-panels toggle) need doc prose plus shots; landing images are 2560x1600 so never `autoCrop` them.
 - **Keep PRs split:** skill and manifest on one branch, generated images and MDX on another; push manifest changes first, then move the PNGs.
-- **Match the product version.** Record which dashboard build was used (demo AppHost on release/17.0 vs. the installed CLI's bundled dashboard) in the PR body.
+- **Match the product version.** Record which dashboard build was used (demo AppHost on release/X.Y vs. the installed CLI's bundled dashboard) in the PR body.
 - **CI quirks:** frontend build ~9 min, E2E 10-20 min; rerun only failed jobs for flakes. Never run a local site build.
 - **Tooling quirks:** `aspire run` blocks (start it hidden/background); `run-code` screenshot paths must be inline forward-slash absolute paths; the `view` tool needs a copy to a fresh temp name; the playwright session can die, so re-running `--only` reopens it.

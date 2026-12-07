@@ -5,6 +5,7 @@ import { pluginLineNumbers } from '@expressive-code/plugin-line-numbers';
 import ecTwoSlash from 'expressive-code-twoslash';
 import { tsImport } from 'tsx/esm/api';
 import { pluginDisableCopy } from './src/expressive-code-plugins/disable-copy.mjs';
+import { pluginTitleIcons } from './src/expressive-code-plugins/title-icons.mjs';
 import {
   TWOSLASH_ENABLED,
   TWOSLASH_LANGUAGES,
@@ -85,10 +86,12 @@ export default {
   // preview themes here: https://textmate-grammars-themes.netlify.app/
   themes: ['laserwave', 'slack-ochin'],
   styleOverrides: { borderRadius: '0.5rem', codeFontSize: '1rem' },
+  // Code blocks use the site-wide scrollbar style (site.css) instead of their own.
+  useThemedScrollbars: false,
   plugins: [
     pluginCollapsibleSections(),
     pluginLineNumbers(),
-    pluginIcon(),
+    pluginTitleIcons(pluginIcon()),
     pluginDisableCopy(),
     ...(TWOSLASH_ENABLED ? [cachedTwoslashPlugin()] : []),
   ],

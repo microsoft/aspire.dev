@@ -1,11 +1,13 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { dismissCookieConsentIfVisible, getSiteNavigationLink } from '@tests/e2e/helpers';
+import { dismissCookieConsentIfVisible, getSiteNavigationLink, BP } from '@tests/e2e/helpers';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 
-const require = createRequire(import.meta.url);
-const pagefindRequire = createRequire(require.resolve('@astrojs/starlight'));
+// Starlight only exports an ESM `import` entry, so anchor the require at its package directory.
+const pagefindRequire = createRequire(
+  new URL('../../node_modules/@astrojs/starlight/package.json', import.meta.url)
+);
 // Native prefix expansion can match an indexed "Z" for an unquoted nonsense
 // term. Exact-phrase syntax makes these tests exercise a genuinely empty search.
 const missingSearchQuery = '"zzzznonexistentcatalogquery"';
@@ -285,7 +287,7 @@ test.describe('site search dialog', () => {
       await expect(clear).toHaveCSS('font-size', '0px');
       await expect(clear).toHaveText('Clear');
       const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
-      const compact = coarse || page.viewportSize()!.width < 800;
+      const compact = coarse || page.viewportSize()!.width < BP.tablet;
       await expect(clear).toHaveCSS('width', compact ? '34px' : '36px');
       await expect(clear).toHaveCSS('height', compact ? '34px' : '36px');
       const clearIcon = await clear.evaluate((button) => {

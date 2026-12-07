@@ -128,6 +128,24 @@ export const integrationTopics: StarlightSidebarTopicsUserConfig = {
       },
       items: [
         {
+          label: 'Microsoft Foundry',
+          collapsed: true,
+          items: [
+            {
+              label: 'Get started',
+              slug: 'integrations/ai/foundry/foundry-get-started',
+            },
+            {
+              label: 'Set up Foundry in the AppHost',
+              slug: 'integrations/ai/foundry/foundry-host',
+            },
+            {
+              label: 'Connect to Foundry',
+              slug: 'integrations/ai/foundry/foundry-connect',
+            },
+          ],
+        },
+        {
           label: 'Ollama',
           collapsed: true,
           items: [
@@ -348,24 +366,6 @@ export const integrationTopics: StarlightSidebarTopicsUserConfig = {
                 {
                   label: 'AI compatibility matrix',
                   slug: 'integrations/cloud/azure/ai-compatibility-matrix',
-                },
-                {
-                  label: 'Microsoft Foundry',
-                  collapsed: true,
-                  items: [
-                    {
-                      label: 'Get started',
-                      slug: 'integrations/cloud/azure/azure-ai-foundry/azure-ai-foundry-get-started',
-                    },
-                    {
-                      label: 'Set up Azure in the AppHost',
-                      slug: 'integrations/cloud/azure/azure-ai-foundry/azure-ai-foundry-host',
-                    },
-                    {
-                      label: 'Connect to Azure',
-                      slug: 'integrations/cloud/azure/azure-ai-foundry/azure-ai-foundry-connect',
-                    },
-                  ],
                 },
                 {
                   label: 'Azure AI Inference',

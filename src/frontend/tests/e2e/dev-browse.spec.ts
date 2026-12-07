@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import blogPosts from '../../src/data/aspire-blog-posts.json' with { type: 'json' };
-import { getSiteNavigationLink, emulateConsentNotRequiredRegion } from './helpers';
+import { getSiteNavigationLink, emulateConsentNotRequiredRegion, BP } from './helpers';
 
 const results = (page: import('@playwright/test').Page) => page.locator('.browse-result:not([hidden])');
 const openFacet = async (page: import('@playwright/test').Page, name: string) => {
@@ -457,11 +457,11 @@ test('all resource variants render, with bounded cards and no horizontal overflo
     expect(await results(page).count()).toBeGreaterThan(0);
     await expect(results(page).first()).toHaveAttribute('data-resource-type', type);
   }
-  for (const width of [390, 768, 1440]) {
+  for (const width of [390, BP.tablet, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/hub/browse/?q=AppHost&type=glossary');
     const columns = await page.locator('.browse-grid').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length);
-    expect(columns).toBe(width < 600 ? 1 : width < 1200 ? 2 : 3);
+    expect(columns).toBe(width < BP.tablet ? 1 : width < BP.desktop ? 2 : 3);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     if (width < 900) {
       await expect(page.locator('[data-filter-group="type"]')).not.toHaveAttribute('open');

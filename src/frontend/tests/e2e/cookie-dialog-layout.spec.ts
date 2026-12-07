@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { BP } from './helpers';
 
 const consentStyles = ['aspire-brand.css', 'wcp-consent.css']
   .map((file) => readFileSync(new URL(`../../src/styles/${file}`, import.meta.url), 'utf8'))
@@ -153,7 +154,7 @@ for (const theme of ['light', 'dark']) {
         const closeBox = (await close.boundingBox())!;
         const headingBox = (await heading.boundingBox())!;
         const actionsBox = (await actions.boundingBox())!;
-        const padding = viewport.width >= 800 ? 24 : 16;
+        const padding = viewport.width >= BP.tablet ? 24 : 16;
         const clientWidth = await page.evaluate(() => document.documentElement.clientWidth);
         expect(panelBox.x).toBeGreaterThanOrEqual(16);
         expect(panelBox.y).toBeGreaterThanOrEqual(16);

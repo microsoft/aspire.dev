@@ -6,6 +6,7 @@ import MobileSiteLinks from '@components/starlight/MobileSiteLinks.astro';
 import { Badge, Icon, LinkButton } from '@astrojs/starlight/components';
 import { sidebarTopics } from '../../../config/sidebar/sidebar.topics.js';
 import { referenceTopics } from '../../../config/sidebar/reference.topics.js';
+import { getApiSidebarTreeSrc } from '@utils/api-sidebar-tree-src';
 import '../../styles/search-controls.css';
 
 const routeData = Astro.locals.starlightRoute;
@@ -22,6 +23,11 @@ const apiLang = pageId.startsWith('reference/api/typescript')
       : undefined;
 const sidebar = routeData?.sidebar ?? [];
 const topics = topicState?.topics ?? [];
+// Package/module pages render a small spine; the full tree loads on the client
+// from a content-versioned URL so the edge can cache it indefinitely.
+const apiSidebarTreeSrc = isApiRefPage
+  ? await getApiSidebarTreeSrc(Astro.url.pathname, import.meta.env.BASE_URL.replace(/\/$/, ''))
+  : undefined;
 
 type SidebarTopicOption = {
   label: string;
@@ -116,14 +122,20 @@ const hasTopicSidebar = Boolean(
   !isApiRefPage && routeData?.hasSidebar && topicState?.isPageWithTopic && currentTopic
 );
 const hasTopicsList = Boolean(currentTopic && effectiveTopics.length > 0);
+const sidebarToggleKind = isApiRefPage ? 'api' : hasTopicSidebar ? 'topic' : undefined;
 ---
 
 <div
   class="topics-sidebar"
   data-api-ref={isApiRefPage || undefined}
   data-api-lang={apiLang}
+  data-api-sidebar-tree={apiSidebarTreeSrc}
   data-topic-nav={hasTopicSidebar || undefined}
 >
+  <!-- Scrolls the topics, filter, and tree on their own (site.css), so the
+       footer below sits outside the scroll area and its divider spans the
+       pane. On mobile it's display: contents and the pane scrolls as before. -->
+  <div class="sidebar-scroll">
   <MobileSiteLinks />
   {
     isApiRefPage ? (
@@ -211,6 +223,19 @@ const hasTopicsList = Boolean(currentTopic && effectiveTopics.length > 0);
                 </svg>
               </button>
             </div>
+            <button
+              type="button"
+              class="sidebar-toggle-all"
+              data-expand-label={Astro.locals.t('catalogSearch.sidebarExpandAll')}
+              data-collapse-label={Astro.locals.t('catalogSearch.sidebarCollapseAll')}
+              aria-label={Astro.locals.t('catalogSearch.sidebarExpandAll')}
+              title={Astro.locals.t('catalogSearch.sidebarExpandAll')}
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path class="icon-expand" d="m7 15 5 5 5-5M7 9l5-5 5 5" />
+                <path class="icon-collapse" d="m7 20 5-5 5 5M7 4l5 5 5-5" />
+              </svg>
+            </button>
             <div id="sidebar-filter-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true" data-count-template={Astro.locals.t('catalogSearch.sidebarCount')} />
           </div>
           <div
@@ -318,6 +343,19 @@ const hasTopicsList = Boolean(currentTopic && effectiveTopics.length > 0);
                 </svg>
               </button>
             </div>
+            <button
+              type="button"
+              class="sidebar-toggle-all"
+              data-expand-label={Astro.locals.t('catalogSearch.sidebarExpandAll')}
+              data-collapse-label={Astro.locals.t('catalogSearch.sidebarCollapseAll')}
+              aria-label={Astro.locals.t('catalogSearch.sidebarExpandAll')}
+              title={Astro.locals.t('catalogSearch.sidebarExpandAll')}
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path class="icon-expand" d="m7 15 5 5 5-5M7 9l5-5 5 5" />
+                <path class="icon-collapse" d="m7 20 5-5 5 5M7 4l5 5 5-5" />
+              </svg>
+            </button>
             <div id="sidebar-filter-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true" data-count-template={Astro.locals.t('catalogSearch.sidebarCount')} />
           </div>
           <div
@@ -349,7 +387,8 @@ const hasTopicsList = Boolean(currentTopic && effectiveTopics.length > 0);
     )
   }
   <div class="divider"></div>
-  <div class="sidebar-bottom">
+  </div>
+  <div class="sidebar-bottom" data-sidebar-footer>
     <LinkButton
       href={'https://github.com/microsoft/aspire.dev'}
       variant="minimal"
@@ -359,119 +398,41 @@ const hasTopicsList = Boolean(currentTopic && effectiveTopics.length > 0);
       <Icon name="github" />
       <span>aspire.dev</span>
     </LinkButton>
+    {
+      sidebarToggleKind && (
+        <button
+          type="button"
+          class="sidebar-toggle"
+          id="sidebar-toggle"
+          data-sidebar-kind={sidebarToggleKind}
+          data-tour-target="sidebar-toggle"
+          data-tour-step={sidebarToggleKind === 'topic' ? 'sidebar-toggle' : undefined}
+          data-collapse-label="Collapse sidebar"
+          data-expand-label="Expand sidebar"
+          aria-label="Collapse sidebar"
+          title="Collapse sidebar"
+          aria-expanded="true"
+          aria-controls="starlight__sidebar"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <rect width="18" height="18" x="3" y="3" rx="2" />
+            <path d="M9 3v18" />
+            <path class="sidebar-toggle-collapse" d="m16 15-3-3 3-3" />
+            <path class="sidebar-toggle-expand" d="m14 9 3 3-3 3" />
+          </svg>
+        </button>
+      )
+    }
   </div>
 </div>
-{
-  isApiRefPage && (
-    <>
-      <button
-        type="button"
-        class="sidebar-collapse-btn"
-        id="sidebar-collapse-btn"
-        data-tour-target="sidebar-toggle"
-        aria-label="Collapse sidebar"
-        title="Collapse sidebar"
-        aria-expanded="true"
-        aria-controls="starlight__sidebar"
-      >
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          stroke-width="2"
-          aria-hidden="true"
-        >
-          <>
-            <rect width="18" height="18" x="3" y="3" rx="2" />
-            <path d="M9 3v18m7-6l-3-3l3-3" />
-          </>
-        </svg>
-      </button>
-      <button
-        type="button"
-        class="sidebar-expand-btn"
-        id="sidebar-expand-btn"
-        data-tour-target="sidebar-toggle"
-        aria-label="Expand sidebar"
-        title="Expand sidebar"
-        aria-hidden="true"
-      >
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          stroke-width="2"
-          aria-hidden="true"
-        >
-          <>
-            <rect width="18" height="18" x="3" y="3" rx="2" />
-            <path d="M9 3v18m5-12l3 3l-3 3" />
-          </>
-        </svg>
-      </button>
-    </>
-  )
-}
-{
-  hasTopicSidebar && (
-    <>
-      <button
-        type="button"
-        class="sidebar-collapse-btn"
-        id="topic-sidebar-collapse-btn"
-        data-tour-target="sidebar-toggle"
-        data-tour-step="sidebar-toggle"
-        aria-label="Collapse sidebar"
-        title="Collapse sidebar"
-        aria-expanded="true"
-        aria-controls="starlight__sidebar"
-      >
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          stroke-width="2"
-          aria-hidden="true"
-        >
-          <>
-            <rect width="18" height="18" x="3" y="3" rx="2" />
-            <path d="M9 3v18m7-6l-3-3l3-3" />
-          </>
-        </svg>
-      </button>
-      <button
-        type="button"
-        class="sidebar-expand-btn"
-        id="topic-sidebar-expand-btn"
-        data-tour-target="sidebar-toggle"
-        aria-label="Expand sidebar"
-        title="Expand sidebar"
-        aria-hidden="true"
-      >
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          stroke-width="2"
-          aria-hidden="true"
-        >
-          <>
-            <rect width="18" height="18" x="3" y="3" rx="2" />
-            <path d="M9 3v18m5-12l3 3l-3 3" />
-          </>
-        </svg>
-      </button>
-    </>
-  )
-}
 
 <style>
   .topics-sidebar {
@@ -484,18 +445,57 @@ const hasTopicsList = Boolean(currentTopic && effectiveTopics.length > 0);
   }
 
   .topics-sidebar .sidebar-bottom {
-    color: var(--aspire-color-secondary);
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
     margin-top: 1rem;
+    margin-inline: calc(-1 * var(--sl-sidebar-pad-x));
+    padding: 0.5rem var(--sl-sidebar-pad-x) max(0.5rem, env(safe-area-inset-bottom));
     border-top: 1px solid var(--sl-color-gray-5);
-    text-align: center;
+    /* Inherit the pane surface so scrolled entries don't show through. */
+    background-color: inherit;
+    color: var(--sl-color-text-accent);
   }
 
   .topics-sidebar {
     flex-grow: 1;
   }
 
-  .topics-sidebar .sl-link-button {
-    padding-bottom: 0rem;
+  .topics-sidebar .sidebar-bottom :global(.sl-link-button) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: var(--aspire-sidebar-footer-control);
+    /* Pull the icon onto the column's left edge; 0.5rem is the inline padding. */
+    margin: 0 0 0 -0.5rem;
+    padding: 0 0.5rem;
+    border-radius: var(--aspire-radius-md);
+    color: var(--sl-color-gray-2);
+    font-size: var(--aspire-text-small);
+    font-weight: 600;
+    line-height: 1;
+    text-decoration: none;
+  }
+
+  .topics-sidebar .sidebar-bottom :global(.sl-link-button:hover) {
+    color: var(--aspire-control-hover-text);
+    background-color: var(--aspire-control-hover-bg);
+  }
+
+  .topics-sidebar .sidebar-bottom :global(.sl-link-button svg) {
+    width: var(--aspire-sidebar-footer-icon);
+    height: var(--aspire-sidebar-footer-icon);
+  }
+
+  /* Poppins' tall ascender leaves the line box's center off the letters.
+     Trim the label to its x-height so flex centering lines the lowercase
+     glyphs up with the icon and the collapse toggle. */
+  .topics-sidebar .sidebar-bottom :global(.sl-link-button > span) {
+    text-box: trim-both ex alphabetic;
   }
 
   .topics-sidebar {
@@ -531,23 +531,84 @@ const hasTopicsList = Boolean(currentTopic && effectiveTopics.length > 0);
     --sidebar-control-height: 2.5rem;
   }
 
-  /* Sidebar header wrappers — topics list + filter scroll along with the
-     rest of the sidebar content (no sticky positioning). */
+  /* Flatten the header wrapper so the filter row's sticky containing block
+     is the full-height sidebar column, not this short wrapper. The topics
+     list scrolls away while the filter row pins to the top. Rail-mode
+     rules target children of this wrapper, which still match. */
   .api-sidebar-sticky,
   .topic-sidebar-sticky {
-    padding-top: 0.75rem;
+    display: contents;
+  }
+
+  :is(.api-sidebar-sticky, .topic-sidebar-sticky) > :first-child {
+    margin-top: 0.75rem;
   }
 
   /* The visual styling for `.starlight-sidebar-topics` lives globally in
      `site.css` (mirroring the original plugin look). The scoped class here
      only adds a small bottom margin so the filter row beneath sits flush. */
   .topics-sidebar-list {
-    margin-bottom: 0.75rem;
+    /* The sticky filter row's 0.5rem top padding is the whole gap. */
+    margin-bottom: 0;
   }
 
-  /* Filter row sits full-width directly below the topics list. */
-  .sidebar-filter-row {
-    margin-bottom: 0.75rem;
+  /* Filter row sits full-width below the topics list and pins to the top of
+     the sidebar while the page list scrolls beneath it. */
+  .sidebar-filter.sidebar-filter-row {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.25rem;
+    padding-block: 0.5rem;
+    /* Inherit the pane's real surface (it differs by theme and layout). */
+    background-color: inherit;
+  }
+
+  .sidebar-filter-row .sidebar-filter-wrap {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .sidebar-toggle-all {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    padding: 0;
+    color: var(--sl-color-gray-2);
+    background: var(--sidebar-dropdown-trigger-bg);
+    border: 1px solid var(--sidebar-dropdown-trigger-border);
+    border-radius: 0.5rem;
+    cursor: pointer;
+  }
+
+  /* Match the filter input, which grows to the touch target on compact and coarse-pointer layouts. */
+  @media (width < 50rem), (pointer: coarse) {
+    .sidebar-toggle-all {
+      width: var(--aspire-touch-target);
+      height: var(--aspire-touch-target);
+    }
+  }
+
+  .sidebar-toggle-all:hover {
+    color: var(--sl-color-white);
+    background: var(--sidebar-dropdown-hover-bg);
+  }
+
+  .sidebar-toggle-all svg {
+    width: 1.1rem;
+    height: 1.1rem;
+  }
+
+  .sidebar-toggle-all:not([data-expanded='true']) .icon-collapse,
+  .sidebar-toggle-all[data-expanded='true'] .icon-expand {
+    display: none;
   }
 
   .sidebar-dropdown-shell {
@@ -886,275 +947,104 @@ const hasTopicsList = Boolean(currentTopic && effectiveTopics.length > 0);
 
   /* ── Sidebar collapse / expand ────────────────────────────────── */
 
-  /* Anchor the collapse/expand toggle to the sidebar's right edge so it
-     reads as a tab projecting from the sidebar. The button stays visible
-     (position: fixed) while the sidebar's own contents (topics, filter,
-     entries) scroll independently. When the sidebar is collapsed
-     (--sl-sidebar-width: 0), the button slides flush to the viewport
-     edge. When an announcement banner is visible the JS controller
-     writes --aspire-banner-height on <html>, pushing the button below
-     the banner. */
-  /* Floating sidebar collapse/expand toggle. Both the collapse and the
-     expand button live at `left: var(--sl-sidebar-width)`, anchored to
-     the sidebar's right edge. When --sl-sidebar-width animates to 0,
-     the button slides flush to the viewport edge alongside the sidebar.
-
-     Both buttons share the same position. Visibility is driven by an
-     opacity crossfade keyed off `[data-sidebar-collapsed]` /
-     `[data-topic-sidebar-collapsed]` on <html>, with `pointer-events`
-     ensuring only the active button receives clicks. This keeps the
-     swap synchronised with the sidebar's width transition.
-
-     At widths where the Starlight mobile TOC bar
-     (`#starlight__on-this-page--mobile`) is visible (≥ 50rem and
-     < 100rem with `[data-has-toc]`), the toggle is repositioned
-     into the same row as that bar (see the `(min-width: 50rem) and
-     (max-width: 99.999rem)` override below) so the two controls
-     don't collide.
-
-     Visibility of the toggle is tied to whether the sidebar itself
-     is persistently visible at the current viewport, not to a
-     single global breakpoint:
-
-       - API-ref pages (`#sidebar-*`): the sidebar drops into
-         mobile-overlay mode below 72rem (see the `[data-api-ref]`
-         block in site.css), so the toggle is hidden below 72rem.
-       - Topic-nav pages (`#topic-sidebar-*`): the sidebar stays
-         visible down to Starlight's default 50rem breakpoint, so
-         the toggle is visible from 50rem upward and hidden below. */
-  .sidebar-collapse-btn,
-  .sidebar-expand-btn {
-    position: fixed;
-    top: calc(
-      var(--sl-nav-height, 3.5rem) + var(--aspire-banner-height, 0px) +
-        var(--sl-mobile-toc-height, 0px) + 0.75rem
-    );
-    left: var(--sl-sidebar-width);
-    display: flex;
+  /* The toggle lives in the sidebar's sticky footer next to the GitHub
+     link, so it never floats over page content. It's only rendered while
+     the sidebar is persistently visible: API-ref pages switch to the
+     mobile overlay below 72rem, topic-nav pages below 50rem. */
+  .sidebar-toggle {
+    display: inline-flex;
+    flex: none;
     align-items: center;
     justify-content: center;
-    width: var(--aspire-sidebar-toggle-width, 3rem);
-    height: var(--aspire-sidebar-toggle-width, 3rem);
-    padding: 0.7rem;
-    background: var(--sl-color-bg);
-    border: none;
-    /* Project from the sidebar's right edge — flat on the left, rounded
-       on the right. When collapsed the button sits at left:0 and the
-       flat left edge butts cleanly against the viewport border. */
-    border-radius: 0 0.375rem 0.375rem 0;
-    color: var(--sl-color-text-accent);
+    width: var(--aspire-sidebar-footer-control);
+    height: var(--aspire-sidebar-footer-control);
+    /* Put the centred glyph on the column's right edge, in line with the
+       topic selector, filter row, and tree chevrons. */
+    margin-inline-end: calc(
+      (var(--aspire-sidebar-footer-icon) - var(--aspire-sidebar-footer-control)) / 2
+    );
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--aspire-radius-md);
+    background: transparent;
+    color: var(--sl-color-gray-2);
     cursor: pointer;
-    z-index: 20;
-    box-shadow: 2px 1px 3px color-mix(in srgb, var(--sl-color-black) 14%, transparent);
-    /* Match the sidebar's width transition so the button slides with it.
-       `visibility` flips instantly when becoming active so the button is
-       focusable mid-fade, and is delayed by the opacity duration when
-       deactivating so the fade-out can play. */
-    transition:
-      color 0.15s,
-      background-color 0.15s,
-      box-shadow 0.15s,
-      opacity 0.25s ease,
-      left 0.25s ease,
-      top 0.25s ease,
-      visibility 0s linear 0s;
   }
 
-  /* Expand button starts hidden in the expanded state; collapse button
-     starts hidden in the collapsed state. Both reside in the DOM and
-     transition opacity together with the sidebar width. `visibility:
-     hidden` is paired with the opacity fade so the inactive button is
-     truly inert — neither receivable to assistive tech nor reported as
-     visible to test runners like Playwright. */
-  .sidebar-expand-btn {
-    opacity: 0;
-    pointer-events: none;
-    visibility: hidden;
-    transition:
-      color 0.15s,
-      background-color 0.15s,
-      box-shadow 0.15s,
-      opacity 0.25s ease,
-      left 0.25s ease,
-      top 0.25s ease,
-      visibility 0s linear 0.25s;
+  .sidebar-toggle:hover {
+    transition: var(--aspire-control-transition);
+    color: var(--aspire-control-hover-text);
+    background-color: var(--aspire-control-hover-bg);
+    border-color: var(--aspire-control-hover-border);
   }
 
-  :global(html[data-sidebar-collapsed]) #sidebar-collapse-btn,
-  :global(html[data-topic-sidebar-collapsed]) #topic-sidebar-collapse-btn {
-    opacity: 0;
-    pointer-events: none;
-    visibility: hidden;
-    transition:
-      color 0.15s,
-      background-color 0.15s,
-      box-shadow 0.15s,
-      opacity 0.25s ease,
-      left 0.25s ease,
-      top 0.25s ease,
-      visibility 0s linear 0.25s;
-  }
-
-  :global(html[data-sidebar-collapsed]) #sidebar-expand-btn,
-  :global(html[data-topic-sidebar-collapsed]) #topic-sidebar-expand-btn {
-    opacity: 1;
-    pointer-events: auto;
-    visibility: visible;
-    transition:
-      color 0.15s,
-      background-color 0.15s,
-      box-shadow 0.15s,
-      opacity 0.25s ease,
-      left 0.25s ease,
-      top 0.25s ease,
-      visibility 0s linear 0s;
-  }
-
-  .sidebar-collapse-btn:hover,
-  .sidebar-expand-btn:hover {
-    color: var(--sl-color-text);
-    box-shadow: 2px 2px 6px color-mix(in srgb, var(--sl-color-black) 22%, transparent);
-  }
-  .sidebar-collapse-btn:focus-visible,
-  .sidebar-expand-btn:focus-visible {
-    outline: 2px solid var(--sl-color-accent);
+  .sidebar-toggle:focus-visible {
+    outline: 2px solid var(--aspire-action-focus);
     outline-offset: 2px;
   }
-  .sidebar-collapse-btn svg,
-  .sidebar-expand-btn svg {
-    width: 100%;
-    height: 100%;
+
+  .sidebar-toggle svg {
+    width: var(--aspire-sidebar-footer-icon);
+    height: var(--aspire-sidebar-footer-icon);
   }
 
-  /* Hide the toggle when the sidebar isn't persistently visible.
+  .sidebar-toggle[aria-expanded='false'] .sidebar-toggle-collapse,
+  .sidebar-toggle[aria-expanded='true'] .sidebar-toggle-expand {
+    display: none;
+  }
 
-     API-ref pages (`#sidebar-*` ids): at < 72rem the sidebar enters
-     mobile-overlay mode (see `[data-api-ref]` block in site.css and
-     Starlight's < 50rem default). The persistent collapsed/expanded
-     state doesn't apply in overlay mode — there's a hamburger button
-     instead — so hide the toggle below 72rem on these pages.
-
-     Topic-nav pages (`#topic-sidebar-*` ids): the topic sidebar stays
-     visible at Starlight's default sub-desktop sizing down to 50rem;
-     below 50rem Starlight moves it into the mobile menu. Hide the
-     toggle below 50rem so it disappears together with the sidebar. */
-  @media (max-width: 71.999rem) {
-    #sidebar-collapse-btn,
-    #sidebar-expand-btn {
-      display: none !important;
+  @media (width < 72rem) {
+    .sidebar-toggle[data-sidebar-kind='api'] {
+      display: none;
     }
   }
 
-  @media (max-width: 49.999rem) {
-    #topic-sidebar-collapse-btn,
-    #topic-sidebar-expand-btn {
-      display: none !important;
+  @media (width < 50rem) {
+    .sidebar-toggle {
+      display: none;
     }
   }
 
-  /* Inline the toggle with the mobile "On this page" TOC bar at every
-     width that shows that bar while the sidebar is also persistently
-     visible — i.e. ≥ 50rem and < 100rem with [data-has-toc].
-
-     The API-ref toggle (#sidebar-*) is hidden below 72rem via the rule
-     above, so this scope visually renders for:
-       - topic-nav at 50–71.999rem (tablet), and
-       - both toggles at 72–99.999rem (desktop with mobile-TOC override).
-
-     Without this override the base calc parks the toggle a row below
-     the TOC bar where it covers the first line of content and crowds
-     the `#starlight__on-this-page--mobile` dropdown trigger. Sliding
-     the toggle up into the TOC bar's row keeps both controls visible
-     while letting the dropdown content shift right (see site.css for
-     the companion `padding-inline-start` on the summary). */
-  @media (min-width: 50rem) and (max-width: 99.999rem) {
-    :global(html[data-has-toc]) .sidebar-collapse-btn,
-    :global(html[data-has-toc]) .sidebar-expand-btn {
-      top: calc(var(--sl-nav-height, 4rem) + var(--aspire-banner-height, 0px) - 1px);
-      height: var(--sl-mobile-toc-height, 3rem);
-      /* Drop the floating-tab treatment — the toggle is part of the
-         TOC bar's row now, not a tab projecting from the sidebar. */
-      border-radius: 0;
-      box-shadow: none;
-      border-inline-end: 1px solid var(--sl-color-gray-5);
-      border-block-end: 1px solid var(--sl-color-hairline-shade);
-      background: var(--sl-color-bg-nav);
-      /* Promote above the mobile TOC's nav bar so the toggle paints on
-         top of the bar's background rather than slipping behind it. */
-      z-index: calc(var(--sl-z-index-toc, 10) + 1);
+  /* Rail mode: stack the footer controls under the topic icons. */
+  @media (width >= 72rem) {
+    :global(html[data-sidebar-collapsed]) .topics-sidebar[data-api-ref] .sidebar-bottom {
+      flex-direction: column;
+      justify-content: flex-end;
+      padding-inline: 0;
     }
 
-    :global(html[data-has-toc]) .sidebar-collapse-btn:hover,
-    :global(html[data-has-toc]) .sidebar-expand-btn:hover {
-      /* Cancel the elevated hover shadow inherited from the base rule —
-         a shadow looks out of place inside the flat TOC bar. */
-      box-shadow: none;
-      background: var(--sl-color-bg);
+    :global(html[data-sidebar-collapsed]) .topics-sidebar[data-api-ref] .sidebar-bottom :global(.sl-link-button) {
+      justify-content: center;
+      width: var(--aspire-sidebar-footer-control);
+      margin: 0;
+      padding: 0;
+    }
+
+    :global(html[data-sidebar-collapsed]) .topics-sidebar[data-api-ref] .sidebar-toggle {
+      margin: 0;
     }
   }
 
-  /* Keep the toggle accessible on landing pages without a mobile TOC bar
-     (e.g. `/deployment/` with `tableOfContents: false`). Without the
-     TOC bar there is nothing for the toggle to anchor against, so the
-     base floating-tab position parks it at the top of the article
-     column where its leftmost ~48px overlap the H1 at narrow widths.
-     Reuse the inline-with-TOC anchoring and synthesize the TOC-bar
-     height row via padding on the first content container (the one
-     that holds the page title) so the H1 starts below the toggle.
-     Collapse/expand stays available across all widths where the
-     sidebar itself is visible.
-
-     Topic landing pages keep the positioning but omit the synthetic
-     bar's background and borders because no TOC bar is present.
-
-     Sample detail pages (`.sample-detail`) opt out of this treatment
-     entirely. They use the base floating-tab style instead (rounded
-     right edge, drop shadow, page background) so the toggle reads as
-     a tab projecting from the sidebar.
-
-     Use a literal 3rem instead of var(--sl-mobile-toc-height, 3rem)
-     because the variable is explicitly set to 0rem outside of the
-     data-has-toc scope (see site.css), which would defeat the
-     fallback. */
-  @media (min-width: 50rem) and (max-width: 99.999rem) {
-    :global(html:not([data-has-toc]):not(:has(.sample-detail))) .sidebar-collapse-btn,
-    :global(html:not([data-has-toc]):not(:has(.sample-detail))) .sidebar-expand-btn {
-      top: calc(var(--sl-nav-height, 4rem) + var(--aspire-banner-height, 0px) - 1px);
-      height: 3rem;
-      z-index: calc(var(--sl-z-index-toc, 10) + 1);
+  @media (width >= 50rem) {
+    :global(html[data-topic-sidebar-collapsed]) .topics-sidebar[data-topic-nav] .sidebar-bottom {
+      flex-direction: column;
+      justify-content: flex-end;
+      padding-inline: 0;
     }
 
-    :global(html:not([data-has-toc]):not(:has(.sample-detail))) #sidebar-collapse-btn,
-    :global(html:not([data-has-toc]):not(:has(.sample-detail))) #sidebar-expand-btn {
-      border-radius: 0;
-      box-shadow: none;
-      border-inline-end: 1px solid var(--sl-color-gray-5);
-      border-block-end: 1px solid var(--sl-color-hairline-shade);
-      background: var(--sl-color-bg-nav);
+    :global(html[data-topic-sidebar-collapsed]) .topics-sidebar[data-topic-nav] .sidebar-bottom :global(.sl-link-button) {
+      justify-content: center;
+      width: var(--aspire-sidebar-footer-control);
+      margin: 0;
+      padding: 0;
     }
 
-    :global(html:not([data-has-toc]):not(:has(.sample-detail))) #topic-sidebar-collapse-btn,
-    :global(html:not([data-has-toc]):not(:has(.sample-detail))) #topic-sidebar-expand-btn {
-      border: none;
-      border-radius: 0;
-      box-shadow: none;
-      background: transparent;
-    }
-
-    :global(html:not([data-has-toc]):not(:has(.sample-detail))) #sidebar-collapse-btn:hover,
-    :global(html:not([data-has-toc]):not(:has(.sample-detail))) #sidebar-expand-btn:hover {
-      box-shadow: none;
-      background: var(--sl-color-bg);
-    }
-
-    :global(html:not([data-has-toc]):not(:has(.sample-detail))) #topic-sidebar-collapse-btn:hover,
-    :global(html:not([data-has-toc]):not(:has(.sample-detail))) #topic-sidebar-expand-btn:hover {
-      box-shadow: none;
-      background: transparent;
+    :global(html[data-topic-sidebar-collapsed]) .topics-sidebar[data-topic-nav] .sidebar-toggle {
+      margin: 0;
     }
   }
 
-  @media (max-width: 50rem) {
+  @media (width < 50rem) {
     .topics-sidebar {
       --sidebar-control-height: 2.75rem;
     }
@@ -1167,6 +1057,12 @@ const hasTopicsList = Boolean(currentTopic && effectiveTopics.length > 0);
 </style>
 
 <script>
+  import { API_SIDEBAR_TREE_LOADED_EVENT, initApiSidebarTree } from './api-sidebar-tree';
+  import { attachTooltip } from '@scripts/tooltips';
+  import type { Instance } from 'tippy.js';
+
+  initApiSidebarTree();
+
   /**
    * Sidebar filter controller shared by API reference and topic sidebars.
    * Filters sidebar entries by matching their label text against user input.
@@ -1231,6 +1127,48 @@ const hasTopicsList = Boolean(currentTopic && effectiveTopics.length > 0);
       this.emptyActionBtn?.addEventListener('click', () => {
         this.clear();
         this.input?.focus();
+      }, { signal });
+
+      const toggleBtn = container.querySelector<HTMLButtonElement>('.sidebar-toggle-all');
+      if (toggleBtn) {
+        const groups = () =>
+          Array.from(this.sidebarContainer?.querySelectorAll<HTMLDetailsElement>('details') ?? []);
+        // The button collapses everything once every group is open; otherwise it expands.
+        const syncToggle = () => {
+          const all = groups();
+          const allOpen = all.length > 0 && all.every((d) => d.open);
+          const label = allOpen ? toggleBtn.dataset.collapseLabel : toggleBtn.dataset.expandLabel;
+          if (toggleBtn.dataset.expanded === String(allOpen)) return;
+          toggleBtn.dataset.expanded = String(allOpen);
+          toggleBtn.setAttribute('aria-label', label ?? '');
+          if (toggleBtn.getAttribute('title') !== '') toggleBtn.title = label ?? '';
+          (toggleBtn as HTMLButtonElement & { _tippy?: { setContent(content: string): void } })
+            ._tippy?.setContent(label ?? '');
+        };
+        // Expanding/collapsing everything fires one `toggle` per group; sync once per frame.
+        let syncFrame = 0;
+        const scheduleSync = () => {
+          if (syncFrame) return;
+          syncFrame = requestAnimationFrame(() => {
+            syncFrame = 0;
+            syncToggle();
+          });
+        };
+        signal.addEventListener('abort', () => cancelAnimationFrame(syncFrame));
+        toggleBtn.addEventListener('click', () => {
+          const expand = toggleBtn.dataset.expanded !== 'true';
+          for (const d of groups()) d.open = expand;
+          syncToggle();
+        }, { signal });
+        // `toggle` doesn't bubble; capture it to track groups opened or closed by hand.
+        this.sidebarContainer?.addEventListener('toggle', scheduleSync, { capture: true, signal });
+        syncToggle();
+      }
+
+      // API sidebars swap in their full package/module tree after load; refilter it.
+      container.addEventListener(API_SIDEBAR_TREE_LOADED_EVENT, () => {
+        if (this.input?.value.trim()) this.applyFilter();
+        this.sidebarContainer?.dispatchEvent(new Event('toggle'));
       }, { signal });
     }
 
@@ -1475,7 +1413,6 @@ const hasTopicsList = Boolean(currentTopic && effectiveTopics.length > 0);
     }
   }
 
-  const TOPIC_SIDEBAR_COLLAPSED_KEY = 'topic-sidebar-collapsed';
   function setSidebarDropdownOpen(dropdown: HTMLElement, isOpen: boolean): void {
     const trigger = dropdown.querySelector<HTMLElement>('[data-dropdown-trigger]');
     const panel = dropdown.querySelector<HTMLElement>('[data-dropdown-panel]');
@@ -1587,28 +1524,38 @@ const hasTopicsList = Boolean(currentTopic && effectiveTopics.length > 0);
 
   /* ── Sidebar collapse / expand toggle ─────────────────────────── */
 
-  const SIDEBAR_COLLAPSED_KEY = 'api-sidebar-collapsed';
-  const SIDEBAR_READY_ATTR = 'data-api-sidebar-ready';
-  const TOPIC_SIDEBAR_READY_ATTR = 'data-topic-sidebar-ready';
+  type SidebarKind = 'api' | 'topic';
 
-  /* Briefly tagging <html> with `data-sidebar-expanding` /
-     `data-topic-sidebar-expanding` while the rail → expanded transition
-     plays lets the filter and sidebar entries run a subtle blur-in
-     animation as they re-enter the layout. The flag clears just after
-     the underlying width transition (250ms) finishes. */
+  const SIDEBAR_KINDS: Record<
+    SidebarKind,
+    { container: string; collapsed: string; expanding: string; ready: string; storageKey: string }
+  > = {
+    api: {
+      container: '.topics-sidebar[data-api-ref]',
+      collapsed: 'data-sidebar-collapsed',
+      expanding: 'data-sidebar-expanding',
+      ready: 'data-api-sidebar-ready',
+      storageKey: 'api-sidebar-collapsed',
+    },
+    topic: {
+      container: '.topics-sidebar[data-topic-nav]',
+      collapsed: 'data-topic-sidebar-collapsed',
+      expanding: 'data-topic-sidebar-expanding',
+      ready: 'data-topic-sidebar-ready',
+      storageKey: 'topic-sidebar-collapsed',
+    },
+  };
+
+  /* Briefly tagging <html> with the `expanding` attribute while the
+     rail → expanded transition plays lets the filter and sidebar entries
+     run a subtle blur-in animation as they re-enter the layout. The flag
+     clears just after the underlying width transition (250ms) finishes. */
   const SIDEBAR_EXPAND_ANIMATION_MS = 320;
   let sidebarExpandTimer = 0;
-  let topicSidebarExpandTimer = 0;
-
-  // Module-scoped observers so we can disconnect previous instances on
-  // re-init (astro:after-swap) instead of leaking one per navigation.
-  let bannerMutationObserver: MutationObserver | null = null;
-  let bannerResizeObserver: ResizeObserver | null = null;
 
   function safeSetItem(key: string, value: string): void {
     // localStorage can throw in private browsing / quota-exceeded /
-    // sandboxed iframes. Failing silently is the right call here — the
-    // in-memory DOM state still works, we just won't persist.
+    // sandboxed iframes; the in-memory DOM state still works.
     try {
       localStorage.setItem(key, value);
     } catch {
@@ -1616,216 +1563,85 @@ const hasTopicsList = Boolean(currentTopic && effectiveTopics.length > 0);
     }
   }
 
-  function setSidebarReady(ready: boolean): void {
-    if (ready) {
-      document.documentElement.setAttribute(SIDEBAR_READY_ATTR, '');
-    } else {
-      document.documentElement.removeAttribute(SIDEBAR_READY_ATTR);
+  function syncSidebarToggle(toggle: HTMLElement, isCollapsed: boolean): void {
+    const label = isCollapsed ? toggle.dataset.expandLabel : toggle.dataset.collapseLabel;
+    toggle.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+    if (label) {
+      toggle.setAttribute('aria-label', label);
+      setTooltip(toggle, label);
     }
   }
 
-  function setTopicSidebarReady(ready: boolean): void {
-    if (ready) {
-      document.documentElement.setAttribute(TOPIC_SIDEBAR_READY_ATTR, '');
-    } else {
-      document.documentElement.removeAttribute(TOPIC_SIDEBAR_READY_ATTR);
-    }
+  // scripts/tooltips.ts moves `title` into a tippy instance once and blanks the
+  // attribute, so update the live tooltip when one exists.
+  function setTooltip(element: HTMLElement, label: string): void {
+    const tooltip = (element as HTMLElement & { _tippy?: { setContent(content: string): void } })
+      ._tippy;
+    if (tooltip) tooltip.setContent(label);
+    else element.setAttribute('title', label);
   }
 
-  /**
-   * Keep the disclosure-button pair semantically correct: only one button
-   * in each pair is visually present (the other is `visibility: hidden`),
-   * so only the visible one should advertise `aria-controls` /
-   * `aria-expanded`. The hidden one gets `aria-hidden="true"` and drops
-   * those attrs entirely, so assistive tech sees a single live control
-   * for the sidebar disclosure at any time.
-   */
-  function syncToggleA11y(
-    collapseBtn: HTMLElement,
-    expandBtn: HTMLElement,
-    isCollapsed: boolean
-  ): void {
-    const active = isCollapsed ? expandBtn : collapseBtn;
-    const inactive = isCollapsed ? collapseBtn : expandBtn;
+  function setSidebarCollapsed(kind: SidebarKind, toggle: HTMLElement, collapsed: boolean): void {
+    const config = SIDEBAR_KINDS[kind];
+    const root = document.documentElement;
+    const wasCollapsed = root.hasAttribute(config.collapsed);
 
-    active.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
-    active.setAttribute('aria-controls', 'starlight__sidebar');
-    active.removeAttribute('aria-hidden');
+    window.clearTimeout(sidebarExpandTimer);
+    root.removeAttribute(config.expanding);
 
-    inactive.setAttribute('aria-hidden', 'true');
-    inactive.removeAttribute('aria-expanded');
-    inactive.removeAttribute('aria-controls');
+    if (collapsed) {
+      root.setAttribute(config.collapsed, '');
+    } else {
+      if (wasCollapsed) {
+        root.setAttribute(config.expanding, '');
+        sidebarExpandTimer = window.setTimeout(() => {
+          root.removeAttribute(config.expanding);
+        }, SIDEBAR_EXPAND_ANIMATION_MS);
+      }
+      root.removeAttribute(config.collapsed);
+    }
+
+    syncSidebarToggle(toggle, collapsed);
+    safeSetItem(config.storageKey, collapsed ? '1' : '0');
   }
 
   function initSidebarCollapse() {
-    setSidebarReady(false);
-    // Clear any pending expand-animation flag carried over from the
-    // previous page so it can't fire on the next page mid-navigation.
-    window.clearTimeout(sidebarExpandTimer);
-    document.documentElement.removeAttribute('data-sidebar-expanding');
-
-    const container = document.querySelector('.topics-sidebar[data-api-ref]');
-    if (!container) {
-      // Not an API page — remove stale collapsed state from a previous API page visit
-      document.documentElement.removeAttribute('data-sidebar-collapsed');
-      return;
-    }
-
-    const collapseBtn = document.getElementById('sidebar-collapse-btn');
-    const expandBtn = document.getElementById('sidebar-expand-btn');
-    if (!collapseBtn || !expandBtn) return;
-
-    // Sync aria-expanded with the data-sidebar-collapsed attribute that
-    // Head.astro set from localStorage before this script ran.
-    syncToggleA11y(
-      collapseBtn,
-      expandBtn,
-      document.documentElement.hasAttribute('data-sidebar-collapsed')
-    );
-
-    if (collapseBtn.dataset.bound !== 'true') {
-      collapseBtn.dataset.bound = 'true';
-      collapseBtn.addEventListener('click', () => {
-        setSidebarCollapsed(true, expandBtn, collapseBtn);
-        safeSetItem(SIDEBAR_COLLAPSED_KEY, '1');
-      });
-    }
-
-    if (expandBtn.dataset.bound !== 'true') {
-      expandBtn.dataset.bound = 'true';
-      expandBtn.addEventListener('click', () => {
-        setSidebarCollapsed(false, expandBtn, collapseBtn);
-        safeSetItem(SIDEBAR_COLLAPSED_KEY, '0');
-      });
-    }
-
-    setSidebarReady(true);
-  }
-
-  function initTopicSidebarCollapse() {
-    setTopicSidebarReady(false);
-    window.clearTimeout(topicSidebarExpandTimer);
-    document.documentElement.removeAttribute('data-topic-sidebar-expanding');
-
-    const container = document.querySelector('.topics-sidebar[data-topic-nav]');
-    if (!container) {
-      document.documentElement.removeAttribute('data-topic-sidebar-collapsed');
-      return;
-    }
-
-    const collapseBtn = document.getElementById('topic-sidebar-collapse-btn');
-    const expandBtn = document.getElementById('topic-sidebar-expand-btn');
-    if (!collapseBtn || !expandBtn) {
-      return;
-    }
-
-    syncToggleA11y(
-      collapseBtn,
-      expandBtn,
-      document.documentElement.hasAttribute('data-topic-sidebar-collapsed')
-    );
-
-    if (collapseBtn.dataset.bound !== 'true') {
-      collapseBtn.dataset.bound = 'true';
-      collapseBtn.addEventListener('click', () => {
-        setTopicSidebarCollapsed(true, expandBtn, collapseBtn);
-        safeSetItem(TOPIC_SIDEBAR_COLLAPSED_KEY, '1');
-      });
-    }
-
-    if (expandBtn.dataset.bound !== 'true') {
-      expandBtn.dataset.bound = 'true';
-      expandBtn.addEventListener('click', () => {
-        setTopicSidebarCollapsed(false, expandBtn, collapseBtn);
-        safeSetItem(TOPIC_SIDEBAR_COLLAPSED_KEY, '0');
-      });
-    }
-
-    setTopicSidebarReady(true);
-  }
-
-  function setTopicSidebarCollapsed(
-    collapsed: boolean,
-    expandBtn: HTMLElement,
-    collapseBtn: HTMLElement
-  ): void {
     const root = document.documentElement;
-    const wasCollapsed = root.hasAttribute('data-topic-sidebar-collapsed');
+    window.clearTimeout(sidebarExpandTimer);
 
-    if (collapsed) {
-      window.clearTimeout(topicSidebarExpandTimer);
-      root.removeAttribute('data-topic-sidebar-expanding');
-      root.setAttribute('data-topic-sidebar-collapsed', '');
-      syncToggleA11y(collapseBtn, expandBtn, true);
-      // Focus the now-visible button so keyboard users stay anchored.
-      try {
-        expandBtn.focus({ preventScroll: true });
-      } catch {
-        expandBtn.focus();
+    for (const [kind, config] of Object.entries(SIDEBAR_KINDS) as [
+      SidebarKind,
+      (typeof SIDEBAR_KINDS)[SidebarKind],
+    ][]) {
+      root.removeAttribute(config.ready);
+      root.removeAttribute(config.expanding);
+      // Drop stale collapsed state carried over from another sidebar kind.
+      if (!document.querySelector(config.container)) {
+        root.removeAttribute(config.collapsed);
+        continue;
       }
-    } else {
-      // Only run the blur-in animation when actually transitioning from
-      // a collapsed state — not on initial load when we're already expanded.
-      if (wasCollapsed) {
-        root.setAttribute('data-topic-sidebar-expanding', '');
-        window.clearTimeout(topicSidebarExpandTimer);
-        topicSidebarExpandTimer = window.setTimeout(() => {
-          root.removeAttribute('data-topic-sidebar-expanding');
-        }, SIDEBAR_EXPAND_ANIMATION_MS);
+
+      const toggle = document.querySelector<HTMLElement>(
+        `#sidebar-toggle[data-sidebar-kind="${kind}"]`
+      );
+      if (!toggle) continue;
+
+      // Head.astro replays the persisted collapsed attribute before paint.
+      syncSidebarToggle(toggle, root.hasAttribute(config.collapsed));
+
+      if (toggle.dataset.bound !== 'true') {
+        toggle.dataset.bound = 'true';
+        toggle.addEventListener('click', () => {
+          setSidebarCollapsed(kind, toggle, !root.hasAttribute(config.collapsed));
+        });
       }
-      root.removeAttribute('data-topic-sidebar-collapsed');
-      syncToggleA11y(collapseBtn, expandBtn, false);
-      if (wasCollapsed) {
-        try {
-          collapseBtn.focus({ preventScroll: true });
-        } catch {
-          collapseBtn.focus();
-        }
-      }
+
+      root.setAttribute(config.ready, '');
     }
   }
 
   function initTopicSidebarUi() {
     initSidebarDropdowns();
-    initTopicSidebarCollapse();
-  }
-
-  function setSidebarCollapsed(
-    collapsed: boolean,
-    expandBtn: HTMLElement,
-    collapseBtn: HTMLElement
-  ) {
-    const root = document.documentElement;
-    const wasCollapsed = root.hasAttribute('data-sidebar-collapsed');
-
-    if (collapsed) {
-      window.clearTimeout(sidebarExpandTimer);
-      root.removeAttribute('data-sidebar-expanding');
-      root.setAttribute('data-sidebar-collapsed', '');
-      syncToggleA11y(collapseBtn, expandBtn, true);
-      try {
-        expandBtn.focus({ preventScroll: true });
-      } catch {
-        expandBtn.focus();
-      }
-    } else {
-      if (wasCollapsed) {
-        root.setAttribute('data-sidebar-expanding', '');
-        window.clearTimeout(sidebarExpandTimer);
-        sidebarExpandTimer = window.setTimeout(() => {
-          root.removeAttribute('data-sidebar-expanding');
-        }, SIDEBAR_EXPAND_ANIMATION_MS);
-      }
-      root.removeAttribute('data-sidebar-collapsed');
-      syncToggleA11y(collapseBtn, expandBtn, false);
-      if (wasCollapsed) {
-        try {
-          collapseBtn.focus({ preventScroll: true });
-        } catch {
-          collapseBtn.focus();
-        }
-      }
-    }
   }
 
   // Guard against registering duplicate listeners on client-side navigation
@@ -1838,192 +1654,152 @@ const hasTopicsList = Boolean(currentTopic && effectiveTopics.length > 0);
     document.addEventListener('astro:after-swap', initSidebarCollapse);
     document.addEventListener('DOMContentLoaded', initTopicSidebarUi);
     document.addEventListener('astro:after-swap', initTopicSidebarUi);
-    document.addEventListener('DOMContentLoaded', initBannerHeightTracking);
-    document.addEventListener('astro:after-swap', initBannerHeightTracking);
-    // Remove teleported toggle buttons from <body> *before* the swap so
-    // they can't conflict with the fresh buttons rendered into the next
-    // page's sidebar (and so any stale handlers bound to them are dropped
-    // along with the nodes themselves).
-    document.addEventListener('astro:before-swap', cleanupTeleportedToggles);
-    document.addEventListener('DOMContentLoaded', teleportSidebarToggles);
-    document.addEventListener('astro:after-swap', teleportSidebarToggles);
   }
   // Also init immediately in case DOMContentLoaded already fired
   if (document.readyState !== 'loading') initSidebarFilter();
   if (document.readyState !== 'loading') initSidebarCollapse();
   if (document.readyState !== 'loading') initTopicSidebarUi();
-  if (document.readyState !== 'loading') initBannerHeightTracking();
-  if (document.readyState !== 'loading') teleportSidebarToggles();
-
-  /* ── Sidebar toggle teleport ──────────────────────────────────── */
-
-  /**
-   * Remove any toggle buttons that were previously teleported to
-   * `<body>`. Called as an `astro:before-swap` listener so stale
-   * buttons (and the click handlers bound to them) are discarded
-   * before the next page's HTML morph runs. After the swap, the
-   * new page's freshly-rendered buttons get found, bound, and
-   * re-teleported by `initSidebarCollapse` / `teleportSidebarToggles`.
-   */
-  function cleanupTeleportedToggles() {
-    const ids = [
-      'sidebar-collapse-btn',
-      'sidebar-expand-btn',
-      'topic-sidebar-collapse-btn',
-      'topic-sidebar-expand-btn',
-    ];
-    for (const id of ids) {
-      // querySelectorAll guards against the (invalid but possible) case
-      // where a stale teleported button and a fresh in-sidebar button
-      // briefly share the same id during a swap.
-      const matches = document.querySelectorAll<HTMLElement>(`#${id}`);
-      matches.forEach((btn) => {
-        if (btn.parentElement === document.body) {
-          btn.remove();
-        }
-      });
-    }
-  }
-
-  /**
-   * Move the floating sidebar collapse/expand toggle buttons to
-   * `<body>` so they escape the sidebar's stacking context. The
-   * sidebar pane lives in its own flex column; its descendants —
-   * even those with `position: fixed` — are still painted within
-   * the sidebar's flex item, which the main content area paints
-   * over. Reparenting to `<body>` puts the toggle in the root
-   * stacking context where its `z-index` actually wins, so mouse
-   * clicks reach the button instead of the page content beneath.
-   */
-  function teleportSidebarToggles() {
-    const ids = [
-      'sidebar-collapse-btn',
-      'sidebar-expand-btn',
-      'topic-sidebar-collapse-btn',
-      'topic-sidebar-expand-btn',
-    ];
-    // Defensive sweep: if any stale teleported buttons survived the
-    // last swap (e.g. an aborted view transition), drop them so they
-    // can't shadow the fresh in-sidebar buttons via getElementById.
-    for (const id of ids) {
-      const matches = document.querySelectorAll<HTMLElement>(`#${id}`);
-      if (matches.length <= 1) continue;
-      matches.forEach((btn) => {
-        if (btn.parentElement === document.body) {
-          btn.remove();
-        }
-      });
-    }
-
-    for (const id of ids) {
-      const btn = document.getElementById(id);
-      if (btn && btn.parentElement !== document.body) {
-        document.body.appendChild(btn);
-      }
-    }
-  }
-
-  /* ── Banner height tracking ───────────────────────────────────── */
-
-  /**
-   * Measure the announcement banner's height (if present and open) and
-   * write it to `--aspire-banner-height` on the root element so floating
-   * UI (the sidebar collapse/expand toggle) can offset itself below it.
-   * Updates on dismiss/state changes and on window resize.
-   */
-  function initBannerHeightTracking() {
-    const root = document.documentElement;
-    const update = () => {
-      const banner = document.querySelector('.sl-banner') as HTMLElement | null;
-      const open = banner && banner.dataset.bannerState !== 'closing' && !banner.hidden;
-      const height = open ? Math.round(banner.getBoundingClientRect().height) : 0;
-      if (height > 0) {
-        root.style.setProperty('--aspire-banner-height', `${height}px`);
-      } else {
-        root.style.removeProperty('--aspire-banner-height');
-      }
-    };
-
-    update();
-
-    const banner = document.querySelector('.sl-banner') as HTMLElement | null;
-    if (banner) {
-      // Disconnect any prior observers before re-attaching so we don't
-      // accumulate one set per client-side navigation.
-      bannerMutationObserver?.disconnect();
-      bannerResizeObserver?.disconnect();
-
-      // Track state changes (open → closing) emitted by Banner.astro's controller
-      bannerMutationObserver = new MutationObserver(update);
-      bannerMutationObserver.observe(banner, {
-        attributes: true,
-        attributeFilter: ['data-banner-state', 'hidden'],
-      });
-      // Track size changes too (e.g. responsive line-wrap)
-      if (typeof ResizeObserver !== 'undefined') {
-        bannerResizeObserver = new ResizeObserver(update);
-        bannerResizeObserver.observe(banner);
-      }
-    } else {
-      bannerMutationObserver?.disconnect();
-      bannerResizeObserver?.disconnect();
-      bannerMutationObserver = null;
-      bannerResizeObserver = null;
-    }
-
-    if (!(window as any).__bannerHeightResizeBound) {
-      (window as any).__bannerHeightResizeBound = true;
-      window.addEventListener('resize', update);
-    }
-  }
 
   /* ── Sticky sidebar offsets & auto-scroll ─────────────────────── */
 
   /**
-   * Set up sticky positioning for the sidebar header and filter.
-   * Also scrolls the active sidebar item into view.
-   */
-  function setupStickySidebar() {
-    const sidebar = document.querySelector('.topics-sidebar[data-api-ref]') as HTMLElement | null;
-    if (!sidebar) return;
-
-    // Auto-scroll the active item into view
-    scrollToActive(sidebar);
-  }
-
-  /**
    * Scroll the sidebar so the currently active item is visible,
-   * positioned roughly in the upper third of the visible area.
+   * positioned roughly in the upper third of the visible area. The sticky
+   * filter row covers the top of the scroll area, so only the space below it
+   * counts as visible.
    */
   function scrollToActive(sidebar: Element) {
-    const scrollContainer = sidebar.closest('.sidebar-pane');
+    const scrollContainer = sidebarScroller(sidebar);
     if (!scrollContainer) return;
 
-    const activeLink = sidebar.querySelector('[aria-current="page"]') as HTMLElement | null;
+    // The topic switcher also marks its active topic; prefer the page in the tree.
+    const activeLink = (sidebar.querySelector('sl-sidebar-state-persist [aria-current="page"]') ??
+      sidebar.querySelector('[aria-current="page"]')) as HTMLElement | null;
     if (!activeLink) return;
 
     // Wait a tick for sticky layout to settle
     requestAnimationFrame(() => {
       const containerRect = scrollContainer.getBoundingClientRect();
+      const filter = sidebar.querySelector('.sidebar-filter-row');
+      const top = Math.max(containerRect.top, filter?.getBoundingClientRect().bottom ?? 0);
+      const bottom = containerRect.bottom;
       const activeRect = activeLink.getBoundingClientRect();
 
       // Check if active item is already fully visible
-      if (activeRect.top >= containerRect.top && activeRect.bottom <= containerRect.bottom) {
+      if (activeRect.top >= top && activeRect.bottom <= bottom) {
         return; // Already visible, no scroll needed
       }
 
       // Scroll so active item is in the upper third of the visible area
-      const targetOffset = activeRect.top - containerRect.top - containerRect.height / 3;
-      scrollContainer.scrollTop += targetOffset;
+      scrollContainer.scrollTop += activeRect.top - top - (bottom - top) / 3;
     });
+  }
+
+  /** The element that scrolls the tree: the inner scroll area, or the pane on mobile. */
+  function sidebarScroller(sidebar: Element): HTMLElement | null {
+    const inner = sidebar.querySelector<HTMLElement>(':scope > .sidebar-scroll');
+    if (inner && getComputedStyle(inner).overflowY !== 'visible') return inner;
+    return sidebar.closest<HTMLElement>('.sidebar-pane');
+  }
+
+  /* Keep the tree's scroll position across client-side navigations (Starlight
+     restores the pane's scroll, which no longer moves on desktop). */
+  let savedSidebarScroll = 0;
+
+  function saveSidebarScroll(): void {
+    const sidebar = document.querySelector('.topics-sidebar');
+    savedSidebarScroll = sidebar ? (sidebarScroller(sidebar)?.scrollTop ?? 0) : 0;
+  }
+
+  function restoreSidebarScroll(): void {
+    const sidebar = document.querySelector('.topics-sidebar');
+    const scroller = sidebar ? sidebarScroller(sidebar) : null;
+    if (scroller && savedSidebarScroll) scroller.scrollTop = savedSidebarScroll;
+  }
+
+  /**
+   * Each page opens only the sidebar groups on its own path (the route
+   * middleware renders it that way). Starlight's restore re-opens groups toggled
+   * on earlier pages, so drop that state when leaving a page and re-apply the
+   * path after client-side swaps, before the new page paints.
+   */
+  const SIDEBAR_STATE_KEY = 'sl-sidebar-state';
+
+  function forgetSidebarGroups(): void {
+    try {
+      const state = JSON.parse(sessionStorage.getItem(SIDEBAR_STATE_KEY) || '0');
+      if (!state || !Array.isArray(state.open) || state.open.length === 0) return;
+      state.open = [];
+      sessionStorage.setItem(SIDEBAR_STATE_KEY, JSON.stringify(state));
+    } catch {
+      /* Storage can be unavailable; the server-rendered path still applies. */
+    }
+  }
+
+  function openCurrentSidebarPath(): void {
+    const tree = document.querySelector('#starlight__sidebar sl-sidebar-state-persist');
+    if (!tree) return;
+    for (const details of tree.querySelectorAll<HTMLDetailsElement>('details')) {
+      const open = details.querySelector('[aria-current="page"]') !== null;
+      if (details.open !== open) details.open = open;
+    }
+  }
+
+  /** Scroll the active sidebar item into view on load and after navigation. */
+  function setupStickySidebar() {
+    const sidebar = document.querySelector(
+      '.topics-sidebar[data-api-ref], .topics-sidebar[data-topic-nav]'
+    ) as HTMLElement | null;
+    if (!sidebar) return;
+    scrollToActive(sidebar);
+  }
+
+  /**
+   * API names that end in an ellipsis show their full name in a tooltip above
+   * the row. Truncation depends on the sidebar's width and which groups are
+   * open, so each hover or focus decides afresh.
+   */
+  const API_TREE_LINK = '.topics-sidebar[data-api-ref] sl-sidebar-state-persist a';
+
+  function syncTruncatedLabelTooltip(event: Event): void {
+    const link = (event.target as Element | null)?.closest?.(API_TREE_LINK) as
+      | (HTMLAnchorElement & { _tippy?: Instance })
+      | null;
+    if (!link) return;
+    const truncated = link.scrollWidth > link.clientWidth + 1;
+    let tooltip = link._tippy;
+    if (truncated && !tooltip) {
+      link.setAttribute('title', link.textContent?.trim() ?? '');
+      link.dataset.tooltipPlacement = 'top';
+      // Names such as `Foo<T>` must render as text.
+      link.dataset.tippyAllowhtml = 'false';
+      tooltip = attachTooltip(link);
+      // Focus already fired before this listener could attach the tooltip.
+      if (event.type === 'focusin') tooltip?.show();
+    } else if (tooltip) {
+      if (truncated) tooltip.enable();
+      else {
+        tooltip.hide();
+        tooltip.disable();
+      }
+    }
   }
 
   // Run sticky setup on load and after client-side navigation
   if (!(window as any).__apiSidebarStickInit) {
     (window as any).__apiSidebarStickInit = true;
+    // Delegated to the document, so it covers trees loaded or swapped later.
+    document.addEventListener('pointerover', syncTruncatedLabelTooltip, { passive: true });
+    document.addEventListener('focusin', syncTruncatedLabelTooltip);
+    document.addEventListener('astro:before-preparation', forgetSidebarGroups);
+    document.addEventListener('astro:before-preparation', saveSidebarScroll);
+    window.addEventListener('pagehide', forgetSidebarGroups);
+    document.addEventListener('astro:after-swap', openCurrentSidebarPath);
+    document.addEventListener('astro:after-swap', restoreSidebarScroll);
     document.addEventListener('DOMContentLoaded', setupStickySidebar);
     document.addEventListener('astro:after-swap', setupStickySidebar);
     document.addEventListener('astro:page-load', setupStickySidebar);
+    document.addEventListener(API_SIDEBAR_TREE_LOADED_EVENT, setupStickySidebar);
   }
   if (document.readyState !== 'loading') {
     requestAnimationFrame(setupStickySidebar);

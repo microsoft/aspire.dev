@@ -1,20 +1,19 @@
 ---
 import SiteTitle from '@astrojs/starlight/components/SiteTitle.astro';
 import Search from 'virtual:starlight/components/Search';
-import { Badge, Icon } from '@astrojs/starlight/components';
+import { Icon } from '@astrojs/starlight/components';
 import InstallCliModal from '@components/InstallCliModal.astro';
 import LivePip from '@components/LivePip.astro';
+import AppHostLangSelector from '@components/AppHostLangSelector.astro';
 import CookiesSvg from '@assets/icons/cookies.svg';
 import LiveSvg from '@assets/icons/live.svg';
 import SiteNavHelpSvg from '@assets/icons/site-nav-help.svg';
 import DevHubSvg from '@assets/icons/dev-hub.svg';
 import { addLocaleToPath } from '@utils/locale-routes';
 import { devTitle } from '@data/dev-hub';
+import { latestAspireReleaseVersion } from '../../../config/aspire-versions.mjs';
 
 const isSiteTourEnabled = import.meta.env.PUBLIC_ENABLE_SITE_TOUR === 'true';
-const environmentBadge = (
-  import.meta.env.PUBLIC_ENVIRONMENT_BADGE ?? (import.meta.env.DEV ? 'localhost' : '')
-).trim();
 const t = Astro.locals.t;
 const locale = Astro.locals.starlightRoute?.locale;
 const docsUrl = addLocaleToPath('/docs/', locale);
@@ -23,16 +22,17 @@ const docsLabel = t('header.docs' as any);
 const devCenterLabel = devTitle;
 const tryAspireLabel = t('home.hero.tryAspire' as any);
 const tryLabel = t('header.try' as any);
+// Docs pages (those with a sidebar) are where AppHost-language-specific content appears; API
+// reference routes are already scoped to one language by their URL.
+const showAppHostLangSelector =
+  Astro.locals.starlightRoute?.hasSidebar === true &&
+  !Astro.url.pathname.includes('/reference/api/');
 ---
 
 <div class="header">
-  <div class:list={['title-wrapper sl-flex', { 'has-environment-badge': environmentBadge }]}>
+  <div class="title-wrapper sl-flex">
     <SiteTitle />
-    {
-      environmentBadge && (
-        <Badge text={environmentBadge} title={environmentBadge} variant="tip" size="small" />
-      )
-    }
+    {showAppHostLangSelector && <AppHostLangSelector />}
   </div>
   <div class="sl-flex print:hidden" data-tour-target="search" data-tour-step="search">
     <Search />
@@ -43,10 +43,10 @@ const tryLabel = t('header.try' as any);
       data-open-install-modal
       data-tour-target="install-cli"
       data-tour-step="install-cli"
-      aria-label="Open install Aspire CLI dialog"
+      aria-label={`Open install Aspire CLI v${latestAspireReleaseVersion} dialog`}
       title="Install Aspire CLI"
     >
-      <span class="sr-only">Install Aspire CLI</span>
+      <span class="install-cli-version" aria-hidden="true">v{latestAspireReleaseVersion}</span>
       <Icon name="download" />
     </button>
     <a
@@ -63,7 +63,13 @@ const tryLabel = t('header.try' as any);
       <LiveSvg />
       <span class="live-dot" aria-hidden="true"></span>
     </a>
-    <a href="/hub/" class="header-icon-btn dev-center-btn" aria-label={devCenterLabel} title={devCenterLabel} aria-current={Astro.url.pathname.startsWith('/hub/') ? 'page' : undefined}>
+    <a
+      href="/hub/"
+      class="header-icon-btn dev-center-btn"
+      aria-label={devCenterLabel}
+      title={devCenterLabel}
+      aria-current={Astro.url.pathname.startsWith('/hub/') ? 'page' : undefined}
+    >
       <DevHubSvg aria-hidden="true" />
     </a>
     <button
@@ -104,6 +110,7 @@ const tryLabel = t('header.try' as any);
 <LivePip />
 
 <script>
+  import { MEDIA } from '@utils/breakpoints';
   import '@components/live-status.ts';
 
   let cleanupHeader: (() => void) | undefined;
@@ -111,18 +118,52 @@ const tryLabel = t('header.try' as any);
     cleanupHeader?.();
     const header = document.querySelector<HTMLElement>('header.header');
     if (!header) return;
-    const mobile = window.matchMedia('(max-width: 49.999rem)');
+    const mobile = window.matchMedia(MEDIA.mobile);
+    const sidebarContent = header.querySelector('[data-apphost-lang-select]')
+      ? document.querySelector<HTMLElement>('#starlight__sidebar .sidebar-content')
+      : null;
     let frame = 0;
     const update = () => {
       frame = 0;
       const root = document.documentElement;
-      const compact = window.innerWidth < 50 * Number.parseFloat(getComputedStyle(root).fontSize);
-      if (root.hasAttribute('data-mobile-layout') !== compact) root.toggleAttribute('data-mobile-layout', compact);
+      const compact = mobile.matches;
+      if (root.hasAttribute('data-mobile-layout') !== compact)
+        root.toggleAttribute('data-mobile-layout', compact);
       if (compact) {
         const height = `${header.getBoundingClientRect().height}px`;
-        if (root.style.getPropertyValue('--sl-nav-height') !== height) root.style.setProperty('--sl-nav-height', height);
+        if (root.style.getPropertyValue('--sl-nav-height') !== height)
+          root.style.setProperty('--sl-nav-height', height);
       } else {
         root.style.removeProperty('--sl-nav-height');
+      }
+      // The header AppHost selector right-aligns with the expanded sidebar's inner controls. The
+      // sidebar's border + scrollbar gutter is platform-specific, so measure it while expanded;
+      // when the page starts collapsed, estimate it from a scrollbar probe. Keeping the last
+      // value while collapsed stops the selector from moving when the sidebar collapses.
+      if (sidebarContent && !compact) {
+        const pane = sidebarContent.closest<HTMLElement>('#starlight__sidebar');
+        let gutter: number | undefined;
+        if (pane && !root.hasAttribute('data-topic-sidebar-collapsed')) {
+          // Border plus scrollbar gutter: the tree scrolls in .sidebar-scroll
+          // (full pane width less the border) on desktop, else in the pane.
+          const scroller = sidebarContent.querySelector<HTMLElement>('.sidebar-scroll');
+          gutter =
+            scroller && getComputedStyle(scroller).overflowY !== 'visible'
+              ? pane.getBoundingClientRect().width - scroller.clientWidth
+              : pane.getBoundingClientRect().width - sidebarContent.getBoundingClientRect().width;
+        } else if (!root.style.getPropertyValue('--aspire-sidebar-gutter')) {
+          const probe = document.createElement('div');
+          probe.style.cssText =
+            'position:absolute;visibility:hidden;overflow:scroll;width:100px;height:100px;top:-200px';
+          document.body.append(probe);
+          gutter = 1 + probe.offsetWidth - probe.clientWidth;
+          probe.remove();
+        }
+        if (gutter !== undefined) {
+          const value = `${gutter}px`;
+          if (root.style.getPropertyValue('--aspire-sidebar-gutter') !== value)
+            root.style.setProperty('--aspire-sidebar-gutter', value);
+        }
       }
     };
     const requestUpdate = () => {
@@ -130,6 +171,7 @@ const tryLabel = t('header.try' as any);
     };
     const observer = new ResizeObserver(requestUpdate);
     observer.observe(header);
+    if (sidebarContent) observer.observe(sidebarContent);
     mobile.addEventListener('change', requestUpdate);
     window.addEventListener('resize', requestUpdate);
     update();
@@ -139,6 +181,7 @@ const tryLabel = t('header.try' as any);
       mobile.removeEventListener('change', requestUpdate);
       window.removeEventListener('resize', requestUpdate);
       document.documentElement.style.removeProperty('--sl-nav-height');
+      document.documentElement.style.removeProperty('--aspire-sidebar-gutter');
       document.documentElement.removeAttribute('data-mobile-layout');
     };
   }
@@ -168,18 +211,6 @@ const tryLabel = t('header.try' as any);
       gap: 0.5rem;
     }
 
-    .title-wrapper :global(.sl-badge) {
-      min-width: 0;
-      max-width: 12rem;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .has-environment-badge :global(.site-title) {
-      flex-shrink: 0;
-    }
-
     .right-group,
     .social-icons {
       gap: 0.5rem;
@@ -204,16 +235,14 @@ const tryLabel = t('header.try' as any);
       font-size: var(--sl-text-sm);
       text-decoration: none;
       border-radius: 0.5rem;
-      transition:
-        background-color 0.2s ease,
-        transform 0.15s ease,
-        box-shadow 0.2s ease;
       white-space: nowrap;
     }
 
-    .docs-btn:hover {
-      background: var(--sl-color-gray-6);
-      transform: scale(1.05);
+    .docs-btn:is(:hover, :focus-visible) {
+      transition: var(--aspire-control-transition);
+      color: var(--aspire-control-hover-text);
+      background: var(--aspire-control-hover-bg);
+      border-color: var(--aspire-control-hover-border);
     }
 
     .header-icon-btn {
@@ -223,18 +252,19 @@ const tryLabel = t('header.try' as any);
       align-items: center;
       justify-content: center;
       background: none;
-      border: none;
+      border: 1px solid transparent;
+      border-radius: 0.5rem;
       cursor: pointer;
-      padding: 0.5rem;
+      /* Less the hover border, so the icon box matches the borderless size. */
+      padding: calc(0.5rem - 1px);
       color: var(--sl-color-text);
-      transition:
-        opacity 0.2s ease,
-        transform 0.15s ease;
     }
 
-    .header-icon-btn:hover {
-      opacity: 0.7;
-      transform: scale(1.05);
+    .header-icon-btn:is(:hover, :focus-visible) {
+      transition: var(--aspire-control-transition);
+      color: var(--aspire-control-hover-text);
+      background: var(--aspire-control-hover-bg);
+      border-color: var(--aspire-control-hover-border);
     }
 
     .header-icon-btn :global(svg) {
@@ -242,6 +272,50 @@ const tryLabel = t('header.try' as any);
       width: var(--aspire-icon-size);
       height: var(--aspire-icon-size);
       flex-shrink: 0;
+    }
+
+    /* Tag-shaped version label whose arrow points at the download icon. */
+    .install-cli-version {
+      --install-tag-arrow: 0.4rem;
+      display: none;
+      align-items: center;
+      height: 1.375rem;
+      padding-inline: 0.4rem calc(var(--install-tag-arrow) + 0.3rem);
+      border-radius: 0.25rem;
+      clip-path: polygon(
+        0 0,
+        calc(100% - var(--install-tag-arrow)) 0,
+        100% 50%,
+        calc(100% - var(--install-tag-arrow)) 100%,
+        0 100%
+      );
+      background: var(--sl-color-accent-low);
+      color: var(--sl-color-accent-high);
+      font: 500 var(--sl-text-xs) / 1 var(--__sl-font-mono);
+      white-space: nowrap;
+    }
+
+    /* accent-low nearly matches the dark headers, so lift the tag off them. */
+    :global([data-theme='dark']) .install-cli-version {
+      background: color-mix(in srgb, var(--sl-color-accent) 45%, var(--sl-color-accent-low));
+      color: var(--sl-color-white);
+    }
+
+    .install-cli-btn:is(:hover, :focus-visible) .install-cli-version {
+      background: var(--aspire-action-primary);
+      color: var(--aspire-action-primary-text);
+    }
+
+    @media (width >= 72rem) {
+      .install-cli-btn {
+        width: auto;
+        gap: 0.375rem;
+        padding-inline: calc(0.5rem - 1px);
+      }
+
+      .install-cli-version {
+        display: inline-flex;
+      }
     }
 
     .tour-help-btn {
@@ -258,7 +332,7 @@ const tryLabel = t('header.try' as any);
       width: 0.5rem;
       height: 0.5rem;
       border-radius: 999px;
-      background: var(--sl-color-orange-high, #f59e0b);
+      background: var(--sl-color-orange-high);
       box-shadow: 0 0 0 2px var(--sl-color-bg-nav);
     }
 
@@ -272,14 +346,14 @@ const tryLabel = t('header.try' as any);
       padding: 0 0.18rem;
       font-size: var(--aspire-text-meta);
       font-weight: 700;
-      color: var(--aspire-color-black, #1f1e33);
+      color: var(--aspire-color-black);
       width: auto;
       border-radius: 999px;
     }
 
     :global([data-theme='light'])
       .tour-help-btn[data-tour-state='new'][data-tour-badge-mode='count']::after {
-      color: var(--aspire-color-white, #fff);
+      color: var(--aspire-color-white);
     }
 
     .tour-help-btn[data-tour-state='new'][data-tour-badge-mode='dot']::after {
@@ -298,7 +372,7 @@ const tryLabel = t('header.try' as any);
       width: 0.5rem;
       height: 0.5rem;
       border-radius: 999px;
-      background: #ff3b3b;
+      background: var(--aspire-red-500);
       box-shadow: 0 0 0 2px var(--sl-color-bg-nav);
       opacity: 0;
       transition: opacity 0.2s ease;
@@ -311,16 +385,15 @@ const tryLabel = t('header.try' as any);
 
     .live-btn[data-live='true'] {
       animation: live-pulse 1.4s ease-in-out infinite;
-      border-radius: 0.375rem;
     }
 
     @keyframes live-pulse {
       0%,
       100% {
-        box-shadow: 0 0 0 0 rgba(255, 59, 59, 0.55);
+        box-shadow: 0 0 0 0 color-mix(in srgb, var(--aspire-red-500) 55%, transparent);
       }
       50% {
-        box-shadow: 0 0 0 6px rgba(255, 59, 59, 0);
+        box-shadow: 0 0 0 6px color-mix(in srgb, var(--aspire-red-500) 0%, transparent);
       }
     }
 
@@ -340,7 +413,7 @@ const tryLabel = t('header.try' as any);
         animation: none;
       }
       .live-btn[data-live='true'] {
-        box-shadow: 0 0 0 2px rgba(255, 59, 59, 0.6);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--aspire-red-500) 60%, transparent);
       }
     }
 
@@ -349,33 +422,37 @@ const tryLabel = t('header.try' as any);
       align-items: center;
       justify-content: center;
       padding: 0.5rem 1.25rem;
-      background: var(--aspire-action-primary, #512bd4);
-      border: 1px solid var(--aspire-action-primary, #512bd4);
-      color: var(--aspire-action-primary-text, #ffffff);
+      background: var(--aspire-action-primary);
+      border: 1px solid var(--aspire-action-primary);
+      color: var(--aspire-action-primary-text);
       font-weight: 600;
       font-size: var(--sl-text-sm);
       text-decoration: none;
       border-radius: 0.5rem;
-      transition:
-        background-color 0.2s ease,
-        transform 0.15s ease,
-        box-shadow 0.2s ease;
+      transition: background-color 0.2s ease;
       white-space: nowrap;
     }
 
     .header .try-aspire-btn:hover,
     .header .try-aspire-btn-mobile:hover {
-      background: var(--aspire-action-primary-hover, #4323b4);
-      border-color: var(--aspire-action-primary-hover, #4323b4);
-      color: var(--aspire-action-primary-text, #ffffff);
+      background: var(--aspire-action-primary-hover);
+      border-color: var(--aspire-action-primary-hover);
+      color: var(--aspire-action-primary-text);
       filter: none;
-      box-shadow: 0 4px 12px
-        color-mix(in srgb, var(--aspire-action-primary, #512bd4) 40%, transparent);
     }
 
     .header
-      :is(.docs-btn, .dev-center-btn, .live-btn, .install-cli-btn, .try-aspire-btn, .docs-btn-mobile, .dev-center-btn-mobile, .try-aspire-btn-mobile):focus-visible {
-      outline: 0.1875rem solid var(--aspire-action-focus, #7455dd);
+      :is(
+        .docs-btn,
+        .dev-center-btn,
+        .live-btn,
+        .install-cli-btn,
+        .try-aspire-btn,
+        .docs-btn-mobile,
+        .dev-center-btn-mobile,
+        .try-aspire-btn-mobile
+      ):focus-visible {
+      outline: 0.1875rem solid var(--aspire-action-focus);
       outline-offset: 0.1875rem;
     }
 
@@ -402,9 +479,9 @@ const tryLabel = t('header.try' as any);
     }
 
     .try-aspire-btn-mobile {
-      background: var(--aspire-action-primary, #512bd4);
-      border-color: var(--aspire-action-primary, #512bd4);
-      color: var(--aspire-action-primary-text, #ffffff);
+      background: var(--aspire-action-primary);
+      border-color: var(--aspire-action-primary);
+      color: var(--aspire-action-primary-text);
     }
 
     .dev-center-btn,
@@ -423,21 +500,26 @@ const tryLabel = t('header.try' as any);
     }
 
     :global([data-theme='light'])
-      .header :is(.dev-center-btn, .dev-center-btn-mobile, .live-btn, .install-cli-btn):is([aria-current='page'], :hover, :focus-visible) {
+      .header
+      :is(.header-icon-btn, .dev-center-btn-mobile)[aria-current='page'] {
       background: var(--sl-color-accent-low);
-      border-color: var(--sl-color-accent-low);
       border-radius: 0.5rem;
       color: var(--sl-color-text);
       opacity: 1;
     }
 
-    .dev-center-btn :global(svg),
+    /* The hub glyph fills its whole viewBox; shrink it so its ink matches the other icons. */
+    .dev-center-btn :global(svg) {
+      width: calc(var(--aspire-icon-size) - 0.125rem);
+      height: calc(var(--aspire-icon-size) - 0.125rem);
+    }
+
     .dev-center-btn-mobile :global(svg) {
       width: 1.25rem;
       height: 1.25rem;
     }
 
-    @media (max-width: 49.999rem) {
+    @media (width < 50rem) {
       .header {
         display: flex;
         flex-wrap: wrap;
@@ -456,10 +538,6 @@ const tryLabel = t('header.try' as any);
 
       .title-wrapper {
         flex: 1 1 8rem;
-      }
-
-      .title-wrapper :global(.sl-badge) {
-        display: none;
       }
 
       .header > [data-tour-target='search'] {
@@ -497,7 +575,9 @@ const tryLabel = t('header.try' as any);
 
       .header :global(button[data-open-modal]):hover,
       .header :global(button[data-open-modal]):focus-visible {
-        background: var(--sl-color-gray-6);
+        color: var(--aspire-control-hover-text);
+        background: var(--aspire-control-hover-bg);
+        border-color: var(--aspire-control-hover-border);
       }
 
       .title-wrapper :global(.site-title) {
@@ -519,36 +599,37 @@ const tryLabel = t('header.try' as any);
       }
     }
 
-    @media (max-width: 1200px) {
+    @media (width < 72rem) {
       :global(.social-icons) {
         display: none !important;
       }
     }
 
-    @media (min-width: 50rem) {
+    @media (width >= 50rem) {
       :global(:root[data-has-sidebar]) {
         --__sidebar-pad: calc(2 * var(--sl-nav-pad-x));
       }
-      :global(:root:not([data-has-toc])) {
-        --__toc-width: 0rem;
-      }
       .header {
-        --__sidebar-width: max(0rem, var(--sl-content-inline-start, 0rem) - var(--sl-nav-pad-x));
-        --__main-column-fr: calc(
-          (
-              100% + var(--__sidebar-pad, 0rem) - var(--__toc-width, var(--sl-sidebar-width)) -
-                (2 * var(--__toc-width, var(--sl-nav-pad-x))) -
-                var(--sl-content-inline-start, 0rem) - var(--sl-content-width)
-            ) /
-            2
+        /* Shared grid: the search box starts on the content column's left
+           edge. Mirrors the body (site.css): content is centred in the space
+           between the sidebar and the table-of-contents column. 100% is the
+           header's content box, so add back its inline padding. */
+        --__content-left: calc(
+          var(--sl-content-inline-start, 0rem) + var(--sl-content-pad-x) +
+            max(
+              0rem,
+              (
+                  100% + 2 * var(--sl-nav-pad-x) - var(--sl-content-inline-start, 0rem) -
+                    var(--aspire-toc-column, 0rem) - 2 * var(--sl-content-pad-x) -
+                    var(--sl-content-width)
+                ) / 2
+            )
         );
         display: grid;
         grid-template-columns:
-        /* 1 (site title): runs up until the main content column’s left edge or the width of the title, whichever is the largest  */
-          minmax(
-            calc(var(--__sidebar-width) + max(0rem, var(--__main-column-fr) - var(--sl-nav-gap))),
-            auto
-          )
+        /* 1 (site title): runs up to the content column's left edge, or the
+           width of the title, whichever is larger. */
+          minmax(calc(var(--__content-left) - var(--sl-nav-pad-x) - var(--sl-nav-gap)), auto)
           /* 2 (search box): all free space that is available. */
           1fr
           /* 3 (right items): use the space that these need. */
@@ -560,28 +641,81 @@ const tryLabel = t('header.try' as any);
 </style>
 
 <style>
+  /* Right-align the AppHost selector with the expanded docs sidebar's inner controls, and keep
+     it there when the sidebar collapses. The title wrapper's -0.25rem margin and 0.25rem
+     padding offset its content box by 0.5rem. */
+  @media (width >= 50rem) {
+    :global(:root:not([data-mobile-layout])) .title-wrapper:has([data-apphost-lang-select]) {
+      justify-self: start;
+      width: calc(
+        var(--aspire-topic-sidebar-width, var(--sl-sidebar-width)) -
+          var(--aspire-sidebar-gutter, 1px) - var(--sl-sidebar-pad-x) - var(--sl-nav-pad-x) + 0.5rem
+      );
+    }
+    :global(:root:not([data-mobile-layout]))
+      .title-wrapper:has([data-apphost-lang-select])
+      :global([data-apphost-lang-select]) {
+      margin-inline-start: auto;
+    }
+    /* With the sidebar collapsed the re-centred content can start left of the
+       expanded sidebar's edge, so let the title shrink to fit. */
+    :global(
+        :root[data-topic-sidebar-collapsed]:has(.topics-sidebar[data-topic-nav]):not(
+            [data-mobile-layout]
+          )
+      )
+      .title-wrapper:has([data-apphost-lang-select]) {
+      width: auto;
+    }
+    :global(
+        :root[data-topic-sidebar-collapsed]:has(.topics-sidebar[data-topic-nav]):not(
+            [data-mobile-layout]
+          )
+      )
+      .title-wrapper:has([data-apphost-lang-select])
+      :global([data-apphost-lang-select]) {
+      margin-inline-start: 0;
+    }
+  }
+
   :global(:root[data-mobile-layout]) .header {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
     height: auto;
   }
-  :global(:root[data-mobile-layout]) .title-wrapper { flex: 1 1 8rem; }
-  :global(:root[data-mobile-layout]) .right-group { display: none; }
-  :global(:root[data-mobile-layout]) .right-group-mobile { display: flex; }
-  :global(:root[data-mobile-layout]) .title-wrapper :global(.sl-badge) { display: none; }
-  :global(:root[data-mobile-layout]) .title-wrapper :global(.site-title) {
-    min-width: 0; max-width: 100%; min-height: var(--aspire-touch-target); font-size: 1.25rem;
+  :global(:root[data-mobile-layout]) .title-wrapper {
+    flex: 1 1 8rem;
   }
-  :global(:root[data-mobile-layout]) .title-wrapper :global(.site-title img) { height: 1.75rem; }
+  :global(:root[data-mobile-layout]) .right-group {
+    display: none;
+  }
+  :global(:root[data-mobile-layout]) .right-group-mobile {
+    display: flex;
+  }
+  :global(:root[data-mobile-layout]) .title-wrapper :global(.site-title) {
+    min-width: 0;
+    max-width: 100%;
+    min-height: var(--aspire-touch-target);
+    font-size: 1.25rem;
+  }
+  :global(:root[data-mobile-layout]) .title-wrapper :global(.site-title img) {
+    height: 1.75rem;
+  }
   :global(:root[data-mobile-layout]) .try-aspire-btn-mobile {
-    min-width: var(--aspire-touch-target); min-height: var(--aspire-touch-target);
-    padding: 0.25rem 0.5rem; white-space: normal;
-    font-size: var(--aspire-text-control); line-height: 1.4;
+    min-width: var(--aspire-touch-target);
+    min-height: var(--aspire-touch-target);
+    padding: 0.25rem 0.5rem;
+    white-space: normal;
+    font-size: var(--aspire-text-control);
+    line-height: 1.4;
   }
   :global(:root[data-mobile-layout]) .header :global(button[data-open-modal]) {
-    width: var(--aspire-touch-target); min-width: var(--aspire-touch-target);
-    height: var(--aspire-touch-target); min-height: var(--aspire-touch-target);
-    padding: 0; justify-content: center;
+    width: var(--aspire-touch-target);
+    min-width: var(--aspire-touch-target);
+    height: var(--aspire-touch-target);
+    min-height: var(--aspire-touch-target);
+    padding: 0;
+    justify-content: center;
   }
 </style>

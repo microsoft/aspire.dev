@@ -3,6 +3,7 @@ import { normalizeApiReferenceSidebarHref } from './utils/api-reference-routes';
 import { isDefaultLocaleOnlyPath } from './utils/default-locale-only-routes';
 import { getOgMetadata } from './utils/page-metadata';
 import { stripLocaleFromPath } from './utils/locale-routes';
+import { isTranslatedPath } from './utils/translated-routes';
 
 /**
  * Custom route middleware that applies implicit pagination rules:
@@ -32,6 +33,10 @@ export const onRequest = defineRouteMiddleware((context) => {
   // for other locales, so those alternates (e.g. /de/hub/) point at 404s.
   if (isDefaultLocaleOnlyPath(context.url.pathname)) {
     removeHreflangAlternates(routeData.head);
+  } else {
+    // Untranslated locale routes aren't built; the host serves the English
+    // page in place, so they aren't distinct alternates.
+    removeUntranslatedHreflangAlternates(routeData.head);
   }
 
   // --- Step 0: Canonicalize API reference sidebar links ---
@@ -42,6 +47,12 @@ export const onRequest = defineRouteMiddleware((context) => {
   // /it/reference/api/csharp/). Rewrite those hrefs to point to the canonical
   // English path so the sidebar never emits a link that 404s.
   canonicalizeApiReferenceLinks(sidebar);
+
+  // --- Step 0.25: Only the current page's groups start open ---
+  // Every navigation shows the active page in context: groups on its path open,
+  // all others collapse, regardless of each group's `collapsed` config. Starlight
+  // opens a collapsed group when it contains the current page.
+  collapseSidebarGroups(sidebar);
 
   // --- Step 0.5: Optimize Open Graph metadata in the emitted head ---
   // Starlight populates `head` with `og:title` from `data.title`,
@@ -170,7 +181,16 @@ interface SidebarEntry {
   label: string;
   href?: string;
   isCurrent?: boolean;
+  collapsed?: boolean;
   entries?: SidebarEntry[];
+}
+
+function collapseSidebarGroups(entries: SidebarEntry[]): void {
+  for (const entry of entries) {
+    if (entry?.type !== 'group') continue;
+    entry.collapsed = true;
+    if (entry.entries) collapseSidebarGroups(entry.entries);
+  }
 }
 
 /**
@@ -247,6 +267,22 @@ function removeHreflangAlternates(head: MetaHeadEntry[]): void {
   for (let i = head.length - 1; i >= 0; i--) {
     const { tag, attrs } = head[i];
     if (tag === 'link' && attrs?.rel === 'alternate' && attrs.hreflang) {
+      head.splice(i, 1);
+    }
+  }
+}
+
+function removeUntranslatedHreflangAlternates(head: MetaHeadEntry[]): void {
+  if (!Array.isArray(head)) return;
+  for (let i = head.length - 1; i >= 0; i--) {
+    const { tag, attrs } = head[i];
+    if (
+      tag === 'link' &&
+      attrs?.rel === 'alternate' &&
+      attrs.hreflang &&
+      typeof attrs.href === 'string' &&
+      !isTranslatedPath(new URL(attrs.href, 'https://aspire.dev').pathname)
+    ) {
       head.splice(i, 1);
     }
   }

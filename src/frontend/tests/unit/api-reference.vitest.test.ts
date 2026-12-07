@@ -1360,6 +1360,14 @@ describe('API reference authoring validator', () => {
       '/reference/api/typescript/aspire.hosting/distributedapplicationexecutioncontext/#ispublishmode'
     );
 
+    // [AspireExport] members the TypeScript generator currently omits.
+    const knownTypeScriptExportGaps = new Set([
+      'Aspire.Hosting.RadiusExtensions.WithContainerImage',
+      // Not generated for the TypeScript API.
+      'Aspire.Hosting.Azure.AzureApiManagementResource.Identity',
+      // Generated only on derived types (for example, KubernetesManifestResource.metadata).
+      'Aspire.Hosting.Kubernetes.Resources.BaseKubernetesResource.Metadata',
+    ]);
     const declaredExportFailures: string[] = [];
     const checkedExports = new Set<string>();
     for (const pkg of packageDocuments) {
@@ -1378,8 +1386,7 @@ describe('API reference authoring validator', () => {
           if (!hasMemberExport) continue;
 
           const fqn = `${typeName}.${member.name}`;
-          // Experimental export that the TypeScript generator currently omits.
-          if (fqn === 'Aspire.Hosting.RadiusExtensions.WithContainerImage') continue;
+          if (knownTypeScriptExportGaps.has(fqn)) continue;
           const key = `${pkg.package.name}\0${fqn}`;
           if (checkedExports.has(key)) continue;
           checkedExports.add(key);

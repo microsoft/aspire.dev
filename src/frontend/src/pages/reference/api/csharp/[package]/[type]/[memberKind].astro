@@ -8,7 +8,6 @@
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 import { getApiReferenceSidebar } from '@utils/api-sidebar';
 import { apiDocumentCacheKey } from '@utils/api-cache-key';
-import Breadcrumb from '@components/Breadcrumb.astro';
 import MemberCard from '@components/api-reference/MemberCard.astro';
 import DocContent from '@components/api-reference/DocContent.astro';
 import {
@@ -77,7 +76,7 @@ const pkg = await getPackageDocument(packageName);
 const type = getPackageType(pkg, typeIndex);
 const allTypes = pkg.types;
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
-const apiSidebar = await getApiReferenceSidebar({ packageName: pkg.package.name });
+const apiSidebar = await getApiReferenceSidebar({ packageName: pkg.package.name, type });
 
 const allMembers: any[] = type.members ?? [];
 const resolvedAnchors = resolveMemberAnchors(allMembers);
@@ -114,6 +113,14 @@ const headings: { depth: 2 | 3; slug: string; text: string }[] = renderedMembers
 
 <StarlightPage
   frontmatter={{
+    breadcrumbs: [
+      { label: 'Docs', href: `${base}/docs/`, icon: 'docs' },
+      { label: 'Reference', href: `${base}/reference/overview/` },
+      { label: 'Search C# APIs', href: `${base}/reference/api/csharp/` },
+      { label: pkg.package.name, href: `${base}/reference/api/csharp/${packageSlug(pkg.package.name)}/` },
+      { label: type.name, href: typeHref(base, pkg.package.name, type.name, genericArity(type)) },
+      { label: kindLabel },
+    ],
     title: `${displayName} ${kindLabel}`,
     description: `${kindLabel} for ${displayName} in ${pkg.package.name}`,
     prev: false,
@@ -125,14 +132,6 @@ const headings: { depth: 2 | 3; slug: string; text: string }[] = renderedMembers
   sidebar={apiSidebar}
   headings={headings}
 >
-  <Breadcrumb crumbs={[
-    { label: 'Docs', href: `${base}/docs/`, icon: 'docs' },
-    { label: 'Reference', href: `${base}/reference/overview/` },
-    { label: 'Search C# APIs', href: `${base}/reference/api/csharp/` },
-    { label: pkg.package.name, href: `${base}/reference/api/csharp/${packageSlug(pkg.package.name)}/` },
-    { label: type.name, href: typeHref(base, pkg.package.name, type.name, genericArity(type)) },
-    { label: kindLabel },
-  ]} />
 
   {/* Header */}
   <div class="api-hero not-content">

@@ -1,0 +1,194 @@
+diff --git a/dist/components/Search.astro b/dist/components/Search.astro
+index 3da3012fa2359160143fa670a136e8429b367bd9..8c70ff83eb5edde86ff0f04060c0bd3e2ab7417f 100644
+--- a/dist/components/Search.astro
++++ b/dist/components/Search.astro
+@@ -51,7 +51,7 @@ if (project.trailingSlash === 'never') dataAttributes['data-strip-trailing-slash
+  * Purposely using the deprecated `navigator.platform` property to detect Apple devices, as the
+  * user agent is spoofed by some browsers when opening the devtools.
+  */}
+-<script is:inline>
++<script is:inline data-astro-rerun>
+ 	(() => {
+ 		const openBtn = document.querySelector('button[data-open-modal]');
+ 		const shortcut = openBtn?.querySelector('kbd');
+@@ -69,8 +69,13 @@ if (project.trailingSlash === 'never') dataAttributes['data-strip-trailing-slash
+ 	import { pagefindUserConfig } from 'virtual:starlight/pagefind-config';
+ 
+ 	class SiteSearch extends HTMLElement {
+-		constructor() {
+-			super();
++		private cleanup?: () => void;
++
++		connectedCallback() {
++			this.cleanup?.();
++			const controller = new AbortController();
++			const { signal } = controller;
++			let pagefindUI: { destroy(): void } | undefined;
+ 			const openBtn = this.querySelector<HTMLButtonElement>('button[data-open-modal]')!;
+ 			const closeBtn = this.querySelector<HTMLButtonElement>('button[data-close-modal]')!;
+ 			const dialog = this.querySelector('dialog')!;
+@@ -93,19 +98,19 @@ if (project.trailingSlash === 'never') dataAttributes['data-strip-trailing-slash
+ 				document.body.toggleAttribute('data-search-modal-open', true);
+ 				this.querySelector('input')?.focus();
+ 				event?.stopPropagation();
+-				window.addEventListener('click', onClick);
++				window.addEventListener('click', onClick, { signal });
+ 			};
+ 
+ 			const closeModal = () => dialog.close();
+ 
+-			openBtn.addEventListener('click', openModal);
++			openBtn.addEventListener('click', openModal, { signal });
+ 			openBtn.disabled = false;
+-			closeBtn.addEventListener('click', closeModal);
++			closeBtn.addEventListener('click', closeModal, { signal });
+ 
+ 			dialog.addEventListener('close', () => {
+ 				document.body.toggleAttribute('data-search-modal-open', false);
+ 				window.removeEventListener('click', onClick);
+-			});
++			}, { signal });
+ 
+ 			// Listen for `ctrl + k` and `cmd + k` keyboard shortcuts.
+ 			window.addEventListener('keydown', (e) => {
+@@ -113,12 +118,34 @@ if (project.trailingSlash === 'never') dataAttributes['data-strip-trailing-slash
+ 					dialog.open ? closeModal() : openModal();
+ 					e.preventDefault();
+ 				}
+-			});
++			}, { signal });
+ 
+-			let translations = {};
+-			try {
+-				translations = JSON.parse(this.dataset.translations || '{}');
+-			} catch {}
++			this.cleanup = () => {
++				controller.abort();
++				if (dialog.open) {
++					closeModal();
++					document.body.toggleAttribute('data-search-modal-open', false);
++				}
++				pagefindUI?.destroy();
++			};
++
++			// Read when Pagefind initializes: the page can localize `data-translations` first.
++			const readTranslations = () => {
++				try {
++					return JSON.parse(this.dataset.translations || '{}');
++				} catch {
++					return {};
++				}
++			};
++			// The page sets `data-translations-pending` while it localizes them, then
++			// removes it and dispatches `translationsready`.
++			const translationsReady = () =>
++				this.hasAttribute('data-translations-pending')
++					? new Promise<void>((resolve) => {
++							this.addEventListener('translationsready', () => resolve(), { once: true, signal });
++							signal.addEventListener('abort', () => resolve(), { once: true });
++						})
++					: Promise.resolve();
+ 
+ 			const shouldStrip = this.dataset.stripTrailingSlash !== undefined;
+ 			const stripTrailingSlash = (path: string) => path.replace(/(.)\/(#.*)?$/, '$1$2');
+@@ -127,15 +154,19 @@ if (project.trailingSlash === 'never') dataAttributes['data-strip-trailing-slash
+ 			if (import.meta.env.DEV) return;
+ 			const onIdle = window.requestIdleCallback || ((cb) => setTimeout(cb, 1));
+ 			onIdle(async () => {
++				if (signal.aborted) return;
+ 				// @ts-expect-error — Missing types for @pagefind/default-ui package.
+ 				const { PagefindUI } = await import('@pagefind/default-ui');
+-				new PagefindUI({
++				await translationsReady();
++				// Navigation can detach this instance while the module is loading.
++				if (signal.aborted) return;
++				pagefindUI = new PagefindUI({
+ 					...pagefindUserConfig,
+-					element: '#starlight__search',
++					element: this.querySelector('#starlight__search'),
+ 					baseUrl: import.meta.env.BASE_URL,
+ 					bundlePath: import.meta.env.BASE_URL.replace(/\/$/, '') + '/pagefind/',
+ 					showImages: false,
+-					translations,
++					translations: readTranslations(),
+ 					showSubResults: true,
+ 					processResult: (result: { url: string; sub_results: Array<{ url: string }> }) => {
+ 						result.url = formatURL(result.url);
+@@ -145,8 +176,14 @@ if (project.trailingSlash === 'never') dataAttributes['data-strip-trailing-slash
+ 						});
+ 					},
+ 				});
++				if (dialog.open) this.querySelector('input')?.focus();
+ 			});
+ 		}
++
++		disconnectedCallback() {
++			this.cleanup?.();
++			this.cleanup = undefined;
++		}
+ 	}
+ 	customElements.define('site-search', SiteSearch);
+ </script>
+diff --git a/dist/components/SidebarSublist.astro b/dist/components/SidebarSublist.astro
+index 706dfba180e435c4caf8b1141e54582f8ee2e522..9674f20cac373fd0e8f547d3499490cc79c4cc53 100644
+--- a/dist/components/SidebarSublist.astro
++++ b/dist/components/SidebarSublist.astro
+@@ -1,7 +1,6 @@
+ ---
+ import { sidebarGroupHasCurrent } from '../utils/navigation';
+ import type { SidebarEntry } from '../utils/routing/types';
+-import Icon from '../user-components/Icon.astro';
+ import Badge from '../user-components/Badge.astro';
+ import SidebarRestorePoint from './SidebarRestorePoint.astro';
+ 
+@@ -40,7 +39,7 @@ const { sublist, nested } = Astro.props;
+ 							/>
+ 						)}
+ 					</span>
+-					<Icon name="right-caret" class="caret" size="1.25rem" />
++					<span class="caret" aria-hidden="true" />
+ 				</summary>
+ 				<SidebarRestorePoint />
+ 				<Astro.self sublist={entry.entries} nested />
+@@ -91,7 +90,14 @@ const { sublist, nested } = Astro.props;
+ 			display: none;
+ 		}
+ 
++		/* Masked from shared CSS instead of an inline SVG repeated for every sidebar group. */
+ 		.caret {
++			display: block;
++			width: 1.25rem;
++			height: 1.25rem;
++			background-color: currentColor;
++			-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z'/%3E%3C/svg%3E") center / contain no-repeat;
++			mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z'/%3E%3C/svg%3E") center / contain no-repeat;
+ 			transition: transform 0.2s ease-in-out;
+ 			flex-shrink: 0;
+ 		}
+@@ -101,6 +107,12 @@ const { sublist, nested } = Astro.props;
+ 		[open] > summary .caret {
+ 			transform: rotateZ(90deg);
+ 		}
++		@media (forced-colors: active) {
++			.caret {
++				forced-color-adjust: none;
++				background-color: CanvasText;
++			}
++		}
+ 
+ 		a {
+ 			display: block;
+diff --git a/dist/utils/routing/index.js b/dist/utils/routing/index.js
+index b478918dd125a48ed867bf95c56e8654bbde0c0b..caf70c9cbf397ba95094fac2762c7b1852cad394 100644
+--- a/dist/utils/routing/index.js
++++ b/dist/utils/routing/index.js
+@@ -72,7 +72,8 @@ function getRouteBySlugParam(slugParam) {
+ 	return routesBySlugParam.get(slugParam?.replace(/\/$/, "") || void 0);
+ }
+ function getPaths() {
+-	return routes.map((route) => ({ params: { slug: slugToParam(route.id) } }));
++	// Fallback pages aren't emitted: the host serves the default-locale page in place.
++	return routes.filter((route) => !route.isFallback).map((route) => ({ params: { slug: slugToParam(route.id) } }));
+ }
+ const paths = getPaths();
+ /**

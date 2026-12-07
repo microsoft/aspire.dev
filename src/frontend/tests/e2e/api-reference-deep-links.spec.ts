@@ -10,6 +10,10 @@ test('C# method name and overload deep links scroll to and highlight the request
   const member = page.locator('#withhostport');
   await expect(member).toHaveCount(1);
   await expect(member).toBeInViewport();
+  // Read the highlight once its fade-in settles.
+  await member.evaluate((element) =>
+    Promise.all(element.getAnimations().map((animation) => animation.finished))
+  );
   const highlightedBackground = await member.evaluate(
     (element) => getComputedStyle(element).backgroundColor
   );

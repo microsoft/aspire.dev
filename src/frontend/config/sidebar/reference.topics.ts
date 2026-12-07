@@ -286,6 +286,27 @@ export const referenceTopics: StarlightSidebarTopicsUserConfig[number] = {
           slug: 'reference/cli/shell-completion',
         },
         {
+          label: 'Security considerations',
+          translations: {
+            da: 'Sikkerhedsovervejelser',
+            de: 'Sicherheitsüberlegungen',
+            en: 'Security considerations',
+            es: 'Consideraciones de seguridad',
+            fr: 'Considérations de sécurité',
+            hi: 'सुरक्षा संबंधी विचार',
+            id: 'Pertimbangan keamanan',
+            it: 'Considerazioni sulla sicurezza',
+            ja: 'セキュリティに関する考慮事項',
+            ko: '보안 고려 사항',
+            'pt-BR': 'Considerações de segurança',
+            ru: 'Соображения безопасности',
+            tr: 'Güvenlik değerlendirmeleri',
+            uk: 'Міркування щодо безпеки',
+            'zh-CN': '安全注意事项',
+          },
+          slug: 'reference/cli/security-considerations',
+        },
+        {
           label: 'Microsoft telemetry',
           translations: {
             da: 'Microsoft telemetri',
@@ -749,10 +770,6 @@ export const referenceTopics: StarlightSidebarTopicsUserConfig[number] = {
               link: '/diagnostics/aspireacanaming001',
             },
             {
-              label: 'ASPIREAZUREFUNCTIONS001',
-              link: '/diagnostics/aspireazurefunctions001',
-            },
-            {
               label: 'ASPIREBLAZOR001',
               link: '/diagnostics/aspireblazor001',
             },
@@ -877,7 +894,7 @@ export const referenceTopics: StarlightSidebarTopicsUserConfig[number] = {
             { label: 'ASPIRE011', link: '/diagnostics/aspire011' },
             { label: 'ASPIRE013', link: '/diagnostics/aspire013' },
             {
-              label: 'ASPIREACADOMAIN001',
+              label: 'ASPIREACADOMAINS001',
               link: '/diagnostics/aspireacadomains001',
             },
             {
@@ -956,6 +973,10 @@ export const referenceTopics: StarlightSidebarTopicsUserConfig[number] = {
             { label: 'ASPIREAZURE005', link: '/diagnostics/aspireazure005' },
             { label: 'ASPIREAZURE006', link: '/diagnostics/aspireazure006' },
             { label: 'ASPIREAZURE007', link: '/diagnostics/aspireazure007' },
+            {
+              label: 'ASPIREAZUREFUNCTIONS001',
+              link: '/diagnostics/aspireazurefunctions001',
+            },
             {
               label: 'ASPIREBROWSERLOGS001',
               link: '/diagnostics/aspirebrowserlogs001',

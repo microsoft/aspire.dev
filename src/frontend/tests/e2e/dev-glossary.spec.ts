@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { BP } from './helpers';
 import AxeBuilder from '@axe-core/playwright';
 
 test('new glossary concepts are searchable and have linked pages and Markdown', async ({ page }) => {
@@ -74,7 +75,7 @@ test('glossary toolbar keeps search compact and every letter reachable in both t
   await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', 'Search for a term, or filter by topic and first letter.');
   const label = page.locator('label[for="glossary-search-input"]');
   await expect(label).toHaveCSS('clip-path', 'inset(50%)');
-  for (const width of [320, 390, 768, 1024, 1199, 1200, 1440]) {
+  for (const width of [320, 390, BP.tablet, 1024, BP.desktop - 1, BP.desktop, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     const titleBox = (await heading.boundingBox())!;
     const breadcrumbBox = (await page.getByRole('navigation', { name: 'Breadcrumb', exact: true }).boundingBox())!;
@@ -107,11 +108,11 @@ test('glossary toolbar keeps search compact and every letter reachable in both t
       }
       const search = (await page.getByRole('searchbox', { name: 'Find a term' }).boundingBox())!;
       expect(search.width).toBeLessThanOrEqual(512);
-      const compact = width < 800 || await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+      const compact = width < BP.tablet || await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
       expect(search.height).toBe(compact ? 34 : 48);
       const topics = (await page.locator('#glossary-kind-filters').boundingBox())!;
       const stats = (await page.locator('.glossary-controls .inpage-search-stats').boundingBox())!;
-      if (width >= 1200) {
+      if (width >= BP.desktop) {
         expect(search.width).toBeGreaterThanOrEqual(256);
         expect(topics.x).toBeGreaterThanOrEqual(stats.x + stats.width);
         expect(stats.x).toBeGreaterThanOrEqual(search.x + search.width);
@@ -219,7 +220,7 @@ test('empty results stay contained and offer one intent-preserving action in bot
       expect(bounds.y - (filterPanel.y + filterPanel.height)).toBeGreaterThanOrEqual(0);
       expect(bounds.y - (filterPanel.y + filterPanel.height)).toBeLessThanOrEqual(16);
       // Allow the stacked mobile artwork plus the wrapped hint, filter chips, and action.
-      expect(bounds.height).toBeLessThanOrEqual(width >= 800 ? 324 : 480);
+      expect(bounds.height).toBeLessThanOrEqual(width >= BP.tablet ? 324 : 480);
       const parts = await empty.locator('.search-empty-title, .search-empty-query, .search-empty-hint, .search-active-filters, .search-action').evaluateAll(
         (elements) => elements.map((element) => {
           const bounds = element.getBoundingClientRect();
@@ -418,20 +419,20 @@ test('old glossary bookmarks retain usable definition links without JavaScript',
 test('glossary cards keep bounded widths beneath keyboard-focusable letter controls in both themes', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/hub/glossary/');
-  for (const width of [320, 390, 768, 1440]) {
+  for (const width of [320, 390, BP.tablet, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     for (const theme of ['light', 'dark']) {
       await page.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
       const grid = page.locator('.glossary-grid').first();
       const columns = await grid.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').filter((column) => parseFloat(column) > 0).length);
-      expect(columns).toBe(width > 1100 ? 3 : width >= 768 ? 2 : 1);
+      expect(columns).toBe(width >= BP.desktop ? 3 : width >= BP.tablet ? 2 : 1);
       const cards = grid.locator('[data-glossary-card]');
       const first = (await cards.first().boundingBox())!;
       const last = (await cards.last().boundingBox())!;
       const bounds = (await grid.boundingBox())!;
       expect(first.width).toBeLessThanOrEqual(bounds.width / columns);
       expect(last.width).toBeCloseTo(first.width, 0);
-      if (width >= 768) {
+      if (width >= BP.tablet) {
         const firstRowLast = (await cards.nth(Math.min(columns, await cards.count()) - 1).boundingBox())!;
         expect(first.y).toBeCloseTo(firstRowLast.y, 0);
       }
@@ -667,7 +668,7 @@ test('glossary inline code inherits the shared documentation prose styles', asyn
 test('term pages place related terms beside the reading column on tablets and desktops', async ({ page }) => {
   for (const route of ['/hub/glossary/withreference/', '/hub/glossary/resourcenotificationservice/']) {
     await page.goto(route);
-    for (const width of [320, 390, 768, 1024, 1440]) {
+    for (const width of [320, 390, BP.tablet, 1024, 1440]) {
       await page.setViewportSize({ width, height: 1000 });
       for (const theme of ['light', 'dark']) {
         await page.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
@@ -677,7 +678,7 @@ test('term pages place related terms beside the reading column on tablets and de
         const learning = (await page.locator('.term-learn-more').boundingBox())!;
         expect(learning.width).toBeCloseTo(main.width, 0);
         expect(main.width).toBeLessThanOrEqual(736);
-        if (width >= 768) {
+        if (width >= BP.tablet) {
           expect(related.x).toBeGreaterThan(main.x + main.width);
           expect(related.y).toBeCloseTo(main.y, 0);
         } else {

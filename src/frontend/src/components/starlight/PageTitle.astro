@@ -2,10 +2,23 @@
 import PageActionsPageTitle from 'starlight-page-actions/overrides/PageTitle.astro';
 import { Icon } from '@astrojs/starlight/components';
 import DevHubSvg from '@assets/icons/dev-hub.svg';
+import Breadcrumb, { type BreadcrumbItem } from '@components/Breadcrumb.astro';
+import ContentWidthToggle from '@components/starlight/ContentWidthToggle.astro';
 import ReadableText from '@components/ReadableText.astro';
+import { getContentBreadcrumbs } from '@utils/content-breadcrumbs';
 
+const routeData = Astro.locals.starlightRoute;
 const currentPath = Astro.url.pathname.replace(/\/$/, '').replace(/^\//, '');
 const isDevDirectory = ['hub', 'hub/browse', 'hub/glossary'].includes(currentPath);
+const pageData = routeData.entry.data as { crumbs?: boolean; breadcrumbs?: BreadcrumbItem[] };
+// Generated pages (API reference, samples) pass an explicit trail.
+const crumbs =
+  isDevDirectory || pageData.crumbs === false
+    ? undefined
+    : (pageData.breadcrumbs ?? getContentBreadcrumbs(routeData));
+// The static host also serves English pages in place of untranslated locale
+// routes; `@scripts/locale-fallback` then shows this notice in that locale.
+const hasLocaleFallbackNotice = !routeData.locale;
 ---
 
 {isDevDirectory && (
@@ -17,7 +30,7 @@ const isDevDirectory = ['hub', 'hub/browse', 'hub/glossary'].includes(currentPat
       margin: 0;
       margin-inline-start: -1rem;
     }
-    @media (min-width: 72rem) {
+    @media (width >= 72rem) {
       .content-panel:has(.dev-directory-title) > .sl-container {
         padding-inline: 1.5rem;
       }
@@ -35,21 +48,86 @@ const isDevDirectory = ['hub', 'hub/browse', 'hub/glossary'].includes(currentPat
     <span><ReadableText text={Astro.locals.starlightRoute.entry.data.title} /></span>
   </h1>
 ) : (
-  <PageActionsPageTitle>
-    <h1 slot="title" id="_top" class="page-title">
-      <ReadableText text={Astro.locals.starlightRoute.entry.data.title} />
-    </h1>
-  </PageActionsPageTitle>
+  <>
+    {crumbs && (
+      <Breadcrumb crumbs={crumbs}>
+        <ContentWidthToggle slot="end" />
+      </Breadcrumb>
+    )}
+    <PageActionsPageTitle>
+      <h1 slot="title" id="_top" class="page-title">
+        <ReadableText text={routeData.entry.data.title} />
+      </h1>
+    </PageActionsPageTitle>
+  </>
+)}
+
+{hasLocaleFallbackNotice && (
+  <template data-locale-fallback-notice>
+    <p class="locale-fallback-notice sl-flex">
+      <Icon name="warning" size="1.5em" color="var(--sl-color-orange-high)" />
+      <span data-locale-fallback-notice-label></span>
+    </p>
+  </template>
 )}
 
 <style>
+  .locale-fallback-notice {
+    border: 1px solid var(--sl-color-orange);
+    padding: 0.75em 1em;
+    background-color: var(--sl-color-orange-low);
+    color: var(--sl-color-orange-high);
+    width: max-content;
+    max-width: 100%;
+    align-items: center;
+    gap: 0.75em;
+    font-size: var(--sl-text-body-sm);
+    line-height: var(--sl-line-height-headings);
+    text-align: start;
+  }
   .page-title {
-    margin-top: 1rem;
+    margin-top: 0;
     font-size: var(--sl-text-h1);
     line-height: var(--sl-line-height-headings);
     font-weight: 600;
     color: var(--sl-color-white);
     text-wrap: balance;
+  }
+  /* The breadcrumb opens the panel; ignore Starlight's sibling spacing
+     (the width toggle's script can render just before it). */
+  :global(.content-panel .sl-container > .breadcrumb) {
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+  /* Set the trail apart from the title block it labels. */
+  :global(.content-panel .sl-container > .breadcrumb:has(+ .page-title)) {
+    padding-bottom: 0.75rem;
+    border-bottom: 1px solid var(--sl-color-gray-5);
+  }
+  /* Run the divider across the whole content pane, from the sidebar to the
+     TOC column (or the viewport edge), so it meets the "On this page"
+     divider at every width; the content column is centred and capped, so
+     the gaps vary. The panel clips the overshoot. */
+  @media (width >= 50rem) {
+    :global(html[data-has-sidebar] .content-panel:has(> .sl-container > .breadcrumb + .page-title)) {
+      overflow-x: clip;
+    }
+    :global(html[data-has-sidebar] .content-panel .sl-container > .breadcrumb:has(+ .page-title)) {
+      border-bottom-color: transparent;
+    }
+    :global(html[data-has-sidebar] .content-panel .sl-container > .breadcrumb:has(+ .page-title))::after {
+      content: '';
+      position: absolute;
+      /* Occupy the transparent border's own area so the line snaps like the
+         "On this page" divider at any zoom. */
+      inset-block-start: 100%;
+      inset-inline: -100vw;
+      border-top: 1px solid var(--sl-color-gray-5);
+      pointer-events: none;
+    }
+  }
+  :global(.content-panel .sl-container > .breadcrumb + *) {
+    margin-top: 1rem;
   }
   .dev-directory-title {
     display: flex; align-items: center; gap: 0.3em;
@@ -125,7 +203,7 @@ const isDevDirectory = ['hub', 'hub/browse', 'hub/glossary'].includes(currentPat
     mask-size: contain;
   }
 
-  @media (max-width: 49.999rem), (pointer: coarse) {
+  @media (width < 50rem), (pointer: coarse) {
     :global(.actions-container) {
       flex-direction: row;
       flex-wrap: wrap;
@@ -153,7 +231,7 @@ const isDevDirectory = ['hub', 'hub/browse', 'hub/glossary'].includes(currentPat
       width: min(16.25rem, calc(100vw - 2rem));
     }
   }
-  @media (max-width: 49.999rem) {
+  @media (width < 50rem) {
     :global(.content-panel:has(.page-title, .dev-directory-title)),
     :global(.content-panel:has(.breadcrumb)) {
       padding-block: 1rem;
@@ -175,6 +253,20 @@ const isDevDirectory = ['hub', 'hub/browse', 'hub/glossary'].includes(currentPat
       margin-top: 0.75rem;
     }
     :global(.content-panel .sl-container > .breadcrumb) {
+      margin-top: 0;
+    }
+    /* Phones: the breadcrumb is a quiet label above the title. The "On this
+       page" bar already separates the header, and a divider that can't reach
+       the screen edges reads as stray, so drop it and tighten the stack. */
+    :global(.content-panel .sl-container > .breadcrumb:has(+ .page-title)) {
+      padding-bottom: 0;
+      border-bottom: 0;
+    }
+    :global(.content-panel .sl-container > .breadcrumb + h1.page-title#_top) {
+      margin-top: 0.25rem;
+    }
+    /* One 1.5rem step from the page actions into the article. */
+    :global(.content-panel:has(.breadcrumb) + .content-panel .sl-markdown-content) {
       margin-top: 0;
     }
   }

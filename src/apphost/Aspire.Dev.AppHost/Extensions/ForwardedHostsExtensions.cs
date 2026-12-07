@@ -1,3 +1,5 @@
+using Aspire.Hosting.Dotnet;
+
 internal static class ForwardedHostsExtensions
 {
     /// <summary>
@@ -5,8 +7,8 @@ internal static class ForwardedHostsExtensions
     /// origin with the origin's own host name, so without this StaticHost builds absolute URLs on
     /// the <c>*.azurewebsites.net</c> host. Local runs leave it unset, so StaticHost keeps the request host.
     /// </summary>
-    public static IResourceBuilder<ProjectResource> WithProductionForwardedHosts(
-        this IResourceBuilder<ProjectResource> staticHostWebsite,
+    public static IResourceBuilder<DotnetProjectResource> WithProductionForwardedHosts(
+        this IResourceBuilder<DotnetProjectResource> staticHostWebsite,
         IDistributedApplicationBuilder builder)
     {
         // Separate hosts with ';' or ','. The apex is listed because '*.' only matches subdomains.

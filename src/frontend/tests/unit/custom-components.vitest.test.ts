@@ -34,6 +34,7 @@ import FooterLegal from '@components/FooterLegal.astro';
 import FooterResources from '@components/FooterResources.astro';
 import FooterPreferences from '@components/FooterPreferences.astro';
 import FooterSocials from '@components/FooterSocials.astro';
+import ThemeTransition from '@components/ThemeTransition.astro';
 import GitHubRepoStats from '@components/GitHubRepoStats.astro';
 import HeroSection from '@components/HeroSection.astro';
 import IconAside from '@components/IconAside.astro';
@@ -97,8 +98,8 @@ import zhCnTranslations from '../../src/content/i18n/zh-CN.json';
 import { normalizeHtml, renderComponent, type StarlightRoute } from './astro-test-utils';
 import {
   currentAspireMajorMinorVersion,
-  currentAspireReleaseDate,
-  currentAspireVersion,
+  latestAspireReleaseDate,
+  latestAspireReleaseVersion,
 } from '../../config/aspire-versions.mjs';
 
 type BasicRenderCase = {
@@ -694,6 +695,13 @@ const basicRenderCases: BasicRenderCase[] = [
     includes: ['youtube-nocookie.com/embed/videoseries', 'list=UUW_UJkc7RhM_NPcDXnOCfrQ', 'autoplay=0', 'Aspire uploads'],
   },
   {
+    name: 'YouTubeEmbed defers the player behind an accessible play button',
+    Component: YouTubeEmbed,
+    props: { videoId: 'dQw4w9WgXcQ', title: 'Conference replay' },
+    includes: ['data-yt-src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ', 'hidden', 'aria-label="Play: Conference replay"', 'href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"', 'i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'],
+    excludes: [' src="https://www.youtube-nocookie.com'],
+  },
+  {
     name: 'TwitchEmbed defers its URL until the browser hostname is known',
     Component: TwitchEmbed,
     props: { channel: 'aspiredotdev', autoplay: true, title: 'Twitch stream' },
@@ -938,8 +946,8 @@ const basicRenderCases: BasicRenderCase[] = [
       'data-version="staging"',
       'More installation options',
       'data-quality="release"',
-      `>${currentAspireVersion}</strong>`,
-      `datetime="${currentAspireReleaseDate}"`,
+      `>${latestAspireReleaseVersion}</strong>`,
+      `datetime="${latestAspireReleaseDate}"`,
       `href="/whats-new/aspire-${currentAspireMajorMinorVersion.replace('.', '-').replace(/-0$/, '')}/"`,
     ],
   },
@@ -954,6 +962,20 @@ const basicRenderCases: BasicRenderCase[] = [
       'data-detector="apple"',
       'Select theme',
       'Select keyboard shortcuts style',
+    ],
+  },
+  {
+    name: 'ThemeTransition renders the Aspire reveal controller and mascot hooks',
+    Component: ThemeTransition,
+    props: {
+      sunglassesSrc: '/aspiry-sunglasses.svg',
+      nightVisionSrc: '/aspiry-night-vision.svg',
+    },
+    includes: [
+      'id="aspire-theme-transition"',
+      'data-sunglasses-src="/aspiry-sunglasses.svg"',
+      'data-night-vision-src="/aspiry-night-vision.svg"',
+      'ThemeTransition.astro?astro&type=script',
     ],
   },
   {
@@ -1567,7 +1589,8 @@ describe('custom Astro component render coverage', () => {
     expect(html).toContain('volume-data');
     expect(html).toContain('id="architecture"');
     expect(html).toContain('class="mermaid');
-    expect(html).toContain('Browser --&gt; Api');
+    expect(html).toContain('pele-flowchart');
+    expect(html).toContain('data-processed="true"');
     expect(html).toContain('expressive-code');
     expect(html).toContain('AppHost.cs');
     expect(html).toContain('Sample screenshots');
@@ -1638,8 +1661,8 @@ describe('custom Astro component render coverage', () => {
 
     // The primary "View on GitHub" CTA in the hero uses the Starlight `github`
     // icon on the left of the label and no longer ships the external-link
-    // icon on the right. Match the unique github SVG path fragment.
-    const githubIconPath = 'M12 .3a12 12 0 0 0-3.8 23.38';
+    // icon on the right. Match its reference into the shared icon sprite.
+    const githubIconPath = '.sprite.svg#i-github';
     expect(html).toContain(githubIconPath);
     const primaryCtaStart = html.search(/class="sample-action primary\b/);
     const primaryCtaEnd = html.indexOf('</a>', primaryCtaStart);
@@ -2031,17 +2054,22 @@ describe('custom Astro component render coverage', () => {
     expect(html).toContain('aria-haspopup="dialog"');
   });
 
-  it('renders OsAwareTabs activation logic without anchor-only tab assumptions', async () => {
+  it('renders OsAwareTabs as a marker for the shared activation module', async () => {
     const html = normalizeHtml(
       await renderComponent(OsAwareTabs, {
         props: { syncKey: 'terminal' },
         slots: { unix: 'echo unix', windows: 'Write-Host windows' },
       })
     );
-    const inlineScript = html.split('<script>').at(-1) ?? '';
+    const activation = await readFile(
+      new URL('../../src/scripts/os-aware-tabs.ts', import.meta.url),
+      'utf8'
+    );
 
-    expect(inlineScript).toContain('tab.textContent?.trim() === label');
-    expect(inlineScript).not.toContain('HTMLAnchorElement');
+    expect(html).toContain('data-os-aware-tabs-sync-key="terminal"');
+    expect(html).not.toContain('const syncKey = "terminal"');
+    expect(activation).toContain('tab.textContent?.trim() === label');
+    expect(activation).not.toContain('HTMLAnchorElement');
   });
 
   it('renders SiteTour bootstrap data with translated copy', async () => {
