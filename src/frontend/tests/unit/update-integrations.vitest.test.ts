@@ -85,9 +85,9 @@ describe('integration catalog integrity', () => {
           !independentlyVersionedPackages.has(title.toLowerCase())
       );
       const major = (version: string) => Number.parseInt(version, 10);
-      const currentMajor = Math.max(...official.map(({ version }) => major(version!)));
+      const currentMajor = Math.max(...official.map(({ version }) => major(version)));
       const stale = official
-        .filter(({ version }) => major(version!) < currentMajor)
+        .filter(({ version }) => major(version) < currentMajor)
         .map(({ title, version }) => `${title}@${version}`);
 
       // A package stuck on an older major has most likely been retired. Add it to
