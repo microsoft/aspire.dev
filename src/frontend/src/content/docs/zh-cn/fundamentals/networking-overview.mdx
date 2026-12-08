@@ -1,0 +1,840 @@
+---
+title: 内循环网络概述
+seoTitle: 面向 AppHost 作者的 Aspire 内循环网络概述
+description: 了解 Aspire 如何处理内循环网络、终结点和服务发现，以及如何在开发期间从应用代码和集成中使用它们。
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import { Kbd } from 'starlight-kbd/components';
+import LearnMore from '@components/LearnMore.astro';
+import { Image } from 'astro:assets';
+import networkingProxies from '@assets/fundamentals/networking/networking-proxies-1x.png';
+import proxyWithReplicas from '@assets/fundamentals/networking/proxy-with-replicas-1x.png';
+import proxyHostPortAndRandomPort from '@assets/fundamentals/networking/proxy-host-port-and-random-port-1x.png';
+import proxyWithRandomPorts from '@assets/fundamentals/networking/proxy-with-random-ports-1x.png';
+import proxyWithDockerPortMapping from '@assets/fundamentals/networking/proxy-with-docker-port-mapping-1x.png';
+import ApiReference from '@components/ApiReference.astro';
+
+使用 Aspire 进行开发的优势之一是可以在本地开发、测试和调试云原生应用。内循环网络是 Aspire 的一个关键方面，它使你的应用能够在开发环境中相互通信。本文介绍 Aspire 如何通过代理、终结点、终结点配置和容器网络来处理各种网络场景。
+
+## 代理心智模型
+
+可以把 Aspire 的网络想象成酒店前台：
+
+- **客户端**（调用 API 的代码）始终与**前台**（代理）通信，前台位于一个已知且稳定的地址
+- 前台把请求路由到**实际房间**（你的服务），无论房间在什么位置
+- 如果有**多个房间**（副本），前台负责决定连接到哪一个
+
+这种设计解决了几个问题：
+
+| 问题              | 代理如何提供帮助                                                                       |
+| -------------------- | ----------------------------------------------------------------------------------------- |
+| **端口冲突**   | 两个服务不能同时使用端口 5000，但代理可以为每个服务分配不同的端口 |
+| **副本**         | 服务的多个实例需要负载均衡，代理会自动处理  |
+| **服务重启** | 当服务在新端口上重启时，代理的地址保持不变                 |
+
+```mermaid
+flowchart LR
+    Client["你的代码"]
+    Proxy["代理 :5000"]
+    App1["服务 :52847"]
+    App2["服务 :52848"]
+
+    Client --> Proxy
+    Proxy --> App1
+    Proxy --> App2
+```
+
+<Aside type="tip" title="关键认识">
+  你永远不需要知道你服务实际运行在哪个端口。只需使用代理地址，Aspire 会处理其余一切。
+</Aside>
+
+## 内循环中的网络
+
+内循环是在将应用部署到目标环境之前，在本地开发和测试应用的过程。Aspire 提供了多种工具和功能来简化和增强内循环中的网络体验，例如：
+
+- **终结点/终结点配置**：终结点是你的应用与其依赖的服务（例如数据库、消息队列或 API）之间的连接。终结点提供的信息包括服务名称、主机端口、方案和环境变量。Aspire 可以根据资源配置自动创建终结点，你也可以通过调用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEndpoint" /> 显式添加终结点。
+- **代理**：对于你添加到应用中的每个代理服务绑定，Aspire 会自动启动一个代理，并为该代理分配一个用于侦听的端口。代理随后把请求转发到应用所侦听的端口，该端口可能与代理端口不同。这样，你可以避免端口冲突，并使用一致且可预测的 URL 访问应用和服务。
+- **无代理终结点**：将 `IsProxied` 设为 `false` 的终结点直接连接到资源，而不经过 Aspire 托管的代理。从 Aspire 13.4 开始，持久化可执行文件和项目上的终结点默认无代理。持久化容器默认使用代理终结点，与会话容器相同。
+- **容器网络**：Aspire 为容器资源创建并管理专用网络，使容器在本地开发期间能够相互发现并通信。
+
+## 终结点的工作方式
+
+Aspire 中的服务绑定涉及两个集成：一个是**服务**，表示应用所需的外部资源（例如数据库、消息队列或 API）；另一个是**绑定**，它在应用与服务之间建立连接并提供必要的信息。
+
+Aspire 可以根据资源配置自动创建服务绑定，你也可以使用 `WithEndpoint` 显式创建额外的绑定。
+
+创建代理绑定时（无论是隐式还是显式），Aspire 都会在指定端口上启动一个轻量级反向代理，负责处理从应用发送到服务的请求的路由和负载均衡。代理是 Aspire 的实现细节，无需配置或管理上的关注。
+
+为了直观地展示终结点的工作方式，请看 Aspire 入门模板的内循环网络示意图：
+
+<Image
+  src={networkingProxies}
+  alt="Aspire 入门应用模板的内循环网络示意图。"
+/>
+
+## 容器网络的管理方式
+
+当你添加一个或多个容器资源时，Aspire 会创建一个专用容器桥接网络，以实现容器之间的服务发现。这个桥接网络是一个虚拟网络，使容器能够相互通信，并提供 DNS 服务器，让容器之间通过 DNS 名称进行服务发现。
+
+网络的生存期取决于容器资源：
+
+- 如果所有容器都是会话生存期，网络也基于会话，并在 AppHost 进程结束时清理。
+- 如果任一容器为持久化生存期，网络就是持久化的，并在 AppHost 进程终止后继续运行。Aspire 会在后续运行中复用该网络，让持久化容器即使 AppHost 未运行也能保持通信。
+
+有关资源生存期的详细信息，请参阅[资源生存期](/zh-cn/app-host/resource-lifetimes/)。
+
+以下是容器网络的命名约定：
+
+- **会话网络**：`aspire-session-network-<unique-id>-<app-host-name>`
+- **持久化网络**：`aspire-persistent-network-<project-hash>-<app-host-name>`
+
+每个 AppHost 实例都会获得自己的网络资源。唯一的区别是网络的生存期和名称，服务发现的工作方式对两者相同。
+
+容器使用自己的资源名称在网络中注册。Aspire 使用该名称实现容器之间的服务发现。例如，`pgadmin` 容器可以使用 `postgres:5432` 连接到名为 `postgres` 的数据库资源。
+
+<Aside type="note">
+  主机服务（例如项目或其他可执行文件）不使用容器网络。它们依赖容器公开的端口来发现容器并与之通信。有关服务发现的详细信息，请参阅[服务发现](/zh-cn/fundamentals/service-discovery/)。
+</Aside>
+
+### 容器网络别名
+
+默认情况下，容器在容器网络上通过其**资源名称**作为 DNS 别名访问。例如，使用 `AddContainer("mydb", ...)` 添加的容器可以从其他容器通过 `mydb:5432` 访问。
+
+有时你需要额外的别名，例如当第三方工具期望特定主机名，或从现有 Docker Compose 配置迁移时。可使用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithContainerNetworkAlias" /> 添加自定义 DNS 名称：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var redis = builder.AddRedis("cache")
+    .WithContainerNetworkAlias("redis-primary")
+    .WithContainerNetworkAlias("session-store");
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const redis = await builder.addRedis('cache');
+await redis.withContainerNetworkAlias('redis-primary');
+await redis.withContainerNetworkAlias('session-store');
+```
+
+</TabItem>
+</Tabs>
+
+现在其他容器可以使用以下任一名称连接到 Redis：
+
+- `cache:6379`（默认资源名称）
+- `redis-primary:6379`（自定义别名）
+- `session-store:6379`（自定义别名）
+
+<Aside type="tip" title="何时使用网络别名">
+  - **第三方集成**：某些工具硬编码了 `redis` 或
+  `postgres` 这样的主机名 - **从 Docker Compose 迁移**：与应用期望的现有服务名称保持一致
+  - **多用途容器**：一个 Redis 实例同时充当缓存和会话存储
+</Aside>
+
+当容器需要访问基于主机的服务时，Aspire 使用**容器隧道**提供可靠的连接。有关详细信息，请参阅[容器网络](/zh-cn/fundamentals/container-networking/)。
+
+某些终结点行为取决于资源类型。这些细节应保留在对应资源类型的文档中，而不是在本概述中重复。
+
+<LearnMore>
+  有关 .NET 特定的终结点行为，请参阅 [C# 启动配置](/zh-cn/integrations/dotnet/launch-profiles/)和 [AppHost 中的 .NET / C# 应用](/zh-cn/integrations/frameworks/dotnet/dotnet-host/)。
+</LearnMore>
+
+## 端口与代理
+
+定义代理服务绑定时，主机端口被分配给位于服务前面的代理。这使得服务的单个或多个副本行为一致。此外，使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> API 的资源依赖项会依赖环境变量中的代理终结点，除非该终结点被配置为无代理。
+
+当服务运行多个副本时，同样的代理模式也适用。浏览器仍然连接到一个稳定的主机端口，而代理把流量分发到可用的副本：
+
+前面的代码产生以下网络示意图：
+
+<Image
+  src={proxyWithReplicas}
+  alt="Aspire 前端应用网络示意图，包含特定主机端口和两个副本。"
+/>
+
+上图的含义如下：
+
+- Web 浏览器作为应用的入口点。
+- 主机端口为 5066。
+- 前端代理位于 Web 浏览器和前端服务副本之间，侦听端口 5066。
+- `frontend_0` 前端服务副本侦听随机分配的端口 65001。
+- `frontend_1` 前端服务副本侦听随机分配的端口 65002。
+
+对于从环境变量读取侦听端口的 JavaScript 应用，可以这样公开一个稳定的主机端口：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+builder.AddJavaScriptApp("frontend", "./frontend")
+       .WithHttpEndpoint(port: 5066, env: "PORT");
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const frontend = await builder.addJavaScriptApp('frontend', './frontend');
+await frontend.withHttpEndpoint({ port: 5066, env: 'PORT' });
+```
+
+</TabItem>
+</Tabs>
+
+这里定义了两个端口：
+
+- 主机端口 5066。
+- 底层服务所绑定的随机代理端口。
+
+<Image
+  src={proxyHostPortAndRandomPort}
+  alt="Aspire 前端应用网络示意图，包含特定主机端口和随机端口。"
+/>
+
+上图的含义如下：
+
+- Web 浏览器作为应用的入口点。
+- 主机端口为 5066。
+- 前端代理位于 Web 浏览器和前端服务之间，侦听端口 5066。
+- 前端服务侦听随机端口 65001。
+
+底层服务仍然侦听自己的端口，Aspire 通过 `PORT` 环境变量把该分配的端口提供给应用。
+
+<Aside type="tip">
+  要避免终结点被代理，请在调用 `WithEndpoint` 扩展方法时把 `IsProxied` 属性设为 `false`。无代理终结点需要目标端口。有关详细信息，请参阅[无代理终结点](#无代理终结点)。
+</Aside>
+
+### 无代理终结点
+
+大多数终结点默认使用代理。无代理终结点会跳过 Aspire 托管的代理，直接公开资源的侦听器。当代理会干扰资源的生存期或网络行为时，请使用无代理终结点。
+
+从 Aspire 13.4 开始，持久化可执行文件和项目上的终结点默认无代理。这使持久化资源在多次 AppHost 运行之间保持使用其直接终结点，而不必每次依赖新的代理实例。这也确保无论 AppHost 是否运行，服务的可访问端口都保持稳定。持久化容器默认使用代理终结点，与会话容器相同，因此依赖启动前分配终结点的集成可以继续正常工作。
+
+以下示例为 nginx 容器配置无代理 HTTP 终结点：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+builder.AddContainer("web", "nginx")
+    .WithHttpEndpoint(targetPort: 80, isProxied: false);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const web = await builder.addContainer('web', {
+  image: 'nginx',
+  tag: 'latest',
+});
+await web.withHttpEndpoint({ targetPort: 80, isProxied: false });
+```
+
+</TabItem>
+</Tabs>
+
+### 为动态无代理终结点分配端口
+
+无代理终结点可以省略公共主机 `port`。从 Aspire 13.5 开始，Aspire 会在创建工作负荷资源之前为每个动态无代理终结点分配公共主机端口。随后，解析终结点属性的配置（例如 `GetEndpoint(...).Property(EndpointProperty.Port)`）就可以使用该已分配的端口。
+
+如果设置了 `port`，Aspire 会把该值用作公共主机端口。如果省略 `port`，Aspire 会从无代理终结点端口范围中分配一个端口。默认范围是 `10000-32767`，你可以使用 `start-end` 格式的 `ASPIRE_PROXYLESS_ENDPOINT_PORT_RANGE` 环境变量覆盖它。容器终结点仍然需要 `targetPort`，以便 Aspire 知道容器内哪个端口接收流量。
+
+这样你就可以编写如下模式：容器在环境变量中公开其分配的公共端口：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var database = builder.AddContainer("database", "image")
+    .WithEndpoint(name: "tcp", targetPort: 5432, isProxied: false);
+
+database.WithEnvironment("PUBLIC_PORT", database.GetEndpoint("tcp").Property(EndpointProperty.Port));
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { EndpointProperty, createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const database = await builder.addContainer('database', {
+  image: 'image',
+  tag: 'latest',
+});
+await database.withEndpoint({ name: 'tcp', targetPort: 5432, isProxied: false });
+
+await database.withEnvironment('PUBLIC_PORT', database.getEndpoint('tcp').property(EndpointProperty.Port));
+```
+
+</TabItem>
+</Tabs>
+
+在此示例中，`PUBLIC_PORT` 在创建容器之前被设为终结点分配的公共主机端口。由于该终结点是无代理的且未指定 `port`，Aspire 会从无代理终结点端口范围中分配一个端口。
+
+:::note
+对于持久化资源，当用户机密可用时，Aspire 会把分配的无代理终结点端口存储在用户机密中，并在后续 AppHost 运行中复用。如果 Aspire 无法持久化分配的端口，请配置固定的公共 `port` 或使用代理终结点，以避免每次运行都重新创建持久化资源。
+:::
+
+## 省略主机端口
+
+对于代理终结点，当你省略主机端口时，Aspire 会为主机端口和服务端口都生成随机端口。当你想避免端口冲突且不在意主机端口或服务端口时，这很有用。请看以下代码：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+builder.AddJavaScriptApp("frontend", "./frontend")
+       .WithHttpEndpoint(env: "PORT");
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const frontend = await builder.addJavaScriptApp('frontend', './frontend');
+await frontend.withHttpEndpoint({ env: 'PORT' });
+```
+
+</TabItem>
+</Tabs>
+
+在此场景中，主机端口和服务端口都是随机的，如下图所示：
+
+<Image
+  src={proxyWithRandomPorts}
+  alt="Aspire 前端应用网络示意图，包含随机主机端口和代理端口。"
+/>
+
+上图的含义如下：
+
+- Web 浏览器作为应用的入口点。
+- 随机主机端口为 65000。
+- 前端代理位于 Web 浏览器和前端服务之间，侦听端口 65000。
+- 前端服务侦听随机端口 65001。
+
+## 容器端口
+
+当你添加容器资源时，Aspire 会自动为容器分配一个随机端口。要指定容器端口，请使用所需的端口配置容器资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+builder.AddContainer("frontend", "mcr.microsoft.com/dotnet/samples", "aspnetapp")
+           .WithHttpEndpoint(port: 8000, targetPort: 8080);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const frontend = await builder.addContainer('frontend', {
+  image: 'mcr.microsoft.com/dotnet/samples',
+  tag: 'aspnetapp',
+});
+await frontend.withHttpEndpoint({ port: 8000, targetPort: 8080 });
+```
+
+</TabItem>
+</Tabs>
+
+前面的代码：
+
+- 从 `mcr.microsoft.com/dotnet/samples:aspnetapp` 镜像创建一个名为 `frontend` 的容器资源。
+- 通过把主机绑定到端口 8000 并映射到容器的端口 8080，公开一个 `http` 终结点。
+
+请看以下示意图：
+
+<Image
+  src={proxyWithDockerPortMapping}
+  alt="Aspire 前端应用网络示意图，包含 Docker 主机。"
+/>
+
+## 终结点扩展方法
+
+任何实现 `IResourceWithEndpoints` 接口的资源都可以使用 `WithEndpoint` 扩展方法。该扩展方法有多个重载，允许你指定方案、容器端口、主机端口、环境变量名称以及终结点是否使用代理。
+
+还有一个重载允许你指定一个委托来配置终结点。当你需要根据环境或其他因素配置终结点时，这很有用。请看以下代码：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+builder.AddContainer("apiService", "nginx")
+    .WithEndpoint(
+        endpointName: "admin",
+        callback: static endpoint =>
+        {
+            endpoint.Port = 17003;
+            endpoint.UriScheme = "http";
+            endpoint.Transport = "http";
+        });
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const apiService = await builder.addContainer('apiService', {
+  image: 'nginx',
+  tag: 'latest',
+});
+await apiService.withEndpointCallback(
+  'admin',
+  async (endpoint) => {
+    endpoint.setPort(17003).setUriScheme('http').setTransport('http');
+  },
+  { createIfNotExists: true }
+);
+```
+
+</TabItem>
+</Tabs>
+
+前面的代码提供了一个回调委托来配置终结点。该终结点名为 `admin`，被配置为使用 `http` 方案和传输协议，以及 17003 主机端口。使用方可以通过诸如 `http://_admin.apiservice` 这样的 URI 按名称引用该终结点。`_` 哨兵表示 `admin` 段是属于 `apiservice` 服务的终结点名称。有关详细信息，请参阅[服务发现](/zh-cn/fundamentals/service-discovery/)。
+
+### 其他注意事项
+
+调用 `WithEndpoint` 扩展方法时，`callback` 重载会公开原始的 `EndpointAnnotation`，使使用方可以自定义终结点的许多方面。
+
+`AllocatedEndpoint` 属性允许你获取或设置服务的终结点。`IsExternal` 和 `IsProxied` 属性决定终结点的管理和公开方式：`IsExternal` 决定它是否应可公开访问，而 `IsProxied` 确保 DCP 管理它，从而允许内部端口差异和复制。
+
+<Aside type="tip">
+  如果你托管的外部可执行文件运行自己的代理，并且由于 DCP 已绑定端口而遇到端口绑定问题，请尝试把 `IsProxied` 属性设为 `false`。这会阻止 DCP 管理代理，使你的可执行文件能够成功绑定端口。请在终结点上设置 `TargetPort`，以便 Aspire 知道该可执行文件侦听哪个端口。
+</Aside>
+
+`Name` 属性标识服务，而 `Port` 和 `TargetPort` 属性分别指定所需端口和侦听端口。对于无代理终结点，`TargetPort` 是必需的，包括将 `IsProxied` 设为 `false` 的终结点，以及从 Aspire 13.4 开始默认无代理的持久化可执行文件和项目上的终结点。
+
+对于网络通信，`Protocol` 属性支持 **TCP** 和 **UDP**，未来可能支持更多；`Transport` 属性指示传输协议（**HTTP**、**HTTP2**、**HTTP3**）。最后，如果服务可通过 URI 寻址，`UriScheme` 属性提供用于构造服务 URI 的 URI 方案。
+
+有关详细信息，请参阅 [EndpointAnnotation 属性](https://learn.microsoft.com/dotnet/api/aspire.hosting.applicationmodel.endpointannotation#properties)中可用的属性。
+
+有关 .NET 项目的终结点筛选，请参阅[在环境变量中筛选终结点](/zh-cn/integrations/frameworks/dotnet/dotnet-host/#filter-endpoints-in-environment-variables)。
+
+### 从服务发现中排除终结点
+
+默认情况下，当另一个资源通过 `WithReference(resource)` 引用某资源时，该资源上的每个终结点都会被包含。某些资源会公开辅助终结点（例如管理仪表板或健康检查端口），使用方服务不应自动发现这些终结点。可以使用 `EndpointAnnotation` 上的 `ExcludeReferenceEndpoint` 属性让终结点退出默认引用集：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+builder.AddContainer("myservice", "myimage")
+    .WithHttpEndpoint(name: "management", port: 8080)
+    .WithEndpoint("management", ep => ep.ExcludeReferenceEndpoint = true);
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const myService = await builder.addContainer('myservice', {
+  image: 'myimage',
+  tag: 'latest',
+});
+await myService.withHttpEndpoint({ name: 'management', port: 8080 });
+await myService.withEndpointCallback('management', async (endpoint) => {
+  endpoint.setExcludeReferenceEndpoint(true);
+});
+```
+
+</TabItem>
+</Tabs>
+
+当 `ExcludeReferenceEndpoint` 为 `true` 时，简单的 `WithReference(resource)` 调用**不会**把该终结点注入到依赖服务中。仍可以按名称显式引用它：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var myService = builder.AddContainer("myservice", "myimage")
+    .WithHttpEndpoint(name: "api", port: 5000)
+    .WithHttpEndpoint(name: "management", port: 8080)
+    .WithEndpoint("management", ep => ep.ExcludeReferenceEndpoint = true);
+
+// Consumer only gets the "api" endpoint — "management" is excluded
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(myService);
+
+// Opt in explicitly when the management endpoint is actually needed
+var adminApp = builder.AddDotnetProject("admin", "../Admin/Admin.csproj")
+    .WithReference(myService.GetEndpoint("management"));
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const myService = await builder.addContainer('myservice', {
+  image: 'myimage',
+  tag: 'latest',
+});
+await myService.withHttpEndpoint({ name: 'api', port: 5000 });
+await myService.withHttpEndpoint({ name: 'management', port: 8080 });
+await myService.withEndpointCallback('management', async (endpoint) => {
+  endpoint.setExcludeReferenceEndpoint(true);
+});
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(myService);
+
+const adminApp = await builder.addDotnetProject('admin', '../Admin/Admin.csproj');
+await adminApp.withReference(myService.getEndpoint('management'));
+```
+
+</TabItem>
+</Tabs>
+
+以下内置 Aspire 集成已对其辅助终结点应用此模式：
+
+| 资源                   | 排除的终结点                        |
+| -------------------------- | ---------------------------------------- |
+| Keycloak                   | 管理仪表板（`management`）      |
+| Azure Cosmos DB 模拟器   | 健康检查终结点（`emulatorHealth`） |
+| Azure 事件中心模拟器  | 健康检查终结点（`emulatorHealth`） |
+| Azure 服务总线模拟器 | 健康检查终结点（`emulatorHealth`） |
+
+:::note
+`ExcludeReferenceEndpoint` 默认为 `false`。除非显式将该属性设为 `true`，否则现有终结点的行为保持不变。
+:::
+
+## 绑定到所有接口以便局域网访问
+
+默认情况下，Aspire 把服务终结点绑定到 `localhost`（回环），使其只能从本机访问。如果你需要把服务公开给本地网络上的其他设备（例如在移动设备或另一台机器上测试），则需要把服务配置为侦听所有网络接口（`0.0.0.0`）。
+
+<Aside type="caution">
+  绑定到 `0.0.0.0` 会把服务公开到所有网络接口，包括局域网以及任何可外部路由的接口。对于本地测试，请使用可信网络并用防火墙限制访问。生产工作负荷也可能需要通配符绑定，尤其是在容器内；应通过部署的网络、身份验证和访问策略来控制其公开程度，而不是假定通配符绑定是安全的。
+</Aside>
+
+### 对于 ASP.NET Core 项目
+
+配置一个公共端口与目标端口一致的无代理终结点，并把其目标主机设为 `0.0.0.0`。对于使用标准 `ASPNETCORE_URLS` 配置的项目，Aspire 会从终结点推导出侦听器绑定：
+
+这些示例假定已存在一个 `Api` 项目，该项目由 C# AppHost 引用，或位于 TypeScript AppHost 所示的路径。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withHttpEndpoint({ port: 5000, targetPort: 5000, isProxied: false });
+await api.withHttpEndpointCallback(
+  async (endpoint) => {
+    await endpoint.targetHost.set('0.0.0.0');
+  },
+  { createIfNotExists: false }
+);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithHttpEndpoint(port: 5000, targetPort: 5000, isProxied: false)
+    .WithEndpoint("http", endpoint => endpoint.TargetHost = "0.0.0.0");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+如果 API 显式配置了 `Kestrel:Endpoints`，仅更改 AppHost 终结点的 `TargetHost` 不会替换那些已配置的侦听器主机。还需更新 API 的 Kestrel 终结点配置，使其绑定到所需接口。
+
+### 对于容器资源
+
+对于容器资源，配置一个无代理的主机到容器端口映射，把终结点的目标主机设为 `0.0.0.0`，使主机端口不局限于回环，并让容器内的应用侦听 `0.0.0.0`：
+
+此示例使用公共 ASP.NET Core 示例镜像，需要一个正在运行的[容器运行时](/zh-cn/get-started/prerequisites/)。`ASPNETCORE_URLS` 配置 ASP.NET Core 工作负荷；使用其他运行时的镜像时，请配置等效的侦听器设置。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Map host port 8080 to container port 80, bind the host port on all interfaces,
+// and configure the app inside to bind on all interfaces
+const myapp = await builder.addContainer('myapp', {
+  image: 'mcr.microsoft.com/dotnet/samples',
+  tag: 'aspnetapp',
+});
+await myapp.withHttpEndpoint({ port: 8080, targetPort: 80, isProxied: false });
+await myapp.withHttpEndpointCallback(
+  async (endpoint) => {
+    await endpoint.targetHost.set('0.0.0.0');
+  },
+  { createIfNotExists: false }
+);
+await myapp.withEnvironment('ASPNETCORE_URLS', 'http://0.0.0.0:80');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Map host port 8080 to container port 80, bind the host port on all interfaces,
+// and configure the app inside to bind on all interfaces
+builder.AddContainer("myapp", "mcr.microsoft.com/dotnet/samples", "aspnetapp")
+    .WithHttpEndpoint(port: 8080, targetPort: 80, isProxied: false)
+    .WithEndpoint("http", endpoint => endpoint.TargetHost = "0.0.0.0")
+    .WithEnvironment("ASPNETCORE_URLS", "http://0.0.0.0:80");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+### 对于可执行文件资源
+
+对于可执行文件资源，把 `0.0.0.0` 作为绑定地址传入，配置一个公共端口与目标端口一致的无代理终结点，并把终结点的目标主机设为 `0.0.0.0`：
+
+以下示例运行一个 Python ASGI 应用。请在 AppHost 使用的 Python 环境中安装其依赖项：
+
+```bash title="Python 依赖项"
+python -m pip install fastapi uvicorn
+```
+
+在 AppHost 目录中创建 _main.py_：
+
+```python title="main.py"
+from fastapi import FastAPI
+
+app = FastAPI()
+
+@app.get("/")
+async def root():
+    return {"message": "来自 Aspire 的问候"}
+```
+
+这些代码片段以 Python 模块方式调用 uvicorn，因此无需把单独的 `uvicorn` 可执行文件放在 `PATH` 上。如果你的环境使用 `python3` 而不是 `python`，请在安装步骤和 AppHost 中都使用该命令。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addExecutable('api', 'python', '.', [
+  '-m',
+  'uvicorn',
+  'main:app',
+  '--host',
+  '0.0.0.0',
+  '--port',
+  '8000',
+]);
+await api.withHttpEndpoint({ port: 8000, targetPort: 8000, isProxied: false });
+await api.withHttpEndpointCallback(
+  async (endpoint) => {
+    await endpoint.targetHost.set('0.0.0.0');
+  },
+  { createIfNotExists: false }
+);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddExecutable("api", "python", ".", "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000")
+    .WithHttpEndpoint(port: 8000, targetPort: 8000, isProxied: false)
+    .WithEndpoint("http", endpoint => endpoint.TargetHost = "0.0.0.0");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+## 面向浏览器的源
+
+浏览器用于访问资源的 URL 可能与终结点分配的地址不同。例如，仪表板可能显示 `*.dev.localhost` URL、自定义 URL 或 GitHub Codespaces 转发 URL。必须与浏览器发送内容匹配的设置（例如 CORS 允许列表或身份验证重定向 URI）需要该面向浏览器的源，而不是服务发现地址。
+
+每个终结点引用都为此提供两个延迟解析的值：
+
+- `PrimaryBrowserOrigin`：解析为单个首选的 HTTP(S) 源。
+- `BrowserOrigins`：解析为以逗号分隔的不同 HTTP(S) 源列表。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const frontendEndpoint = await frontend.getEndpoint('https');
+
+await api.withEnvironment('FRONTEND_ORIGIN', await frontendEndpoint.primaryBrowserOrigin.get());
+await api.withEnvironment('ALLOWED_ORIGINS', await frontendEndpoint.browserOrigins.get());
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var frontendEndpoint = frontend.GetEndpoint("https");
+
+api.WithEnvironment("FRONTEND_ORIGIN", frontendEndpoint.PrimaryBrowserOrigin);
+api.WithEnvironment("ALLOWED_ORIGINS", frontendEndpoint.BrowserOrigins);
+```
+
+</TabItem>
+</Tabs>
+
+这些值不会改变资源通过服务发现相互访问的方式，并且无论使用方资源运行在主机上还是容器中，解析方式都相同。
+
+在本地运行期间，源来自终结点的最终 URL（在应用 URL 自定义和 Codespaces 转发之后），顺序与 URL 的显示顺序相同。每个源只包含方案、主机和端口。在自定义源之后，分配的 HTTP(S) 源始终会被包含，即使你移除了它的仪表板链接。`PrimaryBrowserOrigin` 是该列表中的第一个源。如果终结点没有 HTTP(S) 源，两个值都解析为空字符串。
+
+发布时，本地 URL 不是部署地址，因此每个计算环境会从已部署的终结点解析这些值：
+
+| 计算环境 | 行为 |
+| --- | --- |
+| Azure Container Apps 和 Azure App Service | 使用公开的已部署 HTTP(S) 源。内部终结点和非 HTTP(S) 终结点会被拒绝。 |
+| Docker Compose | 使用部署参数。具有显式发布端口的外部 HTTP(S) 终结点默认为 `localhost` 和该端口。当发布端口未知时，请提供值。 |
+| Kubernetes | 使用部署参数。默认值来自匹配的字面 Ingress 或 Gateway 主机名及其 TLS 配置。对于无主机路由、通配符主机或延迟主机名，请提供值。 |
+| Radius | 对外部 HTTP(S) 终结点使用必需的部署参数。 |
+
+Docker Compose、Kubernetes 和 Radius 为这两个值使用单独的参数。例如，`web` 资源的 `http` 终结点从 `Parameters:web-http-PrimaryBrowserOrigin` 读取其单个源，从 `Parameters:web-http-BrowserOrigins` 读取其源列表。
+
+<LearnMore>
+  有关使用相同浏览器源的身份验证重定向，请参阅[保持浏览器源一致](/zh-cn/integrations/security/microsoft-entra-id/redirect-uris-and-sign-in/#keep-browser-origins-consistent)。
+</LearnMore>
+
+## 容器到主机的网络
+
+DCP 容器隧道默认启用，当你使用 `WithReference` 时，它为 TCP 终结点提供容器到主机的连接。启用隧道后，不支持使用其他传输协议引用主机项目或可执行文件终结点。诸如 `host.docker.internal` 这样特定于运行时的主机网关名称是隧道禁用时的回退方案。
+
+有关隧道的行为、配置和示例，请参阅[容器网络](/zh-cn/fundamentals/container-networking/)。
+
+## 故障排查
+
+### 端口已被占用
+
+**症状**：出现类似 `Address already in use` 或 `Failed to bind to port` 的错误消息
+
+**常见原因**：
+
+- 你的应用还有另一个实例在运行
+- 之前的 Aspire 会话没有干净地关闭
+- 另一个应用正在使用同一端口
+
+**解决方法**：
+
+1. 使用 <Kbd windows="Ctrl+C" mac="⌃+C" linux="Ctrl+C" /> 停止所有正在运行的 Aspire 会话，或关闭仪表板
+2. 检查使用该端口的进程：`netstat -ano | findstr :5000`（Windows）或 `lsof -i :5000`（macOS/Linux）
+3. 从 `WithEndpoint` 中移除显式端口号，让 Aspire 分配随机端口
+
+### 无法连接到容器
+
+**症状**：连接到容器资源时出现超时或连接被拒绝
+
+**常见原因**：
+
+- 容器尚未完成启动
+- 缺少 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitFor" /> 依赖项
+- 容器位于容器网络上，但你正从主机连接
+
+**解决方法**：
+
+1. 添加 `.WaitFor(container)`，确保在依赖服务启动之前容器已就绪
+2. 为容器资源添加 `.WithHttpHealthCheck()` 或 `.WithHealthCheck()`
+3. 确保主机服务使用**公开端口**（而不是容器的内部端口）：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp
+// Container exposes port 5432 to host
+var db = builder.AddPostgres("db");
+
+// Host service connects via exposed port (handled by WithReference)
+var api = builder.AddJavaScriptApp("api", "./api")
+    .WithHttpEndpoint(env: "PORT")
+    .WithReference(db); // 正确 - 使用公开端口
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript
+// Container exposes port 5432 to host
+const db = await builder.addPostgres('db');
+
+// Host service connects via exposed port (handled by withReference)
+const api = await builder.addJavaScriptApp('api', './api');
+await api.withHttpEndpoint({ env: 'PORT' });
+await api.withReference(db); // 正确 - 使用公开端口
+```
+
+</TabItem>
+</Tabs>
+
+### 服务无法被发现
+
+**症状**：服务发现失败，提示 "service not found" 或出现 DNS 解析错误
+
+**解决方法**：
+
+1. 确认生产者与使用方之间已设置 `WithReference()`
+2. 检查 URI 中的终结点名称是否完全匹配（区分大小写）
+3. 查看[服务发现故障排查](/zh-cn/fundamentals/service-discovery/#故障排除)

@@ -1,0 +1,1666 @@
+---
+title: 自定义资源命令
+seoTitle: AppHost 仪表板中的 Aspire 自定义资源命令
+description: 在 Aspire 中创建自定义资源命令，为仪表板添加按钮和操作——直接从资源图刷新数据、运行脚本并触发工作流。
+---
+
+import ThemeImage from '@components/ThemeImage.astro';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import customClearCacheCommand from '@assets/fundamentals/custom-clear-cache-command.png';
+import customClearCacheCommandLight from '@assets/fundamentals/custom-clear-cache-command-light.png';
+import customClearCacheCommandSucceeded from '@assets/fundamentals/custom-clear-cache-command-succeeded.png';
+import customClearCacheCommandSucceededLight from '@assets/fundamentals/custom-clear-cache-command-succeeded-light.png';
+import ApiReference from '@components/ApiReference.astro';
+
+Aspire 应用模型中的每个资源都表示为 `IResource`，当它被添加到分布式应用构建器时，就作为 `IResourceBuilder<T>` 接口的泛型类型参数出现。你可以使用 _资源构建器_ API 链式调用以配置底层资源，而在某些情况下，你可能希望向资源添加自定义命令。创建自定义命令的常见场景包括运行数据库迁移，或者填充/重置数据库。有关数据库的示例，请参阅 [Aspire 数据库模式](/zh-cn/fundamentals/database-patterns/)。本文介绍如何向 Redis 资源添加一个用于清空缓存的自定义命令。
+
+<Aside type="caution">
+  这些 [Aspire 仪表板](/zh-cn/dashboard/overview/)命令仅在本地运行仪表板时可用。在 Azure Container Apps
+  中运行仪表板时不可用。
+</Aside>
+
+## 向资源添加自定义命令
+
+从一个 Aspire AppHost 项目开始。下面的演练在 Redis 资源上注册一个 `clear-cache` 命令。C# 版本使用扩展方法封装注册逻辑；TypeScript 版本则内联地针对一个公开管理终结点的 Node 服务注册该命令。两种流程产生的仪表板/CLI 体验相同。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+在 AppHost 项目中添加一个名为 _RedisResourceBuilderExtensions.cs_ 的新类，并将其内容替换为以下代码：
+
+```csharp title="RedisResourceBuilderExtensions.cs"
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Logging;
+using StackExchange.Redis;
+
+namespace Aspire.Hosting;
+
+internal static class RedisResourceBuilderExtensions
+{
+    public static IResourceBuilder<RedisResource> WithClearCommand(
+        this IResourceBuilder<RedisResource> builder)
+    {
+        var commandOptions = new CommandOptions
+        {
+            UpdateState = OnUpdateResourceState,
+            IconName = "AnimalRabbitOff",
+            IconVariant = IconVariant.Filled
+        };
+
+        builder.WithCommand(
+            name: "clear-cache",
+            displayName: "Clear Cache",
+            executeCommand: context => OnRunClearCacheCommandAsync(builder, context),
+            commandOptions: commandOptions);
+
+        return builder;
+    }
+
+    private static async Task<ExecuteCommandResult> OnRunClearCacheCommandAsync(
+        IResourceBuilder<RedisResource> builder,
+        ExecuteCommandContext context)
+    {
+        var connectionString = await builder.Resource.GetConnectionStringAsync() ??
+            throw new InvalidOperationException(
+                $"Unable to get the '{context.ResourceName}' connection string.");
+
+        await using var connection = ConnectionMultiplexer.Connect(connectionString);
+        var database = connection.GetDatabase();
+        await database.ExecuteAsync("FLUSHALL");
+
+        return CommandResults.Success();
+    }
+
+    private static ResourceCommandState OnUpdateResourceState(
+        UpdateCommandStateContext context)
+    {
+        var logger = context.Services.GetRequiredService<ILogger<Program>>();
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation(
+                "Updating resource state: {ResourceSnapshot}",
+                context.ResourceSnapshot);
+        }
+
+        return context.ResourceSnapshot.HealthStatus is HealthStatus.Healthy
+            ? ResourceCommandState.Enabled
+            : ResourceCommandState.Disabled;
+    }
+}
+```
+
+前面的代码：
+
+- 共享 `Aspire.Hosting` 命名空间，以便该扩展在 AppHost 中可见。
+- 是一个 `static class`，其中包含针对 `IResourceBuilder<RedisResource>` 的扩展方法。
+- 定义了一个名为 `WithClearCommand` 的扩展方法，它在 Redis 资源上注册 `clear-cache` 命令，另外还提供仪表板用来运行该命令并判断何时启用的 `executeCommand` 与 `updateState` 回调。
+- 返回 `IResourceBuilder<RedisResource>`，使调用处可以继续链式调用。
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+在 TypeScript AppHost 中，直接在资源构建器上内联注册命令。由于 TypeScript 没有扩展方法，闭包会捕获命令所需的任何状态：
+
+```typescript title="apphost.mts"
+import {
+    createBuilder,
+    type ExecuteCommandContext,
+    type ExecuteCommandResult,
+} from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder
+    .addNodeApp("cache", "./cache-service", "src/server.ts")
+    .withHttpEndpoint();
+
+await cache.withCommand(
+    "clear-cache",
+    "Clear Cache",
+    async (_context: ExecuteCommandContext): Promise<ExecuteCommandResult> => {
+        const endpoint = await cache.getEndpoint("http");
+        const url = await endpoint.url.get();
+        const res = await fetch(`${url}/admin/cache/clear`, { method: "POST" });
+
+        if (!res.ok) {
+            return {
+                success: false,
+                message: `Cache service returned ${res.status} ${res.statusText}.`,
+            };
+        }
+
+        return { success: true, message: "Cache cleared." };
+    },
+    {
+        commandOptions: {
+            description: "Drops all entries in the cache service.",
+            confirmationMessage: "Clear all cached entries?",
+            iconName: "AnimalRabbitOff",
+        },
+    });
+
+await builder.build().run();
+```
+
+前面的代码：
+
+- 添加一个名为 `cache` 的 Node 应用，并在其上注册 `clear-cache` 命令。
+- 将 `executeCommand` 回调实现为异步箭头函数，它调用该资源的 HTTP 终结点来执行真正的缓存失效操作。此模式适用于任何通过 HTTP 公开管理操作的资源；对于更希望直接使用其客户端的情形（数据库、消息代理等），可以在同一个回调中调用这些客户端。
+- 传入第四个参数 `{ commandOptions: { ... } }` 来设置仪表板中的说明、确认提示和图标。
+
+</TabItem>
+</Tabs>
+
+<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithCommand" /> API 会向资源添加相应的注解，这些注解由 [Aspire 仪表板](/zh-cn/dashboard/overview/)使用。仪表板利用这些注解在 UI 中呈现命令。在深入这些细节之前，先确认你已经了解 `WithCommand` 方法的参数：
+
+- `name`：要调用的命令名称。
+- `displayName`：在仪表板中显示的命令名称。
+- `executeCommand`：命令被调用时运行的回调。在 C# 中类型为 `Func<ExecuteCommandContext, Task<ExecuteCommandResult>>`；在 TypeScript 中为 `(context: ExecuteCommandContext) => Promise<ExecuteCommandResult>`。
+- `updateState`：决定命令在仪表板中启用状态的回调。在 C# 中为 `Func<UpdateCommandStateContext, ResourceCommandState>`，通过 `CommandOptions.UpdateState` 提供；在 TypeScript 中为 `(context: UpdateCommandStateContext) => Promise<ResourceCommandState>`，通过 `CommandOptions` 上的 `updateState` 字段提供。
+- `iconName`：仪表板中显示的图标名称。图标是可选的。请使用有效的 [Fluent UI Blazor 图标名称](https://www.fluentui-blazor.net/Icon#explorer)。如果名称无法识别，仪表板会回退显示一个带问号的圆形（❓）图标。
+- `iconVariant`：仪表板中显示的图标变体，有效选项为 `Regular`（默认）或 `Filled`。
+
+## 执行命令的逻辑
+
+`executeCommand` 回调是实现命令逻辑的地方。它接收的 `ExecuteCommandContext` 让你可以访问与命令相关的数据，例如操作的目标资源、取消和日志记录。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+在 C# 中，该参数的类型为 `Func<ExecuteCommandContext, Task<ExecuteCommandResult>>`。`ExecuteCommandContext` 公开以下成员：
+
+- `ServiceProvider` _(`IServiceProvider`)_ —— 用于解析日志记录器或 `ResourceCommandService` 等服务。
+- `ResourceName` _(`string`)_ —— 命令正在其上执行的资源实例名称。
+- `CancellationToken` _(`CancellationToken`)_ —— 用于取消命令执行。
+- `Logger` _(`ILogger`)_ —— 用于直接将日志消息写入资源日志。这些日志可以在 [Aspire 仪表板](/zh-cn/dashboard/explore/#console-logs-page)中或通过 `aspire logs <resource>` 命令查看。
+
+前面的示例委托给名为 `OnRunClearCacheCommandAsync` 的私有静态方法来清空缓存：
+
+```csharp title="RedisResourceBuilderExtensions.cs"
+private static async Task<ExecuteCommandResult> OnRunClearCacheCommandAsync(
+    IResourceBuilder<RedisResource> builder,
+    ExecuteCommandContext context)
+{
+    var connectionString = await builder.Resource.GetConnectionStringAsync() ??
+        throw new InvalidOperationException(
+            $"Unable to get the '{context.ResourceName}' connection string.");
+
+    await using var connection = ConnectionMultiplexer.Connect(connectionString);
+
+    var database = connection.GetDatabase();
+
+    await database.ExecuteAsync("FLUSHALL");
+
+    return CommandResults.Success();
+}
+```
+
+前面的代码：
+
+- 从 Redis 资源获取连接字符串。
+- 连接到 Redis 实例。
+- 获取数据库实例。
+- 执行 `FLUSHALL` 命令以清空缓存。
+- 返回 `CommandResults.Success()` 实例，表示命令执行成功。
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+在 TypeScript 中，回调签名为 `(context: ExecuteCommandContext) => Promise<ExecuteCommandResult>`。`ExecuteCommandContext` 公开了用于获取命令相关数据的异步访问器：
+
+- `resourceName()` —— 资源实例名称。
+- `cancellationToken()` —— 一个 `CancellationToken`，可以传递给接受 `AbortSignal` 的 API。
+- `logger()` —— 资源日志记录器。
+- `arguments()` —— 执行命令时提供的调用参数。
+
+TypeScript 回调通常以内联的异步箭头函数形式定义。下面的示例获取资源的 HTTP 终结点，并将取消令牌转发给 `fetch`：
+
+```typescript title="apphost.mts"
+async (context: ExecuteCommandContext): Promise<ExecuteCommandResult> => {
+    const endpoint = await cache.getEndpoint("http");
+    const url = await endpoint.url.get();
+    const cancellation = await context.cancellationToken();
+
+    const res = await fetch(`${url}/admin/cache/clear`, {
+        method: "POST",
+        signal: cancellation as unknown as AbortSignal,
+    });
+
+    if (!res.ok) {
+        return {
+            success: false,
+            message: `Cache service returned ${res.status} ${res.statusText}.`,
+        };
+    }
+
+    return { success: true, message: "Cache cleared." };
+}
+```
+
+前面的代码：
+
+- 读取资源的 HTTP 终结点 URL。
+- 以取消令牌作为中止信号调用资源的管理终结点，以便在仪表板或 CLI 取消命令时停止请求。
+- 如果 HTTP 调用失败则返回 `{ success: false, message: ... }`，否则返回 `{ success: true, message: "Cache cleared." }`。
+
+</TabItem>
+</Tabs>
+
+## 更新命令状态的逻辑
+
+`updateState` 回调决定某个命令在仪表板中是否启用。只要资源状态发生变化，仪表板就会调用它——典型用例是让破坏性命令仅在资源健康时可用，或者只在启动探测成功后才启用命令。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+在 C# 中，该参数的类型为 `Func<UpdateCommandStateContext, ResourceCommandState>`。`UpdateCommandStateContext` 公开以下成员：
+
+- `ServiceProvider` _(`IServiceProvider`)_ —— 用于解析服务。
+- `ResourceSnapshot` _(`CustomResourceSnapshot`)_ —— 资源实例的不可变快照，包含健康状态、生命周期状态、属性和 URL。
+
+前面的示例让 `clear-cache` 命令仅在 Redis 资源健康时可用：
+
+```csharp title="RedisResourceBuilderExtensions.cs"
+private static ResourceCommandState OnUpdateResourceState(
+    UpdateCommandStateContext context)
+{
+    var logger = context.Services.GetRequiredService<ILogger<Program>>();
+
+    if (logger.IsEnabled(LogLevel.Information))
+    {
+        logger.LogInformation(
+            "Updating resource state: {ResourceSnapshot}",
+            context.ResourceSnapshot);
+    }
+
+    return context.ResourceSnapshot.HealthStatus is HealthStatus.Healthy
+        ? ResourceCommandState.Enabled
+        : ResourceCommandState.Disabled;
+}
+```
+
+前面的代码：
+
+- 从服务提供程序中获取日志记录器实例。
+- 记录资源快照的详细信息。
+- 如果资源健康则返回 `ResourceCommandState.Enabled`，否则返回 `ResourceCommandState.Disabled`。
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+在 TypeScript 中，`CommandOptions` 上的 `updateState` 字段是一个异步回调，接收 `UpdateCommandStateContext`。该上下文公开 `resourceSnapshot()`，这是一个异步函数，返回资源实例的精选快照，包括 `healthStatus` 和 `state`（生命周期状态）。
+
+下面的示例与 C# 模式一致，让 `clear-cache` 命令仅在资源健康时可用：
+
+```typescript title="apphost.mts"
+import { HealthStatus, ResourceCommandState } from './.aspire/modules/aspire.mjs';
+
+await cache.withCommand(
+    "clear-cache",
+    "Clear Cache",
+    executeClearCache,
+    {
+        commandOptions: {
+            iconName: "AnimalRabbitOff",
+            updateState: async (ctx) => {
+                const snapshot = await ctx.resourceSnapshot();
+
+                return snapshot.healthStatus === HealthStatus.Healthy
+                    ? ResourceCommandState.Enabled
+                    : ResourceCommandState.Disabled;
+            },
+        },
+    });
+```
+
+前面的代码：
+
+- 调用 `ctx.resourceSnapshot()` 获取当前资源快照。
+- 如果资源健康则返回 `ResourceCommandState.Enabled`，否则返回 `ResourceCommandState.Disabled`。
+
+`HealthStatus` 和 `ResourceCommandState` 枚举从生成的 SDK（`aspire.ts`）导出，可直接导入。
+
+</TabItem>
+</Tabs>
+
+## 测试自定义命令
+
+要测试自定义命令，请更新 AppHost 以连接资源和命令：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs" {4}
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddRedis("cache")
+                   .WithClearCommand();
+
+var apiService = builder.AddDotnetProject("apiservice", "../AspireApp.ApiService/AspireApp.ApiService.csproj");
+
+builder.AddDotnetProject("webfrontend", "../AspireApp.Web/AspireApp.Web.csproj")
+    .WithExternalHttpEndpoints()
+    .WithReference(cache)
+    .WaitFor(cache)
+    .WithReference(apiService)
+    .WaitFor(apiService);
+
+builder.Build().Run();
+```
+
+前面的代码调用 `WithClearCommand` 扩展方法，将自定义命令添加到 Redis 资源。
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" {5-15}
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addNodeApp("cache", "../cache/server.js");
+await cache.withHttpEndpoint();
+await cache.withCommand(
+    "clear-cache",
+    "Clear Cache",
+    async (context) => {
+        const endpoint = await cache.getEndpoint("http");
+        const url = await endpoint.url.get();
+        const cancellation = await context.cancellationToken();
+
+        const res = await fetch(`${url}/admin/cache/clear`, {
+            method: "POST",
+            signal: cancellation as unknown as AbortSignal,
+        });
+
+        if (!res.ok) {
+            return {
+                success: false,
+                message: `Cache service returned ${res.status} ${res.statusText}.`,
+            };
+        }
+
+        return { success: true, message: "Cache cleared." };
+    },
+    {
+        commandOptions: {
+            iconName: "AnimalRabbitOff",
+            description: "Clears the application cache.",
+            confirmationMessage: "Are you sure you want to clear the cache?",
+        },
+    });
+
+const apiService = await builder.addDotnetProject("apiservice", "../ApiService/ApiService.csproj");
+
+const web = await builder.addDotnetProject("webfrontend", "../Web/Web.csproj");
+await web.withExternalHttpEndpoints();
+await web.withReference(cache);
+await web.waitFor(cache);
+await web.withReference(apiService);
+await web.waitFor(apiService);
+
+await builder.build().run();
+```
+
+前面的代码将缓存服务注册为带 HTTP 终结点的 Node 应用，并把 `clear-cache` 命令直接挂到它上面。
+
+</TabItem>
+</Tabs>
+
+运行应用并导航到 Aspire 仪表板。你应该看到自定义命令列在 cache 资源下。在仪表板的 **资源** 页面上，选择 **操作** 列下的省略号按钮：
+
+<ThemeImage
+  dark={customClearCacheCommand} light={customClearCacheCommandLight}
+  alt="Aspire 仪表板：带有自定义命令的 Redis 缓存资源。"
+/>
+
+上图显示了添加到 Redis 资源的 **清除缓存** 命令。图标显示为一只被划掉的兔子，表示依赖该资源的速度正在被清除。
+
+选择 **清除缓存** 命令以清空 Redis 资源的缓存。该命令应成功执行，缓存也应被清空。命令的结果可以在[通知中心](/zh-cn/dashboard/explore/#notification-center)中查看：
+
+<ThemeImage
+  dark={customClearCacheCommandSucceeded} light={customClearCacheCommandSucceededLight}
+  alt="Aspire 仪表板：执行了自定义命令的 Redis 缓存资源。"
+/>
+
+## 以编程方式执行命令
+
+除了通过 [Aspire 仪表板](/zh-cn/dashboard/overview/)执行命令之外，你还可以使用 `ResourceCommandService` 以编程方式执行命令。当你需要以下功能时，该服务很有用：
+
+- 在应用程序代码中执行命令
+- 作为工作流的一部分自动执行命令
+- 构建需要控制资源的自定义工具
+
+最常见的场景是在其他自定义命令的实现中调用命令。在 C# 中，使用 `ExecuteCommandContext.Services` 获取 `ResourceCommandService`。在 TypeScript 中，先由 AppHost 执行上下文解析出该服务，再注册命令，然后在回调中捕获它。
+
+### 从自定义命令中执行命令
+
+下面的示例演示如何创建一个执行其他命令的自定义命令。此例中，一个 "reset-all" 命令会清空缓存并重启数据库：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.ApplicationModel;
+using Microsoft.Extensions.DependencyInjection;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddRedis("cache")
+    .WithClearCommand(); // Defines a "clear-cache" command as shown earlier
+
+var database = builder.AddPostgres("postgres")
+    .WithCommand("restart", "Restart Database", async (context, ct) =>
+    {
+        // Restart database implementation
+        return CommandResults.Success();
+    });
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(cache)
+    .WithReference(database)
+    .WithCommand("reset-all", "Reset Everything", async (context, ct) =>
+    {
+        var commandService = context.Services.GetRequiredService<ResourceCommandService>();
+
+        context.Logger.LogInformation("Starting full system reset...");
+
+        var clearResult = await commandService.ExecuteCommandAsync(
+            resource: cache.Resource,
+            commandName: "clear-cache",
+            cancellationToken: ct);
+
+        var restartResult = await commandService.ExecuteCommandAsync(
+            resource: database.Resource,
+            commandName: "restart",
+            cancellationToken: ct);
+
+        if (!clearResult.Success || !restartResult.Success)
+        {
+            return CommandResults.Failure("System reset failed");
+        }
+
+        context.Logger.LogInformation("System reset completed successfully");
+        return CommandResults.Success();
+    });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const executionContext = await builder.executionContext();
+const serviceProvider = await executionContext.serviceProvider();
+const commandService = await serviceProvider.getResourceCommandService();
+
+const cache = await builder.addRedis("cache");
+await cache.withCommand("clear-cache", "Clear Cache", async () => {
+    // Clear cache implementation
+    return { success: true };
+});
+
+const database = await builder.addPostgres("postgres");
+await database.withCommand("restart", "Restart Database", async () => {
+    // Restart database implementation
+    return { success: true };
+});
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withReference(cache);
+await api.withReference(database);
+await api.withCommand("reset-all", "Reset Everything", async (ctx) => {
+    const logger = await ctx.logger();
+    const cancellationToken = await ctx.cancellationToken();
+
+    await logger.logInformation("Starting full system reset...");
+
+    const clearResult = await commandService.executeCommandAsync(
+        "cache", "clear-cache", { cancellationToken });
+
+    const restartResult = await commandService.executeCommandAsync(
+        "postgres", "restart", { cancellationToken });
+
+    if (!clearResult.success || !restartResult.success) {
+        return { success: false, message: "System reset failed" };
+    }
+
+    await logger.logInformation("System reset completed successfully");
+    return { success: true };
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+在此示例中：
+
+- 在 C# 中，`context` 参数提供了对服务提供程序和日志记录器的访问
+- 在 TypeScript 中，`ResourceCommandService` 是在注册命令之前从 AppHost 执行上下文的服务提供程序中获取的
+- 在 C# 中，命令通过 `cache.Resource` 和 `database.Resource` 在资源实例上执行；在 TypeScript 中，命令通过资源名称字符串执行（例如 `"cache"` 和 `"postgres"`）
+- 每个命令的结果都会在继续之前检查是否成功
+
+### 按资源 ID 执行命令
+
+你还可以使用资源 ID 或资源名称来执行命令。资源 ID 是资源实例的唯一标识符，而资源名称是显示名称（使用这种方法时必须唯一）：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var result = await commandService.ExecuteCommandAsync(
+    resourceId: "cache",
+    commandName: "clear-cache",
+    cancellationToken: cancellationToken);
+
+if (result.Success)
+{
+    logger.LogInformation("Command executed successfully");
+}
+else if (result.Canceled)
+{
+    logger.LogWarning("Command was canceled");
+}
+else
+{
+    logger.LogError("Command failed: {Message}", result.Message);
+}
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const result = await commandService.executeCommandAsync(
+    "cache",
+    "clear-cache",
+    { cancellationToken });
+
+if (result.success) {
+    console.log("Command executed successfully");
+}
+else if (result.canceled) {
+    console.warn("Command was canceled");
+}
+else {
+    console.error(`Command failed: ${result.message}`);
+}
+```
+
+</TabItem>
+</Tabs>
+
+资源标识符参数（C# 中的 `resourceId`，或 TypeScript 中传入字符串时的第一个参数）可以是以下之一：
+
+- 资源的唯一 ID（例如 `cache-abcdwxyz`，用于带副本的资源）
+- 如果没有重名的显示名称，则可以是显示名称（例如 `cache`）
+
+### 在带副本的资源上执行命令
+
+使用 C# 的 `IResource` 重载在具有多个副本的资源上执行命令时，命令会在所有实例上并行运行：
+
+```csharp title="AppHost.cs"
+// For a resource with replicas, the command executes on all instances
+var result = await commandService.ExecuteCommandAsync(
+    resource: cache.Resource,
+    commandName: "clear-cache",
+    cancellationToken: cancellationToken);
+```
+
+在 TypeScript 中，请使用前面展示的资源标识符重载：传入特定的副本 ID 以定位单个实例，或者在无重名的情况下传入唯一的资源名称。
+
+在多个副本上执行时的行为：
+
+- 命令在所有实例上并行运行
+- 如果所有命令都成功，结果表示成功
+- 如果有任何命令失败，结果会包含失败详情
+- 如果所有不成功的命令都是被取消的，结果表示已取消
+
+### 处理命令执行结果
+
+`ExecuteCommandResult` 类型携带命令的执行结果。它在两种语言中公开的概念字段相同：
+
+- **`Success` / `success`** _（布尔值）_ —— 命令是否成功完成。
+- **`Canceled` / `canceled`** _（布尔值）_ —— 命令是否被用户取消。
+- **`Message` / `message`** _（字符串?）_ —— 面向人类可读的消息，会显示在仪表板的[通知中心](/zh-cn/dashboard/explore/#notification-center)和 CLI 输出中。既用于成功消息，也用于错误消息。
+- **`Data` / `data`** _（`CommandResultData?`）_ —— 可选的结构化输出（纯文本、JSON 或 Markdown）。请参阅[从命令返回结果](#从命令返回结果)。
+
+<Aside type="note">
+存在一个单独的 `ErrorMessage` 属性以保持向后兼容，但它已弃用。新代码应设置 `Message`（TypeScript 中为 `message`）——它同时涵盖成功和失败的结果。
+</Aside>
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+`CommandResults` 帮助器类为常见形态提供了工厂方法：
+
+```csharp
+// Success with no payload
+return CommandResults.Success();
+
+// Failure with a status message
+return CommandResults.Failure("Error occurred during execution");
+
+// Cancellation (typically when the user backs out of a confirmation prompt)
+return CommandResults.Canceled();
+
+// Failure derived from an exception (uses Exception.Message)
+return CommandResults.Failure(ex);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+在 TypeScript 中没有帮助器类——返回符合 `ExecuteCommandResult` 的普通对象即可：
+
+```typescript
+// Success with no payload
+return { success: true };
+
+// Failure with a status message
+return { success: false, message: "Error occurred during execution" };
+
+// Cancellation (typically when the user backs out of a confirmation prompt)
+return { canceled: true };
+
+// Failure derived from a caught exception
+return { success: false, message: err instanceof Error ? err.message : String(err) };
+```
+
+</TabItem>
+</Tabs>
+
+<span id="return-structured-output-from-a-command"></span>
+
+## 从命令返回结果
+
+资源命令可以在成功/失败信号之外返回结构化负载——纯文本、JSON 或 Markdown。该负载会自动流转于整个 Aspire 管道：
+
+- **仪表板**：成功通知会新增 **查看响应** 操作，点击后打开带有该负载的文本查看器对话框。`Json` 结果会将查看器锁定为 JSON 语法高亮；`Markdown` 结果会将其锁定为 Markdown 渲染。将 `DisplayImmediately` 设为 `true` 可在命令完成后立即打开对话框（无需点击）。
+- **CLI**：状态消息写入 `stderr`，负载写入 `stdout`，因此输出可以安全地通过管道传给 `jq` 等工具：
+
+  ```bash title="Terminal"
+  aspire resource cache issue-access-token | jq -r .token
+  ```
+
+- **MCP 工具**：负载会在状态消息之后作为第二个 `TextContentBlock` 追加到工具响应中。
+
+### 返回文本或 JSON
+
+常见场景是从自定义命令签发 **访问令牌**——开发者可以直接从仪表板复制，或从 CLI 通过管道把它放入 `Bearer` 标头。在 `Text` 模式下，结果只是令牌；在 `Json` 模式下，结果包含过期时间和作用域。
+
+使用 `CommandResults.Success(message, result, resultFormat)` 重载将负载附加到成功结果。`message` 是通知中心/CLI 的状态文本；`result` 是负载字符串；`resultFormat` 控制仪表板查看器如何解释它。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+using System.Security.Cryptography;
+using Aspire.Hosting.ApplicationModel;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDotnetProject("myservice", "../MyService/MyService.csproj")
+    .WithCommand(
+        name: "issue-access-token",
+        displayName: "Issue Access Token",
+        executeCommand: context =>
+        {
+            var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+
+            return Task.FromResult(CommandResults.Success(
+                message: "Access token issued.",
+                result: token,
+                resultFormat: CommandResultFormat.Text));
+        });
+
+builder.Build().Run();
+```
+
+要返回包含过期时间和作用域的 JSON，请将格式切换为 `CommandResultFormat.Json`：
+
+```csharp title="AppHost.cs"
+using System.Security.Cryptography;
+using System.Text.Json;
+using Aspire.Hosting.ApplicationModel;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDotnetProject("myservice", "../MyService/MyService.csproj")
+    .WithCommand(
+        name: "issue-access-token",
+        displayName: "Issue Access Token",
+        executeCommand: context =>
+        {
+            var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+            var json = JsonSerializer.Serialize(new
+            {
+                token,
+                expiresAt = DateTimeOffset.UtcNow.AddHours(1),
+                scopes = new[] { "read", "write" },
+            });
+
+            return Task.FromResult(CommandResults.Success(
+                message: "Access token issued.",
+                result: json,
+                resultFormat: CommandResultFormat.Json));
+        });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+在 TypeScript 中，返回一个带有 `data` 属性（类型为 `CommandResultData`）的 `ExecuteCommandResult` 对象字面量：
+
+```typescript title="apphost.mts"
+import {
+    createBuilder,
+    CommandResultFormat,
+    type ExecuteCommandContext,
+    type ExecuteCommandResult,
+} from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder
+    .addNodeApp("myservice", "./myservice", "src/server.ts")
+    .withCommand("issue-access-token", "Issue Access Token",
+        async (_context: ExecuteCommandContext): Promise<ExecuteCommandResult> => {
+            const token = crypto.randomUUID().replace(/-/g, "");
+
+            return {
+                success: true,
+                message: "Access token issued.",
+                data: {
+                    value: token,
+                    format: CommandResultFormat.Text,
+                },
+            };
+        });
+
+await builder.build().run();
+```
+
+要返回包含过期时间和作用域的 JSON，请将格式切换为 `CommandResultFormat.Json`：
+
+```typescript title="apphost.mts"
+import {
+    createBuilder,
+    CommandResultFormat,
+    type ExecuteCommandContext,
+    type ExecuteCommandResult,
+} from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder
+    .addNodeApp("myservice", "./myservice", "src/server.ts")
+    .withCommand("issue-access-token", "Issue Access Token",
+        async (_context: ExecuteCommandContext): Promise<ExecuteCommandResult> => {
+            const token = crypto.randomUUID().replace(/-/g, "");
+            const json = JSON.stringify({
+                token,
+                expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+                scopes: ["read", "write"],
+            });
+
+            return {
+                success: true,
+                message: "Access token issued.",
+                data: {
+                    value: json,
+                    format: CommandResultFormat.Json,
+                },
+            };
+        });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+### 返回 Markdown
+
+当命令需要富文本输出（例如标题、表格和列表）时，使用 `CommandResults.Success(string, CommandResultData)` 重载返回 `Format = CommandResultFormat.Markdown` 的 `CommandResultData`。这种三参数替代形式让你可以完全控制结果负载：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="C# — AppHost.cs"
+using Aspire.Hosting.ApplicationModel;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDotnetProject("myservice", "../MyService/MyService.csproj")
+    .WithCommand(
+        name: "migrate-database",
+        displayName: "Migrate Database",
+        executeCommand: _ =>
+        {
+            var markdown = """
+                # ⚙️ Database Migration Summary
+
+                | Table      | Result                     |
+                |------------|----------------------------|
+                | Customers  | ✅ 1,200 rows              |
+                | Products   | ✅ 850 rows                |
+                | Orders     | ✅ 3,400 rows              |
+                | OrderItems | ✅ 8,750 rows              |
+                | Categories | ✅ 45 rows                 |
+                | Reviews    | ❌ FK constraint violation |
+                | Inventory  | ✅ 850 rows                |
+                | Shipping   | ✅ 3,400 rows              |
+                | Payments   | ❌ Timeout after 30s       |
+                | Coupons    | ✅ 120 rows                |
+
+                **Summary:** 8 of 10 tables migrated successfully. 2 tables failed.
+                """;
+
+            return Task.FromResult(CommandResults.Success(
+                "Database migrated.",
+                new CommandResultData
+                {
+                    Value = markdown,
+                    Format = CommandResultFormat.Markdown,
+                }));
+        });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="TypeScript — apphost.mts"
+import {
+    createBuilder,
+    CommandResultFormat,
+    type ExecuteCommandContext,
+    type ExecuteCommandResult,
+} from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder
+    .addNodeApp("myservice", "./myservice", "src/server.ts")
+    .withCommand("migrate-database", "Migrate Database",
+        async (_context: ExecuteCommandContext): Promise<ExecuteCommandResult> => {
+            const markdown = `# ⚙️ Database Migration Summary
+
+| Table      | Result                     |
+|------------|----------------------------|
+| Customers  | ✅ 1,200 rows              |
+| Products   | ✅ 850 rows                |
+| Orders     | ✅ 3,400 rows              |
+| OrderItems | ✅ 8,750 rows              |
+| Categories | ✅ 45 rows                 |
+| Reviews    | ❌ FK constraint violation |
+| Inventory  | ✅ 850 rows                |
+| Shipping   | ✅ 3,400 rows              |
+| Payments   | ❌ Timeout after 30s       |
+| Coupons    | ✅ 120 rows                |
+
+**Summary:** 8 of 10 tables migrated successfully. 2 tables failed.`;
+
+            return {
+                success: true,
+                message: "Database migrated.",
+                data: {
+                    value: markdown,
+                    format: CommandResultFormat.Markdown,
+                },
+            };
+        });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+### 选择结果格式
+
+`CommandResultFormat` 有三个值：
+
+| 值         | 仪表板行为 |
+|------------|-----------|
+| `Text`     | 纯文本。在文本查看器对话框中打开，不锁定格式——用户可以切换到其他语法进行检查。 |
+| `Json`     | JSON。查看器锁定为 JSON 模式，进行语法高亮和美化打印。 |
+| `Markdown` | Markdown。查看器锁定为 Markdown 渲染。 |
+
+当命令没有要显示的负载时，请省略 `Data`（返回 `CommandResults.Success()` 或 `{ success: true }`）。
+
+### 在失败时返回数据
+
+对应的 `CommandResults.Failure(errorMessage, result, resultFormat)` 重载可以将相同形态的负载附加到失败结果上，这对于向用户（或下游工具）呈现可供检查的诊断细节很有用：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+return CommandResults.Failure(
+    errorMessage: "Migration failed.",
+    result: errorJson,
+    resultFormat: CommandResultFormat.Json);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+return {
+    success: false,
+    message: "Migration failed.",
+    data: {
+        value: errorJson,
+        format: CommandResultFormat.Json,
+    },
+};
+```
+
+</TabItem>
+</Tabs>
+
+### 在仪表板中自动打开结果对话框
+
+默认情况下，仪表板会在[通知中心](/zh-cn/dashboard/explore/#notification-center)中把负载显示为通知上的 **查看响应** 操作。向 `CommandResults.Success` 传入 `displayImmediately: true`，即可在命令完成的那一刻打开查看器——这对于响应内容本身就是重点的短命令很有用：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+return CommandResults.Success(
+    message: "Access token issued.",
+    result: json,
+    resultFormat: CommandResultFormat.Json,
+    displayImmediately: true);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+return {
+    success: true,
+    message: "Access token issued.",
+    data: {
+        value: json,
+        format: CommandResultFormat.Json,
+        displayImmediately: true,
+    },
+};
+```
+
+</TabItem>
+</Tabs>
+
+### 副本聚合
+
+当资源有多个副本时，命令会在所有实例上并行运行。如果有多个副本返回负载，只有第一个成功返回的负载会传播给调用方，其余负载会被丢弃。
+
+### 从 CLI 调用命令
+
+任何通过 `WithCommand` 注册的命令——包括内置的 `start`、`stop` 和 `restart` 命令——都可以使用 `aspire resource` 命令从终端调用：
+
+```bash title="Terminal"
+aspire resource <resource-name> <command-name> [--apphost <path>]
+```
+
+CLI 会把状态输出与负载输出分离，使结果便于脚本处理：
+
+- `Message` 以及任何进度文本写入 **stderr**。
+- `Data.Value`（如果存在）原样写入 **stdout**。`Json` 和 `Text` 负载按原样输出；`Markdown` 则以带终端样式的标题、列表和代码块渲染。
+- 成功时退出码为 `0`，失败或取消时为非零。
+
+综合起来，你可以把结构化负载直接通过管道传给 `jq`、重定向到文件，或根据退出码分支：
+
+```bash title="Terminal — Pipe a JSON payload through jq"
+$ aspire resource cache issue-access-token | jq -r .token
+ey7WqGxk2vL...
+```
+
+状态消息 `Access token issued.` 被写入了 stderr，因此 stdout 对于管道保持干净。
+
+```bash title="Terminal — Use the exit code in a script"
+if aspire resource db migrate > migrations.json; then
+    echo "Applied $(jq length migrations.json) migrations."
+else
+    echo "Migration failed — see error above."
+    exit 1
+fi
+```
+
+## 命令参数
+
+命令可以声明输入参数，仪表板会在执行前将其呈现为提示对话框，CLI 则将其接受为具名 `--<name>` 选项。参数通过将 `CommandOptions.Arguments` 设置为 `InteractionInput` 对象数组来定义。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.ApplicationModel;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDotnetProject("myservice", "../MyService/MyService.csproj")
+    .WithCommand(
+        name: "send-message",
+        displayName: "Send Message",
+        executeCommand: context =>
+        {
+            var text = context.Arguments.GetString("text")!;
+            var repeat = int.TryParse(context.Arguments.GetString("repeat"), out var r) ? r : 1;
+
+            for (var i = 0; i < repeat; i++)
+            {
+                context.Logger.LogInformation("{Text}", text);
+            }
+
+            return Task.FromResult(CommandResults.Success($"Sent '{text}' {repeat} time(s)."));
+        },
+        commandOptions: new CommandOptions
+        {
+            Arguments =
+            [
+                new InteractionInput { Name = "text",   Label = "Message",  InputType = InputType.Text,    Required = true, MaxLength = 200 },
+                new InteractionInput { Name = "repeat", Label = "Repeat",   InputType = InputType.Number,  Value = "1" },
+            ]
+        });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import {
+    createBuilder,
+    InputType,
+    type ExecuteCommandContext,
+    type ExecuteCommandResult,
+} from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder
+    .addNodeApp("myservice", "./myservice", "src/server.ts")
+    .withCommand(
+        "send-message",
+        "Send Message",
+        async (context: ExecuteCommandContext): Promise<ExecuteCommandResult> => {
+            const args = await context.arguments();
+            const text = await args.requiredValue("text");
+            const repeat = Number(await args.value("repeat") ?? "1");
+
+            return { success: true, message: `Sent '${text}' ${repeat} time(s).` };
+        },
+        {
+            commandOptions: {
+                arguments: [
+                    { name: "text",   label: "Message", inputType: InputType.Text,   required: true, maxLength: 200 },
+                    { name: "repeat", label: "Repeat",  inputType: InputType.Number, value: "1" },
+                ]
+            }
+        });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+### InteractionInput 属性
+
+`Arguments` 数组中的每个 `InteractionInput` 对象配置仪表板提示中的一个输入字段，以及 CLI 的一个具名 `--<name>` 选项：
+
+| 属性 | 类型 | 说明 |
+|----------|------|-------------|
+| `Name` / `name` | `string` | 用于在运行时读取值的唯一标识符。 |
+| `Label` / `label` | `string?` / `string \| undefined` | 在仪表板输入对话框中显示的可选人类可读标签。省略时使用名称作为标签。 |
+| `InputType` / `inputType` | `InputType` | 控制控件类型。请参阅下面的表格。 |
+| `Value` / `value` | `string?` | 对话框中预填的默认值。 |
+| `Required` / `required` | `bool` | 为 `true` 时，内置验证器会拒绝空提交。 |
+| `MaxLength` / `maxLength` | `int?` | `Text` 和 `SecretText` 输入的可选最大字符长度。 |
+| `Options` / `options` | `IReadOnlyList<KeyValuePair<string,string>>?` / `InteractionInputOption[] \| undefined` | `Choice` 输入所必需。每个选项提供提交的键和显示值。 |
+
+`InputType` 枚举控制仪表板如何呈现该字段，以及内置验证如何工作：
+
+| 值 | 仪表板控件 | CLI 行为 | 内置验证 |
+|-------|-----------------|--------------|---------------------|
+| `Text` | 单行文本框 | `--<name> <value>` 字符串选项 | `Required`、`MaxLength` |
+| `Number` | 数字输入框 | `--<name> <value>` 按数字解析 | 必须是有效数字 |
+| `Boolean` | 复选框 | `--<name>`（设为 `true`）或 `--<name> <value>` | 必须是 `true` 或 `false` |
+| `Choice` | 下拉列表 | `--<name> <value>` 且匹配 `Options` 中的一项 | 必须是 `Options` 的成员 |
+| `SecretText` | 掩码文本框 | `--<name> <value>` 字符串选项 | `Required`、`MaxLength` |
+
+### 在运行时读取参数值
+
+`ExecuteCommandContext` 公开 `Arguments` 属性（C#）/ `arguments()` 方法（TypeScript），它返回用于读取已提交值的 `InteractionInputCollection`。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+`InteractionInputCollection` 为常见参数读取提供了带类型的便捷访问器：
+
+```csharp
+var text    = context.Arguments.GetString("text");    // string? — null when absent or empty
+var repeat  = context.Arguments.GetInt32("repeat");   // int    — throws when absent or unparseable
+var shout   = context.Arguments.GetBoolean("shout");  // bool   — throws when absent or unparseable
+var amount  = context.Arguments.GetDouble("amount");  // double — throws when absent or unparseable
+```
+
+参数缺失或为空时，`GetString` 返回 `null`。当值缺失时，数值和布尔访问器会抛出 `InvalidOperationException`；当值无法解析时，会抛出 `FormatException`（对 `GetInt32` 和 `GetDouble` 则为 `OverflowException`）。使用 `InteractionInput` 上的 `Required = true` 可在回调运行前强制要求该参数存在；如果你需要回退值，也可以先调用 `GetString` 再手动解析结果。
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+`InteractionInputCollection`（由 `await context.arguments()` 返回）提供了符合语言习惯的异步帮助方法：
+
+```typescript
+const args = await context.arguments();
+
+const all    = await args.toArray();                 // InteractionInput[]
+const input  = await args.required("text");          // InteractionInput (throws if absent)
+const text   = await args.value("text");             // string | undefined
+const must   = await args.requiredValue("text");     // string (throws if absent or empty)
+```
+
+对于声明了 `required: true` 的参数，请使用 `requiredValue` 直接获得非空字符串。对于可选参数，当你希望自行处理缺失情况时，请使用 `value`。
+
+</TabItem>
+</Tabs>
+
+### 从 CLI 传递参数
+
+从 CLI 调用命令时，请在命令名称之后以具名 `--<name>` 选项提供参数值。每个声明的参数都会作为独立选项公开，因此传入顺序无关紧要：
+
+```bash title="Terminal"
+aspire resource myservice send-message --text "Hello world" --repeat 3 --apphost MyApp.AppHost.csproj
+```
+
+在上面的示例中，`--text` 设置 `text` 参数，`--repeat` 设置 `repeat` 参数。每个选项名称与输入的 `Name` 匹配，对于多词名称还接受 kebab-case 别名。例如，名为 `LogLevel` 的输入同时接受 `--LogLevel` 和 `--log-level`。
+
+如果某个参数的选项名称与 Aspire CLI 自身的选项重名（例如全局的 `--log-level` / `-l` 选项，或 `--apphost`），CLI 会在自己的解析阶段绑定它，它永远不会到达命令。请使用 `--` 分隔符将命令的选项与 CLI 的选项分开，以强制其传递过去：
+
+```bash title="Terminal"
+aspire resource myservice configure -- --log-level Debug
+```
+
+命令的 `--help` 输出会标出任何与 CLI 选项冲突的名称，并显示应使用的 `--` 形式。
+
+<Aside type="note">
+CLI 会在将值作为字符串转发给 AppHost 之前先解析并验证它们：它会解析 `Number` 和 `Boolean` 输入，并强制执行内置规则（例如 `Required` 和 `Choice` 成员资格）。如果缺少必需参数，CLI 会报告 `Required option '--<name>' was not provided.`，且不会调用回调。任何未通过验证的值都会以相同方式返回结构化错误。
+</Aside>
+
+## 参数验证
+
+命令可以在回调执行之前运行服务器端验证。在 `CommandOptions` 上声明 `ValidateArguments` 回调，即可在内置的必填、最大长度和类型检查之上添加自定义规则。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.ApplicationModel;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDotnetProject("myservice", "../MyService/MyService.csproj")
+    .WithCommand(
+        name: "deploy",
+        displayName: "Deploy",
+        executeCommand: context =>
+        {
+            var target = context.Arguments.GetString("target")!;
+            // ... perform deployment ...
+            return Task.FromResult(CommandResults.Success($"Deployed to {target}."));
+        },
+        commandOptions: new CommandOptions
+        {
+            Arguments =
+            [
+                new InteractionInput { Name = "target", Label = "Target", InputType = InputType.Text, Required = true },
+            ],
+            ValidateArguments = context =>
+            {
+                var target = context.Inputs.GetString("target");
+                if (string.Equals(target, "prod", StringComparison.OrdinalIgnoreCase))
+                {
+                    context.AddValidationError("target", "Target must not be 'prod'.");
+                }
+
+                return Task.CompletedTask;
+            }
+        });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import {
+    createBuilder,
+    InputType,
+    type ExecuteCommandContext,
+    type InputsDialogValidationContext,
+} from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder
+    .addNodeApp("myservice", "./myservice", "src/server.ts")
+    .withCommand(
+        "deploy",
+        "Deploy",
+        async (context: ExecuteCommandContext) => {
+            const args = await context.arguments();
+            const target = await args.requiredValue("target");
+            // ... perform deployment ...
+            return { success: true, message: `Deployed to ${target}.` };
+        },
+        {
+            commandOptions: {
+                arguments: [
+                    { name: "target", label: "Target", inputType: InputType.Text, required: true }
+                ],
+                validateArguments: async (context: InputsDialogValidationContext) => {
+                    const inputs = await context.inputs();
+                    const target = await inputs.value("target");
+
+                    if (target?.toLowerCase() === "prod") {
+                        await context.addValidationError("target", "Target must not be 'prod'.");
+                    }
+                }
+            }
+        });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+内置验证先运行（必填字段、最大长度、选项成员资格和类型转换）。如果内置验证通过，接下来运行 `ValidateArguments` 回调。任一类型的验证失败都会阻止命令回调执行，并向调用方返回结构化的字段错误：
+
+- **仪表板**：输入对话框保持打开，并显示内联的字段级错误消息。
+- **CLI / MCP**：命令以非零状态退出，并将字段错误打印到 stderr。
+
+`ValidateArguments` 上下文公开的 `Inputs`/`inputs()` 接口与 `ExecuteCommandContext.Arguments`/`arguments()` 相同，因此两处可以使用相同的带类型访问器。
+
+## 命令可见性
+
+默认情况下，通过 `WithCommand` 注册的命令对 Aspire 仪表板和 API/MCP 调用方都可见。`ResourceCommandVisibility` 枚举支持位组合，因此你可以通过设置 `CommandOptions.Visibility` 来限制或扩展命令出现的位置：
+
+| 值 | 命令可用的位置 |
+|-------|-------------------------------|
+| `ResourceCommandVisibility.UI` | 仅限仪表板和其他 UI 客户端 |
+| `ResourceCommandVisibility.Api` | 仅限 API 和 MCP 客户端 |
+| `ResourceCommandVisibility.UI \| ResourceCommandVisibility.Api` | 同时面向 UI 和 API/MCP（默认） |
+| `ResourceCommandVisibility.None` | 对所有客户端隐藏 |
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.ApplicationModel;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDotnetProject("myservice", "../MyService/MyService.csproj")
+    // Only exposed through the API/MCP — not shown in the dashboard
+    .WithCommand(
+        name: "get-metrics",
+        displayName: "Get Metrics",
+        executeCommand: context =>
+        {
+            // ... collect and return metrics ...
+            return Task.FromResult(CommandResults.Success(
+                message: "Metrics collected.",
+                value: new CommandResultData { Value = "{}", Format = CommandResultFormat.Json }));
+        },
+        commandOptions: new CommandOptions
+        {
+            Visibility = ResourceCommandVisibility.Api,
+        });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import {
+    createBuilder,
+    ResourceCommandVisibility,
+    CommandResultFormat,
+} from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder
+    .addNodeApp("myservice", "./myservice", "src/server.ts")
+    // Only exposed through the API/MCP — not shown in the dashboard
+    .withCommand(
+        "get-metrics",
+        "Get Metrics",
+        async (_context) => {
+            return {
+                success: true,
+                message: "Metrics collected.",
+                data: { value: "{}", format: CommandResultFormat.Json },
+            };
+        },
+        {
+            commandOptions: {
+                visibility: ResourceCommandVisibility.Api,
+            }
+        });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+对于仅用于自动化的命令（诊断、脚本、CI 集成），如果不希望它们弄乱仪表板 UI，请使用 `ResourceCommandVisibility.Api`。对于只在开发者观察结果时才有意义的交互式命令，请使用 `ResourceCommandVisibility.UI`。
+</Aside>
+
+## 命令进度
+
+如果需要一个交互式工具而不是进度指示器，命令可以[打开由 AppHost 拥有的 shell](/zh-cn/dashboard/ephemeral-terminals/)，或显示[终端交互](/zh-cn/dashboard/terminal-interactions/#terminal-interactions)。请使用专门的终端交互，而不是以终端为值的命令参数，并让终端的生命周期与命令的进度 UI 保持分离。
+
+命令可以在执行期间在仪表板中显示进度对话框。进度对话框会显示一个不确定进度指示器，并附带可选的标题、消息和取消按钮。将 `CommandOptions.Progress` 设置为带有 `Message` 的 `CommandProgressOptions` 值即可启用此行为——只有设置了 `Message` 时对话框才会出现。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithCommand(
+        name: "seed-database",
+        displayName: "Seed Database",
+        executeCommand: async context =>
+        {
+            await SeedDatabaseAsync(context.CancellationToken);
+            return CommandResults.Success("Database seeded.");
+        },
+        commandOptions: new CommandOptions
+        {
+            IconName = "DatabaseArrowDown",
+            Progress = new CommandProgressOptions
+            {
+                Title = "Seeding",
+                Message = "Populating database with sample data..."
+            }
+        });
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+await api.withCommand(
+    "seed-database",
+    "Seed Database",
+    async () => {
+        await seedDatabase();
+        return { success: true, message: "Database seeded." };
+    },
+    {
+        commandOptions: {
+            iconName: "DatabaseArrowDown",
+            progress: {
+                title: "Seeding",
+                message: "Populating database with sample data...",
+            },
+        },
+    },
+);
+```
+
+</TabItem>
+</Tabs>
+
+当设置了 `CommandProgressOptions.Message` 时，仪表板会在命令启动时自动显示进度对话框，并在命令完成时关闭它。默认情况下会显示 **取消** 按钮。单击它会通过 `ExecuteCommandContext.CancellationToken` 取消命令。
+
+要隐藏取消按钮，请将 `HideCancelButton` 设为 `true`：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var commandOptions = new CommandOptions
+{
+    Progress = new CommandProgressOptions
+    {
+        Message = "Finalizing...",
+        HideCancelButton = true
+    }
+};
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+{
+    commandOptions: {
+        progress: {
+            message: "Finalizing...",
+            hideCancelButton: true,
+        },
+    },
+}
+```
+
+</TabItem>
+</Tabs>
+
+如需对进度行为（包括自定义工作回调和以编程方式关闭）有更多控制，请直接使用 `IInteractionService.PromptProgressAsync`。有关详细信息，请参阅[显示进度](/zh-cn/extensibility/interaction-service/#display-progress)。
+
+## 由进程支持的资源命令
+
+:::caution[实验性 API]
+<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithProcessCommand" /> 是实验性的，需要选择加入以抑制 [`ASPIREPROCESSCOMMAND001`](/zh-cn/diagnostics/aspireprocesscommand001/) 诊断。该 API 的形式在稳定之前可能会发生变化。
+:::
+
+`WithProcessCommand` API 提供了一个可复用的帮助器，用于实现一种常见模式：把本地工具调用作为资源命令公开。你不再需要在 `WithCommand` 回调里自行管理进程启动、stdout/stderr 捕获和取消，`WithProcessCommand` 会替你完成这些工作：
+
+- 使用提供的可执行文件路径和参数从 AppHost 计算机启动本地进程。
+- 以参数列表的形式传递参数（不经过 shell），因此无需 shell 引号。
+- 将 stdout 和 stderr 流式传输到命令日志记录器（可在 [Aspire 仪表板](/zh-cn/dashboard/explore/#console-logs-page)和 `aspire logs <resource>` 中查看）。
+- 将有界文本形式的捕获输出返回（可通过 `MaxOutputLineCount` 配置）。
+- 自动将非零退出码和取消映射为适当的 `ExecuteCommandResult` 值。
+
+:::note
+`WithProcessCommand` 在 **AppHost 计算机** 上运行进程，而不是在容器内。请将其用于 `dotnet`、`node`、`docker`、自定义 CLI 和脚本等本地工具。
+:::
+
+### 静态进程命令
+
+最简单的形式直接接受可执行文件和参数数组：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREPROCESSCOMMAND001
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddRedis("cache")
+    .WithProcessCommand(
+        commandName: "dotnet-version",
+        displayName: "Show .NET version",
+        executablePath: "dotnet",
+        arguments: ["--version"]);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addRedis("cache");
+
+await cache.withProcessCommand(
+    "node-version",
+    "Show Node.js version",
+    {
+        executablePath: "node",
+        arguments: ["--version"],
+    });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+当该命令在仪表板或 CLI 中运行时，`dotnet --version`（C#）或 `node --version`（TypeScript）会在 AppHost 计算机上执行，版本字符串会被捕获并显示为命令输出。
+
+### 动态进程命令
+
+当命令参数取决于运行时上下文时——例如用户在仪表板的参数对话框中提供的数据集名称——请根据命令执行上下文构建进程规范：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREPROCESSCOMMAND001
+#pragma warning disable ASPIREINTERACTION001
+
+using Aspire.Hosting.ApplicationModel;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddRedis("cache")
+    .WithProcessCommand(
+        commandName: "seed-data",
+        displayName: "Seed data",
+        createProcessSpec: context => new ProcessCommandSpec("dotnet")
+        {
+            Arguments =
+            [
+                "run",
+                "--project",
+                "tools/SeedData",
+                "--",
+                context.Arguments.GetString("dataset") ?? "small",
+            ],
+            EnvironmentVariables = { ["ConnectionStrings__db"] = "Host=localhost;Database=db" },
+        },
+        options: new ProcessCommandOptions
+        {
+            MaxOutputLineCount = 20,
+            Arguments =
+            [
+                new InteractionInput { Name = "dataset", Label = "Dataset", InputType = InputType.Text, Required = true },
+            ],
+        });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import {
+  createBuilder,
+  type ExecuteCommandContext,
+  InputType,
+} from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addRedis('cache');
+
+await cache.withProcessCommandFactory(
+  'seed-data',
+  'Seed data',
+  async (context: ExecuteCommandContext) => {
+    const args = await context.arguments();
+    const dataset = await args.requiredValue('dataset');
+
+    return {
+      executablePath: 'node',
+      arguments: ['./scripts/seed-data.js', '--dataset', dataset],
+      environmentVariables: {
+        NODE_ENV: 'development',
+      },
+    };
+  },
+  {
+    commandOptions: {
+      arguments: [
+        {
+          name: 'dataset',
+          label: 'Dataset',
+          inputType: InputType.Text,
+          required: true,
+        },
+      ],
+    },
+    maxOutputLineCount: 20,
+  }
+);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+在 C# 中，回调重载接收 `ExecuteCommandContext`。在 TypeScript 中，`withProcessCommandFactory` 接收相同的执行上下文，并返回进程规范。仪表板会在启动进程之前把配置的参数呈现为提示对话框，输入的值可通过命令上下文获取。
+
+如果需要运行一个需要数据库连接信息的种子程序，你可以将其添加为资源而不是命令。有关示例，请参阅[在仪表板 REPL 终端中填充数据库](/zh-cn/fundamentals/database-patterns/#在仪表板-repl-终端中填充数据库)。
+
+### ProcessCommandSpec 属性
+
+以下配置选项可用于要运行的进程。在 C# 中，它们映射到 `ProcessCommandSpec` 属性。在 TypeScript 中，请将它们作为字段提供给传给 `withProcessCommand` 的选项对象，或从 `withProcessCommandFactory` 回调中返回。
+
+- **可执行文件路径** —— 要启动的进程路径。短名称（不含目录分隔符）会从 AppHost 的 `PATH` 中解析。
+- **参数** —— 传递给进程的参数列表。每个条目都作为独立参数处理，因此不需要 shell 引号或转义。
+- **环境变量** —— 在子进程环境中设置的其他键/值对。
+- **继承环境变量** —— 子进程是否继承 AppHost 进程的环境变量。默认为 `true`。
+- **标准输入内容** —— 在进程启动后立即写入其 stdin 的可选文本。
+- **工作目录** —— 进程启动所在的目录。如果未指定，默认为 AppHost 目录。
+- **终止整个进程树** —— 取消和释放时是否终止整个子进程树。默认为 `true`。
+
+### ProcessCommandOptions
+
+以下选项控制 `WithProcessCommand` 如何处理进程结果。在 C# 中，请在 `ProcessCommandOptions` 上设置它们。在 TypeScript 中，请将它们与 `withProcessCommand` 的进程配置放在同一选项对象中，或放在 `withProcessCommandFactory` 的第四个参数中。
+
+- **最大输出行数** —— 捕获并作为命令结果返回的 stdout/stderr 合并行的最大数量。默认为 50。超出行数限制的行会被静默丢弃（先丢弃最旧的行）。
+- **立即显示** —— 为 `true`（默认值）时，捕获的输出会在命令完成后立即自动在仪表板中显示。
+- **成功退出码** —— 被视为命令调用成功的进程退出码列表。默认为 `[0]`。
+
+### 可执行文件路径的解析
+
+`WithProcessCommand` 按以下规则解析可执行文件：
+
+1. 如果 `ExecutablePath` 是绝对路径或包含路径分隔符，则按原样使用。
+2. 否则，在 AppHost 进程的 `PATH` 中搜索指定的可执行文件。在 Windows 上还会尝试 `PATHEXT` 扩展名。
+
+这意味着只要工具（如 `dotnet`、`node` 或 `docker`）在应用启动时位于 AppHost 的 PATH 中，你就可以用短名称引用它们。

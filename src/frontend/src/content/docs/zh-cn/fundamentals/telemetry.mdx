@@ -1,0 +1,132 @@
+---
+title: Aspire 中的 OpenTelemetry 与分布式跟踪
+description: 在各本地服务之间关联应用日志、分布式跟踪和指标。了解 Aspire 如何接收 OpenTelemetry 并将其提供给编码智能体。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import { Kbd } from 'starlight-kbd/components';
+import LearnMore from '@components/LearnMore.astro';
+
+Aspire 使用 OpenTelemetry 让分布式应用更易于调试。已插桩的服务把日志、跟踪和指标发送到 [Aspire 仪表板](/zh-cn/dashboard/overview/)，你可以在那里跟踪某个请求在各本地服务之间的流转，并把错误与产生它们的工作关联起来。
+
+遥测依赖每个应用自身的插桩和导出器配置。.NET 服务默认值和客户端集成会配置 .NET OpenTelemetry SDK；[Python](/zh-cn/dashboard/standalone-for-python/) 和 [Node.js 上的 JavaScript](/zh-cn/dashboard/standalone-for-nodejs/) 使用各自的 SDK。通过 Aspire 运行服务并不会自动为每种语言或库插桩。
+
+## 可观测性的三大支柱
+
+- **[日志](https://learn.microsoft.com/dotnet/core/diagnostics/logging-tracing)** —— 日志事件描述应用运行期间发生的情况。默认会为 Aspire 集成启用一组基础日志，你还可以按需启用更详细的日志来诊断特定问题。
+
+- **[跟踪](https://learn.microsoft.com/dotnet/core/diagnostics/distributed-tracing)** —— 跟踪把属于同一逻辑活动（例如处理单个请求）的日志事件关联起来，即使它们分布在多台机器或多个进程上。
+
+- **[指标](https://learn.microsoft.com/dotnet/core/diagnostics/metrics)** —— 指标以简单的数值形式公开应用的性能与健康状况特征。因此它们的性能开销很低，许多服务将其配置为始终开启的遥测。这也使它们适合在检测到潜在问题时触发警报。
+
+这些遥测类型共同让你借助各种监控和分析工具深入了解应用的行为与性能。视后端服务而定，某些集成可能只支持其中部分功能。
+
+### 跨本地服务跟踪一个请求
+
+分布式跟踪把来自同一请求的各 span 归组到共享的跟踪 ID 之下。在每个服务中为传入请求处理器和传出客户端插桩，使它们能够在 HTTP 调用或其他受支持的传输方式之间传播跟踪上下文。这样仪表板就能显示哪个服务或依赖项失败、每项操作耗时多久，以及携带相同跟踪 ID 的日志。
+
+资源健康状况和请求是否成功回答的是不同的问题。进程可能正在运行并通过健康检查，而某个特定请求却返回错误。请检查失败请求的跟踪和关联日志，而不仅仅看资源的健康指示。
+
+## Aspire 的 OpenTelemetry 集成
+
+[.NET OpenTelemetry SDK](https://github.com/open-telemetry/opentelemetry-dotnet) 包含从多个 .NET API 收集数据的功能，包括 `ILogger`、`Activity`、`Meter` 和 `Instrument<T>`。这些 API 分别对应日志、跟踪和指标等遥测功能。
+
+使用服务默认值的 .NET 项目会在那里定义 OpenTelemetry SDK 配置。默认情况下，`ConfigureOpenTelemetry` 方法为应用启用日志、跟踪和指标。它还会配置导出器，以便其他监控工具收集这些信号。
+
+<LearnMore>
+有关详细信息，请参阅[服务默认值](/zh-cn/get-started/csharp-service-defaults/)。
+</LearnMore>
+
+## 导出 OpenTelemetry 数据以供监控
+
+Aspire 支持把遥测数据导出到数据存储或报告工具。遥测导出机制依赖 [OpenTelemetry 协议（OTLP）](https://opentelemetry.io/docs/specs/otel/protocol)，它通过 REST 或 gRPC 传输遥测数据的标准化方式。
+
+`ConfigureOpenTelemetry` 方法注册导出器，把你的遥测数据提供给其他监控工具，例如 Prometheus 或 Azure Monitor。
+
+<LearnMore>
+有关详细信息，请参阅 [OpenTelemetry 配置](/zh-cn/get-started/csharp-service-defaults/#opentelemetry-configuration)。
+</LearnMore>
+
+## OpenTelemetry 环境变量
+
+OpenTelemetry 有一份[已知环境变量列表](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/)，用于配置采集和导出遥测时最重要的行为。包括 .NET SDK 在内的 OpenTelemetry SDK 都支持读取这些变量。
+
+Aspire 项目启动时会设置一些环境变量，用于配置导出遥测中的应用名称和 ID，并设置 <abbr title="OpenTelemetry Protocol" data-tooltip-placement="top">OTLP</abbr> 服务器的地址终结点以导出数据。例如：
+
+- `OTEL_SERVICE_NAME=myfrontend`
+- `OTEL_RESOURCE_ATTRIBUTES=service.instance.id=1a5f9c1e-e5ba-451b-95ee-ced1ee89c168`
+- `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318`
+
+这些环境变量在本地开发时会自动设置。
+
+<Aside type="note">
+设置标准的 `OTEL_EXPORTER_OTLP_*` 变量时，.NET 11 SDK CLI 会导出它自己的 OTLP 遥测（作为一个 `dotnet-cli` 资源）。为了避免在仪表板中把启动你项目的 `dotnet run` 和 `dotnet watch` 进程显示为未归因的资源，Aspire 在本地开发时还会为 .NET 项目资源设置 `DOTNET_CLI_TELEMETRY_OPTOUT=true`。你应用自身的 `OTEL_*` 配置不受影响，发布输出中也不包含该变量。
+</Aside>
+
+## 本地开发工作流
+
+创建 Aspire 项目后，Aspire 仪表板默认提供一个用于查看应用遥测的 UI。遥测数据通过 OTLP 发送到仪表板，而仪表板实现了 OTLP 服务器来接收遥测数据并将其存储在内存中。
+
+### 本地开发中的遥测流转
+
+当你以调试方式启动 Aspire 项目（按下 <Kbd windows="F5" />）时，会发生以下流程：
+
+1. **仪表板与 DCP 启动** —— Aspire 仪表板和开发者控制平面（DCP）启动
+2. **应用配置运行** —— AppHost 项目执行其配置：
+   - OpenTelemetry 环境变量会自动添加到 .NET 项目
+   - DCP 提供导出遥测所用的服务名称（`OTEL_SERVICE_NAME`）和 ID（`OTEL_RESOURCE_ATTRIBUTES`）
+   - OTLP 终结点是仪表板启动的一个 HTTP/2 端口，设置在 `OTEL_EXPORTER_OTLP_ENDPOINT` 中
+   - 较短的导出间隔（`OTEL_BSP_SCHEDULE_DELAY`、`OTEL_BLRP_SCHEDULE_DELAY`、`OTEL_METRIC_EXPORT_INTERVAL`）确保数据能快速出现在仪表板中
+3. **资源启动** —— DCP 启动已配置的项目、容器和可执行文件
+4. **遥测流转** —— 启动后，应用把遥测发送到仪表板
+5. **仪表板显示** —— 仪表板近乎实时地显示所有 Aspire 项目的遥测
+
+这些步骤都在内部完成，因此大多数情况下你只需运行应用即可看到整个过程。
+
+### 将遥测用于 AI 编码智能体
+
+AI 编码智能体可以访问你在仪表板中查看的同一份应用遥测，以诊断故障并验证修复。这是为编码智能体提供的应用可观测性，而不是对智能体推理过程或令牌用量的监控。[Aspire 技能](/zh-cn/get-started/aspire-skills/)会教授 CLI 优先的工作流，包括非交互式命令和 `--format Json` 输出。
+
+运行 Aspire AppHost 时，智能体使用 `aspire otel logs`、`aspire otel traces` 和 `aspire describe` 等 CLI 命令直接从仪表板获取结构化日志、分布式跟踪和资源状态。典型的智能体工作流是：用 `aspire start` 启动应用，用 `aspire wait` 等待资源就绪，然后查询遥测来诊断问题并验证修复。
+
+使用独立仪表板时，智能体通过 `--dashboard-url` 让 CLI 命令指向该仪表板实例，并从任何发送 OTLP 数据的应用查询遥测。
+
+<LearnMore>
+
+- [AI 编码智能体与 Aspire](/zh-cn/get-started/ai-coding-agents/) —— 在 Aspire AppHost 中使用 AI 智能体
+- [使用 AI 编码智能体调试应用故障](/zh-cn/dashboard/ai-coding-agents/) —— 像人类一样查看同样的日志和跟踪
+- [AI 编码智能体与 Aspire 仪表板](/zh-cn/dashboard/ai-coding-agents/#standalone-mode) —— 在独立仪表板中使用 AI 智能体
+
+</LearnMore>
+
+## API 与数据访问
+
+Aspire 仪表板公开了用于接收和查询遥测数据的 API。应用通过 OTLP 终结点把数据写入仪表板，开发者和工具则通过多种接口读回数据：
+
+- **Aspire CLI** —— `aspire otel logs`、`aspire otel traces` 和 `aspire otel spans` 命令直接从终端查询遥测。使用 `--format Json` 可获得适合脚本和自动化的结构化输出。
+- **导出** —— `aspire export` 命令把遥测和资源数据打包成 zip 文件，便于离线分析或分享。
+- **MCP 服务器** —— Aspire MCP 服务器通过 Model Context Protocol 工具把仪表板数据提供给 AI 编码智能体。
+- **HTTP 遥测 API** —— 仪表板在 `/api/telemetry/` 下公开 HTTP 终结点，以 OTLP JSON 格式返回数据，支持实时流式传输和资源过滤。
+
+<LearnMore>
+有关详细信息，请参阅[仪表板 API 与数据访问](/zh-cn/dashboard/apis/)。
+</LearnMore>
+
+## 部署
+
+Aspire 部署环境应配置适合其环境的 OpenTelemetry 环境变量。例如，`OTEL_EXPORTER_OTLP_ENDPOINT` 应配置为该环境的本地 OTLP 收集器或监控服务。
+
+<Aside type="note">
+Aspire 遥测在支持 OTLP 的环境中效果最佳。如果未配置 `OTEL_EXPORTER_OTLP_ENDPOINT`，OTLP 导出将被禁用。
+</Aside>
+
+<LearnMore>
+有关详细信息，请参阅 [Aspire 部署](/zh-cn/deployment/deploy-with-aspire/)。
+</LearnMore>
+
+## 另请参阅
+
+- [服务默认值](/zh-cn/get-started/csharp-service-defaults/)
+- [仪表板概览](/zh-cn/dashboard/overview/)
+- [OpenTelemetry 协议规范](https://opentelemetry.io/docs/specs/otel/protocol)
+- [.NET OpenTelemetry SDK](https://github.com/open-telemetry/opentelemetry-dotnet)

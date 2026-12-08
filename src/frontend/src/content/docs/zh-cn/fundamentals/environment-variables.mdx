@@ -1,0 +1,266 @@
+---
+title: 环境变量
+seoTitle: Aspire 环境变量命名约定指南
+description: 了解 Aspire 如何为连接字符串、终结点、服务发现和资源属性生成环境变量名称。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+当你在 AppHost 中使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 连接资源时，Aspire 会自动把环境变量注入到使用方资源中。此过程称为_配置注入_。
+
+这些环境变量名称遵循特定约定，取决于被引用资源的名称和类型。对于直接读取环境变量、而不依赖带类型的 Aspire 客户端集成的应用来说，理解这些约定尤其有用。
+
+## 命名约定
+
+Aspire 会根据被引用资源的类型，以不同格式生成环境变量。以下各节分别说明各类别。
+
+### 连接字符串
+
+当你引用一个公开连接字符串的资源（例如数据库、缓存或消息队列资源）时，Aspire 保留资源名称或显式的 `connectionName` 作为**逻辑连接名称**。原始环境变量使用 `ConnectionStrings__` 前缀：
+
+```txt
+ConnectionStrings__{resource-name}
+```
+
+Aspire 还会为命名规则更严格的部署目标生成一个**可移植别名**。逻辑名称本身不变。例如：
+
+```csharp title="C# — AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddRedis("my-cache");
+var db = builder.AddPostgres("postgres").AddDatabase("my-db");
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(cache)
+    .WithReference(db);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+在同时支持两种拼写的目标上，`api` 资源会为每个连接收到两个别名：
+
+| 原始环境变量 | 可移植环境变量 | 描述 |
+| ----------------------------- | ----------------------------- | ----------- |
+| `ConnectionStrings__my-cache` | `ConnectionStrings__my_cache` | Redis 缓存的连接字符串 |
+| `ConnectionStrings__my-db` | `ConnectionStrings__my_db` | PostgreSQL 数据库的连接字符串 |
+
+Azure App Service、基于 Kubernetes 的发布器（Kubernetes、AKS 和 Radius）以及 Foundry 托管智能体只发出可移植别名。更新后的 Aspire 客户端集成仍接受逻辑连接名称，例如 `my-cache`。
+
+#### 可移植连接名编码
+
+可移植连接名称保留大小写，把 ASCII 字母、数字和下划线之外的字符替换为 `_`，在开头数字前加上 `_`，并将连续下划线折叠为单个 `_`。折叠下划线是为了避免后缀引入另一个 .NET 配置路径分隔符（`__`）。
+
+| 逻辑连接名称 | 可移植环境变量 |
+| ----------------------- | ----------------------------- |
+| `mydb` | `ConnectionStrings__mydb` |
+| `my-db` | `ConnectionStrings__my_db` |
+| `my--db` | `ConnectionStrings__my_db` |
+| `my__db` | `ConnectionStrings__my_db` |
+| `MyDb` | `ConnectionStrings__MyDb` |
+| `1db` | `ConnectionStrings___1db` |
+
+`ConnectionStrings__` 前缀不变；编码只作用于后缀。当两种拼写完全相同时，Aspire 只发出一个变量。
+
+别名冲突检查不区分大小写。映射到同一物理名称的不同引用（例如逻辑名称 `my-db` 和 `my_db`）会在环境解析期间失败，而不是相互覆盖。请为这些引用选择互不相同的显式 `connectionName` 值。
+
+集成可以通过 `IResourceWithConnectionString.ConnectionStringEnvironmentVariable` 覆盖物理名称。Aspire 只发出该确切名称，而不做规范化；`connectionName` 不会重命名它。发布器仍会验证显式环境变量和无关环境变量，因此可移植别名并不会让任意无效变量名变得有效。
+
+#### 迁移连接字符串的使用方
+
+请把 Aspire 客户端集成与 AppHost 包一并更新。更新后的集成会先通过组合后的 .NET 配置解析 `ConnectionStrings:<logical-name>`，只有当逻辑查找返回 `null` 时才尝试可移植键。这不是在两个别名之间逐个提供程序地搜索。
+
+直接调用 `IConfiguration.GetConnectionString` 不会自动转换连字符或折叠下划线。对于像 `my-cache` 这样已知的逻辑名称，请使用[访问环境变量](#访问环境变量)中所示的显式回退。直接读取环境变量的应用可以使用可移植的物理名称。
+
+如果你必须保留较旧的客户端集成，请把引用的 `connectionName` 设为可移植名称（例如 `my_db`），并在应用的客户端注册或配置查找中使用**同一个名称**。只改引用而不改使用方是不够的。
+
+#### 自定义发布器与集成
+
+对于生成的注入项，请检查环境变量字典中的 `ConnectionStringReference` 值，而不是资源注释。它们的 `EnvironmentVariableNames` 属性公开一个 `ConnectionStringEnvironmentVariableNames` 记录，包含 `LogicalName`、`OriginalName`、`PortableName` 和 `IsExplicit`。其 `Create` 工厂根据资源和逻辑名称派生名称；`GetPhysicalNames` 枚举不同的物理别名。
+
+使用现有双参数构造函数创建的独立引用没有命名元数据。不要推断它是生成的别名。请解析引用的 `ConnectionStringExpression`，而不是 `Resource.ConnectionStringExpression`，因为引用可以在同一资源上选择另一个值，例如 Qdrant 的 HTTP 连接。
+
+发布器的别名投影依赖至少有一个条目保留其引用元数据。如果把两个条目都替换为用户提供的值，就会移除该元数据，此时适用常规的环境名称验证。
+
+### 终结点 URL
+
+当你引用公开终结点的资源（例如项目或容器服务）时，Aspire 会为每个终结点生成一个环境变量。资源名称和终结点名称会被**编码**（连字符及其他非字母数字字符替换为下划线），然后**转为大写**：
+
+```txt
+{RESOURCE_NAME}_{ENDPOINT_NAME}
+```
+
+例如：
+
+```csharp title="C# — AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddDotnetProject("my-api", "../Api/Api.csproj");
+
+var frontend = builder.AddJavaScriptApp("frontend", "./app")
+    .WithReference(api);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+`frontend` 资源会收到：
+
+| 环境变量 | 示例值            |
+| -------------------- | ------------------------ |
+| `MY_API_HTTP`        | `http://localhost:5000`  |
+| `MY_API_HTTPS`       | `https://localhost:5001` |
+
+后缀来自终结点名称，而不一定是其 URI 协议。例如，`my-api` 上一个名为 `admin` 的命名终结点会生成 `MY_API_ADMIN`。对于资源终结点，即使资源只公开一个终结点，Aspire 也会保留该终结点后缀。
+
+### 服务发现变量
+
+Aspire 还会为 .NET 服务解析生成服务发现变量。它们使用以下格式：
+
+```txt
+services__{resource-name}__{endpoint-key}__{index}
+```
+
+`services` 前缀和双下划线（`__`）分隔符是固定的，但资源名称保留 AppHost 中使用的原始大小写。例如，`AddDotnetProject("MyApi", "../Api/Api.csproj")` 配合一个 HTTP 终结点会生成 `services__MyApi__http__0`。对于名为 `http` 或 `https` 的终结点，终结点键就是协议；否则，Aspire 使用终结点名称。不使用 .NET 服务发现的应用可以改为读取[终结点 URL 变量](#终结点-url)。
+
+### 资源属性
+
+某些集成会把单个资源属性公开为环境变量。资源名称会被**编码**（连字符替换为下划线）并**转为大写**，然后追加属性名称：
+
+```txt
+{RESOURCE_NAME}_{PROPERTY}
+```
+
+例如，一个名为 `my-clickhouse` 的 ClickHouse 资源会公开：
+
+| 环境变量         | 描述       |
+| ---------------------------- | ----------------- |
+| `MY_CLICKHOUSE_HOST`         | 主机名      |
+| `MY_CLICKHOUSE_PORT`         | 端口号      |
+| `MY_CLICKHOUSE_USERNAME`     | 用户名      |
+| `MY_CLICKHOUSE_PASSWORD`     | 密码      |
+| `MY_CLICKHOUSE_DATABASENAME` | 数据库名称 |
+
+连接属性（例如单独传入的密码）使用的命名规则与完整连接字符串不同。它们的前缀会保留连续下划线；可移植的连接字符串别名则会折叠它们。例如，一个逻辑连接名称为 `db__primary` 的 Radius 引用会使用：
+
+| 值 | 环境变量 |
+| ----- | -------------------- |
+| 密码连接属性 | `DB__PRIMARY_PASSWORD` |
+| 完整连接字符串 | `ConnectionStrings__db_primary` |
+
+请使用集成实际发出的属性名称，而不要从可移植连接字符串别名推导。
+
+## 资源名称编码规则
+
+当资源名称用于终结点 URL 或属性变量时，Aspire 会应用以下转换：
+
+1. **不支持的字符替换为下划线**：连字符（`-`）、点（`.`）以及任何不属于 ASCII 字母、数字或下划线的字符都会替换为 `_`。
+2. **开头数字加前缀**：如果名称以数字开头，会在前面加上下划线（`_`）。
+3. **结果转为大写**：编码后的名称会转为大写，作为最终的环境变量名称。
+
+例如，名为 `foundry-demo-proj` 的资源在环境变量前缀中会变成 `FOUNDRY_DEMO_PROJ`：
+
+| 资源名称       | 编码后的前缀      | 示例变量        |
+| ------------------- | ------------------- | ----------------------- |
+| `api`               | `API`               | `API_HTTP`              |
+| `my-api`            | `MY_API`            | `MY_API_HTTPS`          |
+| `foundry-demo-proj` | `FOUNDRY_DEMO_PROJ` | `FOUNDRY_DEMO_PROJ_URI` |
+
+<Aside type="note">
+
+连接字符串别名改用[可移植连接名编码](#可移植连接名编码)：它们保留大小写并折叠连续下划线。当目标支持时，也会发出原始拼写。
+
+</Aside>
+
+## 访问环境变量
+
+以下示例先尝试原始连接名称，只有在原始名称不存在时才回退到可移植别名。这样在目标同时提供两个别名或只提供可移植别名时都能工作。
+
+### C\#
+
+在 .NET 应用中，更新后的 Aspire 客户端集成会自动处理连接字符串别名查找。若需手动访问，请先尝试逻辑键，再尝试其可移植形式：
+
+```csharp title="C# — Program.cs"
+// Connection strings
+string? cache = builder.Configuration.GetConnectionString("my-cache")
+    ?? builder.Configuration.GetConnectionString("my_cache");
+
+// Endpoint URLs
+string apiUrl = builder.Configuration.GetValue<string>("MY_API_HTTP");
+
+// Resource properties
+string host = builder.Configuration.GetValue<string>("MY_CLICKHOUSE_HOST");
+```
+
+### Python
+
+```python title="Python — main.py"
+import os
+
+# Connection strings
+cache_conn = os.getenv("ConnectionStrings__my-cache")
+if cache_conn is None:
+    cache_conn = os.getenv("ConnectionStrings__my_cache")
+
+# Endpoint URLs
+api_url = os.getenv("MY_API_HTTP")
+
+# Resource properties
+db_host = os.getenv("MY_CLICKHOUSE_HOST");
+```
+
+### JavaScript / TypeScript
+
+```javascript title="JavaScript — app.js"
+// Connection strings
+const cacheConn = process.env["ConnectionStrings__my-cache"]
+    ?? process.env.ConnectionStrings__my_cache;
+
+// Endpoint URLs
+const apiUrl = process.env.MY_API_HTTP;
+
+// Resource properties
+const dbHost = process.env.MY_CLICKHOUSE_HOST;
+```
+
+<Aside type="caution">
+
+在 JavaScript 中，`process.env` 是对象。如果你要读取包含连字符的原始别名，请使用方括号语法：`process.env["ConnectionStrings__my-cache"]`。在只发出可移植名称的目标上，该别名不可用。
+
+</Aside>
+
+## 自定义环境变量
+
+如果你需要不同的变量名称，请使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 设置自定义环境变量：
+
+```csharp title="C# — AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var db = builder.AddPostgres("postgres").AddDatabase("my-db");
+
+var api = builder.AddPythonApp("api", "../api", "main.py")
+    .WithReference(db)
+    .WithEnvironment("DB_HOST", db.Resource.Parent.PrimaryEndpoint.Property(EndpointProperty.Host))
+    .WithEnvironment("DB_PORT", db.Resource.Parent.PrimaryEndpoint.Property(EndpointProperty.Port));
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+这种方法让你无需依赖自动命名约定，即可定义明确、可预测的变量名称。
+
+<Aside type="tip">
+
+使用 [Aspire 仪表板](/zh-cn/dashboard/explore/#resource-details)检查 Aspire 实际注入到每个资源的环境变量。这是发现应用可用变量确切名称的最快方法。
+
+</Aside>
+
+## 另请参阅
+
+- [服务发现](/zh-cn/fundamentals/service-discovery/)
+- [内部循环网络概览](/zh-cn/fundamentals/networking-overview/)
+- [Python 集成](/zh-cn/integrations/frameworks/python/)
+- [JavaScript 集成](/zh-cn/integrations/frameworks/javascript/)
+- [可执行文件资源](/zh-cn/app-host/executable-resources/)
+- [旧版部署清单格式](/zh-cn/deployment/azure/manifest-format/)

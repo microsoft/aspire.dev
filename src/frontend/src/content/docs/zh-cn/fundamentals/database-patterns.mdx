@@ -1,0 +1,2073 @@
+---
+title: Aspire 数据库模式
+seoTitle: 了解在 Aspire 解决方案中使用数据库的策略
+description: 了解在开发 Aspire 解决方案时使用数据库的常见模式。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ApiReference from '@components/ApiReference.astro';
+import PivotSelector from '@components/PivotSelector.astro';
+import Pivot from '@components/Pivot.astro';
+
+大多数 Aspire 解决方案都至少包含一个数据库。开发期间，你创建该数据库、向其中填充示例数据、随着应用演进修改其架构，并决定其数据是否应在重启后保留。部署时，你需要决定数据库在哪里运行，以及架构变更如何到达它。本文介绍 Aspire 为每项任务提供的选项，并给出可供你为自己的解决方案改编的示例。
+
+本页的示例使用 PostgreSQL，但相同的模式也适用于其他数据库集成，例如 SQL Server、MySQL 和 MongoDB。当示例需要对象关系映射器（ORM）时，.NET 应用使用 Entity Framework Core（EF Core），JavaScript 和 TypeScript 应用使用 Drizzle。选择你的 ORM，以仅查看使用它的示例：
+
+<PivotSelector
+    title="选择你的 ORM"
+    key="orm"
+    options={[
+        { id: "efcore", title: "EF Core" },
+        { id: "drizzle", title: "Drizzle" },
+    ]}
+/>
+
+使用下表为你的需求找到合适的做法：
+
+| 你想做什么？ | 你想在哪里做？ | 选项 |
+| ----------------------- | --------------------------- | ------- |
+| 创建数据库 | 在 AppHost 中 | [添加数据库资源](#在-apphost-中创建数据库) |
+| | 在编排应用中 | [在启动时或使用自定义命令](#在编排应用中创建数据库) |
+| | 在仪表板 <abbr title="读取-求值-打印循环">REPL</abbr> 终端中 | [运行命令或脚本](#在仪表板-repl-终端中创建数据库) |
+| 填充数据库 | 在编排应用中 | [在启动时或使用自定义命令](#在启动时或使用自定义命令填充数据库) |
+| | | [使用 EF Core 或 Drizzle 迁移](#使用-orm-迁移填充数据库) |
+| | 在仪表板 REPL 终端中 | [运行脚本](#在仪表板-repl-终端中填充数据库) |
+| 修改数据库架构 | 在编排应用中 | [在启动时应用迁移](#在启动时应用架构迁移) |
+| | | [使用自定义命令应用迁移](#使用自定义命令修改架构) |
+| | 在仪表板 REPL 终端中 | [运行脚本](#在仪表板-repl-终端中修改架构) |
+| 在重启之间保留数据库 | 在 AppHost 中 | [数据卷、绑定挂载和持久生命周期](#在重启之间保留数据库) |
+| 部署数据库 | 在 AppHost 中 | [容器数据库或托管数据库服务](#使用-aspire-解决方案部署数据库) |
+
+在本文中，_脚本_ 是指任何与数据库配合工作的程序。它可以是 SQL 文件、shell 脚本，或用 JavaScript、Python 等语言编写的程序。
+
+## 创建数据库
+
+数据库服务器（例如 PostgreSQL 容器）可以承载多个数据库。应用在能够创建表或存储数据之前，需要该服务器上的某个特定数据库。你可以从 AppHost、从应用代码，或在仪表板中手动创建该数据库。
+
+### 在 AppHost 中创建数据库
+
+创建数据库最简单的方式，是在 AppHost 中向服务器资源添加数据库资源。本页示例中的 PostgreSQL 资源来自 [📦 Aspire.Hosting.PostgreSQL](https://www.nuget.org/packages/Aspire.Hosting.PostgreSQL) 包。在服务器资源上调用 <ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.AddDatabase" />，然后从使用该数据库的应用中引用它：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const catalogdb = await postgres.addDatabase('catalogdb');
+
+await builder.addNodeApp('api', './api', 'src/index.ts')
+    .withReference(catalogdb)
+    .waitFor(catalogdb);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres");
+var catalogdb = postgres.AddDatabase("catalogdb");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(catalogdb)
+    .WaitFor(catalogdb);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+当服务器资源就绪时，如果数据库尚不存在，Aspire 会创建它。<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 会把数据库的连接信息传给应用，而 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitFor" /> 确保应用只有在数据库可用之后才启动。
+
+要控制数据库的创建方式，例如设置排序规则或所有者，请使用 <ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.WithCreationScript" /> 替换默认的创建脚本。SQL Server 和 MySQL 也支持相同的方法。
+
+<LearnMore>
+  有关详细信息，请参阅[使用数据库脚本添加 PostgreSQL 资源](/zh-cn/integrations/databases/postgres/postgres-host/#add-postgresql-resource-with-database-scripts)。有关 Aspire 如何等待服务器就绪的细节，请参阅 [AppHost 事件 API](/zh-cn/app-host/eventing/)。
+</LearnMore>
+
+### 在编排应用中创建数据库
+
+有时应用需要自行创建数据库。例如，应用可能连接到未在你的 AppHost 中建模的现有服务器，或者为每个租户创建一个数据库。这种情况下，请引用服务器资源而不是数据库资源，以便应用获得指向该服务器的连接。
+
+<Pivot id="efcore">
+
+EF Core 可以替你创建数据库。当应用应用迁移时，如果数据库尚不存在，EF Core 会先创建它。`EnsureCreatedAsync` 也会创建数据库，但它会绕过迁移，因此仅用于原型和测试。
+
+当 .NET 应用引用名为 `postgres` 的 PostgreSQL 服务器资源时，Aspire 会传递指向该服务器的连接字符串，其中不含数据库名称。在注册 `DbContext` 时把数据库名称加入连接字符串，然后在应用启动时应用迁移。此示例假设存在名为 `CatalogContext` 的 `DbContext`：
+
+```csharp title="Program.cs"
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddNpgsqlDbContext<CatalogContext>("postgres", configureSettings: settings =>
+{
+    settings.ConnectionString = new NpgsqlConnectionStringBuilder(settings.ConnectionString)
+    {
+        Database = "catalogdb"
+    }.ConnectionString;
+});
+
+var app = builder.Build();
+
+if (app.Environment.IsDevelopment())
+{
+    using var scope = app.Services.CreateScope();
+    var context = scope.ServiceProvider.GetRequiredService<CatalogContext>();
+
+    // Creates catalogdb if it doesn't exist, then applies pending migrations.
+    await context.Database.MigrateAsync();
+}
+
+app.Run();
+```
+
+</Pivot>
+
+<Pivot id="drizzle">
+
+Drizzle 不创建数据库。你应当先连接到服务器并运行 `CREATE DATABASE` 语句，然后再运行迁移。当 JavaScript 应用引用名为 `postgres` 的 PostgreSQL 服务器资源时，Aspire 会通过 `POSTGRES_URI` 环境变量传递服务器的连接 URI：
+
+```typescript title="src/create-database.ts"
+import pg from 'pg';
+
+const client = new pg.Client({ connectionString: process.env.POSTGRES_URI });
+await client.connect();
+
+const { rowCount } = await client.query(
+    'SELECT 1 FROM pg_database WHERE datname = $1', ['catalogdb']);
+
+if (rowCount === 0) {
+    await client.query('CREATE DATABASE catalogdb');
+}
+
+await client.end();
+```
+
+你可以在应用启动时运行这段代码，也可以从仪表板触发的自定义命令中运行它。[在启动时或使用自定义命令填充数据库](#在启动时或使用自定义命令填充数据库)一节展示了这两种做法。
+
+</Pivot>
+
+<LearnMore>
+  有关 Aspire 为每个资源传递给应用的环境变量，请参阅[连接到 PostgreSQL](/zh-cn/integrations/databases/postgres/postgres-connect/)。
+</LearnMore>
+
+### 在仪表板 REPL 终端中创建数据库
+
+要手动创建数据库，请在仪表板中打开数据库自带的命令行客户端。在服务器资源上调用 <ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.WithRepl" /> 以添加 **REPL** 命令。该命令会在仪表板的终端停靠区中打开 `psql`，并且已经使用资源的凭据登录：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addPostgres('postgres').withRepl();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddPostgres("postgres").WithRepl();
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+运行应用，然后在 Aspire 仪表板中选择 `postgres` 资源上的 **REPL** 命令，并输入以下语句：
+
+```sql title="psql"
+CREATE DATABASE catalogdb;
+```
+
+SQL Server、MySQL、MongoDB 和 Redis 集成也提供 REPL 命令。除非你[持久化数据库](#在重启之间保留数据库)，否则手动创建的数据库会在其容器被移除时丢失。
+
+:::caution
+REPL 使用资源的凭据，可以修改或删除任何数据。请仅对受信任的仪表板用户启用它。
+:::
+
+<LearnMore>
+  有关详细信息，请参阅[打开数据库或缓存 REPL](/zh-cn/dashboard/ephemeral-terminals/#open-a-database-or-cache-repl)。有关所有终端类型的概述，请参阅[在仪表板中使用交互式终端](/zh-cn/dashboard/terminals/)。
+</LearnMore>
+
+## 使用示例数据填充数据库
+
+填充会在使用数据库之前向其写入数据，例如产品目录或一组测试客户。种子数据让你能够针对真实的内容开发和测试功能。由于数据库容器默认以空状态启动，请自动化填充过程，使每次运行都从已知状态开始。
+
+### 在编排应用中填充数据库
+
+当应用负责填充数据库时，填充逻辑与其依赖的模型一起保留在源代码管理中。你可以在每次应用启动时运行它、按需运行它，或将其纳入迁移。
+
+#### 在启动时或使用自定义命令填充数据库
+
+要在启动时填充，请在应用连接到数据库之后、处理请求之前运行填充代码。请让代码具备幂等性：在插入数据之前检查数据是否已存在，以免重启时添加重复行。
+
+<Pivot id="efcore">
+
+在注册 `DbContext` 时，使用 `UseSeeding` 和 `UseAsyncSeeding` 选项配置填充。EF Core 会在创建或迁移数据库时运行这段代码。请用相同的逻辑实现这两个选项，因为 EF Core 工具会调用同步的 `UseSeeding` 选项。下面的示例仅在产品不存在时填充产品，并且只在开发环境中注册填充代码：
+
+```csharp title="Program.cs"
+using Microsoft.EntityFrameworkCore;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddNpgsqlDbContext<CatalogContext>("catalogdb", configureDbContextOptions: options =>
+{
+    if (!builder.Environment.IsDevelopment())
+    {
+        return;
+    }
+
+    options.UseSeeding((context, _) =>
+    {
+        var products = context.Set<Product>();
+        if (!products.Any(p => p.Name == "Sample product"))
+        {
+            products.Add(new Product { Name = "Sample product", Price = 9.99m });
+            context.SaveChanges();
+        }
+    });
+
+    options.UseAsyncSeeding(async (context, _, cancellationToken) =>
+    {
+        var products = context.Set<Product>();
+        if (!await products.AnyAsync(p => p.Name == "Sample product", cancellationToken))
+        {
+            products.Add(new Product { Name = "Sample product", Price = 9.99m });
+            await context.SaveChangesAsync(cancellationToken);
+        }
+    });
+});
+
+var app = builder.Build();
+
+if (app.Environment.IsDevelopment())
+{
+    using var scope = app.Services.CreateScope();
+    var context = scope.ServiceProvider.GetRequiredService<CatalogContext>();
+
+    // Applies pending migrations, then runs the UseAsyncSeeding code.
+    await context.Database.MigrateAsync();
+}
+
+app.Run();
+```
+
+若要改为针对 SQL Server 或 MySQL 注册 `DbContext`，请参阅[使用 EF Core 填充数据](/zh-cn/integrations/databases/efcore/seed-database/#seed-data-using-ef-core)。
+
+</Pivot>
+
+<Pivot id="drizzle">
+
+`drizzle-seed` 包会根据你的架构生成逼真的随机数据。下面的示例仅在 `products` 表为空时填充它：
+
+```typescript title="src/seed.ts"
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { seed } from 'drizzle-seed';
+import { products } from './schema.ts';
+
+export async function seedDatabase() {
+    const db = drizzle(process.env.CATALOGDB_URI!);
+
+    const existing = await db.select().from(products).limit(1);
+    if (existing.length === 0) {
+        await seed(db, { products }, { count: 50 });
+    }
+}
+```
+
+在应用启动时调用 `seedDatabase()`。由于应用引用了名为 `catalogdb` 的数据库资源，Aspire 会传递 `CATALOGDB_URI` 环境变量。
+
+</Pivot>
+
+如果只想在你需要时填充，请将填充代码作为终结点在应用中公开，然后向应用资源添加一个自定义 HTTP 命令。该命令会出现在仪表板中，选择它会向该终结点发送请求。
+
+<Pivot id="efcore">
+
+该终结点通过数据库上下文添加行。它会先检查是否已有行，因此你可以多次运行该命令：
+
+```csharp title="Program.cs"
+using Microsoft.EntityFrameworkCore;
+
+// After you build the app...
+
+if (app.Environment.IsDevelopment())
+{
+    app.MapPost("/admin/seed", async (CatalogContext context) =>
+    {
+        if (!await context.Products.AnyAsync())
+        {
+            context.Products.Add(new Product { Name = "Sample product", Price = 9.99m });
+            await context.SaveChangesAsync();
+        }
+
+        return Results.Ok(new { status = "Database seeded" });
+    });
+}
+```
+
+使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpCommand" /> 将命令添加到应用资源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const catalogdb = await postgres.addDatabase('catalogdb');
+
+await builder.addDotnetProject('api', '../Api/Api.csproj')
+    .withReference(catalogdb)
+    .waitFor(catalogdb)
+    .withHttpCommand('/admin/seed', 'Seed database', {
+        methodName: 'POST',
+        description: 'Adds sample data to the catalog database.',
+        confirmationMessage: 'Add sample data to the catalog database?',
+    });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres");
+var catalogdb = postgres.AddDatabase("catalogdb");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(catalogdb)
+    .WaitFor(catalogdb)
+    .WithHttpCommand(
+        path: "/admin/seed",
+        displayName: "Seed database",
+        commandOptions: new HttpCommandOptions
+        {
+            Method = HttpMethod.Post,
+            Description = "Adds sample data to the catalog database.",
+            ConfirmationMessage = "Add sample data to the catalog database?"
+        });
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+</Pivot>
+
+<Pivot id="drizzle">
+
+该终结点调用前面示例中的 `seedDatabase` 函数：
+
+```typescript title="api/src/index.ts"
+import express from 'express';
+import { seedDatabase } from './seed.ts';
+
+const app = express();
+
+if (process.env.NODE_ENV === 'development') {
+    app.post('/admin/seed', async (req, res) => {
+        await seedDatabase();
+        res.json({ status: 'Database seeded' });
+    });
+}
+
+// Add your other routes...
+
+app.listen(process.env.PORT);
+```
+
+使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpCommand" /> 将命令添加到应用资源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const catalogdb = await postgres.addDatabase('catalogdb');
+
+await builder.addNodeApp('api', './api', 'src/index.ts')
+    .withHttpEndpoint({ env: 'PORT' })
+    .withReference(catalogdb)
+    .waitFor(catalogdb)
+    .withHttpCommand('/admin/seed', 'Seed database', {
+        methodName: 'POST',
+        description: 'Adds sample data to the catalog database.',
+        confirmationMessage: 'Add sample data to the catalog database?',
+    });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres");
+var catalogdb = postgres.AddDatabase("catalogdb");
+
+builder.AddNodeApp("api", "../api", "src/index.ts")
+    .WithHttpEndpoint(env: "PORT")
+    .WithReference(catalogdb)
+    .WaitFor(catalogdb)
+    .WithHttpCommand(
+        path: "/admin/seed",
+        displayName: "Seed database",
+        commandOptions: new HttpCommandOptions
+        {
+            Method = HttpMethod.Post,
+            Description = "Adds sample data to the catalog database.",
+            ConfirmationMessage = "Add sample data to the catalog database?"
+        });
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+该 HTTP 终结点通过 `PORT` 环境变量把端口传递给应用。应用必须侦听 `process.env.PORT`，否则命令无法访问它。
+
+</Pivot>
+
+请保护填充终结点，使其只能由 AppHost 调用，并且不要在生产环境中公开它们。[使用自定义命令修改架构](#使用自定义命令修改架构)中的示例展示了如何随每个请求发送共享机密。
+
+<LearnMore>
+  有关详细信息，请参阅[自定义 HTTP 命令](/zh-cn/fundamentals/http-commands/)。如果希望在 AppHost 本身中运行逻辑而不是调用终结点，请参阅[自定义资源命令](/zh-cn/fundamentals/custom-resource-commands/)。
+</LearnMore>
+
+#### 使用 ORM 迁移填充数据库
+
+你也可以把种子数据放进迁移里。这样数据会随架构变更按顺序应用，并且会到达每个执行迁移的环境。这种做法适合应用需要的参考数据，例如国家列表或订单状态，而不是大量测试数据。
+
+<Pivot id="efcore">
+
+在 `OnModelCreating` 中调用 `HasData`，把种子行定义为模型的一部分。每一行都需要一个主键值：
+
+```csharp title="CatalogContext.cs"
+protected override void OnModelCreating(ModelBuilder modelBuilder)
+{
+    modelBuilder.Entity<OrderStatus>().HasData(
+        new OrderStatus { Id = 1, Name = "Pending" },
+        new OrderStatus { Id = 2, Name = "Shipped" },
+        new OrderStatus { Id = 3, Name = "Delivered" });
+}
+```
+
+然后添加一个迁移：
+
+```bash title="Terminal"
+dotnet ef migrations add SeedOrderStatuses
+```
+
+EF Core 会生成使这些行与模型保持同步所需的 insert、update 和 delete 语句。有关详细信息，请参阅 EF Core 文档中的[模型托管数据](https://learn.microsoft.com/ef/core/modeling/data-seeding#model-managed-data)。
+
+</Pivot>
+
+<Pivot id="drizzle">
+
+生成一个空的自定义迁移：
+
+```bash title="Terminal"
+npx drizzle-kit generate --custom --name=seed-order-statuses
+```
+
+Drizzle Kit 会在你的 migrations 文件夹中创建一个 SQL 文件。把 `INSERT` 语句加到该文件中：
+
+```sql title="api/drizzle/0001_seed-order-statuses.sql"
+INSERT INTO order_statuses (id, name) VALUES
+    (1, 'Pending'),
+    (2, 'Shipped'),
+    (3, 'Delivered');
+```
+
+Drizzle 会按顺序把该文件与其他迁移一起应用。Drizzle Kit 会设置文件名的数字前缀。有关详细信息，请参阅 Drizzle 文档中的[自定义迁移](https://orm.drizzle.team/docs/kit-custom-migrations)。
+
+</Pivot>
+
+要了解应用运行时如何应用迁移，请参阅[修改数据库架构](#修改数据库架构)。
+
+### 在仪表板 REPL 终端中填充数据库
+
+要手动添加数据，按[在仪表板 REPL 终端中创建数据库](#在仪表板-repl-终端中创建数据库)中所述从仪表板打开数据库的 REPL，然后粘贴你的 `INSERT` 语句。可以用 REPL 试用数据或修正单行数据。对每次都需要的数据，把它保存为脚本，以便重复这个过程。
+
+要在数据库容器初始化时自动运行 SQL 脚本，使用 <ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.WithInitFiles" /> 把脚本文件夹挂载到容器中：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+await postgres.withInitFiles('./postgres-init');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddPostgres("postgres")
+    .WithInitFiles("./postgres-init");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+PostgreSQL 会按字母顺序对文件夹中的 _.sql_ 和 _.sh_ 文件执行，目标数据库是默认的 `postgres` 数据库。这些脚本在 Aspire 于 AppHost 中创建数据库之前运行，因此为 `catalogdb` 播种数据的脚本会先创建该数据库并连接到它：
+
+```sql title="postgres-init/01-catalog.sql"
+CREATE DATABASE catalogdb;
+\c catalogdb
+
+CREATE TABLE IF NOT EXISTS products
+(
+    id SERIAL PRIMARY KEY,
+    name TEXT UNIQUE NOT NULL,
+    price NUMERIC(10, 2) NOT NULL
+);
+
+INSERT INTO products (name, price)
+VALUES
+    ('Hiking boots', 89.99),
+    ('Water bottle', 12.50),
+    ('Trail map', 4.99)
+ON CONFLICT DO NOTHING;
+```
+
+如果 AppHost 也把 `catalogdb` 添加为数据库资源，Aspire 在创建数据库时会发现已存在的数据库并保留它。创建表的初始化脚本可能会与创建相同表的 ORM 迁移冲突。对于应用不用迁移管理的数据库，才使用初始化脚本。
+
+PostgreSQL 只在初始化空数据目录时运行这些脚本。如果你用数据卷[持久保存数据库](#在重启之间保留数据库)，脚本不会再次运行，除非删除该卷。
+
+要运行单独的种子程序，把它作为资源添加到 AppHost，然后从仪表板启动它。调用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithExplicitStart" /> 使该资源不随应用其余部分一起运行。该资源会像应用一样，通过数据库引用获得数据库的连接信息。
+
+<Pivot id="efcore">
+
+此示例添加一个 .NET 控制台项目来为数据库播种数据。该项目以与应用相同的方式注册 `DbContext`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const catalogdb = await postgres.addDatabase('catalogdb');
+
+await builder.addDotnetProject('api-seed', '../SeedData/SeedData.csproj')
+    .withReference(catalogdb)
+    .waitFor(catalogdb)
+    .withExplicitStart();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres");
+var catalogdb = postgres.AddDatabase("catalogdb");
+
+builder.AddDotnetProject("api-seed", "../SeedData/SeedData.csproj")
+    .WithReference(catalogdb)
+    .WaitFor(catalogdb)
+    .WithExplicitStart();
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+</Pivot>
+
+<Pivot id="drizzle">
+
+此示例运行应用 _package.json_ 文件中的 `db:seed` 脚本：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const catalogdb = await postgres.addDatabase('catalogdb');
+
+await builder.addJavaScriptApp('api-seed', './api', { runScriptName: 'db:seed' })
+    .withReference(catalogdb)
+    .waitFor(catalogdb)
+    .withExplicitStart();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres");
+var catalogdb = postgres.AddDatabase("catalogdb");
+
+builder.AddJavaScriptApp("api-seed", "../api", "db:seed")
+    .WithReference(catalogdb)
+    .WaitFor(catalogdb)
+    .WithExplicitStart();
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+</Pivot>
+
+要播种数据，在仪表板中选择 `api-seed` 资源上的 **Start**。该资源的控制台日志显示脚本输出。要运行不属于应用的工具，例如本机安装的 CLI，请改用由进程支持的资源命令。有关详细信息，请参阅[由进程支持的资源命令](/zh-cn/fundamentals/custom-resource-commands/#由进程支持的资源命令)。
+
+<LearnMore>
+  SQL Server 和 MySQL 的初始化脚本示例，请参阅[使用 SQL 脚本播种数据](/zh-cn/integrations/databases/efcore/seed-database/#seed-data-using-sql-scripts)。
+</LearnMore>
+
+## 修改数据库架构
+
+随着应用演进，它的表和列会发生变化。大多数团队用迁移来管理这些变更：保存在源代码管理中的版本化文件，每个文件描述一次架构变更。ORM 会跟踪数据库已经应用了哪些迁移，因此只应用新的迁移。ORM 根据模型的变更生成迁移。
+
+<Pivot id="efcore">
+
+运行 `dotnet ef migrations add <name>` 可以根据 `DbContext` 模型的变更生成 C# 迁移。有关详细信息，请参阅[创建迁移](/zh-cn/integrations/databases/efcore/migrations/#create-migrations)。
+
+</Pivot>
+
+<Pivot id="drizzle">
+
+运行 `npx drizzle-kit generate` 可以根据架构文件的变更生成 SQL 迁移。有关详细信息，请参阅 Drizzle 文档中的[使用 Drizzle 的迁移](https://orm.drizzle.team/docs/migrations)。
+
+</Pivot>
+
+### 在启动时应用架构迁移
+
+要让数据库架构与代码保持同步，每次应用运行时都应用挂起的迁移。
+
+<Pivot id="efcore">
+
+使用 [📦 Aspire.Hosting.EntityFrameworkCore](https://www.nuget.org/packages/Aspire.Hosting.EntityFrameworkCore) 包中的 <ApiReference name="Aspire.Hosting.EFResourceBuilderExtensions.AddEFMigrations" /> 向 AppHost 添加迁移资源。该包处于预览版。调用 <ApiReference name="Aspire.Hosting.EFMigrationResourceBuilderExtensions.RunDatabaseUpdateOnStart" /> 在 AppHost 启动时应用迁移，并用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitForCompletion" /> 让应用等待迁移完成：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const catalogdb = await postgres.addDatabase('catalogdb');
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(catalogdb);
+
+const migrations = await api.addEFMigrations('api-migrations');
+await migrations.runDatabaseUpdateOnStart();
+
+await api.waitForCompletion(migrations);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres");
+var catalogdb = postgres.AddDatabase("catalogdb");
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(catalogdb);
+
+var migrations = api.AddEFMigrations("api-migrations")
+    .RunDatabaseUpdateOnStart();
+
+api.WaitForCompletion(migrations);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+如果你更愿意在自己的代码中应用 EF Core 迁移，可以创建一个调用 `MigrateAsync` 然后退出的辅助角色服务项目。在该项目的 _Program.cs_ 文件中注册 `DbContext` 和辅助角色：
+
+```csharp title="MigrationService/Program.cs"
+var builder = Host.CreateApplicationBuilder(args);
+
+builder.AddServiceDefaults();
+builder.AddNpgsqlDbContext<CatalogContext>("catalogdb");
+builder.Services.AddHostedService<Worker>();
+
+builder.Build().Run();
+```
+
+辅助角色在执行策略中应用迁移，因此 EF Core 会在遇到瞬时连接错误后重试。如果迁移失败，辅助角色会设置非零退出代码。然后它会停止应用：
+
+```csharp title="MigrationService/Worker.cs"
+using Microsoft.EntityFrameworkCore;
+
+public class Worker(
+    IServiceProvider serviceProvider,
+    IHostApplicationLifetime lifetime) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            using var scope = serviceProvider.CreateScope();
+            var context = scope.ServiceProvider.GetRequiredService<CatalogContext>();
+
+            var strategy = context.Database.CreateExecutionStrategy();
+            await strategy.ExecuteAsync(() => context.Database.MigrateAsync(stoppingToken));
+        }
+        catch
+        {
+            // The host exits with code 0 after a failed background service
+            // unless you set the exit code yourself.
+            Environment.ExitCode = 1;
+            throw;
+        }
+        finally
+        {
+            lifetime.StopApplication();
+        }
+    }
+}
+```
+
+在 AppHost 中，添加辅助角色项目并让应用等待它完成：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const catalogdb = await postgres.addDatabase('catalogdb');
+
+const migrations = await builder.addDotnetProject('migrations', '../MigrationService/MigrationService.csproj')
+    .withReference(catalogdb)
+    .waitFor(catalogdb);
+
+await builder.addDotnetProject('api', '../Api/Api.csproj')
+    .withReference(catalogdb)
+    .waitForCompletion(migrations);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres");
+var catalogdb = postgres.AddDatabase("catalogdb");
+
+var migrations = builder.AddDotnetProject("migrations", "../MigrationService/MigrationService.csproj")
+    .WithReference(catalogdb)
+    .WaitFor(catalogdb);
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(catalogdb)
+    .WaitForCompletion(migrations);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+如果迁移失败，辅助角色会以代码 1 退出，而应用不会启动，因为 `WaitForCompletion` 要求成功退出。要查看构建迁移服务的分步教程，请参阅[在 Aspire 中应用 EF Core 迁移](/zh-cn/integrations/databases/efcore/migrations/#create-the-migration-service)。
+
+</Pivot>
+
+<Pivot id="drizzle">
+
+在应用的 _package.json_ 文件中添加运行 `drizzle-kit migrate` 的 `db:migrate` 脚本。然后在 AppHost 中添加第二个资源来运行该脚本，并让应用等待它完成。使用 [📦 Aspire.Hosting.JavaScript](https://www.nuget.org/packages/Aspire.Hosting.JavaScript) 包中的 <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddJavaScriptApp" /> 添加该资源：
+
+```json title="api/package.json"
+{
+  "scripts": {
+    "db:migrate": "drizzle-kit migrate"
+  }
+}
+```
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const catalogdb = await postgres.addDatabase('catalogdb');
+
+const migrate = await builder.addJavaScriptApp('api-migrate', './api', { runScriptName: 'db:migrate' })
+    .withReference(catalogdb)
+    .waitFor(catalogdb);
+
+await builder.addNodeApp('api', './api', 'src/index.ts')
+    .withReference(catalogdb)
+    .waitForCompletion(migrate);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres");
+var catalogdb = postgres.AddDatabase("catalogdb");
+
+var migrate = builder.AddJavaScriptApp("api-migrate", "../api", "db:migrate")
+    .WithReference(catalogdb)
+    .WaitFor(catalogdb);
+
+builder.AddNodeApp("api", "../api", "src/index.ts")
+    .WithReference(catalogdb)
+    .WaitForCompletion(migrate);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+应用路径相对于 AppHost。TypeScript 示例假定 _apphost.mts_ 与 _api_ 文件夹位于同一文件夹。C# 示例假定 AppHost 位于自己的项目文件夹中，与 _api_ 文件夹相邻。请调整路径以匹配你的解决方案布局。
+
+将 Drizzle Kit 配置指向 Aspire 传递给资源的连接 URI：
+
+```typescript title="api/drizzle.config.ts"
+import { defineConfig } from 'drizzle-kit';
+
+export default defineConfig({
+    dialect: 'postgresql',
+    schema: './src/schema.ts',
+    out: './drizzle',
+    dbCredentials: {
+        url: process.env.CATALOGDB_URI!,
+    },
+});
+```
+
+如果希望改由应用进程应用 Drizzle 迁移，请在应用开始处理请求之前调用 `drizzle-orm/node-postgres/migrator` 中的 `migrate` 函数。使用这种方式就不需要 `api-migrate` 资源：
+
+```typescript title="api/src/index.ts"
+import express from 'express';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
+
+const db = drizzle(process.env.CATALOGDB_URI!);
+
+// Apply pending migrations before the app accepts requests.
+await migrate(db, { migrationsFolder: './drizzle' });
+
+const app = express();
+
+// Add your routes...
+
+app.listen(process.env.PORT);
+```
+
+如果运行应用的多个副本，每个副本都会在启动时应用迁移。当只应有一个进程修改架构时，请使用单独的迁移资源。
+
+<LearnMore>
+  有关 JavaScript 托管 API 的详细信息，请参阅[自定义脚本](/zh-cn/integrations/frameworks/javascript/#customize-scripts)。
+</LearnMore>
+
+</Pivot>
+
+<LearnMore>
+  有关等待资源的详细信息，请参阅[健康检查](/zh-cn/fundamentals/health-checks/)。
+</LearnMore>
+
+### 使用自定义命令修改架构
+
+每次运行都应用迁移并不总是你想要的。例如，你可能想在应用迁移前先审阅它，或把它应用到一个已经存有你关心的数据的数据库。在这些情况下，可以从仪表板的命令按需应用迁移。
+
+<Pivot id="efcore">
+
+当你添加 EF Core 迁移资源但不调用 `RunDatabaseUpdateOnStart` 时，该资源不会自行应用迁移。它仍会出现在仪表板中，并带有为该项目的运行 EF Core 工具的命令。如果迁移位于与应用不同的项目（例如数据项目），请用 <ApiReference name="Aspire.Hosting.EFMigrationResourceBuilderExtensions.WithMigrationsProject" /> 将资源指向该项目：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const catalogdb = await postgres.addDatabase('catalogdb');
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(catalogdb);
+
+// No RunDatabaseUpdateOnStart call, so migrations run only from the dashboard.
+const migrations = await api.addEFMigrations('api-migrations');
+await migrations.withMigrationsProject({ migrationsProject: '../Data/Data.csproj' });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres");
+var catalogdb = postgres.AddDatabase("catalogdb");
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(catalogdb);
+
+// No RunDatabaseUpdateOnStart call, so migrations run only from the dashboard.
+api.AddEFMigrations("api-migrations")
+    .WithMigrationsProject("../Data/Data.csproj");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+传入迁移项目的路径，相对于 AppHost。如果迁移位于应用项目中，请省略该调用。有关详细信息，请参阅[使用 `AddEFMigrations` 自动执行 EF 迁移](/zh-cn/integrations/databases/efcore/migrations/#automated-ef-migrations-with-addefmigrations)。
+
+你也可以把迁移作为终结点暴露在应用中，并用自定义 HTTP 命令调用它。任何能访问该终结点的人都可以修改你的架构，因此仪表板的确认提示本身并不足以提供保护。只在开发环境中注册该终结点，并要求只有 AppHost 知道的共享机密。AppHost 把该机密作为环境变量传递给应用，并在你运行命令时把它放进请求头。
+
+有关详细信息，请参阅[注册 HTTP 命令时的注意事项](/zh-cn/fundamentals/http-commands/#注册-http-命令时的注意事项)。
+
+该终结点在数据库上下文上调用 `MigrateAsync`。此示例假定应用注册了名为 `CatalogContext` 的 `DbContext`。有关详细信息，请参阅[使用 Aspire 创建 EF Core 上下文](/zh-cn/integrations/databases/efcore/overview/#use-aspire-to-create-an-ef-core-context)。
+
+```csharp title="Program.cs"
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+// After you build the app...
+
+if (app.Environment.IsDevelopment())
+{
+    app.MapPost("/admin/migrate", async (
+        [FromHeader(Name = "X-Migration-Key")] string? key,
+        IConfiguration config,
+        CatalogContext context) =>
+    {
+        if (config["MIGRATION_KEY"] is not { Length: > 0 } expected || key != expected)
+        {
+            return Results.Unauthorized();
+        }
+
+        await context.Database.MigrateAsync();
+        return Results.Ok(new { status = "Migrations applied" });
+    });
+}
+```
+
+然后在 AppHost 中把该命令添加到应用资源。AppHost 每次启动时生成一个随机密钥，把它通过 `MIGRATION_KEY` 环境变量传递给应用，并在命令请求的 `X-Migration-Key` 请求头中添加它：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { randomBytes } from 'node:crypto';
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const migrationKey = randomBytes(32).toString('hex');
+
+const postgres = await builder.addPostgres('postgres');
+const catalogdb = await postgres.addDatabase('catalogdb');
+
+await builder.addDotnetProject('api', '../Api/Api.csproj')
+    .withReference(catalogdb)
+    .waitFor(catalogdb)
+    .withEnvironment('MIGRATION_KEY', migrationKey)
+    .withHttpCommand('/admin/migrate', 'Apply migrations', {
+        methodName: 'POST',
+        confirmationMessage: 'Apply pending migrations to the catalog database?',
+        prepareRequest: async () => ({
+            headers: { 'X-Migration-Key': migrationKey },
+        }),
+    });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using System.Security.Cryptography;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var migrationKey = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+
+var postgres = builder.AddPostgres("postgres");
+var catalogdb = postgres.AddDatabase("catalogdb");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(catalogdb)
+    .WaitFor(catalogdb)
+    .WithEnvironment("MIGRATION_KEY", migrationKey)
+    .WithHttpCommand(
+        path: "/admin/migrate",
+        displayName: "Apply migrations",
+        commandOptions: new HttpCommandOptions
+        {
+            Method = HttpMethod.Post,
+            ConfirmationMessage = "Apply pending migrations to the catalog database?",
+            PrepareRequest = context =>
+            {
+                context.Request.Headers.Add("X-Migration-Key", migrationKey);
+                return Task.CompletedTask;
+            }
+        });
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+</Pivot>
+
+<Pivot id="drizzle">
+
+要按需应用迁移，请把迁移暴露为应用中的终结点，并用自定义 HTTP 命令调用它。任何能访问该终结点的人都可以修改你的架构，因此仪表板的确认提示本身并不足以提供保护。只在开发环境中注册该终结点，并要求只有 AppHost 知道的共享机密。AppHost 把该机密作为环境变量传递给应用，并在你运行命令时把它放进请求头。有关详细信息，请参阅[注册 HTTP 命令时的注意事项](/zh-cn/fundamentals/http-commands/#注册-http-命令时的注意事项)。
+
+该终结点调用 `migrate` 函数：
+
+```typescript title="api/src/index.ts"
+import express from 'express';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
+
+const app = express();
+const db = drizzle(process.env.CATALOGDB_URI!);
+const migrationKey = process.env.MIGRATION_KEY;
+
+if (process.env.NODE_ENV === 'development' && migrationKey) {
+    app.post('/admin/migrate', async (req, res) => {
+        if (req.get('X-Migration-Key') !== migrationKey) {
+            res.sendStatus(401);
+            return;
+        }
+
+        await migrate(db, { migrationsFolder: './drizzle' });
+        res.json({ status: 'Migrations applied' });
+    });
+}
+
+// Add your other routes...
+
+app.listen(process.env.PORT);
+```
+
+然后在 AppHost 中把该命令添加到应用资源。AppHost 每次启动时生成一个随机密钥，把它通过 `MIGRATION_KEY` 环境变量传递给应用，并在命令请求的 `X-Migration-Key` 请求头中添加它：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { randomBytes } from 'node:crypto';
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const migrationKey = randomBytes(32).toString('hex');
+
+const postgres = await builder.addPostgres('postgres');
+const catalogdb = await postgres.addDatabase('catalogdb');
+
+await builder.addNodeApp('api', './api', 'src/index.ts')
+    .withHttpEndpoint({ env: 'PORT' })
+    .withReference(catalogdb)
+    .waitFor(catalogdb)
+    .withEnvironment('MIGRATION_KEY', migrationKey)
+    .withHttpCommand('/admin/migrate', 'Apply migrations', {
+        methodName: 'POST',
+        confirmationMessage: 'Apply pending migrations to the catalog database?',
+        prepareRequest: async () => ({
+            headers: { 'X-Migration-Key': migrationKey },
+        }),
+    });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using System.Security.Cryptography;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var migrationKey = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+
+var postgres = builder.AddPostgres("postgres");
+var catalogdb = postgres.AddDatabase("catalogdb");
+
+builder.AddNodeApp("api", "../api", "src/index.ts")
+    .WithHttpEndpoint(env: "PORT")
+    .WithReference(catalogdb)
+    .WaitFor(catalogdb)
+    .WithEnvironment("MIGRATION_KEY", migrationKey)
+    .WithHttpCommand(
+        path: "/admin/migrate",
+        displayName: "Apply migrations",
+        commandOptions: new HttpCommandOptions
+        {
+            Method = HttpMethod.Post,
+            ConfirmationMessage = "Apply pending migrations to the catalog database?",
+            PrepareRequest = context =>
+            {
+                context.Request.Headers.Add("X-Migration-Key", migrationKey);
+                return Task.CompletedTask;
+            }
+        });
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+HTTP 终结点通过 `PORT` 环境变量把端口传递给应用。应用必须监听 `process.env.PORT`，否则命令无法访问它。
+
+</Pivot>
+
+仪表板命令仅在你于本地运行仪表板时可用。不要指望用它们迁移已部署的数据库。有关部署选项，请参阅[使用 Aspire 解决方案部署数据库](#使用-aspire-解决方案部署数据库)。
+
+<LearnMore>
+  有关详细信息，请参阅[自定义 HTTP 命令](/zh-cn/fundamentals/http-commands/)和[自定义资源命令](/zh-cn/fundamentals/custom-resource-commands/)。
+</LearnMore>
+
+### 在仪表板 REPL 终端中修改架构
+
+你也可以手动修改架构。按[在仪表板 REPL 终端中创建数据库](#在仪表板-repl-终端中创建数据库)中所述从仪表板打开数据库的 REPL，然后运行 `ALTER TABLE` 之类的语句。当你先在迁移之外试验一次架构变更时，这种方式很有用。
+
+:::caution
+ORM 并不知道你手动做的变更。如果你使用迁移，手动变更可能使数据库与 ORM 的预期不一致，后续迁移可能失败。请把每一项想保留的变更都写进迁移。
+:::
+
+## 在重启之间保留数据库
+
+默认情况下，AppHost 停止时 Aspire 会移除数据库容器，因此数据库及其数据都会丢失。要在多次运行之间保留数据，请把它存储在容器之外：
+
+- 调用 <ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.WithDataVolume" /> 把数据存储在由容器运行时管理的卷中。大多数情况下应使用卷。
+- 调用 <ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.WithDataBindMount" /> 把数据存储在本机的一个文件夹中。当你需要直接打开数据文件时，应使用绑定挂载。
+
+如果还想在多次运行之间保留容器本身，请调用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithPersistentLifetime" />。持久容器让 AppHost 启动更快，但它本身并不能保护你的数据。如果容器被重新创建（例如配置变更之后），除非数据存储在卷中，否则会丢失。对数据库来说，应同时使用数据卷和持久生存期：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+await postgres.withDataVolume();
+await postgres.withPersistentLifetime();
+
+const catalogdb = await postgres.addDatabase('catalogdb');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREPERSISTENCE001
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres")
+    .WithDataVolume()
+    .WithPersistentLifetime();
+
+var catalogdb = postgres.AddDatabase("catalogdb");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+在 C# AppHost 中，持久生存期 API 是实验性的，需要禁止 [`ASPIREPERSISTENCE001`](/zh-cn/diagnostics/aspirepersistence001/) 诊断。
+
+数据持久保存后，要规划种子逻辑和初始化脚本在后续运行中的行为。初始化脚本只针对空数据目录运行，种子代码应检查是否已存在数据行。Aspire 在首次运行时生成密码并存放在 AppHost 的用户机密中。如果你希望控制或共享该密码，请自行设置它。
+
+<LearnMore>
+  有关详细信息，请参阅[使用卷和绑定持久保存 Aspire 数据](/zh-cn/fundamentals/persist-data-volumes/)、[创建持久密码](/zh-cn/fundamentals/persist-data-volumes/#创建持久密码)和[容器生存期与数据持久性](/zh-cn/app-host/resource-lifetimes/#container-lifetime-vs-data-durability)。
+</LearnMore>
+
+## 使用 Aspire 解决方案部署数据库
+
+部署时，AppHost 中的数据库资源会成为部署的一部分。你可以在两种模型中选择：
+
+- 把数据库作为容器部署在应用旁边。部署目标（例如 Docker Compose、Kubernetes 或 Azure Container Apps）运行你在开发时使用的同一数据库映像。没有卷的话，容器每次被替换都会以一个新的空数据库启动，因此请附加卷以便在多次部署之间保留数据。
+- 使用托管数据库服务，例如 Azure Database for PostgreSQL 或 Azure SQL Database。云提供程序存储数据，因此数据在多次部署之间保持原位。Aspire 在首次部署时创建 AppHost 中的数据库，之后不会重新创建或删除它们。
+
+要在部署时使用托管服务、在开发时使用本地容器，请在 Azure 资源上调用 `RunAsContainer`。此示例使用 [📦 Aspire.Hosting.Azure.PostgreSQL](https://www.nuget.org/packages/Aspire.Hosting.Azure.PostgreSQL) 包：
+
+<Pivot id="efcore">
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addAzurePostgresFlexibleServer('postgres');
+await postgres.runAsContainer();
+
+const catalogdb = await postgres.addDatabase('catalogdb');
+
+await builder.addDotnetProject('api', '../Api/Api.csproj')
+    .withReference(catalogdb)
+    .waitFor(catalogdb);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddAzurePostgresFlexibleServer("postgres")
+    .RunAsContainer();
+
+var catalogdb = postgres.AddDatabase("catalogdb");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(catalogdb)
+    .WaitFor(catalogdb);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+</Pivot>
+
+<Pivot id="drizzle">
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addAzurePostgresFlexibleServer('postgres');
+await postgres.runAsContainer();
+
+const catalogdb = await postgres.addDatabase('catalogdb');
+
+await builder.addNodeApp('api', './api', 'src/index.ts')
+    .withReference(catalogdb)
+    .waitFor(catalogdb);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddAzurePostgresFlexibleServer("postgres")
+    .RunAsContainer();
+
+var catalogdb = postgres.AddDatabase("catalogdb");
+
+builder.AddNodeApp("api", "../api", "src/index.ts")
+    .WithReference(catalogdb)
+    .WaitFor(catalogdb);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+</Pivot>
+
+在本地运行应用时，Aspire 会启动 PostgreSQL 容器。部署时，它会预配 Azure Database for PostgreSQL。
+
+你的架构也必须到达已部署的数据库，因此要规划迁移在部署时如何运行。
+
+<Pivot id="efcore">
+
+`RunDatabaseUpdateOnStart` 只影响本地运行。要在已部署的环境中应用迁移，请用 <ApiReference name="Aspire.Hosting.EFMigrationResourceBuilderExtensions.PublishAsMigrationBundle" /> 把它们发布为容器映像。该捆绑包随应用一起部署，并在运行时应用挂起的迁移。如果你想在运行前审阅 SQL，可改为调用 <ApiReference name="Aspire.Hosting.EFMigrationResourceBuilderExtensions.PublishAsMigrationScript" />。它会在 `aspire publish` 期间生成幂等的 SQL 脚本，然后由你自己针对数据库运行。
+
+迁移捆绑包容器应用完迁移后会退出。请配置每个部署目标，使其不会重新启动该容器：
+
+- 在 Azure Container Apps 上，用 <ApiReference name="Aspire.Hosting.ContainerAppExtensions.PublishAsAzureContainerAppJob" /> 把迁移资源发布为作业。手动触发的作业在你启动它之前不会运行。要在部署期间启动它，请参阅[确保迁移部署成功](#确保迁移部署成功)。
+- 在 Docker Compose 上，用 <ApiReference name="Aspire.Hosting.DockerComposeServiceExtensions.PublishAsDockerComposeService" /> 把服务的重启策略设置为 `no`，如下例所示。
+- 在 Kubernetes 上，自定义生成的清单以使用 `Job` 工作负载，或设置 `restartPolicy: OnFailure`。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addDockerComposeEnvironment('compose');
+
+const postgres = await builder.addPostgres('postgres');
+const catalogdb = await postgres.addDatabase('catalogdb');
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(catalogdb);
+
+const migrations = await api.addEFMigrations('api-migrations');
+await migrations.withReference(catalogdb);
+await migrations.waitFor(catalogdb);
+await migrations.publishAsMigrationBundle({ publishContainer: true });
+await migrations.publishAsDockerComposeService(async (resource, service) => {
+    await service.restart.set('no');
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDockerComposeEnvironment("compose");
+
+var postgres = builder.AddPostgres("postgres");
+var catalogdb = postgres.AddDatabase("catalogdb");
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(catalogdb);
+
+api.AddEFMigrations("api-migrations")
+    .WithReference(catalogdb)
+    .WaitFor(catalogdb)
+    .PublishAsMigrationBundle(publishContainer: true)
+    .PublishAsDockerComposeService((_, service) => service.Restart = "no");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+Docker Compose 方法来自 [📦 Aspire.Hosting.Docker](https://www.nuget.org/packages/Aspire.Hosting.Docker) 包。请在迁移资源上调用 `WithReference`，以便捆绑包容器收到数据库连接字符串；并调用 `WaitFor`，以便 Docker Compose 在数据库容器之后启动它。Docker Compose 等待容器启动，而不是等待数据库接受连接。
+
+</Pivot>
+
+<Pivot id="drizzle">
+
+在 CI/CD 管道中把 `drizzle-kit migrate` 作为一个步骤运行，或在已部署的应用启动时调用 `migrate` 函数，如[在启动时应用架构迁移](#在启动时应用架构迁移)所示。如果改为部署该小节中的 `api-migrate` 资源，请调用 <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.PublishAsPackageScript" />。随后部署会构建一个运行 `db:migrate` 脚本的容器映像。其他发布选项，请参阅[部署 JavaScript 应用](/zh-cn/deployment/javascript-apps/)。
+
+生成的 Dockerfile 使用 `npm ci` 安装包，然后运行 `npm run build`，因此应用需要一个 _package-lock.json_ 文件和一个 `build` 脚本。这些示例中的应用直接用 Node.js 运行其 TypeScript 源代码，因此它的 `build` 脚本只需成功执行即可：
+
+```json title="api/package.json"
+{
+  "scripts": {
+    "build": "echo \"No build step\"",
+    "db:migrate": "drizzle-kit migrate"
+  }
+}
+```
+
+如果应用的构建步骤使用其他脚本名称，请在添加资源时选择该脚本。有关详细信息，请参阅[自定义脚本](/zh-cn/integrations/frameworks/javascript/#customize-scripts)。
+
+`api-migrate` 容器应用完迁移后会退出。请配置每个部署目标，使其不会重新启动该容器：
+
+- 在 Azure Container Apps 上，用 <ApiReference name="Aspire.Hosting.ContainerAppExtensions.PublishAsAzureContainerAppJob" /> 把迁移资源发布为作业。手动触发的作业在你启动它之前不会运行。要在部署期间启动它，请参阅[确保迁移部署成功](#确保迁移部署成功)。
+- 在 Docker Compose 上，用 <ApiReference name="Aspire.Hosting.DockerComposeServiceExtensions.PublishAsDockerComposeService" /> 把服务的重启策略设置为 `no`，如下例所示。
+- 在 Kubernetes 上，自定义生成的清单以使用 `Job` 工作负载，或设置 `restartPolicy: OnFailure`。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addDockerComposeEnvironment('compose');
+
+const postgres = await builder.addPostgres('postgres');
+const catalogdb = await postgres.addDatabase('catalogdb');
+
+const migrate = await builder.addJavaScriptApp('api-migrate', './api', { runScriptName: 'db:migrate' })
+    .withReference(catalogdb)
+    .waitFor(catalogdb)
+    .publishAsPackageScript({ scriptName: 'db:migrate' });
+await migrate.publishAsDockerComposeService(async (resource, service) => {
+    await service.restart.set('no');
+});
+
+await builder.addNodeApp('api', './api', 'src/index.ts')
+    .withReference(catalogdb)
+    .waitForCompletion(migrate);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDockerComposeEnvironment("compose");
+
+var postgres = builder.AddPostgres("postgres");
+var catalogdb = postgres.AddDatabase("catalogdb");
+
+var migrate = builder.AddJavaScriptApp("api-migrate", "../api", "db:migrate")
+    .WithReference(catalogdb)
+    .WaitFor(catalogdb)
+    .PublishAsPackageScript(scriptName: "db:migrate")
+    .PublishAsDockerComposeService((_, service) => service.Restart = "no");
+
+builder.AddNodeApp("api", "../api", "src/index.ts")
+    .WithReference(catalogdb)
+    .WaitForCompletion(migrate);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+Docker Compose 方法来自 [📦 Aspire.Hosting.Docker](https://www.nuget.org/packages/Aspire.Hosting.Docker) 包。`db:migrate` 脚本会在容器中运行 `drizzle-kit`，因此请把 `drizzle-kit` 列在 _package.json_ 的 `dependencies` 中，而不是 `devDependencies` 中。生产映像不必包含开发依赖项。
+
+</Pivot>
+
+不要部署开发用的种子数据或种子终结点。属于迁移的种子数据（例如参考数据）会随迁移一起部署。
+
+<LearnMore>
+  有关详细信息，请参阅[使用 Aspire 部署](/zh-cn/deployment/deploy-with-aspire/)、[Kubernetes 上的持久卷](/zh-cn/deployment/kubernetes/persistent-volumes/)、[开发期间作为本地容器运行](/zh-cn/integrations/cloud/azure/azure-postgresql/azure-postgresql-host/#run-as-a-local-container-during-development)和[首次部署后创建数据库](/zh-cn/integrations/cloud/azure/azure-postgresql/azure-postgresql-host/#database-creation-after-initial-deployment)。
+</LearnMore>
+
+### 确保迁移部署成功
+
+部署应用的新版本时，新代码常常需要新的架构。如果应用在迁移完成前启动，或迁移失败，应用可能在运行时失败。为避免这种情况，请让部署先应用迁移，并在迁移失败时停止。请选择以下方法之一：
+
+<Pivot id="efcore">
+
+- [向 Aspire 部署管道添加自定义步骤](#在部署管道中运行迁移)，使 `aspire deploy` 运行迁移作业，并等待其成功后再更新应用。
+- 在调用 `aspire deploy` 之前，[在 CI/CD 管道中运行 EF Core 迁移捆绑包](#将迁移作为部署前步骤运行)。
+
+</Pivot>
+
+<Pivot id="drizzle">
+
+- [向 Aspire 部署管道添加自定义步骤](#在部署管道中运行迁移)，使 `aspire deploy` 运行迁移作业，并等待其成功后再更新应用。
+- 在调用 `aspire deploy` 之前，[在 CI/CD 管道中运行 `drizzle-kit migrate`](#将迁移作为部署前步骤运行)。
+
+</Pivot>
+
+无论采用哪种方式，仍在运行的应用版本都会在迁移期间继续处理请求。请编写旧版本应用能够容忍的迁移。例如，在一个版本中添加列，在后续版本中再移除旧列。
+
+#### 在部署管道中运行迁移
+
+`aspire deploy` 命令会运行由命名步骤组成的管道，例如 `provision-api-containerapp` 和 `deploy-api`。你可以向该管道添加自己的步骤，并声明哪些步骤必须在它们之前和之后运行。要让应用部署等待迁移，请把迁移作为作业部署，并添加一个满足以下条件的步骤：
+
+1. 在创建或更新迁移作业的步骤之后运行。
+1. 启动该作业并等待其完成。如果作业失败，该步骤会抛出错误，管道会停止。
+1. 在更新应用的步骤之前运行，以便应用只在迁移成功后更新。
+
+以下示例部署到 Azure Container Apps，因此需要 [📦 Aspire.Hosting.Azure.AppContainers](https://www.nuget.org/packages/Aspire.Hosting.Azure.AppContainers) 包。Aspire 会在名为 `provision-<resource-name>-containerapp` 的步骤中创建或更新每个容器应用或作业。手动触发的作业在部署时不会运行，因此自定义步骤用 `az containerapp job start` 命令启动它并轮询其状态。要查找你的部署目标的步骤名称，请运行 `aspire do diagnostics`，它会打印管道的依赖关系图。
+
+Aspire 在解析管道时创建 Azure 部署步骤，这发生在你的 AppHost 代码添加自己的步骤之后。要可靠地依赖某个 Azure 步骤，请先添加不带依赖项的自定义步骤，然后在管道配置回调中添加依赖项。Aspire 会在所有步骤都存在后运行该回调。该回调也会在不创建 Azure 步骤的管道过程中运行，因此它只在找到这些步骤时才添加依赖项。
+
+<Pivot id="efcore">
+
+把迁移捆绑包发布为容器映像，并用 <ApiReference name="Aspire.Hosting.ContainerAppExtensions.PublishAsAzureContainerAppJob" /> 将其部署为手动触发的作业。然后添加自定义步骤和配置回调。在 C# 中，使用 `builder.Pipeline.AddStep` 和 `builder.Pipeline.AddPipelineConfiguration`。在 TypeScript 中，使用 `pipeline.addStep` 和 `pipeline.configure`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { execFile } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const run = promisify(execFile);
+
+const builder = await createBuilder();
+
+await builder.addAzureContainerAppEnvironment('env');
+
+const postgres = await builder.addPostgres('postgres');
+const catalogdb = await postgres.addDatabase('catalogdb');
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(catalogdb);
+
+// Deploy the migration bundle as a manually triggered job.
+const migrations = await api.addEFMigrations('api-migrations');
+await migrations.withReference(catalogdb);
+await migrations.waitFor(catalogdb);
+await migrations.publishAsMigrationBundle({ publishContainer: true });
+await migrations.publishAsAzureContainerAppJob();
+
+if (await builder.executionContext().isPublishMode()) {
+    const pipeline = await builder.pipeline();
+
+    await pipeline.addStep('run-api-migrations', async (context) => {
+        const logger = await context.logger();
+        const resourceGroup = process.env.Azure__ResourceGroup!;
+        const job = ['--name', 'api-migrations', '--resource-group', resourceGroup];
+
+        const { stdout } = await run('az', [
+            'containerapp', 'job', 'start', ...job,
+            '--query', 'name', '--output', 'tsv',
+        ]);
+        const execution = stdout.trim();
+        await logger.logInformation(`Started migration job execution ${execution}.`);
+
+        while (true) {
+            await delay(10_000);
+            const { stdout: output } = await run('az', [
+                'containerapp', 'job', 'execution', 'show', ...job,
+                '--job-execution-name', execution,
+                '--query', 'properties.status', '--output', 'tsv',
+            ]);
+            const status = output.trim();
+
+            if (status === 'Succeeded') {
+                await logger.logInformation('Migrations applied.');
+                return;
+            }
+
+            if (['Failed', 'Stopped', 'Degraded'].includes(status)) {
+                throw new Error(`Migration job execution ${execution} ended with status ${status}.`);
+            }
+        }
+    });
+
+    // Azure creates its deployment steps while the pipeline resolves,
+    // so add the dependencies in a configuration callback.
+    await pipeline.configure(async (context) => {
+        const steps = new Map();
+        for (const step of await (await context.pipeline()).steps()) {
+            steps.set(await step.name(), step);
+        }
+
+        const deployApp = steps.get('provision-api-containerapp');
+        if (steps.has('provision-api-migrations-containerapp') && deployApp) {
+            // Run after the migration job is created or updated,
+            await steps.get('run-api-migrations').dependsOn('provision-api-migrations-containerapp');
+            // and before the app is updated.
+            await deployApp.dependsOn('run-api-migrations');
+        }
+    });
+}
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using System.Diagnostics;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureContainerAppEnvironment("env");
+
+var postgres = builder.AddPostgres("postgres");
+var catalogdb = postgres.AddDatabase("catalogdb");
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(catalogdb);
+
+// Deploy the migration bundle as a manually triggered job.
+api.AddEFMigrations("api-migrations")
+    .WithReference(catalogdb)
+    .WaitFor(catalogdb)
+    .PublishAsMigrationBundle(publishContainer: true)
+    .PublishAsAzureContainerAppJob();
+
+if (builder.ExecutionContext.IsPublishMode)
+{
+    builder.Pipeline.AddStep("run-api-migrations", async context =>
+    {
+        var config = context.Services.GetRequiredService<IConfiguration>();
+        string[] job = ["--name", "api-migrations", "--resource-group", config["Azure:ResourceGroup"]!];
+
+        string[] startArgs = ["containerapp", "job", "start", .. job, "--query", "name", "--output", "tsv"];
+        var execution = await RunAzAsync(startArgs, context.CancellationToken);
+        context.Logger.LogInformation("Started migration job execution {Execution}.", execution);
+
+        string[] showArgs =
+        [
+            "containerapp", "job", "execution", "show", .. job,
+            "--job-execution-name", execution,
+            "--query", "properties.status", "--output", "tsv"
+        ];
+
+        while (true)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(10), context.CancellationToken);
+            var status = await RunAzAsync(showArgs, context.CancellationToken);
+
+            if (status == "Succeeded")
+            {
+                context.Logger.LogInformation("Migrations applied.");
+                return;
+            }
+
+            if (status is "Failed" or "Stopped" or "Degraded")
+            {
+                throw new InvalidOperationException(
+                    $"Migration job execution {execution} ended with status {status}.");
+            }
+        }
+    });
+
+    // Azure creates its deployment steps while the pipeline resolves,
+    // so add the dependencies in a configuration callback.
+    builder.Pipeline.AddPipelineConfiguration(context =>
+    {
+        var runMigrations = context.Steps.Single(s => s.Name == "run-api-migrations");
+        var deployJob = context.Steps.SingleOrDefault(s => s.Name == "provision-api-migrations-containerapp");
+        var deployApp = context.Steps.SingleOrDefault(s => s.Name == "provision-api-containerapp");
+
+        if (deployJob is not null && deployApp is not null)
+        {
+            // Run after the migration job is created or updated,
+            runMigrations.DependsOn(deployJob);
+            // and before the app is updated.
+            deployApp.DependsOn(runMigrations);
+        }
+
+        return Task.CompletedTask;
+    });
+}
+
+builder.Build().Run();
+
+static async Task<string> RunAzAsync(string[] args, CancellationToken cancellationToken)
+{
+    var startInfo = new ProcessStartInfo("az") { RedirectStandardOutput = true };
+    foreach (var arg in args)
+    {
+        startInfo.ArgumentList.Add(arg);
+    }
+
+    using var process = Process.Start(startInfo)!;
+    var output = await process.StandardOutput.ReadToEndAsync(cancellationToken);
+    await process.WaitForExitAsync(cancellationToken);
+
+    if (process.ExitCode != 0)
+    {
+        throw new InvalidOperationException($"'az {string.Join(' ', args)}' failed.");
+    }
+
+    return output.Trim();
+}
+```
+
+</TabItem>
+</Tabs>
+
+</Pivot>
+
+<Pivot id="drizzle">
+
+把[在启动时应用架构迁移](#在启动时应用架构迁移)中的 `db:migrate` 脚本部署为作业。调用 `PublishAsPackageScript` 构建运行该脚本的容器映像，并把该映像部署为手动触发的作业。然后为 `api-migrate` 作业添加自定义步骤和配置回调。在 C# 中，使用 `builder.Pipeline.AddStep` 和 `builder.Pipeline.AddPipelineConfiguration`。在 TypeScript 中，使用 `pipeline.addStep` 和 `pipeline.configure`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { execFile } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const run = promisify(execFile);
+
+const builder = await createBuilder();
+
+await builder.addAzureContainerAppEnvironment('env');
+
+const postgres = await builder.addPostgres('postgres');
+const catalogdb = await postgres.addDatabase('catalogdb');
+
+// Deploy the db:migrate script as a manually triggered job.
+const migrate = await builder.addJavaScriptApp('api-migrate', './api', { runScriptName: 'db:migrate' })
+    .withReference(catalogdb)
+    .waitFor(catalogdb)
+    .publishAsPackageScript({ scriptName: 'db:migrate' });
+await migrate.publishAsAzureContainerAppJob();
+
+await builder.addNodeApp('api', './api', 'src/index.ts')
+    .withReference(catalogdb)
+    .waitForCompletion(migrate);
+
+if (await builder.executionContext().isPublishMode()) {
+    const pipeline = await builder.pipeline();
+
+    await pipeline.addStep('run-api-migrations', async (context) => {
+        const logger = await context.logger();
+        const resourceGroup = process.env.Azure__ResourceGroup!;
+        const job = ['--name', 'api-migrate', '--resource-group', resourceGroup];
+
+        const { stdout } = await run('az', [
+            'containerapp', 'job', 'start', ...job,
+            '--query', 'name', '--output', 'tsv',
+        ]);
+        const execution = stdout.trim();
+        await logger.logInformation(`Started migration job execution ${execution}.`);
+
+        while (true) {
+            await delay(10_000);
+            const { stdout: output } = await run('az', [
+                'containerapp', 'job', 'execution', 'show', ...job,
+                '--job-execution-name', execution,
+                '--query', 'properties.status', '--output', 'tsv',
+            ]);
+            const status = output.trim();
+
+            if (status === 'Succeeded') {
+                await logger.logInformation('Migrations applied.');
+                return;
+            }
+
+            if (['Failed', 'Stopped', 'Degraded'].includes(status)) {
+                throw new Error(`Migration job execution ${execution} ended with status ${status}.`);
+            }
+        }
+    });
+
+    // Azure creates its deployment steps while the pipeline resolves,
+    // so add the dependencies in a configuration callback.
+    await pipeline.configure(async (context) => {
+        const steps = new Map();
+        for (const step of await (await context.pipeline()).steps()) {
+            steps.set(await step.name(), step);
+        }
+
+        const deployApp = steps.get('provision-api-containerapp');
+        if (steps.has('provision-api-migrate-containerapp') && deployApp) {
+            // Run after the migration job is created or updated,
+            await steps.get('run-api-migrations').dependsOn('provision-api-migrate-containerapp');
+            // and before the app is updated.
+            await deployApp.dependsOn('run-api-migrations');
+        }
+    });
+}
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using System.Diagnostics;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureContainerAppEnvironment("env");
+
+var postgres = builder.AddPostgres("postgres");
+var catalogdb = postgres.AddDatabase("catalogdb");
+
+// Deploy the db:migrate script as a manually triggered job.
+var migrate = builder.AddJavaScriptApp("api-migrate", "../api", "db:migrate")
+    .WithReference(catalogdb)
+    .WaitFor(catalogdb)
+    .PublishAsPackageScript(scriptName: "db:migrate")
+    .PublishAsAzureContainerAppJob();
+
+builder.AddNodeApp("api", "../api", "src/index.ts")
+    .WithReference(catalogdb)
+    .WaitForCompletion(migrate);
+
+if (builder.ExecutionContext.IsPublishMode)
+{
+    builder.Pipeline.AddStep("run-api-migrations", async context =>
+    {
+        var config = context.Services.GetRequiredService<IConfiguration>();
+        string[] job = ["--name", "api-migrate", "--resource-group", config["Azure:ResourceGroup"]!];
+
+        string[] startArgs = ["containerapp", "job", "start", .. job, "--query", "name", "--output", "tsv"];
+        var execution = await RunAzAsync(startArgs, context.CancellationToken);
+        context.Logger.LogInformation("Started migration job execution {Execution}.", execution);
+
+        string[] showArgs =
+        [
+            "containerapp", "job", "execution", "show", .. job,
+            "--job-execution-name", execution,
+            "--query", "properties.status", "--output", "tsv"
+        ];
+
+        while (true)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(10), context.CancellationToken);
+            var status = await RunAzAsync(showArgs, context.CancellationToken);
+
+            if (status == "Succeeded")
+            {
+                context.Logger.LogInformation("Migrations applied.");
+                return;
+            }
+
+            if (status is "Failed" or "Stopped" or "Degraded")
+            {
+                throw new InvalidOperationException(
+                    $"Migration job execution {execution} ended with status {status}.");
+            }
+        }
+    });
+
+    // Azure creates its deployment steps while the pipeline resolves,
+    // so add the dependencies in a configuration callback.
+    builder.Pipeline.AddPipelineConfiguration(context =>
+    {
+        var runMigrations = context.Steps.Single(s => s.Name == "run-api-migrations");
+        var deployJob = context.Steps.SingleOrDefault(s => s.Name == "provision-api-migrate-containerapp");
+        var deployApp = context.Steps.SingleOrDefault(s => s.Name == "provision-api-containerapp");
+
+        if (deployJob is not null && deployApp is not null)
+        {
+            // Run after the migration job is created or updated,
+            runMigrations.DependsOn(deployJob);
+            // and before the app is updated.
+            deployApp.DependsOn(runMigrations);
+        }
+
+        return Task.CompletedTask;
+    });
+}
+
+builder.Build().Run();
+
+static async Task<string> RunAzAsync(string[] args, CancellationToken cancellationToken)
+{
+    var startInfo = new ProcessStartInfo("az") { RedirectStandardOutput = true };
+    foreach (var arg in args)
+    {
+        startInfo.ArgumentList.Add(arg);
+    }
+
+    using var process = Process.Start(startInfo)!;
+    var output = await process.StandardOutput.ReadToEndAsync(cancellationToken);
+    await process.WaitForExitAsync(cancellationToken);
+
+    if (process.ExitCode != 0)
+    {
+        throw new InvalidOperationException($"'az {string.Join(' ', args)}' failed.");
+    }
+
+    return output.Trim();
+}
+```
+
+</TabItem>
+</Tabs>
+
+`db:migrate` 脚本会在容器中运行 `drizzle-kit`，因此请把 `drizzle-kit` 列在 _package.json_ 的 `dependencies` 中，而不是 `devDependencies` 中。生产映像不必包含开发依赖项。
+
+</Pivot>
+
+自定义步骤从 `Azure__ResourceGroup` 环境变量读取资源组，因此请在运行 `aspire deploy` 时设置它。必须安装 Azure CLI，并登录到同一订阅。在 Windows 上，请运行 `az.cmd` 而不是 `az`。
+
+你可以把同样的模式用于其他部署目标。把 `az` 命令替换为目标上运行一次性作业的命令，例如 `docker compose run` 或 `kubectl wait --for=condition=complete`。然后依赖你的目标添加到管道中的步骤。
+
+<LearnMore>
+  有关详细信息，请参阅[管道与应用拓扑](/zh-cn/deployment/pipelines/)、[Azure Container Apps 作业](/zh-cn/integrations/cloud/azure/container-app-jobs/)和 Azure 文档中的[Azure Container Apps 中的作业](https://learn.microsoft.com/azure/container-apps/jobs)。
+</LearnMore>
+
+#### 将迁移作为部署前步骤运行
+
+要在部署应用之前应用迁移，请在调用 `aspire deploy` 之前从 CI/CD 管道运行它们。如果它们失败，管道会在部署开始前停止。
+
+<Pivot id="efcore">
+
+EF Core 迁移捆绑包是一个把迁移应用到数据库的独立可执行文件。它不需要 .NET SDK 或你的源代码，因此可以在部署前从 CI/CD 管道运行。
+
+要生成捆绑包，请把迁移资源发布为迁移捆绑包。把目标运行时设置为与 CI/CD 代理匹配，并使捆绑包自包含，以便代理不需要 .NET 运行时：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const catalogdb = await postgres.addDatabase('catalogdb');
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(catalogdb);
+
+await api.addEFMigrations('api-migrations')
+    .publishAsMigrationBundle({ targetRuntime: 'linux-x64', selfContained: true });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres");
+var catalogdb = postgres.AddDatabase("catalogdb");
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(catalogdb);
+
+api.AddEFMigrations("api-migrations")
+    .PublishAsMigrationBundle(targetRuntime: "linux-x64", selfContained: true);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+名为 `<resource-name>-generate-migration-bundle` 的管道步骤会生成捆绑包，并把它写入发布输出中的 _efmigrations_ 文件夹。在你的 CI/CD 管道中，单独运行该步骤，针对生产数据库运行捆绑包，然后部署：
+
+```bash title="Terminal"
+# Generate the bundle at ./artifacts/efmigrations/api-migrations.
+aspire do api-migrations-generate-migration-bundle --output-path ./artifacts
+
+# Apply pending migrations. The command fails if any migration fails.
+./artifacts/efmigrations/api-migrations --connection "$CATALOGDB_CONNECTION_STRING"
+
+# Deploy the app only after the migrations succeed.
+aspire deploy
+```
+
+把连接字符串存储在 CI/CD 系统的机密存储中，并确保代理可以通过防火墙访问数据库。生成捆绑包的步骤不会部署任何内容。你可以在构建阶段运行它，并把捆绑包作为产物传递给后续部署阶段。
+
+<LearnMore>
+  有关详细信息，请参阅 EF Core 文档中的[迁移捆绑包](https://learn.microsoft.com/ef/core/managing-schemas/migrations/applying#bundles)和 [`aspire do` 命令](/zh-cn/reference/cli/commands/aspire-do/)。
+</LearnMore>
+
+</Pivot>
+
+<Pivot id="drizzle">
+
+Drizzle 没有与 EF Core 迁移捆绑包对应的功能。请改为在 CI/CD 管道中用生产连接字符串运行 `drizzle-kit migrate`。[在启动时应用架构迁移](#在启动时应用架构迁移)中的 _drizzle.config.ts_ 文件从 `CATALOGDB_URI` 环境变量读取连接字符串：
+
+```bash title="Terminal"
+# Apply pending migrations from the app folder. The command fails if any migration fails.
+(cd api && CATALOGDB_URI="$CATALOGDB_CONNECTION_STRING" npx drizzle-kit migrate)
+
+# Deploy the app only after the migrations succeed.
+aspire deploy
+```
+
+把连接字符串存储在 CI/CD 系统的机密存储中，并确保代理可以通过防火墙访问数据库。
+
+</Pivot>
+
+## 另请参阅
+
+- [PostgreSQL 集成](/zh-cn/integrations/databases/postgres/postgres-host/)
+- [Entity Framework Core 集成概述](/zh-cn/integrations/databases/efcore/overview/)
+- [在 Aspire 中应用 EF Core 迁移](/zh-cn/integrations/databases/efcore/migrations/)
+- [使用 Aspire 在数据库中播种数据](/zh-cn/integrations/databases/efcore/seed-database/)
+- [JavaScript 集成](/zh-cn/integrations/frameworks/javascript/)
+- [Drizzle ORM 文档](https://orm.drizzle.team/docs/overview)
+- [EF Core 文档](https://learn.microsoft.com/ef/core/)

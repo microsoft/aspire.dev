@@ -1,0 +1,194 @@
+---
+title: 容器网络
+seoTitle: Aspire 容器网络与 DCP 隧道要点
+description: 了解 Aspire DCP 容器隧道如何在开发环境中实现可靠的容器到主机以及容器到容器网络通信，包括端口与服务发现。
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import OsAwareTabs from '@components/OsAwareTabs.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+在本地开发期间，你的 Aspire 应用模型通常混合了容器资源和基于主机的服务（例如 C#、Python 或 TypeScript 项目）。容器之间的通信可以通过桥接网络自然进行，但需要访问主机上运行服务的容器则需要另一种机制。Aspire 用**容器隧道**解决这一问题——它是[开发者控制平面（DCP）](/zh-cn/architecture/overview/#developer-control-plane)的一项能力，提供可靠、透明的容器到主机连接。
+
+## 容器到主机的问题
+
+当 Aspire 在本地运行你的应用时，DCP 会创建一个专用桥接网络，使容器可以按名称相互发现和通信。然而，基于主机的服务——例如由 AppHost 启动的项目——直接运行在你的机器上，位于容器网络之外。
+
+如果没有特殊处理，容器尝试访问主机服务时会遇到网络障碍：
+
+- 主机 IP 地址因操作系统而异（Docker Desktop 在 Windows 和 macOS 上暴露 `host.docker.internal`，但 Linux 需要额外配置）。
+- 端口映射和防火墙规则可能会阻止从容器网络到主机的流量。
+- 不同的容器运行时（Docker、Podman）处理主机连接的方式不同。
+
+这些不一致使容器到主机的通信变得脆弱且容易出错。容器隧道通过提供一种在所有受支持平台和容器运行时上都能工作的统一机制消除了这些问题。
+
+## 容器隧道的工作原理
+
+容器隧道由 DCP 管理并透明运行——你无需直接配置它。当容器资源引用了基于主机的服务上的终结点（通过 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" />）时，Aspire 会检测到该容器需要访问主机，并自动设置隧道。
+
+从高层来看，隧道的工作方式如下：
+
+<Steps>
+
+1. **依赖项检测**：当 AppHost 构建应用模型时，它会识别哪些容器引用了基于主机的资源上的终结点。
+
+2. **隧道容器**：DCP 在 Aspire 容器桥接网络上部署一个轻量级隧道容器。该容器为每个需要访问的唯一主机端口公开一个独立端口——请注意容器网络中的端口值与原始主机端口值不同。
+
+3. **终结点解析**：DCP 通过引用表达式把隧道容器的地址和映射端口提供给每个依赖容器。视资源类型而定，这些值可能以环境变量、启动参数或其他配置机制的形式呈现。
+
+4. **自动清理**：当 AppHost 进程停止时，DCP 会销毁隧道及其余受编排的资源。
+
+</Steps>
+
+这意味着当你编写如下代码时，容器隧道会确保 `mycontainer` 能访问 `api` 项目，而无需关心你的操作系统或容器运行时：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj");
+
+builder.AddContainer("mycontainer", "myimage")
+    .WithReference(api);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addNodeApp('api', './api', 'index.js');
+
+const container = await builder.addContainer('mycontainer', {
+  image: 'myimage',
+  tag: 'latest',
+});
+await container.withReference(api);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+## 网络标识符
+
+Aspire 使用**网络标识符**来提供上下文感知的终结点解析。解析终结点时，结果取决于调用方所在的网络上下文——是在主机上、在容器桥接网络上，还是在公共互联网上。
+
+`KnownNetworkIdentifiers` 类为常见场景提供了预定义标识符：
+
+- `KnownNetworkIdentifiers.LocalhostNetwork` —— 把终结点解析为可从主机访问（例如 `localhost:5000`）。
+- `KnownNetworkIdentifiers.DefaultAspireContainerNetwork` —— 把终结点解析为可从 Aspire 容器桥接网络内部访问。
+- `KnownNetworkIdentifiers.PublicInternet` —— 把终结点解析为可从外部网络访问。
+
+当你需要针对特定网络上下文获取终结点时，可以使用这些标识符：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj");
+
+// Resolve the HTTP endpoint for the host network
+var localhostEndpoint = api.GetEndpoint(
+    "http", KnownNetworkIdentifiers.LocalhostNetwork);
+
+// Resolve the HTTP endpoint for the container network
+var containerEndpoint = api.GetEndpoint(
+    "http", KnownNetworkIdentifiers.DefaultAspireContainerNetwork);
+
+builder.Build().Run();
+```
+
+<Aside type="note">
+  TypeScript AppHost 目前还不支持使用显式网络标识符解析终结点。
+</Aside>
+
+<Aside type="note">
+  大多数情况下你不需要直接使用网络标识符。调用 `WithReference` 时，Aspire 会自动使用使用方资源正确的网络上下文解析终结点。
+</Aside>
+
+### 项目与可执行文件的容器网络终结点
+
+从 Aspire 13.6 开始，项目资源和可执行文件资源可以使用 `KnownNetworkIdentifiers.DefaultAspireContainerNetwork` 解析属于自己或其他项目、可执行文件资源在 Aspire 容器网络上的终结点。在此之前，除非也有容器资源引用同一个终结点，否则这些终结点引用可能无限期等待。该能力支持动态配置场景，例如项目或可执行文件通过 API 把自己注册到某个容器资源。
+
+启用容器隧道时，Aspire 会把被引用的终结点注册到隧道，使其对容器资源可用，就像直接的容器到项目或容器到可执行文件引用一样。禁用隧道时，Aspire 改为通过容器主机名解析该终结点，而不创建隧道。
+
+有关 Aspire 如何针对不同网络上下文解析终结点引用的更多信息，请参阅[基于上下文的终结点解析](/zh-cn/architecture/resource-hierarchies/#context-based-endpoint-resolution)。
+
+<Aside type="note">
+  解析 `DefaultAspireContainerNetwork` 终结点不会对被引用的资源增加启动或就绪依赖——只会等待终结点分配。默认容器网络仅在应用模型包含容器资源时才会创建；如果模型中没有容器资源，解析这类终结点会失败并给出可操作的、限定到资源的错误，而不是悄悄创建网络。使用 [`WithExplicitStart`](/zh-cn/app-host/resource-lifetimes/#defer-resource-start-with-explicit-start) 配置的项目和可执行文件资源仍会推迟终结点分配和配置求值，直到它们被手动启动。
+</Aside>
+
+## 禁用容器隧道
+
+从 Aspire 13.3 开始，容器隧道**默认启用**。如果隧道在你的环境中造成问题，可以把 `ASPIRE_ENABLE_CONTAINER_TUNNEL` 环境变量设置为 `false` 来禁用它。你可以在 AppHost 的 _launchSettings.json_ 中设置：
+
+```json title="Properties/launchSettings.json"
+{
+  "profiles": {
+    "https": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "ASPIRE_ENABLE_CONTAINER_TUNNEL": "false"
+      }
+    }
+  }
+}
+```
+
+也可以在运行前于 shell 中设置该变量：
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash
+export ASPIRE_ENABLE_CONTAINER_TUNNEL=false
+aspire run
+```
+
+</div>
+<div slot="windows">
+
+```powershell
+$env:ASPIRE_ENABLE_CONTAINER_TUNNEL = "false"
+aspire run
+```
+
+</div>
+</OsAwareTabs>
+
+禁用隧道后，容器会回退到平台特定的机制（例如 `host.docker.internal`）来访问基于主机的服务。
+
+## 使用自定义隧道基础映像
+
+DCP 基于某个基础映像构建隧道代理映像。如果你的环境无法访问默认映像（例如在隔离网络中），或者需要使用镜像或自定义映像，可以通过 Aspire CLI 覆盖基础映像：
+
+```bash title="Set the container tunnel base image"
+aspire config set containerTunnel.baseImage myregistry.example.com/aspire-tunnel:1.0
+```
+
+CLI 会把这个值作为 `ASPIRE_CONTAINER_TUNNEL_BASE_IMAGE` 环境变量传递给 AppHost。你也可以直接设置该环境变量、AppHost 配置值 `DcpPublisher:ContainerTunnelBaseImage`，或 AppHost 参数 `--dcp-container-tunnel-base-image`。AppHost 配置值和参数的优先级高于环境变量，而现有环境变量的优先级高于 `containerTunnel.baseImage` 设置。
+
+## 何时使用容器隧道
+
+只要容器需要与基于主机的服务通信，容器隧道就很有用。常见场景包括：
+
+- **容器化前端调用基于主机的 API**：例如一个 Nginx 或 Node.js 容器调用运行在主机上的 .NET API 项目。
+- **容器中的数据库工具连接主机数据库**：例如在容器中运行的 pgAdmin 连接到作为主机进程运行的 PostgreSQL 实例。
+- **用本地服务测试容器**：集成测试容器需要访问直接运行在开发机上的服务。
+
+对于容器之间的通信，桥接网络会自动处理连接，不涉及隧道。有关 Aspire 如何管理容器网络的更多信息，请参阅[容器网络的管理方式](/zh-cn/fundamentals/networking-overview/#容器网络的管理方式)。
+
+## 另请参阅
+
+- [内部循环网络概览](/zh-cn/fundamentals/networking-overview/)
+- [服务发现](/zh-cn/fundamentals/service-discovery/)
+- [架构概览 —— 开发者控制平面](/zh-cn/architecture/overview/#developer-control-plane)
+- [Aspire 13 的新增功能 —— 通用容器到主机通信](/zh-cn/whats-new/aspire-13/#universal-container-to-host-communication)

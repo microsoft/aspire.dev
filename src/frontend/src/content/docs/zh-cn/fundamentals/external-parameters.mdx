@@ -1,0 +1,899 @@
+---
+title: 外部参数
+seoTitle: AppHost 中的 Aspire 外部参数与机密
+description: 把机密、连接字符串和配置表达为 Aspire 外部参数，它们会在各环境的运行、发布和部署时流入资源。
+---
+
+import ThemeImage from '@components/ThemeImage.astro';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import dashboardUnresolvedParams from '@assets/fundamentals/dashboard-unresolved-parameters-message.png';
+import dashboardUnresolvedParamsLight from '@assets/fundamentals/dashboard-unresolved-parameters-message-light.png';
+import customizedParameterUi from '@assets/fundamentals/customized-parameter-ui.png';
+import customizedParameterUiLight from '@assets/fundamentals/customized-parameter-ui-light.png';
+import ApiReference from '@components/ApiReference.astro';
+
+环境为应用运行提供上下文。参数表达了在运行应用时索取外部值的能力。参数可用于在本地运行时向应用提供值，或在部署时提示输入值。它们可用于为各种场景建模，包括机密、连接字符串以及可能因环境而异的其他配置值。
+
+## 参数值
+
+参数值从 AppHost 配置的 `Parameters` 节读取，用于在本地运行时向应用提供值。当你运行或发布应用时，如果未配置该值，系统会提示你提供。
+
+请看以下示例 AppHost _AppHost.cs_ 文件：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add a parameter named "example-parameter-name"
+var parameter = builder.AddParameter("example-parameter-name");
+
+builder.AddDotnetProject("api", "../ApiService/ApiService.csproj")
+       .WithEnvironment("ENVIRONMENT_VARIABLE_NAME", parameter);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Add a parameter named "example-parameter-name"
+const parameter = await builder.addParameter('example-parameter-name');
+
+const api = await builder.addDotnetProject('api', '../ApiService/ApiService.csproj');
+await api.withEnvironment('ENVIRONMENT_VARIABLE_NAME', parameter);
+```
+
+</TabItem>
+</Tabs>
+
+前面的代码向 AppHost 添加了一个名为 `example-parameter-name` 的参数。随后该参数作为名为 `ENVIRONMENT_VARIABLE_NAME` 的环境变量传递给 `Projects.ApiService` 项目。
+
+### 配置参数值
+
+向构建器添加参数只是配置的一个方面。你还必须提供参数的值。该值可以在 AppHost 配置文件中提供、设置为用户机密，或在任何[其他标准配置](https://learn.microsoft.com/dotnet/core/extensions/configuration)中配置。如果找不到参数值，运行或发布应用时会提示你输入。
+
+请看以下 AppHost 配置文件 _appsettings.json_：
+
+```json title="appsettings.json"
+{
+  "Parameters": {
+    "example-parameter-name": "local-value"
+  }
+}
+```
+
+前面的 JSON 在 AppHost 配置的 `Parameters` 节中配置了一个参数。换句话说，该 AppHost 能够找到配置的参数。例如，你可以使用 `Parameters:example-parameter-name` 键访问该值：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var key = $"Parameters:example-parameter-name";
+var value = builder.Configuration[key]; // value = "local-value"
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const key = 'Parameters:example-parameter-name';
+const value = builder.getConfiguration().getConfigValue(key); // value = "local-value"
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+  通常你不需要自己读取此值。请优先把参数资源传递给依赖资源，如本文示例所示。
+</Aside>
+
+<Aside type="caution">
+  不过，你不需要在 AppHost 中自己访问此配置值。相反，`ParameterResource` 用于把参数值传递给依赖资源，最常见的是作为环境变量。
+</Aside>
+
+### 使用环境变量设置参数值
+
+可以使用环境变量设置参数，这在 CI/CD 管道和部署场景中尤其有用。环境变量名称遵循 `Parameters__{parameter_name}` 模式，使用双下划线（`__`）分隔配置节与参数名，并用单个下划线表示连字符。
+
+<Aside type="note">
+  双下划线（`__`）语法是 .NET 配置的标准约定，用于在环境变量中表示嵌套的配置键，即把配置路径中的冒号（`:`）替换为双下划线。
+</Aside>
+
+请看以下示例 AppHost _AppHost.cs_ 文件：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Define container registry parameters
+var endpoint = builder.AddParameter("registry-endpoint");
+var repository = builder.AddParameter("registry-repository");
+
+builder.AddContainerRegistry("container-registry", endpoint, repository);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Define container registry parameters
+const endpoint = await builder.addParameter('registry-endpoint');
+const repository = await builder.addParameter('registry-repository');
+
+await builder.addContainerRegistry('container-registry', endpoint, repository);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+这些参数可以通过环境变量提供：
+
+- `Parameters__registry_endpoint` - 注册表 URL（例如 `ghcr.io`）
+- `Parameters__registry_repository` - 仓库路径（例如 `username/reponame`）
+
+#### 示例：GitHub Actions 工作流
+
+以下示例展示如何在 GitHub Actions 工作流中把参数设置为环境变量：
+
+```yaml title=".github/workflows/deploy.yml"
+- name: Login to GHCR
+  uses: docker/login-action@v3
+  with:
+    registry: ghcr.io
+    username: ${{ github.actor }}
+    password: ${{ secrets.GITHUB_TOKEN }}
+
+- name: Push images with Aspire
+  env:
+    Parameters__registry_endpoint: ghcr.io
+    Parameters__registry_repository: your-org/your-repo
+  run: aspire do push
+```
+
+#### 参数的解析方式
+
+Aspire 按以下顺序解析参数值：
+
+<Steps>
+
+1. **环境变量** - 使用 `Parameters__*` 语法设置的值
+2. **配置文件** - 来自 _appsettings.json_、用户机密或其他配置源的值
+3. **用户提示** - 如果找不到值，仪表板或 CLI 会提示输入该值
+
+</Steps>
+
+这种解析顺序允许你用环境变量覆盖配置文件中的值，从而轻松让应用适应不同环境，而无需修改配置文件。
+
+### 在仪表板中提示输入参数值
+
+如果你的代码添加了参数但没有设置它们，你会在 Aspire 仪表板中看到配置其值的提示。会出现 **未解析的参数** 消息，你可以选择 **输入值** 来解决问题：
+
+<ThemeImage
+  dark={dashboardUnresolvedParams} light={dashboardUnresolvedParamsLight}
+  alt="当存在未解析参数时显示的 Aspire 仪表板警告截图。"
+/>
+
+选择 **输入值** 后，Aspire 会显示一个窗体，你可以用它为每个缺失的参数配置值。
+
+你还可以使用以下方法控制仪表板显示这些参数的方式：
+
+- <ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.WithDescription" />：使用此方法提供有助于用户理解参数用途的文本描述。要在 [Markdown](https://www.markdownguide.org/basic-syntax/) 中提供格式化描述，请使用 `enableMarkdown: true` 参数。
+- <ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.WithCustomInput" />：使用此方法提供一个回调方法来自定义参数对话框。例如，在此回调中可以自定义默认值、输入类型、标签和占位符文本。使用 `WithCustomInput` 时，必须把参数上的 `EnableDescriptionMarkdown` 属性复制到 `InteractionInput` 对象，以保留 Markdown 呈现。
+
+以下代码展示如何设置描述并使用回调：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+#pragma warning disable ASPIREINTERACTION001 // Type is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
+var externalServiceUrl = builder.AddParameter("external-service-url")
+    .WithDescription("The URL of the external service. See [example.com](https://example.com) for details.", enableMarkdown: true)
+    .WithCustomInput(p => new()
+    {
+        InputType = InputType.Text,
+        Value = "https://example.com",
+        Name = p.Name,
+        Placeholder = $"Enter value for {p.Name}",
+        Description = p.Description,
+        EnableDescriptionMarkdown = p.EnableDescriptionMarkdown
+    });
+var externalService = builder.AddExternalService("external-service", externalServiceUrl);
+#pragma warning restore ASPIREINTERACTION001
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { InputType, createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const externalServiceUrl = await builder.addParameter('external-service-url');
+await externalServiceUrl
+  .withDescription(
+    'The URL of the external service. See [example.com](https://example.com) for details.',
+    { enableMarkdown: true }
+  )
+  .withCustomInput({
+    inputType: InputType.Text,
+    label: 'External service URL',
+    placeholder: 'Enter value for external-service-url',
+  });
+
+await builder.addExternalService('external-service', externalServiceUrl);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+该代码在仪表板中呈现以下控件：
+
+<ThemeImage
+  dark={customizedParameterUi} light={customizedParameterUiLight}
+  alt="带有自定义设置的 Aspire 仪表板参数填写对话框截图。"
+/>
+
+<Aside type="caution" title="WithCustomInput 是实验性 API">
+  `WithCustomInput` 方法使用实验性的交互服务 API，这些 API 标记有 `[Experimental("ASPIREINTERACTION001")]` 特性。如果你启用了 `TreatWarningsAsErrors`（或希望构建无警告），请在使用该 API 时通过 `#pragma warning disable ASPIREINTERACTION001` 抑制此警告。`WithDescription` 方法_不是_实验性的，无需使用此 pragma。有关该诊断及其他抑制方式的详细信息，请参阅 [ASPIREINTERACTION001](/zh-cn/diagnostics/aspireinteraction001/)。
+</Aside>
+
+<Aside type="note">
+  使用 `WithCustomInput` 时，你创建的 `InteractionInput` 对象会取代默认的输入生成。要在参数对话框中保留 Markdown 呈现，请从参数复制 `EnableDescriptionMarkdown = p.EnableDescriptionMarkdown`。`WithDescription` 中的 `enableMarkdown: true` 参数会在参数资源上设置该属性，但你必须显式把它复制到自定义的 `InteractionInput` 对象。
+</Aside>
+
+<Aside type="note">
+  仪表板参数对话框包含 **保存到用户机密** 复选框。选择此选项可把敏感值存储到 AppHost 的用户机密中以获得额外保护。有关机密参数值的详细信息，请参阅[机密值](#机密值)。
+</Aside>
+
+## 机密值
+
+参数可用于为机密建模。当参数被标记为机密时，它作为部署系统的提示，表明该值应被视为机密。发布应用时，系统会提示输入该值并将其存储在安全位置。在本地运行应用时，该值从 AppHost 配置的 `Parameters` 节读取。
+
+请看以下示例 AppHost _AppHost.cs_ 文件：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add a secret parameter named "secret"
+var secret = builder.AddParameter("secret", secret: true);
+
+builder.AddDotnetProject("api", "../ApiService/ApiService.csproj")
+       .WithEnvironment("SECRET", secret);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Add a secret parameter named "secret"
+const secret = await builder.addParameter('secret', { secret: true });
+
+const api = await builder.addDotnetProject('api', '../ApiService/ApiService.csproj');
+await api.withEnvironment('SECRET', secret);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+现在请看以下 AppHost 配置文件 _appsettings.json_：
+
+```json title="appsettings.json"
+{
+  "Parameters": {
+    "secret": "local-secret"
+  }
+}
+```
+
+清单表示形式如下：
+
+```json
+{
+  "resources": {
+    "value": {
+      "type": "parameter.v0",
+      "value": "{value.inputs.value}",
+      "inputs": {
+        "value": {
+          "type": "string",
+          "secret": true
+        }
+      }
+    }
+  }
+}
+```
+
+## 可选参数
+
+默认情况下，参数是必需的：如果未配置值，运行或发布应用时会提示你输入，并且在提供值之前发布失败。空字符串也不能满足必需参数，包括机密参数和连接字符串参数。
+
+当必需值在 `aspire run` 期间缺失或为空时，该参数会显示 `ValueMissing` 状态，仪表板会要求你提供该值。当仪表板无法提示时（例如在发布或非交互式运行中），初始化会失败并抛出 `MissingParameterValueException`，其中包含参数名称。
+
+有些参数并非在所有环境中都需要值。使用 `AsOptional` 把参数标记为可选：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var messagePrefix = builder.AddParameter("message-prefix")
+                           .AsOptional();
+
+builder.AddDotnetProject("api", "../ApiService/ApiService.csproj")
+       .WithEnvironment("MESSAGE_PREFIX", messagePrefix);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const messagePrefix = await builder.addParameter('message-prefix').asOptional();
+
+const api = await builder.addDotnetProject('api', '../ApiService/ApiService.csproj');
+await api.withEnvironment('MESSAGE_PREFIX', messagePrefix);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+当可选参数没有配置值时，系统不会提示你输入，依赖它的资源也不会等待它。该参数解析为 `null`，而当 `null` 值用作环境变量时会被省略，因此在前面示例中 `MESSAGE_PREFIX` 不会被设置。如果配置了值，它的使用方式与必需参数的值相同，而显式配置的空字符串仍保持为 `""`。
+
+只有当缺失或空值对你的应用确实有效时，才把参数标记为可选。不要为了避免缺失值检查而把必需凭据设为可选。
+
+<Aside type="caution">
+  `aspire do publish-manifest` 生成的清单格式不支持可选参数输入。把可选参数发布到清单会抛出 <code>DistributedApplicationException</code>。
+</Aside>
+
+## 以编程方式设置和检查参数值
+
+除了配置、环境变量和仪表板提示之外，AppHost 代码还可以直接在 `ParameterResource` 上读取和设置参数值。当值应从其他资源或计算逻辑派生，而不是来自外部源时，这很有用。
+
+使用 `TryGetCurrentValue` 检查参数当前是否有值而不等待未解析的提示，使用 `SetValueAsync` 设置或清除它：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var messagePrefix = builder.AddParameter("message-prefix")
+                           .AsOptional();
+
+if (!messagePrefix.Resource.TryGetCurrentValue(out _))
+{
+    await messagePrefix.Resource.SetValueAsync("local");
+}
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const messagePrefix = await builder.addParameter('message-prefix').asOptional();
+
+if ((await messagePrefix.tryGetCurrentValue()) === null) {
+    await messagePrefix.setValueAsync({ value: 'local' });
+}
+```
+
+</TabItem>
+</Tabs>
+
+当参数未解析、为空字符串、初始化失败，或是解析后没有值的可选参数时，`TryGetCurrentValue` 返回 `false`（TypeScript 中为 `null`）。`SetValueAsync` 设置或替换该值，并更新任何依赖的仪表板状态。不带值调用 `SetValueAsync`（TypeScript 中为 `setValueAsync()`）会清除该值。
+
+<Aside type="note">
+  `SetValueAsync` 本身不会把值保存到用户机密或部署状态。在发布模式下，参数初始化随后可以把解析后的值保存到部署状态。
+</Aside>
+
+## 从配置中添加参数
+
+在某些场景中，你可能希望直接从特定配置键读取参数值，而不是遵循标准的 `Parameters:*` 模式。<ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.AddParameterFromConfiguration" /> 方法允许你为参数指定自定义配置键。
+
+<Aside type="note">
+`addParameterFromConfiguration` API 在 TypeScript AppHost SDK 中尚不可用。
+</Aside>
+
+### API 签名
+
+```csharp
+public static IResourceBuilder<ParameterResource> AddParameterFromConfiguration(
+    this IDistributedApplicationBuilder builder,
+    string name,
+    string configurationKey,
+    bool secret = false
+);
+```
+
+### 参数
+
+- `name` - 参数资源的名称
+- `configurationKey` - 用于读取值的配置键
+- `secret` - 可选标志，指示该参数是否应被视为机密（默认值：`false`）
+
+### 用法示例
+
+假设你的配置值存储在自定义节中：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Read from a custom configuration key
+var dbPassword = builder.AddParameterFromConfiguration(
+    "db-password",
+    "CustomConfig:Database:Password",
+    secret: true);
+
+builder.AddDotnetProject("api", "../ApiService/ApiService.csproj")
+       .WithEnvironment("DB_PASSWORD", dbPassword);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Read from a custom configuration key
+const dbPassword = await builder.addParameterFromConfiguration(
+  'db-password',
+  'CustomConfig:Database:Password',
+  { secret: true }
+);
+
+const api = await builder.addDotnetProject('api', '../ApiService/ApiService.csproj');
+await api.withEnvironment('DB_PASSWORD', dbPassword);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+相应的配置文件如下所示：
+
+```json title="appsettings.json"
+{
+  "CustomConfig": {
+    "Database": {
+      "Password": "your-secure-password"
+    }
+  }
+}
+```
+
+该方法在以下情况下很有用：
+
+- 你需要与现有配置结构集成
+- 你的配置遵循不同于标准 `Parameters:*` 约定的模式
+- 你想从特定配置节读取值
+
+## 连接字符串值
+
+参数可用于为连接字符串建模。发布应用时，系统会提示输入该值并将其存储在安全位置。在本地运行应用时，该值从 AppHost 配置的 `ConnectionStrings` 节读取。
+
+<Aside type="danger">
+始终使用 <ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.AddParameter" /> 把机密传递给资源。绝不要在源代码中包含密码或连接字符串等其他敏感数据。
+
+如果你连接到本地数据库，并希望使用集成安全性或无密码身份验证，则无需担心连接字符串的安全问题。如果使用密码，请使用应用机密安全地存储连接字符串。
+</Aside>
+
+请看以下示例 AppHost _AppHost.cs_ 文件：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var redis = builder.AddConnectionString("redis");
+
+builder.AddDotnetProject("api", "../WebApplication/WebApplication.csproj")
+       .WithReference(redis)
+       .WaitFor(redis);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const redis = await builder.addConnectionString('redis');
+
+const api = await builder.addDotnetProject(
+  'api',
+  '../WebApplication/WebApplication.csproj'
+);
+await api.withReference(redis).waitFor(redis);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+  对连接字符串使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitFor" /> 会隐式等待该连接字符串所连接到的资源。对于仅由配置支持的连接字符串，仍会建模该依赖项，但没有可等待的 Aspire 托管资源。
+</Aside>
+
+现在请看以下 AppHost 配置文件 _appsettings.json_：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "redis": "local-connection-string"
+  }
+}
+```
+
+### 使用引用表达式构建连接字符串
+
+如果你想从参数构造连接字符串，并确保它在开发和生产环境中都得到正确处理，请使用带 `ReferenceExpression` 的 <ApiReference name="Aspire.Hosting.ConnectionStringBuilderExtensions.AddConnectionString" />。
+
+例如，如果你有一个存储连接字符串一小部分的机密参数，请使用以下代码插入它：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var secretKey = builder.AddParameter("secretkey", secret: true);
+
+var connectionString = builder.AddConnectionString(
+    "composedconnectionstring",
+    ReferenceExpression.Create($"Endpoint=https://api.contoso.com/v1;Key={secretKey}"));
+
+builder.AddDotnetProject("catalogapi", "../AspireReferenceExpressions.CatalogAPI/AspireReferenceExpressions.CatalogAPI.csproj")
+       .WithReference(connectionString)
+       .WaitFor(connectionString);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder, refExpr } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const secretKey = await builder.addParameter('secretkey', { secret: true });
+
+const connectionString = await builder.addConnectionString(
+  'composedconnectionstring',
+  {
+    environmentVariableNameOrExpression: refExpr`Endpoint=https://api.contoso.com/v1;Key=${secretKey}`,
+  }
+);
+
+const catalogApi = await builder.addDotnetProject(
+  'catalogapi',
+  '../CatalogApi/CatalogApi.csproj'
+);
+await catalogApi.withReference(connectionString).waitFor(connectionString);
+```
+
+</TabItem>
+</Tabs>
+
+你还可以使用引用表达式向 Aspire 资源创建的连接字符串追加文本。例如，当你向 Aspire 解决方案添加 PostgreSQL 资源时，数据库服务器在容器中运行，并为其生成连接字符串。在以下代码中，额外属性 `Include Error Details` 会在传递给使用方项目之前追加到该连接字符串：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var postgres = builder.AddPostgres("postgres");
+var database = postgres.AddDatabase("db");
+
+var pgConnectionString = builder.AddConnectionString(
+    "pgdatabase",
+    ReferenceExpression.Create($"{database};Include Error Details=true"));
+
+builder.AddDotnetProject("customerapi", "../AspireReferenceExpressions.CustomerAPI/AspireReferenceExpressions.CustomerAPI.csproj")
+       .WithReference(pgConnectionString)
+       .WaitFor(pgConnectionString);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder, refExpr } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const database = await postgres.addDatabase('db');
+
+const pgConnectionString = await builder.addConnectionString('pgdatabase', {
+  environmentVariableNameOrExpression: refExpr`${database};Include Error Details=true`,
+});
+
+const customerApi = await builder.addDotnetProject(
+  'customerapi',
+  '../CustomerApi/CustomerApi.csproj'
+);
+await customerApi.withReference(pgConnectionString).waitFor(pgConnectionString);
+```
+
+</TabItem>
+</Tabs>
+
+## 参数示例
+
+要表达参数，请看以下示例代码：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// In run mode, add the actual SQL Server resource.
+// In publish mode, use a connection string representing an external SQL Server instance.
+IResourceBuilder<IResourceWithConnectionString> db = builder.ExecutionContext.IsRunMode
+    ? builder.AddSqlServer("sql").AddDatabase("db")
+    : builder.AddConnectionString("db");
+
+var insertionRows = builder.AddParameter("insertionRows");
+
+builder.AddDotnetProject("api", "../Parameters.ApiService/Parameters.ApiService.csproj")
+       .WithEnvironment("InsertionRows", insertionRows)
+       .WithReference(db);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// In run mode, add the actual SQL Server resource.
+// In publish mode, use a connection string representing an external SQL Server instance.
+const isRunMode = await builder.executionContext.isRunMode();
+
+const db = isRunMode
+    ? (await builder.addSqlServer('sql')).addDatabase('db')
+    : await builder.addConnectionString('db');
+
+const insertionRows = await builder.addParameter('insertionRows');
+
+const api = await builder.addDotnetProject(
+  'api',
+  '../Parameters.ApiService/Parameters.ApiService.csproj'
+);
+await api.withEnvironment('InsertionRows', insertionRows);
+await api.withReference(db);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+将执行以下步骤：
+
+<Steps>
+
+1. 在运行模式下，添加名为 `sql` 的 SQL Server 资源和名为 `db` 的数据库。在发布模式下，使用名为 `db` 的外部连接字符串。
+2. 添加名为 `insertionRows` 的参数。
+3. 添加名为 `api` 的项目，并将其与 `Projects.Parameters_ApiService` 项目资源类型参数关联。
+4. 把 `insertionRows` 参数传递给 `api` 项目。
+5. 引用 `db` 数据库。
+
+</Steps>
+
+`insertionRows` 参数的值从 AppHost 配置文件 _appsettings.json_ 的 `Parameters` 节读取：
+
+```json title="appsettings.json"
+{
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "Microsoft.AspNetCore": "Warning",
+      "Aspire.Hosting.Dcp": "Warning"
+    }
+  },
+  "Parameters": {
+    "insertionRows": "1"
+  }
+}
+```
+
+`Parameters_ApiService` 项目使用 `insertionRows` 参数。请看 _Program.cs_ 示例文件：
+
+<Tabs syncKey="consuming-lang">
+<TabItem label="C#">
+
+```csharp title="Program.cs"
+using Microsoft.EntityFrameworkCore;
+
+var builder = WebApplication.CreateBuilder(args);
+
+int insertionRows = builder.Configuration.GetValue<int>("InsertionRows", 1);
+
+builder.AddServiceDefaults();
+
+builder.AddSqlServerDbContext<MyDbContext>("db");
+
+var app = builder.Build();
+
+app.MapGet("/", async (MyDbContext context) =>
+{
+    // You wouldn't normally do this on every call,
+    // but doing it here just to make this simple.
+    context.Database.EnsureCreated();
+
+    for (var i = 0; i < insertionRows; i++)
+    {
+        var entry = new Entry();
+        await context.Entries.AddAsync(entry);
+    }
+
+    await context.SaveChangesAsync();
+
+    var entries = await context.Entries.ToListAsync();
+
+    return new
+    {
+        totalEntries = entries.Count,
+        entries
+    };
+});
+
+app.Run();
+```
+
+</TabItem>
+<TabItem label="Go">
+
+```go title="main.go"
+package main
+
+import (
+    "database/sql"
+    "fmt"
+    "net/http"
+    "os"
+    "strconv"
+)
+
+func main() {
+    insertionRows, _ := strconv.Atoi(os.Getenv("InsertionRows"))
+    if insertionRows == 0 {
+        insertionRows = 1
+    }
+
+    connStr := os.Getenv("ConnectionStrings__db")
+
+    http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+        db, _ := sql.Open("sqlserver", connStr)
+        defer db.Close()
+
+        for i := 0; i < insertionRows; i++ {
+            db.Exec("INSERT INTO Entries DEFAULT VALUES")
+        }
+
+        rows, _ := db.Query("SELECT COUNT(*) FROM Entries")
+        var count int
+        rows.Next()
+        rows.Scan(&count)
+
+        fmt.Fprintf(w, `{"totalEntries": %d}`, count)
+    })
+
+    http.ListenAndServe(":8080", nil)
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python title="app.py"
+import os
+from fastapi import FastAPI
+
+app = FastAPI()
+
+insertion_rows = int(os.getenv("InsertionRows", "1"))
+conn_str = os.getenv("ConnectionStrings__db")
+
+@app.get("/")
+async def root():
+    # Connect to the database using conn_str
+    # Insert insertion_rows entries
+    # Return the total count
+    return {
+        "totalEntries": insertion_rows,
+    }
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+```typescript title="index.ts"
+import express from 'express';
+
+const app = express();
+const insertionRows = parseInt(process.env.InsertionRows ?? '1', 10);
+const connStr = process.env.ConnectionStrings__db;
+
+app.get('/', async (req, res) => {
+    // Connect to the database using connStr
+    // Insert insertionRows entries
+    // Return the total count
+    res.json({
+        totalEntries: insertionRows,
+    });
+});
+
+app.listen(8080);
+```
+
+</TabItem>
+</Tabs>
