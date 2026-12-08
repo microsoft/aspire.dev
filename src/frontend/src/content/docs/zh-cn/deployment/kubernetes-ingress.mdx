@@ -1,0 +1,202 @@
+---
+title: 使用 Ingress 与 Gateway API 公开服务
+description: 了解如何使用 Kubernetes Ingress 或 Gateway API 资源把你的 Aspire 应用服务公开给外部流量。
+sidebar:
+  badge: Preview
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+当你把 Aspire 应用部署到 Kubernetes 时，你的服务默认只能在集群内部访问。若要把服务公开给外部流量——例如用户从互联网访问的 Web 前端——你需要配置 **Ingress** 或 **Gateway** 资源，把集群外部的流量路由到你的服务。
+
+Aspire 提供了直接在 AppHost 中定义 Ingress 和 Gateway API 资源的一等 API，并在 Helm 图表输出中生成相应的 Kubernetes YAML。
+
+<Aside type="note">
+  本指南介绍如何把服务公开给外部流量。关于使用 Aspire 部署到 Kubernetes 的基础知识，请参阅[部署到 Kubernetes](/zh-cn/deployment/kubernetes/)。如果你面向的是通过 [`AddAzureKubernetesEnvironment`](/zh-cn/deployment/kubernetes/aks/) 指定的 AKS，集成的 AGC + cert-manager 演练位于[部署到 AKS](/zh-cn/deployment/kubernetes/aks/#将应用暴露到-internet)，并且是这种场景下推荐的路径。
+</Aside>
+
+<Aside type="tip" title="新部署请优先使用 Gateway API">
+  Kubernetes 项目推荐使用 [Gateway API](https://kubernetes.io/docs/concepts/services-networking/gateway/) 作为 Ingress 的长期继任者——Ingress API 的功能已经冻结，所有新的流量路由能力都将落在 Gateway API 中。对于新的 Aspire 部署，除非你的集群或控制器尚不支持 Gateway API，否则请优先使用 [`AddGateway(...)`](/zh-cn/deployment/kubernetes-gateway-aks/) 而不是 <ApiReference name="Aspire.Hosting.KubernetesIngressExtensions.AddIngress" />。关于上游的设计理由，请参阅 [Gateway API 概念](https://gateway-api.sigs.k8s.io/concepts/api-overview/)。
+</Aside>
+
+## Ingress 与 Gateway API 的对比
+
+Kubernetes 提供了两种把外部流量路由到服务的方式：
+
+| | **Ingress** | **Gateway API** |
+|---|---|---|
+| **成熟度** | 传统方案（自 K8S 1.19 起稳定） | 现代方案（自 K8S 1.27 起正式可用） |
+| **资源模型** | 单个 `Ingress` 资源 | 三层：`GatewayClass` → `Gateway` → `HTTPRoute` |
+| **协议支持** | 仅 HTTP/HTTPS | HTTP、HTTPS、TCP、UDP、gRPC |
+| **路由能力** | 主机与路径匹配 | 主机、路径、标头、查询、方法匹配 |
+| **可扩展性** | 控制器特定的注解 | 标准化的过滤器与策略 |
+| **流量拆分** | 未标准化 | 一等支持加权后端 |
+| **Aspire API** | `AddIngress()` | <ApiReference name="Aspire.Hosting.KubernetesGatewayExtensions.AddGateway" /> |
+
+**建议：** 新部署请使用 **Gateway API**。它是 Kubernetes 流量管理的发展方向，提供更丰富的路由能力，并且在不同提供商之间具有更好的可移植性。当你的集群或 Ingress 控制器尚不支持 Gateway API 时，再使用 **Ingress**。
+
+## Aspire 会生成什么
+
+当你使用 `AddIngress()` 或 `AddGateway()` 时，Aspire 会在 Helm 图表输出中生成额外的 Kubernetes 资源：
+
+**对于 Ingress（`AddIngress`）：**
+- 一个 `networking.k8s.io/v1 Ingress` 资源，包含规则、TLS 配置和控制器注解
+
+**对于 Gateway API（`AddGateway`）：**
+- 一个 `gateway.networking.k8s.io/v1 Gateway` 资源，包含监听器（端口 80 上的 HTTP，如果配置了 TLS 则还有端口 443 上的 HTTPS）
+- 一个或多个附加到该 Gateway 的 `HTTPRoute` 资源，按主机名分组
+
+## 把路径路由到服务
+
+在 Ingress 上使用 `WithPath`（在 Gateway 上使用 `WithRoute`）把某个 URL 路径的流量转发到你的某个 Aspire 服务。每次调用都会在生成的 `Ingress`（或 `HTTPRoute`）资源中添加一条规则，指向命名终结点所对应的 Kubernetes 服务。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var k8s = builder.AddKubernetesEnvironment("k8s");
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj");
+var web = builder.AddDotnetProject("web", "../Web/Web.csproj");
+
+var ingress = k8s.AddIngress("public")
+    .WithIngressClass("nginx")
+    .WithHostname("app.example.com")
+    .WithTls();
+
+// Route /api/* to the API service and everything else to the web frontend.
+ingress.WithPath("/api", api.GetEndpoint("http"));
+ingress.WithPath("/", web.GetEndpoint("http"));
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const k8s = await builder.addKubernetesEnvironment('k8s');
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+const web = await builder.addDotnetProject('web', '../Web/Web.csproj');
+
+const ingress = await k8s.addIngress('public');
+await ingress.withIngressClass('nginx');
+await ingress.withHostname('app.example.com');
+await ingress.withIngressTlsAuto();
+
+// Route /api/* to the API service and everything else to the web frontend.
+await ingress.withIngressPath('/api', api.getEndpoint('http'));
+await ingress.withIngressPath('/', web.getEndpoint('http'));
+```
+</TabItem>
+</Tabs>
+
+`WithPath` 默认使用 `Prefix` 匹配——如果你的控制器支持，可以传入 `IngressPathType` 参数来请求 `Exact` 或 `ImplementationSpecific` 匹配。此外还有一个限定主机的重载（`WithPath("api.example.com", "/", endpoint)`），用于从同一个 Ingress 把不同的主机名路由到不同的后端。如果你希望把所有未匹配的流量转发到单个服务而不必枚举路径，可以改为调用 `WithDefaultBackend(endpoint)`——这两个 API 可以组合使用。
+
+<Aside type="note">
+  在 Aspire 13.4 之前，Ingress 路径 API 名为 `WithRoute`。Gateway API 中的等价 API（`gateway.WithRoute(...)`）保留了原名，以匹配它生成的 `HTTPRoute` 资源。
+</Aside>
+
+## 主机名继承
+
+Ingress 或 Gateway 上的 `WithHostname` 会为你添加的每个未显式指定主机名的路径或路由提供主机名。这样你可以只设置一次主机名，并在所有无主机名的路径（`WithPath`）和路由（`WithRoute`）中复用它，而不必把它们发布为兜底规则：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var ingress = k8s.AddIngress("public")
+    .WithHostname("app.example.com")
+    .WithTls();
+
+// Both paths inherit "app.example.com" from WithHostname.
+ingress.WithPath("/api", api.GetEndpoint("http"));
+ingress.WithPath("/", web.GetEndpoint("http"));
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const ingress = await k8s.addIngress('public');
+await ingress.withHostname('app.example.com');
+await ingress.withIngressTlsAuto();
+
+// Both paths inherit "app.example.com" from withHostname.
+await ingress.withIngressPath('/api', api.getEndpoint('http'));
+await ingress.withIngressPath('/', web.getEndpoint('http'));
+```
+</TabItem>
+</Tabs>
+
+如果你多次调用 `WithHostname`，每个无主机名的路径或路由都会应用到所有已配置的主机名。为路径或路由显式提供的主机名优先——在 Ingress 上使用限定主机的 `WithPath("api.example.com", "/", endpoint)` 重载，或在 Gateway 上使用 `WithRoute("api.example.com", "/", endpoint)`。
+
+Gateway API 的 `HTTPRoute` 最多支持 16 个主机名。如果某个 Gateway 配置了超过 16 个主机名且存在任何无主机名的路由，发布就会失败；此时请改为定义显式限定主机的路由。
+
+Ingress 默认后端（<ApiReference name="Aspire.Hosting.KubernetesIngressExtensions.WithDefaultBackend" />）不会继承主机名，它仍然是所有不匹配更具体规则的流量的兜底。当同时配置了 TLS 时，Aspire 会添加一条规则，把每个没有自己规则的 TLS 主机名转发到默认后端，因为某些 Ingress 控制器要求每个 TLS 主机都有一条匹配的规则。
+
+<Aside type="note">
+  该继承行为从 Aspire 13.6 起生效。在更早的版本中，即使 Ingress 或 Gateway 上设置了 `WithHostname`，无主机名的路径和路由也会被生成为兜底规则。
+</Aside>
+
+## TLS 与证书
+
+当你使用 `WithTls()` 配置 TLS 时，Aspire 会处理最初的引导工作：
+
+<Steps>
+1. **首次部署**：Aspire 生成自签名的占位 TLS 证书并创建 Kubernetes Secret。这样 Ingress/Gateway 立即有效，负载均衡器可以开始路由流量。
+
+2. **替换证书**：随后你配置证书管理方案（例如 [cert-manager](https://cert-manager.io/)），用来自受信任 CA（如 Let's Encrypt 或 ZeroSSL）的真实证书替换自签名证书。
+
+3. **后续部署**：现有 Secret（含真实证书）会被保留——引导步骤只在该 Secret 尚不存在时才创建它。
+</Steps>
+
+<Aside type="caution">
+  自签名引导证书只是占位符。使用该证书访问站点时，浏览器会显示安全警告。生产环境请配置 cert-manager 或提供你自己的证书。
+</Aside>
+
+## 使用参数进行部署配置
+
+Aspire 的 Ingress 和 Gateway API 接受参数，让你在多个部署环境（开发、暂存、生产）中复用同一个 AppHost，并使用不同的主机名、TLS 机密和控制器配置：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var hostname = builder.AddParameter("hostname");
+var ingressClass = builder.AddParameter("ingressclass");
+
+var ingress = k8s.AddIngress("ingress")
+    .WithIngressClass(ingressClass)
+    .WithHostname(hostname)
+    .WithTls();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const hostname = builder.addParameter('hostname');
+const ingressClass = builder.addParameter('ingressclass');
+
+const ingress = await k8s.addIngress('ingress');
+ingress.withIngressClassParam(ingressClass);
+ingress.withIngressHostnameParam(hostname);
+ingress.withIngressTlsAuto();
+```
+</TabItem>
+</Tabs>
+
+参数值在部署时通过 Aspire CLI 或配置文件提供，从而把环境特定的细节排除在源代码之外。
+
+## 不启用 TLS 进行部署
+
+<Aside type="danger">
+  不启用 TLS 部署会以明文暴露所有流量，包括身份验证令牌、会话 Cookie 和用户数据。仅可用于开发集群或无法从互联网访问的内部服务。
+</Aside>
+
+你可以省略 `WithTls()`，从而在不启用 TLS 的情况下部署。此时 Ingress/Gateway 只通过 HTTP 提供流量。这对于快速测试很有用，但绝不应在生产环境中使用。
+
+## 后续步骤
+
+选择与你部署方式匹配的演练：
+
+- **[在 AKS 上配置 Gateway API](/zh-cn/deployment/kubernetes-gateway-aks/)（推荐）** —— 在 AKS 上把 Kubernetes Gateway API 与用于容器的 Application Gateway 一起使用。支持 cert-manager 的 HTTP-01 以自动完成 TLS，**无需 DNS API 或 DNS 区域**。
+
+- **[在 AKS 上配置 Ingress](/zh-cn/deployment/kubernetes-ingress-aks/)** —— 在 AKS 上把 Kubernetes Ingress API 与用于容器的 Application Gateway 一起使用。需要 cert-manager 配合 DNS-01 才能自动完成 TLS。
+
+<Aside type="note">
+  这些演练以带用于容器的 Application Gateway 的 AKS 作为参考实现。Aspire API（`AddIngress`、`AddGateway`）可与任何具有 Ingress 控制器或 Gateway API 实现的 Kubernetes 集群配合使用。控制器特定的注解（例如 `alb.networking.azure.io/alb-name`）在其他提供商（NGINX、Traefik、Istio 等）上会有所不同。
+</Aside>

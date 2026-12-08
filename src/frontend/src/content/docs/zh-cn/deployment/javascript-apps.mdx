@@ -1,0 +1,1299 @@
+---
+title: 部署 JavaScript 应用
+seoTitle: 使用 Aspire AppHost 部署 Aspire JavaScript 应用
+description: 了解在 Aspire 中部署 JavaScript 应用资源的主要生产模型——Next.js、Vite、SSR 框架、容器映像以及由 CDN 前置的托管目标。
+---
+
+import { Aside, TabItem, Tabs } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+JavaScript 应用资源可以表示静态浏览器前端、Node.js 服务器、SSR 框架以及 Next.js 应用这类专用资源。部署决策与其说取决于你最初用了哪个 AppHost API，不如说取决于**在生产环境中由哪个资源负责公共 HTTP 表面**。
+
+请以下表作为起点：
+
+| 你要部署的是什么？                                   | 生产入口          | Aspire 模式                                                                                 |
+| ----------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------- |
+| 由后端提供服务的静态前端                              | 后端、API 或 Web 服务器 | <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.PublishWithContainerFiles" /> |
+| 由网关或 BFF 提供服务的静态前端                       | 反向代理          | <ApiReference name="Aspire.Hosting.YarpResourceExtensions.PublishWithStaticFiles" />        |
+| 由它自己的 JavaScript 资源提供服务的静态前端          | JavaScript 应用资源 | <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.PublishAsStaticWebsite" />   |
+| 带有已构建服务器产物的 SSR 或 Node.js 应用            | JavaScript 应用资源 | <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.PublishAsNodeServer" />      |
+| 通过包脚本启动的 SSR 或 Node.js 应用                  | JavaScript 应用资源 | <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.PublishAsPackageScript" />   |
+| Next.js 独立应用                                      | Next.js 应用资源  | <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddNextJsApp" />            |
+| 与后端分开托管的静态前端                              | 静态宿主 + 单独的 API | 自定义拓扑                                                                               |
+
+本文与具体部署目标无关。它说明可以在 Aspire 中使用的 JavaScript 托管模型，而不是某个特定部署目标的完整步骤。
+
+## 选择生产入口
+
+对于部署，大多数 JavaScript 应用资源在你选定生产服务模型之前都应视为仅构建资源。不同的应用资源 API 提供不同的默认值，例如 Vite 约定、直接执行 Node.js 脚本、由命令驱动的 JavaScript 应用，或 Next.js 独立输出。
+
+要部署 JavaScript 应用，请选择在生产环境中由哪个资源负责公共 HTTP 表面：
+
+- 当你的后端或 Web 服务器提供已构建的前端文件时，使用 `PublishWithContainerFiles(...)`。
+- 当你的反向代理、网关或 <abbr title="Backend for Frontend" data-tooltip-placement="top">BFF</abbr> 提供已构建的前端文件时，使用 `PublishWithStaticFiles(...)`。
+- 当 JavaScript 应用资源应当成为所部署的静态网站或 Node.js 服务器时，使用 JavaScript 发布方法。
+- 对于以独立 Next.js 服务器形式发布的 Next.js 应用，使用 `AddNextJsApp(...)`。
+
+如果你只添加了 Vite 或 JavaScript 应用并引用了后端服务，Aspire 仍需要这些生产托管模式之一来确定部署时由谁提供请求。在发布或部署期间，Aspire 会验证仅构建容器要么被另一个资源通过 `PublishWithContainerFiles(...)` 或 `PublishWithStaticFiles(...)` 使用，要么被 JavaScript 发布方法转换为可部署的 JavaScript 资源。未被使用的仅构建容器不参与部署。
+
+<Aside type="note">
+  Vite 开发服务器是开发阶段的事情。在发布期间，Aspire 不再依赖该
+  开发服务器来处理代理或路由回退。如果你在本地使用 Vite
+  开发服务器路由或代理配置，那么负责生产服务的资源需要
+  它自己等效的路由配置。
+</Aside>
+
+## 静态前端由后端提供服务
+
+当你的后端、API 或 Web 服务器负责在生产环境中从 `wwwroot`、`static` 或类似目录提供静态前端文件时，使用这种形态。
+
+这种形态只有在已部署的应用程序服务确实能提供这些文件时才有效。`PublishWithContainerFiles(...)` 会把已构建的前端资产复制到目标容器中；它并不会配置目标应用来提供这些文件。
+
+```mermaid
+flowchart LR
+    Browser --> App["Node app<br/>serving built frontend files"]
+    App --> Frontend["Vite build output"]
+```
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var app = builder
+    .AddNodeApp("app", "./api", "src/index.js")
+    .WithHttpEndpoint(port: 3000, env: "PORT")
+    .WithExternalHttpEndpoints();
+
+var frontend = builder
+    .AddViteApp("frontend", "./frontend")
+    .WithReference(app)
+    .WaitFor(app);
+
+app.PublishWithContainerFiles(frontend, "./static");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const app = await builder
+  .addNodeApp('app', './api', 'src/index.js')
+  .withHttpEndpoint({ env: 'PORT' })
+  .withExternalHttpEndpoints();
+
+const frontend = await builder
+  .addViteApp('frontend', './frontend')
+  .withReference(app)
+  .waitFor(app);
+
+await app.publishWithContainerFiles(frontend, './static');
+
+await builder.build().run();
+```
+
+</TabItem>
+
+</Tabs>
+
+### 工作原理
+
+1. <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddViteApp" /> 在 `aspire run` 期间运行 Vite 开发服务器。
+2. 在发布期间，Aspire 构建前端并提取其生产输出。
+3. `PublishWithContainerFiles` 把这些文件复制到后端或 Web 服务器容器中。
+4. 后端或 Web 服务器成为所部署的 HTTP 终结点，并提供前端文件。
+
+### 何时使用这种形态
+
+- 你的后端已经在提供静态文件，或者你愿意让它这样做。
+- 你希望用一个已部署的服务同时托管 API 和前端。
+- 你希望同一个资源负责路由、身份验证、标头、回退行为和静态资产托管。
+
+### 影响
+
+- 后端容器会变大，因为它同时包含后端代码和前端资产。
+- 前端和后端一起部署，当它们一起变化时这很方便，但如果你想独立扩缩或发布它们，灵活性就较差。
+- 身份验证、缓存、标头和回退路由都在后端提供文件的地方处理。
+- 这通常给出最简单的心智模型：一个已部署的服务、一个公共终结点、一个排查问题的位置。
+
+## 静态前端由网关或 BFF 提供服务
+
+当反向代理应当成为应用的公共入口时——无论作为网关还是作为 BFF——使用这种形态。在 Aspire 中，YARP 是内置的示例，但当你使用 Nginx 或 Caddy 等其他反向代理时，同样的拓扑也适用。
+
+```mermaid
+flowchart LR
+    Browser --> YARP["YARP"]
+    YARP --> API["API routes"]
+    YARP --> Frontend["Frontend routes"]
+```
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder
+    .AddNodeApp("api", "./api", "src/index.js")
+    .WithHttpEndpoint(port: 3000, env: "PORT");
+var frontend = builder
+    .AddViteApp("frontend", "./frontend");
+
+builder
+    .AddYarp("app")
+    .WithConfiguration(c =>
+    {
+        c.AddRoute("/api/{**catch-all}", api)
+            .WithTransformPathRemovePrefix("/api");
+    })
+    .WithExternalHttpEndpoints()
+    .PublishWithStaticFiles(frontend);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder
+  .addNodeApp('api', './api', 'src/index.js')
+  .withHttpEndpoint({ env: 'PORT' });
+const frontend = await builder.addViteApp('frontend', './frontend');
+
+const apiEndpoint = await api.getEndpoint('http');
+
+await builder
+  .addYarp('gateway')
+  .withExternalHttpEndpoints()
+  .publishWithStaticFiles(frontend)
+  .withConfiguration(async (yarp) => {
+    (
+      await yarp.addRoute('/api/{**catch-all}', apiEndpoint)
+    ).withTransformPathRemovePrefix('/api');
+  });
+
+await builder.build().run();
+```
+
+</TabItem>
+
+</Tabs>
+
+在这种形态下 `AddViteApp` 仍然可用，但发布时不会使用 Vite 开发服务器终结点。
+
+### 仅开发阶段的网关接线
+
+如果你的网关或 BFF 需要在本地开发期间了解前端开发服务器，请把该接线限制为仅在运行模式下执行：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var frontend = builder
+    .AddViteApp("frontend", "./frontend");
+
+var gateway = builder
+    .AddYarp("app")
+    .WithExternalHttpEndpoints()
+    .PublishWithStaticFiles(frontend);
+
+if (builder.ExecutionContext.IsRunMode)
+{
+    gateway.WaitFor(frontend);
+    gateway.WithEnvironment("FRONTEND_DEV_URL", frontend.GetEndpoint("http"));
+}
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const frontend = await builder.addViteApp('frontend', './frontend');
+
+const gateway = await builder
+  .addYarp('gateway')
+  .withExternalHttpEndpoints()
+  .publishWithStaticFiles(frontend);
+
+if (await builder.executionContext.isRunMode()) {
+  const frontendDevEndpoint = await frontend.getEndpoint('http');
+  await gateway.waitFor(frontend);
+  await gateway.withEnvironment('FRONTEND_DEV_URL', frontendDevEndpoint);
+}
+```
+
+</TabItem>
+
+</Tabs>
+
+<Aside type="caution">
+  指向前端开发服务器的仅开发阶段等待、引用和环境变量在运行模式下
+  可能是正确的，但如果你不加条件地保留它们，在发布/部署时就是
+  错误的。发布不能依赖前端开发终结点。
+</Aside>
+
+### 工作原理
+
+1. 反向代理负责前端和后端路由的公共 URL 表面。
+2. `/api/*` 之类的 API 请求被路由到后端服务。
+3. 在发布期间，Aspire 构建前端，`PublishWithStaticFiles` 把输出复制到代理资源中。
+4. 在生产环境中，代理自己提供前端路由，同时继续代理 API 路由。
+
+### 何时使用这种形态
+
+- 你希望在应用前面有一个网关或 BFF。
+- 你已经使用反向代理处理 API 路由、聚合、路径转换或 BFF 风格的事项。
+- 你希望在开发和生产环境中使用同一个公共终结点。
+
+### 影响
+
+- 后端服务可以保持为网关或 BFF 后面的内部服务。
+- 前端托管与单个后端服务解耦，这可以让多服务应用中的路由更清晰。
+- 现在路由规则直接起作用，因为代理决定哪些请求发往 API、哪些发往前端。
+- 部署中多了一个专用的网关/BFF，这增加了一个活动部件，但也让你对入口行为有更多控制。
+
+## 静态前端由它自己的 JavaScript 资源提供服务
+
+当框架生成静态文件，并且你希望 JavaScript 应用资源成为所部署的静态网站时，使用 `PublishAsStaticWebsite`。生成的容器使用 YARP 提供已构建的文件，并且可以选择通过[服务发现](/zh-cn/fundamentals/service-discovery/)把 API 请求代理到后端资源。
+
+当你还没有应当负责公共路由表的网关或 BFF 资源时，请选择这种形态而不是 `PublishWithStaticFiles(...)`。如果你已经有一个用于网关或 BFF 行为的显式 YARP 资源，请继续在该资源上使用 `PublishWithStaticFiles(...)`。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+builder.AddDockerComposeEnvironment("compose");
+
+var api = builder
+    .AddNodeApp("api", "./frameworks/api", "server.js")
+    .WithHttpEndpoint(port: 3001, env: "PORT")
+    .WithExternalHttpEndpoints();
+
+var frontend = builder.AddViteApp("react", "./frameworks/react", runScriptName: "dev");
+
+frontend.PublishAsStaticWebsite(
+    apiPath: "/api",
+    apiTarget: api)
+    .WithExternalHttpEndpoints();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+await builder.addDockerComposeEnvironment('compose');
+
+const api = await builder
+  .addNodeApp('api', './frameworks/api', 'server.js')
+  .withHttpEndpoint({ port: 3001, env: 'PORT' })
+  .withExternalHttpEndpoints();
+
+await builder
+  .addViteApp('react', './frameworks/react', { runScriptName: 'dev' })
+  .publishAsStaticWebsite({
+    apiPath: '/api',
+    apiTarget: api,
+  })
+  .withExternalHttpEndpoints();
+
+await builder.build().run();
+```
+
+</TabItem>
+
+</Tabs>
+
+### 静态网站选项
+
+| 选项                                        | 默认值  | 说明                                                                                                                                                       |
+| ------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OutputPath` / `outputPath`                 | `dist`  | 包含要提供的静态文件的构建输出目录。                                                                                                                       |
+| `StripPrefix` / `stripPrefix`               | `false` | 在把请求转发到 API 后端之前是否移除 API 路径前缀。如果 API 不期望请求路径中出现该路由前缀，请设为 `true`。 |
+| `TargetEndpointName` / `targetEndpointName` | `null`  | API 资源上用于代理的终结点名称。未设置时，YARP 使用服务发现，并在可用时优先使用 HTTPS。                       |
+
+当静态网站不需要代理路由时，你可以在不提供 API 目标的情况下调用 `PublishAsStaticWebsite`。当静态网站还应把 API 请求路由到后端资源时，请添加 `apiPath` 和 `apiTarget`。
+
+### 开发模式下的 API 代理
+
+`PublishAsStaticWebsite` 只在发布时生效。在运行模式下，每个框架仍使用自己的开发服务器，浏览器访问的是该开发服务器的源，而不是 YARP。要让同样的 `/api/*` 形态在开发中也能工作，开发服务器本身需要少量代理配置，把 `/api/*` 转发到后端资源。
+
+当前端引用后端资源时——无论是通过 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 显式引用，还是通过向 `PublishAsStaticWebsite` 传入 `apiTarget` 隐式引用——Aspire 都会通过服务发现环境变量公开后端 URL。变量名遵循大写的 `<RESOURCENAME>_<SCHEME>` 模式。对于名为 `api` 且具有 `http` 终结点的后端资源，该变量是 `API_HTTP`。如果你重命名该资源（例如改为 `weather`）或使用 `https`，变量会变成 `WEATHER_HTTP` 或 `API_HTTPS`。`apiTarget` 会为你添加引用，因此使用 `PublishAsStaticWebsite(apiPath, apiTarget)` 时不需要额外调用 `WithReference`。
+
+每个框架从自己的开发服务器配置中读取该变量：
+
+- **Vite、React、Vue**：在 `vite.config.ts` 中添加 `server.proxy` 并读取 `process.env.API_HTTP`。
+- **Astro**：在 `astro.config.mjs` 中添加 `vite.server.proxy` 并读取 `process.env.API_HTTP`。
+- **Angular**：添加读取 `process.env.API_HTTP` 的 `proxy.conf.js`（不是 `.json`），然后在 `angular.json` 的 `serve.options.proxyConfig` 下引用它。
+
+完成这些设置后，`/api/*` 在开发模式下通过框架的开发代理解析到后端，在生产模式下通过 YARP 解析到后端。这种形态避免了 `VITE_*` 构建时变量和 CORS 配置。如果你的后端不叫 `api`，请替换成你的资源实际产生的变量名（`<RESOURCENAME>_<SCHEME>`）。
+
+## SSR 或 Node.js 应用由它自己的 JavaScript 资源提供服务
+
+当 JavaScript 框架的输出应当成为所部署的 Web 服务器，并且你不需要把构建输出附加到单独的后端或网关资源时，使用这种形态。
+
+有两种常见的运行时形态：
+
+- 当构建产生可直接用 `node` 运行的自包含服务器产物时，使用 `PublishAsNodeServer`。
+- 当生产服务器通过包管理器脚本启动，并且运行时需要 `node_modules` 中的生产依赖时，使用 `PublishAsPackageScript`。
+
+### 已构建的 Node.js 服务器产物
+
+对于在构建期间产生自包含 Node.js 服务器产物的框架（例如 SvelteKit 和 TanStack Start），使用 `PublishAsNodeServer`。Aspire 会生成一个运行时容器，用 `node` 直接运行已构建的产物。
+
+当构建输出在运行时不需要安装生产 `node_modules` 时，请选择这种方法而不是 `PublishAsPackageScript`。生成的映像可以更小，因为它复制的是服务器产物，而不是带生产依赖的完整应用。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+builder.AddDockerComposeEnvironment("compose");
+
+var api = builder
+    .AddNodeApp("api", "./frameworks/api", "server.js")
+    .WithHttpEndpoint(port: 3001, env: "PORT")
+    .WithExternalHttpEndpoints();
+
+var apiEndpoint = api.GetEndpoint("http");
+
+var svelteApp = builder
+    .AddViteApp("sveltekit", "./frameworks/sveltekit", runScriptName: "dev")
+    .PublishAsNodeServer(entryPoint: "build/index.js", outputPath: "build")
+    .WithEnvironment("API_URL", apiEndpoint)
+    .WithExternalHttpEndpoints();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+await builder.addDockerComposeEnvironment('compose');
+
+const api = await builder
+  .addNodeApp('api', './frameworks/api', 'server.js')
+  .withHttpEndpoint({ port: 3001, env: 'PORT' })
+  .withExternalHttpEndpoints();
+
+const apiEndpoint = await api.getEndpoint('http');
+
+await builder
+  .addViteApp('sveltekit', './frameworks/sveltekit', { runScriptName: 'dev' })
+  .publishAsNodeServer('build/index.js', { outputPath: 'build' })
+  .withEnvironment('API_URL', apiEndpoint)
+  .withExternalHttpEndpoints();
+
+await builder.build().run();
+```
+
+</TabItem>
+
+</Tabs>
+
+生成的容器会设置 `HOST=0.0.0.0` 和 `HOSTNAME=0.0.0.0`，以便 Node.js 服务器绑定到所有接口并在容器网络内可访问。
+
+### 包脚本服务器
+
+对于通过运行包管理器脚本启动生产的 SSR 框架（例如 Nuxt、Astro SSR 和 Remix），使用 `PublishAsPackageScript`。Aspire 会生成多阶段 Dockerfile，安装生产依赖并把包管理器脚本用作容器入口点。
+
+当生产服务器在运行时从 `node_modules` 导入包，或者框架推荐的生产命令是包脚本时，请选择这种方法而不是 `PublishAsNodeServer`。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+builder.AddDockerComposeEnvironment("compose");
+
+var api = builder
+    .AddNodeApp("api", "./frameworks/api", "server.js")
+    .WithHttpEndpoint(port: 3001, env: "PORT")
+    .WithExternalHttpEndpoints();
+
+var apiEndpoint = api.GetEndpoint("http");
+
+var nuxtApp = builder
+    .AddViteApp("nuxt", "./frameworks/nuxt", runScriptName: "dev")
+    .PublishAsPackageScript(scriptName: "start")
+    .WithEnvironment("API_URL", apiEndpoint)
+    .WithEnvironment("NUXT_API_URL", apiEndpoint)
+    .WithExternalHttpEndpoints();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+await builder.addDockerComposeEnvironment('compose');
+
+const api = await builder
+  .addNodeApp('api', './frameworks/api', 'server.js')
+  .withHttpEndpoint({ port: 3001, env: 'PORT' })
+  .withExternalHttpEndpoints();
+
+const apiEndpoint = await api.getEndpoint('http');
+
+await builder
+  .addViteApp('nuxt', './frameworks/nuxt', { runScriptName: 'dev' })
+  .publishAsPackageScript({ scriptName: 'start' })
+  .withEnvironment('API_URL', apiEndpoint)
+  .withEnvironment('NUXT_API_URL', apiEndpoint)
+  .withExternalHttpEndpoints();
+
+await builder.build().run();
+```
+
+</TabItem>
+
+</Tabs>
+
+生成的容器会设置 `HOST=0.0.0.0` 和 `HOSTNAME=0.0.0.0`，以便服务器绑定到容器网络内的所有接口。
+
+### 结合 PublishAsPackageScript 使用 pnpm 和 Bun
+
+除 npm 和 Yarn 之外，`PublishAsPackageScript` 也支持 pnpm 和 Bun。生成的运行时 Dockerfile 阶段会针对包管理器进行定制：
+
+- **pnpm**：运行时阶段会在入口点之前运行 `corepack enable pnpm && pnpm --version`，以便启动脚本执行时 pnpm 可用。如果没有这一步，容器会在启动时以退出码 127 失败，因为基础 `node:alpine` 映像不包含 pnpm。
+- **Bun**：运行时阶段会复用 Bun 构建映像，而不是切换到 Node.js 映像，因为 `bun run <script>` 在启动时需要 Bun 运行时。
+
+```csharp title="AppHost.cs — pnpm package-script publish"
+var builder = DistributedApplication.CreateBuilder(args);
+builder.AddDockerComposeEnvironment("compose");
+
+var frontend = builder
+    .AddJavaScriptApp("frontend", "../NodeFrontend")
+    .WithPnpm()
+    .PublishAsPackageScript("start")
+    .WithExternalHttpEndpoints();
+
+builder.Build().Run();
+```
+
+在 pnpm 情况下生成的 Dockerfile 包含：
+
+```dockerfile
+RUN corepack enable pnpm && pnpm --version
+ENTRYPOINT ["sh", "-c", "exec pnpm run start"]
+```
+
+## Next.js 独立应用
+
+对于使用[独立输出](https://nextjs.org/docs/pages/api-reference/next-config-js/output)的 Next.js 应用，使用 `AddNextJsApp`。它比 <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddJavaScriptApp" /> 更具体，因为它会配置 Next.js 开发服务器的端口参数和发布时的独立容器形态，并验证 Next.js 配置启用了 `output: "standalone"`。
+
+对于 Next.js 独立部署，请选择这种方法而不是 `AddJavaScriptApp(...).PublishAsPackageScript(...)`。对于生产服务器应通过包管理器启动、且框架没有专用 Aspire 资源的框架，请使用更通用的包脚本发布方法。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+builder.AddDockerComposeEnvironment("compose");
+
+var api = builder
+    .AddNodeApp("api", "./frameworks/api", "server.js")
+    .WithHttpEndpoint(port: 3001, env: "PORT")
+    .WithExternalHttpEndpoints();
+
+var apiEndpoint = api.GetEndpoint("http");
+
+builder
+    .AddNextJsApp("nextjs", "./frameworks/nextjs", runScriptName: "dev")
+    .WithEnvironment("API_URL", apiEndpoint)
+    .WithExternalHttpEndpoints();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+await builder.addDockerComposeEnvironment('compose');
+
+const api = await builder
+  .addNodeApp('api', './frameworks/api', 'server.js')
+  .withHttpEndpoint({ port: 3001, env: 'PORT' })
+  .withExternalHttpEndpoints();
+
+const apiEndpoint = await api.getEndpoint('http');
+
+await builder
+  .addNextJsApp('nextjs', './frameworks/nextjs', { runScriptName: 'dev' })
+  .withEnvironment('API_URL', apiEndpoint)
+  .withExternalHttpEndpoints();
+
+await builder.build().run();
+```
+
+</TabItem>
+
+</Tabs>
+
+在你的 Next.js 配置中设置 `output: "standalone"`，以便生成的 Dockerfile 获得它需要的服务器文件：
+
+```javascript title="next.config.js"
+/** @type {import('next').NextConfig} */
+const nextConfig = {
+  output: 'standalone',
+};
+
+module.exports = nextConfig;
+```
+
+<LearnMore>
+  有关设置 `AddNextJsApp` 及其部署时 `output: "standalone"`
+  验证的信息，请参阅 [JavaScript 集成——添加 Next.js
+  应用](/zh-cn/integrations/frameworks/javascript/#add-nextjs-application)。
+</LearnMore>
+
+## 静态宿主与后端 API 分离
+
+另一种常见的部署形态是：
+
+- 前端部署到它自己的静态文件宿主。
+- 后端部署到单独的计算资源。
+- 浏览器直接调用后端。
+
+```mermaid
+flowchart TD
+    Frontend["Built frontend files"] --> StaticHost["Static file host"]
+    StaticHost -- "downloads assets" --> Browser["Browser"]
+    Browser -- "calls API" --> API["Separate backend API"]
+```
+
+这是许多 SPA 团队的自然模型，尤其是当他们已经习惯「静态站点 + API」的思维时。它可以工作，但它不是 `AddViteApp` 和 `AddJavaScriptApp` 的主要 Aspire 部署故事。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder
+    .AddNodeApp("api", "./api", "src/index.js")
+    .WithHttpEndpoint(port: 3000, env: "PORT")
+    .WithExternalHttpEndpoints();
+
+builder
+    .AddViteApp("frontend", "./frontend")
+    .WithExternalHttpEndpoints()
+    .PublishAsDockerFile();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder
+  .addNodeApp('api', './api', 'src/index.js')
+  .withHttpEndpoint({ env: 'PORT' })
+  .withExternalHttpEndpoints();
+
+await builder
+  .addViteApp('frontend', './frontend')
+  .withExternalHttpEndpoints()
+  .publishAsDockerFile(async () => {});
+
+await builder.build().run();
+```
+
+</TabItem>
+
+</Tabs>
+
+### 为什么这种形态更困难
+
+这种形态把更多工作推到了浏览器/前端边界上：
+
+- 浏览器现在要与另一个源通信，因此你通常需要配置 CORS。
+- 前端需要知道每个环境的后端 URL。
+- Vite 应用通常在构建时使用这些值，这意味着后端 URL 必须在前端构建时已知，或通过单独的运行时配置模式注入。
+- 本地 Vite 代理行为常常掩盖这些生产关注点，直到你尝试部署。
+
+下面的示例看起来合理，但在发布/部署时是个陷阱：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder
+    .AddNodeApp("api", "./api", "src/index.js")
+    .WithHttpEndpoint(port: 3001, env: "PORT")
+    .WithExternalHttpEndpoints();
+
+builder
+    .AddViteApp("frontend", "./frontend")
+    .WithReference(api)
+    .WithEnvironment("VITE_API_BASE_URL", api.GetEndpoint("http"))
+    .PublishAsDockerFile();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder
+  .addNodeApp('api', './api', 'src/index.js')
+  .withHttpEndpoint({ port: 3001, env: 'PORT' })
+  .withExternalHttpEndpoints();
+
+await builder
+  .addViteApp('frontend', './frontend')
+  .withReference(api)
+  .withEnvironment('VITE_API_BASE_URL', await api.getEndpoint('http'))
+  .publishAsDockerFile(async () => {});
+
+await builder.build().run();
+```
+
+</TabItem>
+
+</Tabs>
+
+### 陷阱
+
+- **陷阱 1——在 Vite 资源上设置运行时环境变量**
+
+  示例：在 `AddViteApp` / `addViteApp` 上使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 设置 `VITE_API_BASE_URL`。
+
+  相关失败：Vite 通常在构建时读取 `VITE_*` 值，因此已部署的浏览器应用不会在运行时从 Vite 资源获得后端 URL。
+
+- **陷阱 2——把同一个值改为构建参数**
+
+  示例：使用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithBuildArg" /> 在前端映像构建期间设置后端 URL。
+
+  相关失败：构建前端映像时，后端 URL 通常尚不可知。
+
+- **陷阱 3——试图给关系的两端都接线**
+
+  示例：前端需要后端 URL，而后端为了 CORS 又需要前端源。
+
+  相关失败：这会在前端和后端之间产生部署期循环。在发布/部署中，Vite 资源是构建资源，而不是运行时 Web 服务器，因此它不能成为浏览器发现后端 URL 的位置。
+
+<Aside type="caution" title="如果发布抛出此异常">
+  如果发布抛出 `The given key 'Aspire.Hosting.JavaScript.ViteAppResource'
+  was not present in the dictionary.`，请把它当作建模问题，而不是
+  缺少字典条目。把该运行时关系移到后端、反向代理或其他真正提供
+  前端或负责公共 HTTP 表面的已部署资源上。
+</Aside>
+
+Aspire 仍可编排前端构建和后端资源，但这种拓扑不如「后端提供前端」或「网关提供前端」的形态那样集成。如果这就是你想要的模型，请为显式的运行时配置和 CORS 管理做好准备。
+
+## 框架输出参考
+
+下表汇总常见框架输出及其通常对应的 Aspire 模式。请把它当作指导，而不是详尽的清单。
+
+| 框架                  | 推荐方法                 | 入口点                                           | 所需配置                                                               |
+| --------------------- | ------------------------ | ------------------------------------------------ | ---------------------------------------------------------------------- |
+| Vite / React / Vue    | `PublishAsStaticWebsite` | 不适用（YARP 提供 `dist/`）                      | 无                                                                     |
+| Angular               | `PublishAsStaticWebsite` | 不适用（YARP 提供 `dist/`）                      | `angular.json` 中的 `outputPath`，让构建直接写入 `dist/` |
+| Astro（静态输出）     | `PublishAsStaticWebsite` | 不适用（YARP 提供 `dist/`）                      | 无                                                                     |
+| SvelteKit             | `PublishAsNodeServer`    | `build/index.js`                                 | `@sveltejs/adapter-node`                                               |
+| TanStack Start        | `PublishAsNodeServer`    | `.output/server/index.mjs`                       | 无（Nitro 默认使用 `node-server` 预设）                           |
+| Next.js               | `AddNextJsApp`           | `server.js`（位于 `.next/standalone/` 中）       | `next.config.*` 中的 `output: "standalone"`                              |
+| Nuxt                  | `PublishAsPackageScript` | `node .output/server/index.mjs`（通过 `start`）  | `runtimeConfig` 环境变量使用 `NUXT_` 前缀                             |
+| Astro SSR             | `PublishAsPackageScript` | `node ./dist/server/entry.mjs`（通过 `start`）   | `@astrojs/node`、逐页设置 `prerender: false`                           |
+| Remix / React Router  | `PublishAsPackageScript` | `react-router-serve`（通过 `start`）             | 无                                                                     |
+| Qwik City             | `PublishAsPackageScript` | `node server/entry.node-server.js`（通过 `start`） | Node 服务器适配器、Node 22.x 或 24.x LTS                             |
+
+<LearnMore>
+  有关逐框架的 AppHost 代码片段，请参阅 [JavaScript 集成——框架
+  示例](/zh-cn/integrations/frameworks/javascript/#framework-examples)。
+</LearnMore>
+
+### 特定于框架的注意事项
+
+这些问题并不总会在框架的部署文档中提及，但对相应发布方法真正生效却很重要。
+
+下面的 SSR 示例假定 AppHost 用 `api.GetEndpoint("http")` / `api.getEndpoint('http')` 捕获后端终结点，并作为 `API_URL` 传给框架资源。对于有自己运行时配置环境变量约定的框架，还要设置框架专用的变量。
+
+本节中的 AppHost 代码片段假定如下共享设置：
+
+```typescript title="AppHost — apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+await builder.addDockerComposeEnvironment('compose');
+
+const api = await builder
+  .addNodeApp('api', './frameworks/api', 'server.js')
+  .withHttpEndpoint({ port: 3001, env: 'PORT' })
+  .withExternalHttpEndpoints();
+
+const apiEndpoint = await api.getEndpoint('http');
+```
+
+#### Nuxt
+
+- **目录结构**：Nuxt 4 把页面放在 `app/pages/` 中，而不是根目录下的 `pages/`。
+- **环境变量**：Nuxt 会把 [`runtimeConfig`](https://nuxt.com/docs/getting-started/configuration#runtime-config) 的键映射为带 `NUXT_` 前缀的环境变量。要传递后端 URL，请在资源上设置 `NUXT_API_URL`，Nuxt 会把它视为 `runtimeConfig.apiUrl`。你也可以为直接读取 `process.env.API_URL` 的代码设置 `API_URL`。
+- **服务器 API 路由**：从 Nuxt 调用外部 API 的推荐模式是使用 [`useRuntimeConfig()` 的服务器 API 路由](https://nuxt.com/docs/guide/directory-structure/server)（`server/api/<name>.ts`），并在页面中通过 [`useAsyncData`](https://nuxt.com/docs/api/composables/use-async-data) 使用它。
+- **发布方法**：Nuxt 请始终使用 `PublishAsPackageScript`。Nitro 的 `.output/` 看起来是自包含的，但如果运行时没有完整的 `node_modules`，通过 `useAsyncData` / `useFetch` 进行服务器端数据获取就会失败。
+
+```typescript title="AppHost — apphost.mts"
+await builder
+  .addViteApp('nuxt', './frameworks/nuxt', { runScriptName: 'dev' })
+  .publishAsPackageScript({ scriptName: 'start' })
+  .withEnvironment('API_URL', apiEndpoint)
+  .withEnvironment('NUXT_API_URL', apiEndpoint)
+  .withExternalHttpEndpoints();
+```
+
+```typescript title="Nuxt — nuxt.config.ts"
+export default defineNuxtConfig({
+  nitro: {
+    preset: 'node-server',
+  },
+  runtimeConfig: {
+    apiUrl: '', // Overridden by NUXT_API_URL.
+  },
+});
+```
+
+```typescript title="Nuxt — server/api/weather.ts"
+export default defineEventHandler(async () => {
+  const config = useRuntimeConfig();
+  const apiUrl = config.apiUrl;
+
+  if (!apiUrl) {
+    throw new Error('NUXT_API_URL is not configured.');
+  }
+
+  return $fetch(`${apiUrl}/api/weather`);
+});
+```
+
+#### Astro SSR
+
+- **适配器**：使用 [`@astrojs/node`](https://docs.astro.build/en/guides/integrations-guide/node/)，以便 Astro 生成 Node SSR 构建。
+- **预渲染**：即便使用 Node 适配器，Astro 默认也会在构建时[预渲染页面](https://docs.astro.build/en/guides/on-demand-rendering/)。请为需要在请求时运行的页面添加 `export const prerender = false`。
+- **环境变量**：使用 `process.env.API_URL`，而不是 `import.meta.env.API_URL`。`import.meta.env` 的值在构建时解析并烘焙进输出。
+- **运行时依赖**：构建出的 `entry.mjs` 会导入未打包的 `@astrojs/*` 包，因此 SSR Astro 必须使用 `PublishAsPackageScript`。[官方 Docker 配方](https://docs.astro.build/en/recipes/docker/#multi-stage-build-using-ssr)确认必须把 `node_modules` 复制到运行时映像中。
+
+```typescript title="AppHost — apphost.mts"
+await builder
+  .addViteApp('astro-ssr', './frameworks/astro-ssr', { runScriptName: 'dev' })
+  .publishAsPackageScript({ scriptName: 'start' })
+  .withEnvironment('API_URL', apiEndpoint)
+  .withExternalHttpEndpoints();
+```
+
+```javascript title="Astro SSR — astro.config.mjs"
+import { defineConfig } from 'astro/config';
+import node from '@astrojs/node';
+
+export default defineConfig({
+  adapter: node({
+    mode: 'standalone',
+  }),
+});
+```
+
+```astro title="Astro SSR — src/pages/index.astro"
+---
+export const prerender = false;
+
+const apiUrl = process.env.API_URL;
+
+if (!apiUrl) {
+  throw new Error('API_URL is not configured.');
+}
+
+const response = await fetch(`${apiUrl}/api/weather`);
+const weather = response.ok ? await response.json() : [];
+---
+
+<h1>Astro SSR Weather</h1>
+<pre>{JSON.stringify(weather, null, 2)}</pre>
+```
+
+#### SvelteKit
+
+- **适配器**：默认的 `@sveltejs/adapter-auto` 不会产生可部署的 Node.js 产物。请安装 [`@sveltejs/adapter-node`](https://svelte.dev/docs/kit/adapter-node) 并更新 `svelte.config.js` 以使用它。
+- **服务器端数据**：使用 [`+page.server.ts`](https://svelte.dev/docs/kit/load) 的 `load` 函数进行服务器端获取。在 load 函数内可以访问 `process.env.API_URL`。
+- **输出形态**：`build/` 目录完全自包含，因此运行时不需要 `node_modules`。这使 SvelteKit 非常适合 `PublishAsNodeServer`。
+
+```typescript title="AppHost — apphost.mts"
+await builder
+  .addViteApp('sveltekit', './frameworks/sveltekit', { runScriptName: 'dev' })
+  .publishAsNodeServer('build/index.js', { outputPath: 'build' })
+  .withEnvironment('API_URL', apiEndpoint)
+  .withExternalHttpEndpoints();
+```
+
+```javascript title="SvelteKit — svelte.config.js"
+import adapter from '@sveltejs/adapter-node';
+
+/** @type {import('@sveltejs/kit').Config} */
+const config = {
+  kit: {
+    adapter: adapter(),
+  },
+};
+
+export default config;
+```
+
+```typescript title="SvelteKit — src/routes/+page.server.ts"
+import type { PageServerLoad } from './$types';
+
+export const load: PageServerLoad = async ({ fetch }) => {
+  const apiUrl = process.env.API_URL;
+
+  if (!apiUrl) {
+    throw new Error('API_URL is not configured.');
+  }
+
+  const response = await fetch(`${apiUrl}/api/weather`);
+
+  return {
+    weather: response.ok ? await response.json() : [],
+  };
+};
+```
+
+#### Next.js
+
+- **独立输出**：在 `next.config.*` 中设置 [`output: "standalone"`](https://nextjs.org/docs/app/api-reference/config/next-config-js/output)。否则构建输出在运行时需要 `node_modules`，生成的容器将无法运行。`AddNextJsApp` 会在部署时验证此配置。
+- **复制形态**：独立构建会产生三个必须分别复制到运行时映像中的目录：`.next/standalone/`（服务器 + 已打包依赖）、`.next/static/`（客户端资产）以及 `public/`（静态文件）。`AddNextJsApp` 会自动处理这一点；如果你需要手动完成，请参阅[官方的 with-docker 示例](https://github.com/vercel/next.js/tree/canary/examples/with-docker)。
+- **服务器组件**：App Router 中默认的组件是[服务器组件](https://nextjs.org/docs/app/getting-started/server-and-client-components)。直接在组件体中使用 `async` 获取数据；不需要特殊的加载器模式。
+
+```typescript title="AppHost — apphost.mts"
+await builder
+  .addNextJsApp('nextjs', './frameworks/nextjs', { runScriptName: 'dev' })
+  .withEnvironment('API_URL', apiEndpoint)
+  .withExternalHttpEndpoints();
+```
+
+```typescript title="Next.js — next.config.ts"
+import type { NextConfig } from 'next';
+
+const nextConfig: NextConfig = {
+  output: 'standalone',
+};
+
+export default nextConfig;
+```
+
+```tsx title="Next.js — app/page.tsx"
+export default async function Home() {
+  const apiUrl = process.env.API_URL;
+
+  if (!apiUrl) {
+    throw new Error('API_URL is not configured.');
+  }
+
+  const response = await fetch(`${apiUrl}/api/weather`, {
+    cache: 'no-store',
+  });
+  const weather = response.ok ? await response.json() : [];
+
+  return <pre>{JSON.stringify(weather, null, 2)}</pre>;
+}
+```
+
+#### TanStack Start
+
+- **Nitro 预设**：默认使用 [Nitro](https://nitro.build/deploy/runtimes/node) 的 `node-server` 预设，它会产生自包含的 `.output/server/index.mjs`。这就是 TanStack Start 开箱即可用于 `PublishAsNodeServer` 的原因。其他部署目标请参阅 [TanStack Start 托管](https://tanstack.com/start/latest/docs/framework/react/hosting)。
+- **服务器函数**：使用 [`createServerFn`](https://tanstack.com/start/latest/docs/framework/react/server-functions) 从路由加载器加载服务器端数据。
+- **环境变量**：在运行时，服务器函数内可以访问 `process.env.API_URL`。
+
+```typescript title="AppHost — apphost.mts"
+await builder
+  .addViteApp('tanstack-start', './frameworks/tanstack-start', {
+    runScriptName: 'dev',
+  })
+  .publishAsNodeServer('.output/server/index.mjs', { outputPath: '.output' })
+  .withEnvironment('API_URL', apiEndpoint)
+  .withExternalHttpEndpoints();
+```
+
+```tsx title="TanStack Start — src/routes/index.tsx"
+import { createFileRoute } from '@tanstack/react-router';
+import { createServerFn } from '@tanstack/react-start';
+
+const fetchWeather = createServerFn({ method: 'GET' }).handler(async () => {
+  const apiUrl = process.env.API_URL;
+
+  if (!apiUrl) {
+    throw new Error('API_URL is not configured.');
+  }
+
+  const response = await fetch(`${apiUrl}/api/weather`);
+
+  return response.json();
+});
+
+export const Route = createFileRoute('/')({
+  loader: () => fetchWeather(),
+});
+```
+
+#### Remix / React Router
+
+- **服务器二进制**：`react-router-serve` 位于 `node_modules` 中；它不会被捆绑进构建输出。这就是 Remix 需要 `PublishAsPackageScript` 而不是 `PublishAsNodeServer` 的原因。生产服务器模式请参阅 [React Router 部署指南](https://reactrouter.com/start/framework/deploying)和 [`node-custom-server` 模板](https://github.com/remix-run/react-router-templates/tree/main/node-custom-server)。
+- **端口绑定**：把 `-- --port "$PORT"` 作为 `runScriptArguments` 传入，以便服务器监听 Aspire 分配的端口。
+
+```typescript title="AppHost — apphost.mts"
+await builder
+  .addViteApp('remix', './frameworks/remix', { runScriptName: 'dev' })
+  .publishAsPackageScript({
+    scriptName: 'start',
+    runScriptArguments: '-- --port "$PORT"',
+  })
+  .withEnvironment('API_URL', apiEndpoint)
+  .withExternalHttpEndpoints();
+```
+
+```json title="Remix — package.json"
+{
+  "scripts": {
+    "build": "react-router build",
+    "dev": "react-router dev",
+    "start": "react-router-serve ./build/server/index.js"
+  }
+}
+```
+
+```tsx title="Remix — app/routes/home.tsx"
+export async function loader() {
+  const apiUrl = process.env.API_URL;
+
+  if (!apiUrl) {
+    throw new Error('API_URL is not configured.');
+  }
+
+  const response = await fetch(`${apiUrl}/api/weather`);
+
+  return {
+    weather: response.ok ? await response.json() : [],
+  };
+}
+```
+
+#### Qwik City
+
+- **Node 版本**：Qwik 使用 Vite 7。请在 `package.json` 中把 `engines.node` 设为受支持的 Node.js LTS 版本：22.x 或 24.x。
+- **服务器适配器**：需要 [Qwik Node 适配器](https://qwik.dev/docs/deployments/node/)。添加带 `nodeServerAdapter()` 的 `adaptors/node-server/vite.config.ts` 以及相应的 `src/entry.node-server.tsx`。
+- **构建步骤**：需要同时执行 `npm run build.client` 和 `npm run build.server`。默认的 `npm run build` 会通过 `qwik build` 执行两者。
+- **SSR 数据加载**：使用 [`routeLoader$`](https://qwik.dev/docs/route-loader/) 加载服务器端数据。通过 `process.env['API_URL']` 读取后端 URL。
+
+```typescript title="AppHost — apphost.mts"
+await builder
+  .addViteApp('qwik', './frameworks/qwik', { runScriptName: 'dev' })
+  .publishAsPackageScript({ scriptName: 'start' })
+  .withEnvironment('API_URL', apiEndpoint)
+  .withExternalHttpEndpoints();
+```
+
+```json title="Qwik City — package.json"
+{
+  "engines": {
+    "node": "^22.13.0 || ^24.0.0"
+  },
+  "scripts": {
+    "build": "qwik build",
+    "build.client": "vite build",
+    "build.server": "vite build -c adaptors/node-server/vite.config.ts",
+    "start": "node server/entry.node-server.js"
+  }
+}
+```
+
+```typescript title="Qwik City — adaptors/node-server/vite.config.ts"
+import { nodeServerAdapter } from '@builder.io/qwik-city/adapters/node-server/vite';
+import { extendConfig } from '@builder.io/qwik-city/vite';
+import baseConfig from '../../vite.config';
+
+export default extendConfig(baseConfig, () => ({
+  build: {
+    ssr: true,
+    rollupOptions: {
+      input: ['src/entry.node-server.tsx', '@qwik-city-plan'],
+    },
+  },
+  plugins: [nodeServerAdapter({ name: 'node-server', ssg: null })],
+}));
+```
+
+```tsx title="Qwik City — src/routes/index.tsx"
+import { routeLoader$ } from '@builder.io/qwik-city';
+
+export const useWeatherData = routeLoader$(async () => {
+  const apiUrl = process.env['API_URL'];
+
+  if (!apiUrl) {
+    throw new Error('API_URL is not configured.');
+  }
+
+  const response = await fetch(`${apiUrl}/api/weather`);
+
+  return response.json();
+});
+```
+
+#### Angular
+
+- **基于 Vite**：Angular 17+ 通过 `@angular/build` 在内部使用 Vite。`AddViteApp` 可以正确工作，因为 Aspire 会把 `--port` 注入 `ng serve`。
+- **开发代理**：Angular 不暴露 `vite.config.ts`。请使用读取 `process.env.API_HTTP` 的 [`proxy.conf.js`](https://angular.dev/tools/cli/serve)（不是 `.json`），并在 `angular.json` 的 `serve.options.proxyConfig` 下引用它。
+- **输出路径**：把 `angular.json` 中的 [`outputPath`](https://angular.dev/reference/configs/workspace-config) 设为 `{ "base": "dist", "browser": "" }`，以便生产构建直接写入 `dist/` 供 `PublishAsStaticWebsite` 使用。
+
+```typescript title="AppHost — apphost.mts"
+await builder
+  .addViteApp('angular', './frameworks/angular', { runScriptName: 'dev' })
+  .publishAsStaticWebsite({ apiPath: '/api', apiTarget: api })
+  .withExternalHttpEndpoints();
+```
+
+```javascript title="Angular — proxy.conf.js"
+const target = process.env.API_HTTPS || process.env.API_HTTP;
+
+if (!target) {
+  throw new Error(
+    'API endpoint is not configured. Run the app through Aspire.'
+  );
+}
+
+module.exports = {
+  '/api': {
+    target,
+    secure: false,
+    changeOrigin: true,
+  },
+};
+```
+
+```json title="Angular — angular.json"
+{
+  "projects": {
+    "angular": {
+      "architect": {
+        "build": {
+          "options": {
+            "outputPath": {
+              "base": "dist",
+              "browser": ""
+            }
+          }
+        },
+        "serve": {
+          "options": {
+            "proxyConfig": "proxy.conf.js"
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+#### Vite / React / Vue（静态）
+
+- **预览不是生产**：[Vite](https://vite.dev/guide/cli.html#vite-preview) 和框架文档都明确指出 `vite preview` 不是生产服务器。请始终使用 `PublishAsStaticWebsite`。
+- **API 调用**：使用 `PublishAsStaticWebsite` 的 `apiPath` / `apiTarget` 选项，以便通过 YARP 访问后端。不要用 `VITE_*` 环境变量传递运行时 API URL；它们会在构建时被烘焙。
+- **开发代理**：在 `vite.config.ts` 中添加读取 `process.env.API_HTTP` 的 [`server.proxy`](https://vite.dev/config/server-options.html#server-proxy)，以便在开发模式下把 `/api/*` 转发到后端。
+
+```typescript title="AppHost — apphost.mts"
+await builder
+  .addViteApp('react', './frameworks/react', { runScriptName: 'dev' })
+  .publishAsStaticWebsite({ apiPath: '/api', apiTarget: api })
+  .withExternalHttpEndpoints();
+```
+
+```typescript title="Vite / React / Vue — vite.config.ts"
+import { defineConfig } from 'vite';
+
+const apiTarget = process.env.API_HTTPS || process.env.API_HTTP;
+
+if (!apiTarget) {
+  throw new Error(
+    'API endpoint is not configured. Run the app through Aspire.'
+  );
+}
+
+export default defineConfig({
+  server: {
+    proxy: {
+      '/api': {
+        target: apiTarget,
+        changeOrigin: true,
+        secure: false,
+      },
+    },
+  },
+});
+```
+
+```typescript title="Vite / React / Vue — fetch weather"
+export async function loadWeather() {
+  const response = await fetch('/api/weather');
+  return response.json();
+}
+```
+
+## JavaScript 应用资源在生产环境中的含义
+
+最好把 `AddViteApp` 和 `AddJavaScriptApp` 看作开发命令加上发布输出资源，直到你选定生产服务模型为止：
+
+- 在运行模式下，它们启动所配置的开发命令，例如带 HMR 的 Vite 开发服务器。
+- 在发布模式下，它们产生静态前端资产、Node.js 服务器输出，或两者兼有。
+- 另一个资源可以在生产环境中提供这些产物，或者 JavaScript 发布方法可以让 JavaScript 资源作为自己的静态网站或 Node.js 服务器发布。
+
+### 仅构建容器验证
+
+如果仅构建 JavaScript 资源没有被另一个资源使用，发布/部署验证就会失败，因为该资源不会参与所部署的应用。错误大致如下：
+
+```text
+Build-only container resource(s) 'frontend' are not consumed by another resource and won't participate in publish or deploy. Reference them from another resource, for example using 'PublishWithContainerFiles' or 'PublishWithStaticFiles', or suppress this validation for the app by calling 'builder.Pipeline.DisableBuildOnlyContainerValidation()'.
+```
+
+请优先通过选择本文中的某个部署形态来修正应用模型。应用级的 <ApiReference name="Aspire.Hosting.Pipelines.DistributedApplicationPipelineExtensions.DisableBuildOnlyContainerValidation" /> 逃生舱只适用于例外情况，它不应成为部署 JavaScript 前端的常规方式。
+
+要为整个应用禁用该验证，请在管道上调用 `DisableBuildOnlyContainerValidation`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Pipelines;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add resources...
+
+builder.Pipeline.DisableBuildOnlyContainerValidation();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Add resources...
+
+builder.pipeline.disableBuildOnlyContainerValidation();
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+`AddNextJsApp` 有所不同，因为它直接表示 Next.js 独立服务器的发布模型。当应用是使用 `output: "standalone"` 的 Next.js 应用时请使用它，而不是用 `AddJavaScriptApp` 建模后再选择通用的包脚本发布方法。
+
+### 运行脚本与现有 Dockerfile 冲突
+
+当 `AddJavaScriptApp` 在应用目录中找到用户编写的现有 `Dockerfile` 时，Aspire 会把该 Dockerfile 用作发布容器映像，并且无法安全地替换其 `ENTRYPOINT`。如果你还向 `AddJavaScriptApp` 传入了显式的 `runScriptName`，或用非默认脚本名调用了 `.WithRunScript(...)`，Aspire 会在发布时以清晰的错误失败，而不是静默发出忽略所请求脚本的映像：
+
+```text
+JavaScript app resource 'js' is configured to run script 'migrate', but publish is using the existing Dockerfile 'Dockerfile'. An existing Dockerfile entrypoint cannot be changed automatically from runScriptName or WithRunScript. Remove or rename the Dockerfile so Aspire can generate one, or call PublishAsDockerFile(...) and set the container entrypoint explicitly.
+```
+
+要解决该冲突，请选择以下选项之一：
+
+- **移除或重命名 Dockerfile**，以便 Aspire 生成一个把所请求脚本作为容器入口点运行的新 Dockerfile。
+- **显式覆盖容器入口点**，调用 <ApiReference name="Aspire.Hosting.ExecutableResourceBuilderExtensions.PublishAsDockerFile" /> 并直接在容器资源上配置入口点。这会保留现有 Dockerfile，并让你完全控制运行的内容：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+builder
+    .AddJavaScriptApp("js", "./js", runScriptName: "migrate")
+    .WithBun()
+    .PublishAsDockerFile(container => container
+        .WithEntrypoint("bun")
+        .WithArgs("src/migrate.ts"));
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+await builder
+  .addJavaScriptApp('js', './js', { runScriptName: 'migrate' })
+  .withBun()
+  .publishAsDockerFile(async (container) => {
+    container.withEntrypoint('bun');
+    container.withArgs(['src/migrate.ts']);
+  });
+```
+
+</TabItem>
+</Tabs>
+
+在不带任何自定义参数的情况下使用隐式默认 `runScriptName`（`"dev"`）始终是允许的，即便存在现有 Dockerfile，因为这种情况下实际上并未请求脚本覆盖。
+
+## 常见错误
+
+- 期望 `AddViteApp` 或 `AddJavaScriptApp` 在不选择发布方法的情况下成为所部署的生产 Web 服务器。
+- 用通用包脚本发布来建模 Next.js 独立部署，而不是使用 `AddNextJsApp`。
+- 暴露 Vite 资源，而不是暴露提供生产请求的后端、反向代理或 JavaScript 发布资源。
+- 添加 `AddViteApp` 加 `.WithReference(...)` 就以为足以部署前端。
+- 在 `AddViteApp` 上使用 `.WithEnvironment(...)` 把 API URL 传给已部署的 SPA。
+- 在 `AddViteApp` 上调用 `.WithHttpEndpoint()`。
+- 对必须在已构建 SPA 中于运行时解析的值使用 `VITE_*` 变量。
+- 添加 Vite 或 JavaScript 应用却不选择生产服务模型，导致未使用仅构建容器的发布/部署验证错误。
+- 当应用目录已有用户编写的 Dockerfile 时传入显式 `runScriptName` 或调用 `.WithRunScript(...)`，导致发布时冲突错误。移除 Dockerfile，或使用带显式容器入口点的 `PublishAsDockerFile(...)` 来解决冲突。
+
+<LearnMore>
+  有关运行时配置的指导，请参阅 [JavaScript
+  集成](/zh-cn/integrations/frameworks/javascript/#pass-runtime-configuration-to-spa-frontends)。
+</LearnMore>
+
+## 另请参阅
+
+- [部署你的第一个 Aspire 应用](/zh-cn/get-started/deploy-first-app/)
+- [JavaScript 集成](/zh-cn/integrations/frameworks/javascript/)
+- [发布与部署概述](/zh-cn/deployment/deploy-with-aspire/)
+- [JavaScript monorepo 托管扩展](/zh-cn/integrations/frameworks/nodejs-extensions/)

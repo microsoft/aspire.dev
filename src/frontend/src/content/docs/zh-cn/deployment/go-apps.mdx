@@ -1,0 +1,88 @@
+---
+title: 部署 Go 应用
+seoTitle: 使用 Aspire AppHost 部署 Aspire Go 应用
+description: 了解 Aspire 如何为部署容器化 Go 应用，以及 Go 入门模板如何把 Go API 和 React 前端打包为单个容器映像。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+Go 应用是编译型应用，因此部署 Go 应用意味着从应用目录构建容器映像。Aspire 会为你生成该映像，所以你在本地运行的同一个 `AddGoApp` 资源，就是部署到 Docker Compose、Azure Container Apps、Kubernetes 和其他目标时所使用的资源。
+
+本文与具体部署目标无关。它说明 Go 应用如何被容器化，以及 Go 入门模板如何把 Go API 与 React 前端组合在一起。有关特定于目标的步骤，请参阅[部署你的第一个 Aspire 应用](/zh-cn/get-started/deploy-first-app/)、[Docker Compose](/zh-cn/deployment/docker-compose/) 和 [Kubernetes](/zh-cn/deployment/kubernetes/)。
+
+## Aspire 如何构建 Go 应用映像
+
+当部署目标为 Go 应用产出容器构建产物时，Aspire 会把应用目录用作 Docker 构建上下文：
+
+- 如果应用目录中已存在 `Dockerfile`，Aspire 就使用它。
+- 如果不存在，Aspire 会生成一个多阶段 Dockerfile，它构建静态 Linux 二进制文件，并在小型运行时映像中以非 root 用户身份运行该二进制文件。
+
+<LearnMore>
+有关生成的 Dockerfile 行为的完整列表，包括 Go 版本检测和使用 <ApiReference name="Aspire.Hosting.GoHostingExtensions.WithGoPrivate" /> 的私有模块，请参阅[发布 Go 应用](/zh-cn/integrations/frameworks/go/go-host/#publish-go-apps)。
+</LearnMore>
+
+## Go 入门模板：API 与前端的单个映像
+
+`aspire-go-starter` 模板采用 **前端由后端提供** 模型，JavaScript 入门模板也使用该模型。开发期间 Go API 和 React（Vite）前端是独立的资源，但它们部署为单个容器映像：
+
+- `app` 资源是 Go API。它公开 `/api/weatherforecast` 和 `/health`。
+- `frontend` 资源是 Vite 构建的 React 应用。
+- <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.PublishWithContainerFiles" /> 会把构建好的前端文件复制到 `app` 映像的 `./static` 目录。
+- Go 服务器从 `./static` 在 `/` 上提供这些文件，因此 API 和用户界面共享同一个源和同一个 URL。
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	app := builder.AddGoApp("app", "./api").
+		WithModTidy().
+		WithHttpEndpoint(aspire.HttpEndpointEnv("PORT")).
+		WithHttpHealthCheck(aspire.HttpHealthCheckPath("/health")).
+		WithExternalHttpEndpoints().
+		WithOtlpExporter()
+
+	frontend := builder.AddViteApp("frontend", "./frontend", nil).
+		WithReference(app).
+		WaitFor(app)
+
+	// Bundle the frontend into the app container for same-origin production serving.
+	app.PublishWithContainerFiles(frontend, "./static")
+
+	application, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := application.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+只有 `app` 资源具有外部 HTTP 终结点，因为它是 Web 界面唯一部署的容器。如果你添加 Redis 缓存，它会作为独立资源部署，`app` 通过 `WithReference` 获得其连接。
+
+<Aside type="note">
+`PublishWithContainerFiles` 会把文件复制到映像中；它不会改变你的 Go 代码。你的服务器必须自己提供该静态目录。入门模板使用 `http.FileServer(http.Dir("./static"))` 实现这一点，你在自己的应用中也需如此。
+</Aside>
+
+在本地开发期间，Vite 开发服务器会把 API 调用代理到 `app` 资源，因此你保留前端的热重载。在生产环境中，浏览器加载页面并从同一个源调用 API，因此无需配置 CORS。
+
+## 部署入门模板
+
+为你的目标添加托管包，把环境资源添加到 AppHost，然后运行 `aspire deploy`。[部署你的第一个 Aspire 应用](/zh-cn/get-started/deploy-first-app/)教程会使用 Go 入门模板走完 Docker Compose 和 Azure Container Apps 的流程。
+
+<LearnMore>
+如需选择其他生产拓扑，例如反向代理或单独托管的前端，请参阅[部署 JavaScript 应用](/zh-cn/deployment/javascript-apps/)。
+</LearnMore>

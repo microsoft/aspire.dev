@@ -1,0 +1,141 @@
+---
+title: 部署到 Kubernetes
+seoTitle: 'Aspire 在 Kubernetes 上概述：面向真实集群'
+description: 把 Aspire 应用部署到 Kubernetes——无论你管理自己的集群还是使用 Azure Kubernetes Service、基于 Helm 的发布，以及 CI/CD 集成。
+---
+
+import { CardGrid, LinkCard, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+
+使用 `aspire publish` 或 `aspire deploy` 把你的 Aspire 应用带到 Kubernetes。Aspire 使用 AppHost 中面向 Kubernetes 的环境来决定每个计算资源如何映射为 Kubernetes 对象，然后根据你选择的目标生成 Helm 图表或预配基础设施。
+
+<LearnMore>
+要了解 Aspire 部署在所有目标上的工作方式，请参阅[部署概述](/zh-cn/deployment/deploy-with-aspire/)。
+</LearnMore>
+
+## 选择你的目标
+
+Aspire 支持两种 Kubernetes 部署目标：
+
+<CardGrid>
+  <LinkCard
+    title="Kubernetes"
+    description="使用由 AppHost 模型生成的 Helm 图表部署到任何现有 Kubernetes 集群。"
+    href="/zh-cn/deployment/kubernetes/clusters/"
+  />
+  <LinkCard
+    title="Azure Kubernetes Service (AKS)"
+    description="部署到 AKS 并完成完整预配——Aspire 会为你创建集群、容器注册表和 Azure 资源。"
+    href="/zh-cn/deployment/kubernetes/aks/"
+  />
+</CardGrid>
+
+## 共享前置条件
+
+- [Aspire 前置条件](/zh-cn/get-started/prerequisites/)
+- 已安装 [Aspire CLI](/zh-cn/get-started/install-cli/)
+- 已安装 [kubectl](https://kubernetes.io/docs/tasks/tools/) 并可在 `PATH` 中使用
+- 已安装 [Helm](https://helm.sh/docs/intro/install/) **v4.0.0 或更高版本**并可在 `PATH` 中使用
+
+## Aspire 如何把资源映射到 Kubernetes
+
+当你发布或部署时，Aspire 会把应用模型转换为 Kubernetes 原生资源：
+
+| Aspire 资源       | Kubernetes 资源                          |
+| --------------------- | -------------------------------------------- |
+| 项目资源     | Deployments 或 StatefulSets                  |
+| 容器资源   | Deployments 或 StatefulSets                  |
+| 连接字符串    | ConfigMaps 和 Secrets                       |
+| 环境变量 | ConfigMaps 和 Secrets                       |
+| 终结点             | Services                                     |
+| 卷             | PersistentVolumes 和 PersistentVolumeClaims |
+
+关于你建模为一等资源并绑定到工作负载的持久存储，请参阅 [Kubernetes 上的持久卷](/zh-cn/deployment/kubernetes/persistent-volumes/)。
+
+关于任一 Kubernetes 目标上针对单个容器的调度预留和运行时上限，请参阅[配置 CPU 和内存的请求与限制](/zh-cn/integrations/compute/kubernetes/#configure-cpu-and-memory-requests-and-limits)。示例使用 C# AppHost 工作负载自定义 API。
+
+## 发布与部署
+
+两种 Kubernetes 目标都支持 `aspire publish`。关键区别在于该目标是否还支持 `aspire deploy`：
+
+| 目标     | `aspire publish`                                   | `aspire deploy`                                                    |
+| ---------- | -------------------------------------------------- | ------------------------------------------------------------------ |
+| Kubernetes | 生成 Helm 图表，由你用 `helm` 或 CI 应用  | 使用 `helm install` 部署到当前的 `kubectl` 上下文      |
+| AKS        | 生成 Helm 图表和 Bicep 基础设施     | 用一条命令预配 Azure 资源并完成部署         |
+
+<LearnMore>
+有关管道模型以及发布与部署之间关系的更多内容，请参阅[管道与应用拓扑](/zh-cn/deployment/pipelines/)。
+</LearnMore>
+
+## 容器注册表与已发布的映像
+
+为项目或由 Dockerfile 支持的资源分配容器注册表，以便在已发布的 Helm 图表中包含带注册表限定的映像名称：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="C# — AppHost.cs"
+var registry = builder.AddContainerRegistry("registry", "registry.example.com", "apps");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+       .WithContainerRegistry(registry);
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="TypeScript — apphost.ts"
+const registry = await builder.addContainerRegistry("registry", "registry.example.com", "apps");
+const api = await builder.addNodeApp("api", "../api", "server.js");
+await api.withContainerRegistry(registry);
+```
+
+</TabItem>
+</Tabs>
+
+对于此示例，`aspire publish` 会把 `registry.example.com/apps/api:latest` 写入 `values.yaml` 中的映像参数：
+
+```yaml title="YAML — values.yaml"
+parameters:
+  api:
+    api_image: "registry.example.com/apps/api:latest"
+```
+
+用于自定义远程映像名称或标记的映像推送选项同样会被尊重。现有容器映像（例如 `redis:7`）保持不变。
+
+字面量注册表值和非机密参数默认值会在发布期间解析。需要预配、机密，或没有默认值的参数所对应的注册表值会保持延迟解析，已发布的占位符为 `<resource>:latest`。`aspire deploy` 会在预配之后再次解析映像名称，并通过 Helm 值覆盖文件提供这些名称。如果你自行部署已发布的图表，请向 Helm 提供这些延迟解析的映像值。
+
+## 继续学习
+
+<CardGrid>
+  <LinkCard
+    title="部署到 Kubernetes"
+    description="部署到现有 Kubernetes 集群的分步指南。"
+    href="/zh-cn/deployment/kubernetes/clusters/"
+  />
+  <LinkCard
+    title="部署到 AKS"
+    description="部署到 Azure Kubernetes Service 的分步指南。"
+    href="/zh-cn/deployment/kubernetes/aks/"
+  />
+  <LinkCard
+    title="Kubernetes 集成"
+    description="Aspire.Hosting.Kubernetes 的托管集成参考。"
+    href="/zh-cn/integrations/compute/kubernetes/"
+  />
+  <LinkCard
+    title="AKS 集成"
+    description="Aspire.Hosting.Azure.Kubernetes 的托管集成参考。"
+    href="/zh-cn/integrations/cloud/azure/aks/"
+  />
+  <LinkCard
+    title="外部 Helm 图表"
+    description="使用 AddHelmChart 与应用一起安装已有的 Helm 图表。"
+    href="/zh-cn/deployment/kubernetes/helm-charts/"
+  />
+  <LinkCard
+    title="持久卷"
+    description="把持久存储建模为一等资源并将其绑定到工作负载。"
+    href="/zh-cn/deployment/kubernetes/persistent-volumes/"
+  />
+</CardGrid>

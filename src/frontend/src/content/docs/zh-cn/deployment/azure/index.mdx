@@ -1,0 +1,175 @@
+---
+title: 部署到 Azure
+seoTitle: 使用 aspire deploy 把 Aspire 应用部署到 Azure 目标
+description: 了解 Aspire 中的 Azure 部署如何工作、共有先决条件，以及如何为生产工作负载在 Azure App Service、Container Apps 和 AKS 之间做选择。
+---
+
+import { CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+
+使用 `aspire deploy` 把 Aspire 应用部署到 Azure。Aspire 使用 AppHost 中面向 Azure 的环境资源来确定每个计算资源应部署到哪里，然后解析参数、预配基础结构、在需要时构建并推送容器映像，并应用部署。
+
+<LearnMore>
+要查看 Aspire 可以在 AppHost 中建模的 Azure 资源和集成，请浏览 [Azure 集成概览](/zh-cn/integrations/cloud/azure/overview/)。
+</LearnMore>
+
+## 共有先决条件
+
+- [Aspire 先决条件](/zh-cn/get-started/prerequisites/)
+- 已安装 [Aspire CLI](/zh-cn/get-started/install-cli/)
+- 运行 `aspire deploy` 的身份有权访问 Azure 租户和订阅
+
+## 向 Azure 进行身份验证
+
+如何向 Azure 进行身份验证取决于 `aspire deploy` 运行的位置。
+
+### 本地部署
+
+默认情况下，本地 `aspire deploy` 使用 Azure CLI 凭据：
+
+```bash title="Authenticate with Azure"
+az login
+```
+
+如果要使用其他本地凭据源，请把 `Azure:CredentialSource`（或 `Azure__CredentialSource`）设置为以下受支持的值之一：`AzureCli`、`AzureDeveloperCli`、`VisualStudio`、`VisualStudioCode`、`AzurePowerShell`、`InteractiveBrowser` 或 `Default`。
+
+### GitHub Actions
+
+使用带 OpenID Connect（OIDC）/ 工作负载身份联合的 [`azure/login`](https://github.com/Azure/login)，以便工作流可以用其 GitHub 身份换取 Azure 凭据。
+
+### Azure DevOps
+
+使用 Azure 资源管理器服务连接。优先使用工作负载身份联合而不是基于机密的连接。
+
+<LearnMore>
+有关特定于提供程序的设置，请参阅[在 Azure 中配置 OpenID Connect](https://docs.github.com/en/actions/how-tos/security-for-github-actions/security-hardening-your-deployments/configuring-openid-connect-in-azure)和[使用 Azure 资源管理器服务连接连接到 Azure](https://learn.microsoft.com/azure/devops/pipelines/library/connect-to-azure?view=azure-devops)。
+</LearnMore>
+
+## 共有的 Azure 设置
+
+身份验证成功后，`aspire deploy` 仍需要一小组共有的 Azure 设置。默认情况下，租户来自你活动 Azure 凭据的上下文，而下面的设置告诉 Aspire 要面向哪个订阅、位置和资源组。
+
+| 设置 | 环境变量 | 用途 |
+| --- | --- | --- |
+| `Azure:SubscriptionId` | `Azure__SubscriptionId` | 目标 Azure 订阅 |
+| `Azure:Location` | `Azure__Location` | 预配资源的默认 Azure 区域 |
+| `Azure:ResourceGroup` | `Azure__ResourceGroup` | 要创建或复用的资源组 |
+| `Azure:CredentialProcessTimeoutSeconds` | `Azure__CredentialProcessTimeoutSeconds` | 当 Azure CLI 或其他基于进程的凭据较慢时，覆盖凭据子进程超时时间（5–600 秒） |
+
+### 本地设置
+
+对于本地部署，Aspire 可以在首次部署时提示输入缺失的值，你也可以把它们持久化到本地：
+
+```bash title="Set shared Azure settings locally"
+aspire secret set "Azure:SubscriptionId" "your-subscription-id"
+aspire secret set "Azure:Location" "eastus"
+aspire secret set "Azure:ResourceGroup" "my-app-rg"
+```
+
+当你需要固定租户时使用 `Azure:TenantId`，强制使用特定本地凭据类型时使用 `Azure:CredentialSource`，而当部署必须复用现有资源组而不是自动创建时使用 `Azure:AllowResourceGroupCreation`。
+
+<LearnMore>
+有关完整的本地 Azure 配置面，请参阅[本地 Azure 预配](/zh-cn/integrations/cloud/azure/local-provisioning/)。
+</LearnMore>
+
+### CI/CD 设置
+
+CI/CD 系统向 Azure 完成身份验证后，请向部署步骤提供共有的 Azure 设置以及任何 AppHost 参数。`--environment` 会为环境范围的参数解析选择 Aspire 环境，但你的管道仍需提供它所需的 `Azure__*` 和 `Parameters__*` 值，通常通过环境变量或机密信息提供。
+
+| 输入 | 提供方式 | 用途 |
+| --- | --- | --- |
+| Azure 订阅 | `Azure__SubscriptionId` | 选择目标 Azure 订阅 |
+| Azure 位置 | `Azure__Location` | 设置预配资源的默认区域 |
+| Azure 资源组 | `Azure__ResourceGroup` | 选择要创建或复用的资源组 |
+| Azure 凭据进程超时 | `Azure__CredentialProcessTimeoutSeconds` | 当 Azure CLI、PowerShell 或 AZD 凭据验证在构建代理上较慢时，覆盖凭据子进程超时时间（5–600 秒） |
+| AppHost 参数 | `Parameters__*` 环境变量 | 提供任何必需的 AppHost 输入 |
+| Aspire 环境 | `aspire deploy --environment <name>` | 选择 Aspire 环境（例如 `Production`）以进行环境范围的参数解析 |
+
+<LearnMore>
+有关参数解析和更广泛的管道指引，请参阅[环境](/zh-cn/deployment/environments/#参数值如何解析)、[CI/CD](/zh-cn/deployment/ci-cd/) 和 [`aspire deploy` 命令参考](/zh-cn/reference/cli/commands/aspire-deploy/)。
+</LearnMore>
+
+## Azure 部署的工作方式
+
+Azure 部署从 AppHost 中的计算环境开始。每个计算资源都会部署到分配给它的环境中，当同一应用需要不同目标时，一个 AppHost 可以使用多个 Azure 环境。
+
+<Steps>
+
+1. 添加与你想运行应用的位置相匹配的 Azure 目标集成。
+
+2. 在 AppHost 中配置 Azure 环境。
+
+3. 运行 `aspire deploy`。登录 Azure 后，本地部署可以提示输入缺失的值，而 CI/CD 管道应提前向 Azure 进行身份验证并提供共有的 Azure 设置和 AppHost 参数。
+
+4. Aspire 解析参数、预配目标基础结构、在需要推送映像时把本地容器运行时登录到目标 Azure 容器注册表、构建并推送容器映像、配置托管标识和映像拉取访问权限，并把每个资源部署到分配给它的环境。
+
+</Steps>
+
+Azure Container Apps、Azure App Service 和 Azure Kubernetes Service（AKS）默认会预配或附加 Azure 容器注册表。Aspire 使用活动的部署凭据把本地容器运行时登录以便推送映像，部署后的资源稍后使用托管标识和 `AcrPull` 权限拉取这些映像，而不是使用存储的注册表用户名或密码。
+
+## 资源命名
+
+Aspire 把 AppHost 资源名称视为生成 Azure 资源名称的输入，而不保证在 Azure 中出现完全相同的名称。生成的名称会被规范化以满足 Azure 资源约束，一个 Azure 环境可以创建标识、注册表、文件共享和托管环境存储等相关资源。
+
+如果你部署到 Azure Container Apps 并升级一个此前使用 `azd` 管理的命名的环境，请在部署前查看 ACA 命名指引，以免创建重复的 Azure 资源。
+
+<LearnMore>
+有关 ACA 命名的细节，请参阅[配置 Azure Container Apps 环境](/zh-cn/integrations/cloud/azure/configure-container-apps/#handle-naming-conventions)。
+</LearnMore>
+
+## 目标差异
+
+| 目标 | 终结点模型 | 最适合 |
+| --- | --- | --- |
+| [Azure Container Apps](/zh-cn/deployment/azure/container-apps/) | 公共或内部终结点，每个应用一个主 HTTP 入口。 | 适合 Container Apps 环境模型的分布式应用和容器化服务。 |
+| [Azure Kubernetes Service（AKS）](/zh-cn/deployment/kubernetes/aks/) | 默认使用内部 Kubernetes 服务，配置后提供公共入口或 Gateway API。 | 需要 Kubernetes 控制、群集级加载项、节点池和 Azure 托管的群集预配的团队。 |
+| [Azure App Service](/zh-cn/deployment/azure/app-service/) | 公共网站模型，仅支持外部 `http`/`https` 终结点。 | 适合 App Service 网站和部署槽位模型、并使用托管服务作为数据库和缓存等支持基础结构的 Web 应用和 API。 |
+| [Azure Container Apps 沙盒](/zh-cn/deployment/azure/sandboxes/)（实验性） | 仅支持外部 HTTP 终结点，除非启用匿名访问，否则使用 Microsoft Entra ID 进行身份验证。 | 受益于沙盒层和自动挂起或自动删除生命周期的隔离、由容器支持的工作负载。 |
+
+:::note
+Azure Container Apps 还可以承载数据库、缓存和中转站等支持服务容器。这种灵活性对开发或专门的部署可能有用，但托管服务仍然是这些依赖项推荐的生产默认选择。
+:::
+
+## 部署目标
+
+<CardGrid>
+  <LinkCard
+    title="Azure Container Apps"
+    description="了解 Container Apps 部署的入口、注册表、标识和可选仪表板设置。"
+    href="/zh-cn/deployment/azure/container-apps/"
+  />
+  <LinkCard
+    title="Azure Kubernetes Service（AKS）"
+    description="使用 Aspire 预配 AKS 群集、容器注册表、入口、标识和可观测性。"
+    href="/zh-cn/deployment/kubernetes/aks/"
+  />
+  <LinkCard
+    title="Azure App Service"
+    description="了解用于部署的 App Service 网站模型、槽位、仪表板和 Application Insights。"
+    href="/zh-cn/deployment/azure/app-service/"
+  />
+  <LinkCard
+    title="Azure Container Apps 沙盒"
+    description="把由容器支持的资源部署到带层、生命周期和终结点访问权限的实验性沙盒组。"
+    href="/zh-cn/deployment/azure/sandboxes/"
+  />
+</CardGrid>
+
+## 指引
+
+<CardGrid>
+  <LinkCard
+    title="自定义 Azure 资源"
+    description="使用共有的 Azure 自定义模式处理命名、现有资源、角色分配、输出和 ConfigureInfrastructure。"
+    href="/zh-cn/integrations/cloud/azure/customize-resources/"
+  />
+  <LinkCard
+    title="Azure 安全最佳做法"
+    description="查看适用于 Aspire 部署的特定于 Azure 的安全指引。"
+    href="/zh-cn/deployment/azure/azure-security-best-practices/"
+  />
+</CardGrid>
+
+<LearnMore>
+如果你需要保留现有 `azd` 工作流，请参阅[使用现有 azd 工作流](/zh-cn/deployment/azure/azure-developer-cli/)。
+</LearnMore>

@@ -1,0 +1,437 @@
+---
+title: 部署到 Azure App Service
+seoTitle: 将 Aspire AppHost 项目部署到 Azure App Service
+description: "使用 `aspire deploy` 命令把 Aspire 应用部署到 Azure App Service——计划、容器、配置、槽位部署与 CI/CD 集成。"
+---
+
+import { Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="🧪 预览" variant="note" size="large" class="mb-1" />
+
+使用 `aspire deploy` 把 Aspire 应用部署到 Azure App Service。Aspire 会预配 App Service 计划、Azure 容器注册表、托管标识，以及 App Service 环境中受支持的面向 Web 的应用资源所对应的 App Service 网站。
+
+<LearnMore>
+  请先阅读[部署到 Azure](/zh-cn/deployment/azure/)，了解共有的 Azure
+  部署模型和目标选择。
+</LearnMore>
+
+## 先决条件
+
+- [Aspire 先决条件](/zh-cn/get-started/prerequisites/)
+- 已安装 [Aspire CLI](/zh-cn/get-started/install-cli/)
+- 使用默认凭据源进行本地部署时，需安装 [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) 并使其位于 `PATH` 中
+- 一个有效的 Azure 帐户和订阅
+
+默认情况下，本地部署使用 Azure CLI 凭据。部署前请先通过 Azure CLI 进行身份验证：
+
+```bash title="使用 Azure CLI 进行身份验证"
+az login
+```
+
+## 为 Azure App Service 配置 AppHost
+
+向你的 AppHost 添加 Azure App Service 支持：
+
+```bash title="Aspire CLI — 添加 Azure App Service"
+aspire add azure-appservice
+```
+
+Aspire CLI 会把 [📦 Aspire.Hosting.Azure.AppService](https://www.nuget.org/packages/Aspire.Hosting.Azure.AppService) 集成添加到你的 AppHost。如果出现提示，请选择匹配的包结果。
+
+然后在 AppHost 中添加 App Service 环境，以及一个受支持的 Web 应用或 API 资源。App Service 环境会自动以受支持的项目资源和基于 Dockerfile 的 Web 容器为目标：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureAppServiceEnvironment("app-service-env");
+
+builder.AddDockerfile("web", "./web")
+    .WithHttpEndpoint(port: 8080, targetPort: 8080, name: "http")
+    .WithExternalHttpEndpoints();
+
+builder.Build().Run();
+
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addAzureAppServiceEnvironment("app-service-env");
+
+await builder
+    .addDockerfile("web", "./web")
+    .withHttpEndpoint({ port: 8080, targetPort: 8080, name: "http" })
+    .withExternalHttpEndpoints();
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+对于标准的 App Service 部署，你只需要环境和一个受支持的应用资源。只有在你想要自定义生成的网站或部署槽位时，才需要使用 <ApiReference name="Aspire.Hosting.AzureAppServiceComputeResourceExtensions.PublishAsAzureAppServiceWebsite" />。
+
+## Aspire 如何将你的应用映射到 Azure App Service
+
+### 受支持的应用工作负载
+
+App Service 环境会自动以以下内容为目标：
+
+- Web 应用和 API 的项目资源
+- 具有受支持的公共 HTTP 或 HTTPS 终结点的基于 Dockerfile 的 Web 容器
+
+数据库、缓存和中转站等支持性基础结构请使用托管服务。App Service 网站不是这些工作负载的部署目标。
+
+如果一个 AppHost 使用多个 Azure 环境，请把每个受支持的资源分配到你想让它使用的环境。
+
+### 默认映射
+
+从最常见的情形开始：
+
+| AppHost 终结点形态                  | Azure App Service 结果 |
+| ----------------------------------- | ---------------------- |
+| 一个外部 HTTP 或 HTTPS 终结点       | 一个公共网站终结点     |
+
+App Service 会把公共流量路由到应用的目标端口，即使应用监听的是 `8080` 之类的开发端口。
+
+### 自动 HTTPS 升级
+
+Azure App Service 会在平台层把 HTTP 流量重定向到 HTTPS。为了与部署后的服务方案保持一致，当 Aspire 为依赖资源生成终结点 URL 和服务发现连接字符串时，会把 App Service 环境中的外部 HTTP 终结点升级为 443 端口上的 HTTPS。
+
+此行为默认启用。如果你确实需要生成的终结点 URL 和连接字符串保留 `http://`，请在 App Service 环境上禁用升级：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureAppServiceEnvironment("app-service-env")
+    .WithHttpsUpgrade(false);
+
+builder.AddDockerfile("web", "./web")
+    .WithHttpEndpoint(port: 8080, targetPort: 8080, name: "http")
+    .WithExternalHttpEndpoints();
+
+builder.Build().Run();
+
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder
+    .addAzureAppServiceEnvironment("app-service-env")
+    .withHttpsUpgrade(false);
+
+await builder
+    .addDockerfile("web", "./web")
+    .withHttpEndpoint({ port: 8080, targetPort: 8080, name: "http" })
+    .withExternalHttpEndpoints();
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+禁用升级主要影响为依赖资源生成的终结点配置。部署之后，Azure App Service 仍然可以把 HTTP 请求重定向到 HTTPS。
+
+### 约束
+
+Azure App Service 使用的公共网站模型意味着：
+
+- 仅支持外部 `http` 和 `https` 终结点
+- 每个已部署应用只支持一个不同的外部目标端口
+- 仅内部可访问的终结点、多端口公共应用，以及 Redis 或数据库等任意基础结构容器都不适合该部署模型
+
+### 映像发布与标识
+
+在 `aspire deploy` 期间，Aspire 会：
+
+- 预配或挂接一个 Azure 容器注册表
+- 为受支持的资源构建容器映像
+- 将这些映像推送到注册表
+- 创建用户分配的托管标识
+- 授予已部署网站拉取映像的权限
+
+这样 App Service 就能在无需手动提供注册表凭据的情况下拉取已部署的映像。
+
+### 健康检查
+
+App Service 为每个网站公开一个健康检查路径。如果你配置了多个探测，Aspire 会优先选择存活探测，并把该路径用于 App Service 健康检查。
+
+## 自定义生成的 App Service 网站
+
+当你想要自定义生成的网站或部署槽位时，请使用 `PublishAsAzureAppServiceWebsite`。标准的 App Service 部署并不需要它。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureAppServiceEnvironment("app-service-env");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .PublishAsAzureAppServiceWebsite((infrastructure, website) =>
+    {
+        website.AppSettings.Add("ASPNETCORE_ENVIRONMENT", new AppServiceConfigurationSetting
+        {
+            Name = "ASPNETCORE_ENVIRONMENT",
+            Value = "Production"
+        });
+
+        website.Tags.Add("Environment", "Production");
+    });
+
+builder.Build().Run();
+
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addAzureAppServiceEnvironment("app-service-env");
+
+await builder
+    .addDotnetProject("api", "../Api/Api.csproj")
+    .publishAsAzureAppServiceWebsite({
+        configure: async (_infrastructure, _website) => {
+            // Customize the generated production website here.
+        }
+    });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+### 单独自定义部署槽位
+
+使用部署槽位时，生产网站的自定义和槽位的自定义是分开配置的。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureAppServiceEnvironment("app-service-env")
+    .WithDeploymentSlot("staging");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .PublishAsAzureAppServiceWebsite(
+        configure: (infrastructure, website) =>
+        {
+            website.Tags.Add("Environment", "Production");
+        },
+        configureSlot: (infrastructure, slot) =>
+        {
+            slot.Tags.Add("Environment", "Staging");
+        });
+
+builder.Build().Run();
+
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addAzureAppServiceEnvironment("app-service-env")
+    .withDeploymentSlot("staging");
+
+await builder
+    .addDotnetProject("api", "../Api/Api.csproj")
+    .publishAsAzureAppServiceWebsite({
+        configureSlot: async (_infrastructure, _slot) => {
+            // Customize the generated deployment slot here.
+        }
+    });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+### 环境变量名称验证
+
+Azure App Service 的应用设置只接受字母、数字和下划线。如果连接名称包含连字符，而你确实想为该网站绕过 App Service 的名称验证，请在 `PublishAsAzureAppServiceWebsite` 之后调用 <ApiReference name="Aspire.Hosting.AzureAppServiceComputeResourceExtensions.SkipEnvironmentVariableNameChecks" />。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .PublishAsAzureAppServiceWebsite()
+    .SkipEnvironmentVariableNameChecks();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+await builder
+    .addDotnetProject("api", "../Api/Api.csproj", { launchProfileName: "https" })
+    .publishAsAzureAppServiceWebsite()
+    .skipEnvironmentVariableNameChecks();
+```
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  有关命名、使用现有资源、角色分配和输出等常规 Azure 资源自定义，请参阅[自定义
+  Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)。有关 App
+  Service 特定的托管详情，请参阅 [Azure App Service 托管
+  集成](/zh-cn/integrations/cloud/azure/azure-app-service/azure-app-service-host/)。
+</LearnMore>
+
+## 使用 aspire deploy 部署
+
+配置好 AppHost 之后，用以下命令部署它：
+
+```bash title="部署到 Azure App Service"
+aspire deploy
+```
+
+在交互式部署过程中，Aspire 可以提示输入缺失的 Azure 设置和 AppHost 参数，然后在后台预配并部署 App Service 资源。
+
+<LearnMore>
+有关 Azure 身份验证、共有的 Azure 设置和 `Parameters__*` 输入，请参阅[部署到 Azure](/zh-cn/deployment/azure/)和[环境](/zh-cn/deployment/environments/#参数值如何解析)。
+</LearnMore>
+
+## 监控与诊断
+
+### Aspire 仪表板
+
+Azure App Service 环境默认包含 Aspire 仪表板，因此你可以在部署之后检查已部署计算资源的日志、跟踪、指标和拓扑。托管的 Azure 支持服务不会作为仪表板资源显示在那里。如果你不想部署它，请在环境上禁用它：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureAppServiceEnvironment("app-service-env")
+    .WithDashboard(false);
+
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const appServiceEnv = await builder.addAzureAppServiceEnvironment("app-service-env");
+await appServiceEnv.withDashboard(false);
+```
+
+</TabItem>
+</Tabs>
+
+### Application Insights
+
+如果你希望 Aspire 预配监控资源并把连接字符串流入已部署的网站，请在 App Service 环境上启用 Azure Application Insights：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureAppServiceEnvironment("app-service-env")
+    .WithAzureApplicationInsights();
+
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const appServiceEnv = await builder.addAzureAppServiceEnvironment("app-service-env");
+await appServiceEnv.withAzureApplicationInsights();
+```
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  有关现有的 Application Insights 资源和高级配置，请参阅
+  [Azure App Service 托管
+  集成](/zh-cn/integrations/cloud/azure/azure-app-service/azure-app-service-host/)。
+</LearnMore>
+
+## 部署槽位
+
+如果你希望先把环境中的网站部署到过渡槽位、再交换到生产环境，请使用部署槽位：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureAppServiceEnvironment("app-service-env")
+    .WithDeploymentSlot("staging");
+
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const appServiceEnv = await builder.addAzureAppServiceEnvironment("app-service-env");
+await appServiceEnv.withDeploymentSlot("staging");
+```
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  有关现有计划、高级自定义和部署槽位行为，请参阅
+  [Azure App Service 托管
+  集成](/zh-cn/integrations/cloud/azure/azure-app-service/azure-app-service-host/)。
+</LearnMore>
+
+## 使用 Azure Front Door 限制访问
+
+要让网站只能通过 Azure Front Door 访问，请用 `WithAzureFrontDoorPrivateLink`（TypeScript 中为 `withAzureFrontDoorPrivateLink`）连接环境。Aspire 会禁用环境中每个应用网站的公共网络访问，并通过 Private Link 把每个 Front Door 源连接到它自己的网站。部署后你需要批准每个网站的连接请求。
+
+<LearnMore>
+  有关示例、部署槽位行为和批准步骤，请参阅 [Private Link
+  源](/zh-cn/integrations/cloud/azure/azure-front-door/#private-link-origins)。
+</LearnMore>
+
+## 部署注意事项
+
+:::caution
+Azure App Service 的应用设置只接受字母、数字和下划线。如果连接名称包含连字符，请在部署前查看 App Service 托管集成指南中关于环境变量验证的变通方法。
+:::
+
+<LearnMore>
+  有关环境变量验证的细节和高级 App Service 自定义，请参阅
+  [Azure App Service 托管
+  集成](/zh-cn/integrations/cloud/azure/azure-app-service/azure-app-service-host/)。
+</LearnMore>
+
+## 另请参阅
+
+- [部署到 Azure](/zh-cn/deployment/azure/)
+- [Azure App Service 托管集成](/zh-cn/integrations/cloud/azure/azure-app-service/azure-app-service-host/)
+- [Azure 安全最佳做法](/zh-cn/deployment/azure/azure-security-best-practices/)
+- [App Service 概述](https://learn.microsoft.com/azure/app-service/overview)
+- [为 Azure App Service 配置自定义容器](https://learn.microsoft.com/azure/app-service/configure-custom-container#configure-port-number)

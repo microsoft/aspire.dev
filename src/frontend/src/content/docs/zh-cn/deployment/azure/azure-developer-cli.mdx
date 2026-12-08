@@ -1,0 +1,114 @@
+---
+title: 使用现有 azd 工作流
+seoTitle: 在现有 Azure Developer CLI 工作流中使用 Aspire
+description: 了解在保留现有 Azure Developer CLI（azd）工作流时仍需注意的 Aspire 特定兼容性细节——清单交接、挂钩和参数。
+next: false
+tableOfContents: false
+topic: deployment
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+Azure Developer CLI（`azd`）对现有工作流仍与 Aspire 兼容，但它已不再是推荐的默认部署路径。
+
+:::tip[推荐路径：`aspire deploy`]
+对于新的 Azure 部署，请使用 `aspire deploy`。它把部署流程保留在 Aspire 内，支持更多 Azure 目标，并避免基于清单的旧版路径。请从[部署到 Azure](/zh-cn/deployment/azure/)开始。
+:::
+
+## 何时使用 azd
+
+虽然 `aspire deploy` 是推荐路径，但在以下情况下 `azd` 仍然有意义：
+
+- 你有**现有的 `azd` 工作流**和希望继续使用的基础结构模板。
+- 你需要 **`azd pipeline config`** 来为 GitHub Actions 或 Azure DevOps 自动设置 CI/CD。
+- 你想使用 **`azd` 环境管理**功能来管理多个部署环境。
+- 你与**已经熟悉** `azd` 约定和工具的**团队**协作。
+
+## azd 工作流请使用 azd 文档
+
+本页不重复 `azd` 的完整操作工作流。有关安装、初始化、预配、部署、环境管理和 CI/CD 设置，请使用 Azure Developer CLI 文档：
+
+- [安装 `azd`](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd)
+- [使用 `azd` 初始化现有应用](https://learn.microsoft.com/azure/developer/azure-developer-cli/azd-commands#azd-init)
+- [使用 `azd up` 预配并部署](https://learn.microsoft.com/azure/developer/azure-developer-cli/azd-commands#azd-up)
+- [使用 `azd env` 管理环境](https://learn.microsoft.com/azure/developer/azure-developer-cli/azd-commands#azd-env)
+- [使用 `azd pipeline config` 配置 CI/CD](https://learn.microsoft.com/azure/developer/azure-developer-cli/azd-commands#azd-pipeline)
+
+## 资源命名
+
+`aspire deploy` 路径和 `azd` 默认使用不同的资源命名方案。如果你要从现有 `azd` 部署升级到 `aspire deploy`，请使用 <ApiReference name="Aspire.Hosting.AzureContainerAppExtensions.WithAzdResourceNaming" /> 保留原始命名约定。这可避免创建重复的 Azure 资源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureContainerAppEnvironment("env")
+    .WithAzdResourceNaming();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const env = await builder.addAzureContainerAppEnvironment('env');
+await env.withAzdResourceNaming();
+```
+</TabItem>
+</Tabs>
+
+## 环境与配置
+
+`azd` 有自己的环境系统，而该环境上下文可以流入你的 AppHost。当 `azd` 调用 AppHost 时，它会把活动 azd 环境 `.env` 文件中的 `DOTNET_ENVIRONMENT` 值传递给 AppHost 进程。
+
+要配置这一点，请在你的 azd 环境中设置 `DOTNET_ENVIRONMENT`：
+
+```bash title="Set the Aspire environment for an azd environment"
+azd env set DOTNET_ENVIRONMENT staging
+azd up
+# → AppHost runs with DOTNET_ENVIRONMENT=staging
+# → builder.Environment.IsEnvironment("staging") returns true
+```
+
+:::caution
+azd 环境名称（`azd env select staging`）**不会**自动设置 `DOTNET_ENVIRONMENT`。你必须在每个 azd 环境中显式设置 `DOTNET_ENVIRONMENT`。若不设置，AppHost 会默认使用 `Production`。
+:::
+
+你的 AppHost 代码可以依据该值进行分支，以按环境改变拓扑或配置，如[环境](/zh-cn/deployment/environments/)指南中所述。
+
+### 参数与 azd 的工作方式
+
+Aspire 参数和 `azd` 输入走不同的路径：
+
+| 参数类型                                                  | 如何到达 Azure 资源                                                                                                                  |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| **Aspire 参数**（<ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.AddParameter" />） | 生成清单时由 AppHost 通过 .NET 配置解析。请使用 `appsettings.{env}.json` 或环境变量。                                     |
+| **`azd` 基础结构输入（Bicep 参数）**                       | 由 `azd provision` 提示输入并存储在 `.azure/{name}/config.json` 中。由 `azd` 在 Bicep 部署期间直接使用——不会传递给 AppHost。 |
+| **机密信息**                                              | 由 `azd provision` 提示输入并存储在本地保管库中。预配期间注入到 Bicep 参数。                                                       |
+
+:::note
+存储在 `.azure/{name}/config.json` 中的 `azd` 基础结构输入会在预配期间作为 Bicep 参数使用。它们**不会**传递给 AppHost 进程。如果同一个值必须同时出现在 AppHost 代码和基础结构中，请把它定义为 Aspire 参数，并通过 .NET 配置或环境变量提供。
+:::
+
+## 清单兼容性
+
+`azd` 目前会在后台使用旧版部署清单。请把该清单视为实现细节，而不是推荐的 Aspire 部署模型的一部分。大多数情况下，你不需要直接生成、检查或编辑它。
+
+:::caution
+部署清单格式已弃用，不再演进。新的 Azure 部署功能会落在 `aspire deploy` 路径中。
+:::
+
+<LearnMore>
+如果你在维护现有 `azd` 集成，或在调试旧版清单生成，请参阅[旧版部署清单格式](/zh-cn/deployment/azure/manifest-format/)。
+</LearnMore>
+
+## 另请参阅
+
+- [部署到 Azure](/zh-cn/deployment/azure/)——推荐的部署路径
+- [环境](/zh-cn/deployment/environments/)
+- [旧版部署清单格式](/zh-cn/deployment/azure/manifest-format/)
+- [Azure Developer CLI 文档](https://learn.microsoft.com/azure/developer/azure-developer-cli/)

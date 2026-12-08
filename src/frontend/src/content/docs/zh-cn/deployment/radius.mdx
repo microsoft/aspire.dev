@@ -1,0 +1,117 @@
+---
+title: 使用 Radius 部署 Aspire 应用
+description: 把 Aspire 应用发布到 Radius，理解由配方支持的连接值和凭据，并解决部署和发布诊断。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+
+Radius 是 `aspire publish` 和 `aspire deploy` 的一种计算环境。添加它不会改变本地执行——`aspire run` 仍然在本地运行你的资源。
+
+:::caution[原型集成]
+`Aspire.Hosting.Radius` 是早期的原型。部署前请固定其包版本并审查生成的 Bicep。云提供商、配方和机密存储 API 都有自己的实验性诊断；运行时发布验证错误不是你可以抑制的编译器诊断。
+:::
+
+## 先决条件
+
+- 运行 Radius v0.60.0 或更高版本的 Kubernetes 群集；建议使用 v0.60.2
+- `PATH` 上有 `rad` CLI，并且已为目标群集用 `rad init` 配置好工作区
+- 群集可以拉取的容器映像
+
+使用 `rad upgrade kubernetes` 升级较旧的控制平面。部署前，Aspire 会检查活动 Radius 工作区所指向的控制平面，并遵循 `ASPIRE_RADIUS_KUBE_CONTEXT`。检测到的版本低于 v0.60 时以 `ASPIRERADIUS091` 失败；无法读取版本并不代表兼容。较旧的控制平面可能会静默丢弃生成配方包中的字段。
+
+## 添加计算环境
+
+<InstallPackage packageName="Aspire.Hosting.Radius" />
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const radius = await builder.addRadiusEnvironment('radius');
+const web = await builder.addContainer('web', 'nginx');
+await web.withHttpEndpoint({ targetPort: 80 });
+await web.withComputeEnvironment(radius);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+var radius = builder.AddRadiusEnvironment("radius");
+
+builder.AddContainer("web", "nginx")
+    .WithHttpEndpoint(targetPort: 80)
+    .WithComputeEnvironment(radius);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+生成产物以供审查，然后部署到配置好的环境：
+
+```bash title="Publish and deploy to Radius"
+aspire publish -o radius-artifacts
+aspire deploy
+```
+
+容器工作负载会以 `Radius.Compute/containers` 形式产出。项目资源需要一个预先构建并推送、通过 `WithContainerImage` / `withContainerImage` 附加的映像；Radius 发布器不会替你构建该项目映像。请把容器文件发布所请求的任何文件包含在外部构建的映像中。
+
+## 理解由配方支持的连接
+
+Redis、PostgreSQL、MongoDB、SQL Server 和 RabbitMQ 是**支持资源**，由 Radius 配方预配，而不是普通的容器工作负载。配方决定其部署后的地址。Aspire 项目会从支持它的 Radius 资源（而不是本地 Aspire 终结点）投影出使用者连接字符串、单个连接属性、URI 和服务发现值。
+
+| 资源                     | 部署后的凭据行为                                                                                                       |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| PostgreSQL               | 必需的用户名和密码属性会获得与使用者连接字符串相同的参数                                                               |
+| RabbitMQ                 | 需要显式用户名；密码通过 `Radius.Security/secrets` 资源 ID 提供                                                        |
+| MongoDB 和 SQL Server    | 旧版 `Applications.*` 配方会生成凭据；使用者使用配方输出，当显式 AppHost 参数被替换时会给出警告                         |
+| Redis                    | 固定的配方**在没有身份验证的情况下**部署；生成的密码会被丢弃并给出 `ASPIRERADIUS075`，而显式密码会以 `ASPIRERADIUS085` 失败 |
+
+不要把运行模式的连接字符串复制到部署配置中。主机和端口值来自支持资源的属性，旧版配方密码使用 `listSecrets()`。URI 凭据值在组合之前会被编码。Radius 还会为其 `connections` 块注入 `CONNECTION_<NAME>_<PROPERTY>` 变量；这些变量不会取代 Aspire 的 `ConnectionStrings__*` 约定。
+
+连接字符串使用[可移植别名](/zh-cn/fundamentals/environment-variables/#可移植连接名编码)。连接属性前缀保留自己的规则：`db__primary` 会生成 `DB__PRIMARY_PASSWORD`，而它的连接字符串别名是 `ConnectionStrings__db_primary`。
+
+### 保护含凭据的值
+
+Aspire 通过由 `Radius.Security/secrets` 支持的 `valueFrom.secretKeyRef` 发布含凭据的环境值，而不是把它们直接放进 Kubernetes Deployment 规范。配方生成的 `listSecrets()` 表达式可避免在本地发布产物中写入解析后的密码，但它仍可能在部署记录中暴露解析后的值。Radius 自己的连接变量也可能包含明文凭据。请限制对群集、部署记录和机密信息的访问。
+
+对于需要经过身份验证的 Redis 的工作负载，请自行预配合适的服务，而不要假定固定的未认证配方会应用本地密码。
+
+## 解决发布诊断
+
+这些运行时诊断用于标识不支持的投影或不一致的输出。请修复应用模型或回调，而不要抑制它们。
+
+| 诊断                                                          | 补救措施                                                                                       |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `ASPIRERADIUS070`                                             | 审查配方生成的凭据替换了被引用参数的警告                                                       |
+| `ASPIRERADIUS072`                                             | 只引用配方支持的数据库；一台服务器上的多个子数据库不会被独立预配                               |
+| `ASPIRERADIUS073`、`ASPIRERADIUS078`、`ASPIRERADIUS086`        | 从发布的连接表达式中移除不支持的格式设置、部署时条件或仅在运行时使用的值                       |
+| `ASPIRERADIUS074`、`ASPIRERADIUS084`                          | 保留使用者仍在引用的支持构造和生成的环境机密                                                  |
+| `ASPIRERADIUS075`、`ASPIRERADIUS085`                          | 审查未认证的 Redis 配方；不要假定提供的密码会被安装                                             |
+| `ASPIRERADIUS076`                                             | 提供映射后的 Radius 资源类型所需的连接属性                                                     |
+| `ASPIRERADIUS077`                                             | 引用主终结点，而不是配方不部署的辅助终结点                                                     |
+| `ASPIRERADIUS080`                                             | 审查旧版配方不会创建命名 SQL Server 子数据库的警告                                             |
+| `ASPIRERADIUS081`                                             | 当支持配方没有传输安全输出时，不要投影本地 TLS 方案、URL 或启用 TLS 的值                       |
+| `ASPIRERADIUS082`                                             | 为 RabbitMQ 提供显式用户名，而不是仅限回环地址的 `guest` 账户                                  |
+| `ASPIRERADIUS083`、`ASPIRERADIUS087`、`ASPIRERADIUS088`        | 使用有效的 Kubernetes 名称和机密键，并设置字面环境值或完整的机密引用                             |
+| `ASPIRERADIUS089`                                             | 自定义基础结构时，保持中转站凭据与其使用者一致                                                 |
+| `ASPIRERADIUS090`                                             | 重命名冲突的 Kubernetes 机密，包括与生成的 `<container>-env-secret` 名称冲突                   |
+| `ASPIRERADIUS091`                                             | 把目标 Radius 控制平面升级到 v0.60 或更高版本                                                 |
+
+`ASPIRERADIUS071` 和 `ASPIRERADIUS079` 表示内部资源到连接架构的不匹配。请连同包版本和最小复现一起报告，而不要用本地终结点替代。
+
+## 另请参阅
+
+- [Radius 安装](https://docs.radapp.io/installation/)
+- [Radius 集成配置与配方 API](https://github.com/microsoft/aspire/blob/e8fd6fbb954f50ccd2e66479538392f65e13e71d/src/Aspire.Hosting.Radius/README.md)
+- [连接字符串与环境变量](/zh-cn/fundamentals/environment-variables/)
+- [部署状态缓存](/zh-cn/deployment/deployment-state-caching/)

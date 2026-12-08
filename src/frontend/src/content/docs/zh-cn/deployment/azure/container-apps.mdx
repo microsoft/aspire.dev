@@ -1,0 +1,471 @@
+---
+title: 部署到 Azure Container Apps
+seoTitle: 使用 aspire deploy 将 Aspire 应用部署到 Azure Container Apps
+description: "使用 `aspire deploy` 命令把 Aspire 应用部署到 Azure Container Apps——环境、修订、缩放、入口和由机密信息支持的配置。"
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+使用 `aspire deploy` 把 Aspire 应用部署到 Azure Container Apps。Aspire 会预配 Container Apps 环境、Azure 容器注册表、托管标识，以及 AppHost 中计算资源所需的 Container Apps 资源。
+
+<LearnMore>
+请先阅读[部署到 Azure](/zh-cn/deployment/azure/)，了解共有的 Azure 部署模型和目标选择。如果需要保留现有的 `azd` 部署工作流，请参阅[使用现有 azd 工作流](/zh-cn/deployment/azure/azure-developer-cli/)。
+</LearnMore>
+
+## 先决条件
+
+- [Aspire 先决条件](/zh-cn/get-started/prerequisites/)
+- 已安装 [Aspire CLI](/zh-cn/get-started/install-cli/)
+- 使用默认凭据源进行本地部署时，需安装 [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) 并使其位于 `PATH` 中
+- 一个有效的 Azure 帐户和订阅
+
+默认情况下，本地部署使用 Azure CLI 凭据。部署前请先通过 Azure CLI 进行身份验证：
+
+```bash title="使用 Azure CLI 进行身份验证"
+az login
+```
+
+## 为 Azure Container Apps 配置 AppHost
+
+向你的 AppHost 添加 Azure Container Apps 支持：
+
+```bash title="Aspire CLI — 添加 Azure App Containers"
+aspire add azure-appcontainers
+```
+
+Aspire CLI 会把 [📦 Aspire.Hosting.Azure.AppContainers](https://www.nuget.org/packages/Aspire.Hosting.Azure.AppContainers) 集成添加到你的 AppHost。如果出现提示，请选择匹配的包结果。
+
+<LearnMore>
+在[参考文档](/zh-cn/reference/cli/commands/aspire-add/)中详细了解 `aspire add` 命令。
+</LearnMore>
+
+然后在 AppHost 中添加 Azure Container Apps 环境，以及你想放入该环境的 Web 应用：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureContainerAppEnvironment("aca-env");
+
+builder.AddDockerfile("web", "./web")
+    .WithHttpEndpoint(port: 8080, targetPort: 8080, name: "http")
+    .WithExternalHttpEndpoints();
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addAzureContainerAppEnvironment("aca-env");
+
+await builder
+    .addDockerfile("web", "./web")
+    .withHttpEndpoint({ port: 8080, targetPort: 8080, name: "http" })
+    .withExternalHttpEndpoints();
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+对于标准的 Azure Container Apps 部署，你只需要环境和应用资源。只有在你想要自定义生成的 Container App 资源时，才需要使用 `PublishAsAzureContainerApp`。
+
+<LearnMore>
+有关命名、使用现有资源、角色分配和输出等常规 Azure 资源自定义，请参阅[自定义 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)。有关环境配置，请参阅[配置 Azure Container Apps 环境](/zh-cn/integrations/cloud/azure/configure-container-apps/)。
+</LearnMore>
+
+## Aspire 如何将你的应用映射到 Azure Container Apps
+
+### 受支持的计算资源
+
+分配给 Azure Container Apps 环境的计算资源会部署到 Azure Container Apps。如果一个 AppHost 使用多个 Azure 环境，请把每个资源分配到你想让它使用的环境。
+
+:::note
+Azure Container Apps 既可以承载你的应用容器，也可以承载数据库、缓存或中转站等支持性服务容器。这种灵活性在开发和某些特殊部署中很有用，但对于这些依赖，托管服务仍是推荐的生产默认选择。
+:::
+
+### 默认映射
+
+从最常见的情形开始：
+
+| AppHost 终结点形态 | Azure Container Apps 结果 |
+| --- | --- |
+| 一个外部 HTTP 终结点 | 一个公共 HTTP 入口，默认通过平台 HTTPS 终结点公开 |
+| 一个内部 HTTP 终结点 | Container Apps 环境内一个仅内部可访问的 HTTP 入口 |
+| 一个 TCP 终结点 | 一个 TCP 入口 |
+
+### Aspire 如何决策
+
+Aspire 在生成 Azure Container Apps 入口设置之前，会先按目标端口对终结点分组。实际效果是：
+
+- Azure Container Apps 支持 `http`、`http2` 和 `tcp` 传输用于部署。
+- 一个 HTTP 或 HTTP/2 目标端口组会成为主入口。
+- 环境可以同时承载内部和外部终结点。
+- HTTP 和 TCP 流量不能共用同一个目标端口。
+
+### HTTP 与 HTTPS 行为
+
+Azure Container Apps 使用基于 Envoy 的 HTTP 边缘代理处理 HTTP 入口：
+
+- 公共的 HTTP 式入口默认通过平台 HTTPS 终结点公开
+- 发送到应用的 HTTP 请求会被重定向到 HTTPS
+
+为了与部署后的服务方案保持一致，当 Aspire 为依赖资源生成终结点 URL 和服务发现连接字符串时，会把 Azure Container Apps 环境中的外部 HTTP 终结点升级为 HTTPS。如果你确实需要生成的终结点 URL 和连接字符串保留 `http://`，请在环境上禁用升级：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureContainerAppEnvironment("aca-env")
+    .WithHttpsUpgrade(false);
+
+builder.AddDockerfile("web", "./web")
+    .WithHttpEndpoint(port: 8080, targetPort: 8080, name: "http")
+    .WithExternalHttpEndpoints();
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder
+    .addAzureContainerAppEnvironment("aca-env")
+    .withHttpsUpgrade(false);
+
+await builder
+    .addDockerfile("web", "./web")
+    .withHttpEndpoint({ port: 8080, targetPort: 8080, name: "http" })
+    .withExternalHttpEndpoints();
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+禁用升级主要影响为依赖资源生成的终结点配置。部署之后，Azure Container Apps 仍然可以把 HTTP 请求重定向到 HTTPS。
+
+### 约束与边缘情况
+
+大多数应用都能干净地从“一个终结点组对应一个入口”完成映射。当一个应用公开多个终结点组时，请记住这些规则：
+
+- 每个应用获得一个 HTTP 入口
+- 额外的终结点组会作为额外的 TCP 端口发布
+- 内置的 HTTP 入口功能只适用于主 HTTP 入口
+- 不支持外部非 HTTP 终结点
+- Azure Container Apps 每个应用最多支持五个额外端口
+
+### 卷与绑定挂载
+
+部署到 Azure Container Apps 时，Aspire 会把命名卷和绑定挂载都转换为 Container Apps 环境中由 Azure Files 支持的挂载。
+
+- Aspire 为已部署资源所使用的挂载预配 Azure 存储文件共享和托管环境存储项。
+- 命名卷和绑定挂载在已部署的应用中都会成为已挂载的 Azure Files 共享。
+- 绑定挂载的本地主机路径在 Azure 部署中不会保留为主机绑定挂载。
+
+请把这些挂载用作已部署应用的持久化存储，而不是把 AppHost 计算机上的文件投射到已部署环境的方式。
+
+### 映像发布与标识
+
+在 `aspire deploy` 期间，Aspire 会：
+
+- 预配或挂接一个 Azure 容器注册表
+- 为环境中的计算资源构建容器映像
+- 将这些映像推送到注册表
+- 创建用户分配的托管标识
+- 授予已部署的 Container Apps 拉取映像的权限
+
+这样 Container Apps 就能在无需手动提供注册表凭据的情况下拉取已部署的映像。
+
+### 健康检查与探测
+
+探测流量会保留在内部容器网络中。如果某个探测与启用了入口的终结点关联，Aspire 仍会针对容器目标端口配置该探测，而不会通过 Container Apps 入口发送探测流量。
+
+## 自定义生成的 Container Apps
+
+当你想要为项目、容器或可执行文件自定义生成的 Container App 资源时，请使用 `PublishAsAzureContainerApp`。标准的 Container Apps 部署并不需要它。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureContainerAppEnvironment("env");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .PublishAsAzureContainerApp((infrastructure, app) =>
+    {
+        app.Template.Scale.MinReplicas = 1;
+        app.Template.Scale.MaxReplicas = 10;
+    });
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addAzureContainerAppEnvironment("env");
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.publishAsAzureContainerApp(async (_infrastructure, _app) => {
+    // Customize the generated Container App here.
+});
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+### 自定义域
+
+当你希望 Aspire 在生成的 Container App 上配置自定义域和托管证书时，请使用 <ApiReference name="Aspire.Hosting.ContainerAppExtensions.ConfigureCustomDomain" />。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var customDomain = builder.AddParameter("customDomain");
+var certificateName = builder.AddParameter("certificateName");
+
+builder.AddAzureContainerAppEnvironment("env");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .PublishAsAzureContainerApp((infrastructure, app) =>
+    {
+        app.ConfigureCustomDomain(customDomain, certificateName);
+    });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const customDomain = await builder.addParameter("customDomain");
+const certificateName = await builder.addParameter("certificateName");
+
+await builder.addAzureContainerAppEnvironment("env");
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.publishAsAzureContainerApp(async (_infrastructure, app) => {
+    await app.configureCustomDomain(customDomain, certificateName);
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+### 内部服务发现
+
+部署到 Azure Container Apps 的服务使用内部 DNS 进行服务发现。只有你希望能在 Container Apps 环境之外访问的终结点，才需要使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithExternalHttpEndpoints" />。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithExternalHttpEndpoints();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj", { launchProfileName: "http" });
+await api.withExternalHttpEndpoints();
+```
+</TabItem>
+</Tabs>
+
+## 可选环境设置
+
+### 使用特定的 Azure 容器注册表
+
+默认情况下，Aspire 会为环境预配一个 Azure 容器注册表。如果你想改用共享的或显式命名的注册表，请添加 Azure 容器注册表资源并将其挂接到环境：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var acr = builder.AddAzureContainerRegistry("shared-acr");
+
+builder.AddAzureContainerAppEnvironment("aspire-env")
+    .WithAzureContainerRegistry(acr);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const acr = await builder.addAzureContainerRegistry("shared-acr");
+const env = await builder.addAzureContainerAppEnvironment("aspire-env");
+await env.withAzureContainerRegistry(acr);
+```
+</TabItem>
+</Tabs>
+
+<LearnMore>
+有关更多信息，请参阅 [Azure 容器注册表集成](/zh-cn/integrations/cloud/azure/azure-container-registry/azure-container-registry-get-started/)。
+</LearnMore>
+
+### Aspire 仪表板
+
+Azure Container Apps 环境默认包含 Aspire 仪表板。它可以帮助你检查部署到该环境的计算资源。托管的 Azure 支持服务不会作为仪表板资源显示在那里。如果你不想部署它，请在环境上禁用它：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureContainerAppEnvironment("aspire-env")
+    .WithDashboard(false);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const env = await builder.addAzureContainerAppEnvironment("aspire-env");
+await env.withDashboard(false);
+```
+</TabItem>
+</Tabs>
+
+### 使用 Azure Front Door 限制访问
+
+要让环境只能通过 Azure Front Door 访问，请用 `WithAzureFrontDoorPrivateLink`（TypeScript 中为 `withAzureFrontDoorPrivateLink`）连接它。Aspire 会禁用环境的公共网络访问，并通过 Private Link 连接每个 Front Door 源。部署后你需要批准连接请求。
+
+<LearnMore>
+有关示例和批准步骤，请参阅 [Private Link 源](/zh-cn/integrations/cloud/azure/azure-front-door/#private-link-origins)。
+</LearnMore>
+
+### Express 环境
+
+<Aside type="danger" title="实验性">
+  Express 环境是实验性的，在未来版本中可能发生变化。
+  <ApiReference name="Aspire.Hosting.AzureContainerAppExtensions.AsExpress" /> API 会报告 [ASPIREACAEXPRESS001](/zh-cn/diagnostics/aspireacaexpress001/)，
+  你必须抑制该诊断才能构建。在采用之前，请查看
+  [Azure Container Apps Express 概述](https://learn.microsoft.com/azure/container-apps/express-overview)
+  了解当前的可用性和支持的功能。
+</Aside>
+
+[Azure Container Apps Express](https://learn.microsoft.com/azure/container-apps/express-overview) 是一种面向 HTTP 应用的预览环境类型。要使用 Express，请在 AppHost 中对环境资源调用 `AsExpress`，如下所示：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+#pragma warning disable ASPIREACAEXPRESS001
+builder.AddAzureContainerAppEnvironment("aspire-env")
+    .AsExpress();
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithExternalHttpEndpoints();
+
+builder.AddDotnetProject("frontend", "../Frontend/Frontend.csproj")
+    .WithExternalHttpEndpoints()
+    .WithReference(api);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const env = await builder.addAzureContainerAppEnvironment("aspire-env");
+await env.asExpress();
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withExternalHttpEndpoints();
+
+const frontend = await builder.addDotnetProject("frontend", "../Frontend/Frontend.csproj");
+await frontend.withExternalHttpEndpoints();
+await frontend.withReference(api);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+Express 会在托管环境上输出为 `properties.environmentMode: "Express"`，而本地 `aspire run` 编排保持不变。
+
+Express 会调整 Aspire 应用于环境的默认值：
+
+- **缩放到零。** 未指定副本数时，最小副本数默认为 `0`，因此应用必须能容忍冷启动。显式的副本数设置和缩放自定义仍然优先。
+- **更少的隐式资源。** Aspire 会省略隐式的 Consumption 工作负载配置文件、托管的 Aspire 仪表板，以及自动的 .NET 数据保护配置。
+
+使用 Express 时适用以下限制：
+
+- **没有托管 Aspire 仪表板。** Azure Container Apps Express 环境中不提供托管的 Aspire 仪表板。此限制不影响本地 Aspire 仪表板。
+- **被引用的终结点必须是公共的。** Express 应用没有私有的 `.internal` 主机名，因此被引用的终结点必须通过 `WithExternalHttpEndpoints` 显式公开。引用仅内部可访问的终结点会在部署期间失败，而不是输出一个无法解析的地址。公开终结点不会添加身份验证——请在应用内实施授权。
+- **要求 HTTPS 入口。** 把 `AsExpress` 与 `WithHttpsUpgrade(false)` 组合使用会被拒绝，无论调用顺序如何。
+
+你可以把 `AsExpress` 与 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.AsExisting" /> 或 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.PublishAsExisting" /> 组合使用，以声明现有的环境已经使用 Express。Aspire 不会验证或转换已部署环境的模式。
+
+## 使用 aspire deploy 部署
+
+配置好 AppHost 之后，用以下命令部署它：
+
+```bash title="部署到 Azure Container Apps"
+aspire deploy
+```
+
+在交互式部署过程中，Aspire 可以提示输入缺失的 Azure 设置和 AppHost 参数，然后在后台预配并部署 Container Apps 资源。
+
+<LearnMore>
+有关 Azure 身份验证、共有的 Azure 设置和 `Parameters__*` 输入，请参阅[部署到 Azure](/zh-cn/deployment/azure/)和[环境](/zh-cn/deployment/environments/#参数值如何解析)。
+</LearnMore>
+
+## 部署之后
+
+部署之后，请使用 CLI 输出中的仪表板 URL、Azure 门户或 `az containerapp show` 来检查已部署的计算资源和应用 URL。
+
+## 清理资源
+
+要拆除已部署的资源，请使用 `aspire destroy`。该命令会发现部署、列出将要删除的 Azure 资源，并在删除资源组之前提示确认：
+
+```bash title="Aspire CLI - 销毁已部署的环境"
+aspire destroy
+```
+
+:::danger
+`aspire destroy` 会删除整个资源组，包括并非由 Aspire CLI 创建的任何资源。只有在自动化或 CI 场景中、并且你已经确认过将要删除的内容时，才应传入 `--yes`。此操作无法撤销。
+:::
+
+## 另请参阅
+
+- [部署到 Azure](/zh-cn/deployment/azure/)
+- [Azure 容器注册表集成](/zh-cn/integrations/cloud/azure/azure-container-registry/azure-container-registry-get-started/)
+- [配置 Azure Container Apps 环境](/zh-cn/integrations/cloud/azure/configure-container-apps/)
+- [`aspire deploy` 命令参考](/zh-cn/reference/cli/commands/aspire-deploy/)
+- [Azure Container Apps 概述](https://learn.microsoft.com/azure/container-apps/overview)
+- [Azure Container Apps 中的入口](https://learn.microsoft.com/azure/container-apps/ingress-overview)
+- [Azure Container Apps 环境中的网络](https://learn.microsoft.com/azure/container-apps/networking#http-edge-proxy-behavior)

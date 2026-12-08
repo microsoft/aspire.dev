@@ -1,0 +1,321 @@
+---
+title: 安装外部 Helm 图表
+description: 了解如何在 Kubernetes 部署期间使用 AddHelmChart 与 Aspire 应用一起安装外部 Helm 图表。
+---
+
+import { Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+把已有的 Helm 图表——例如 cert-manager、NGINX ingress controller 或监控工具——作为 Aspire Kubernetes 部署的一部分进行安装。在部署应用自己生成的 Helm 图表之后，Aspire 会为每个配置好的外部图表运行 `helm upgrade --install`。
+
+<LearnMore>
+  关于 Kubernetes 部署的核心设置，请参阅[部署到 Kubernetes
+  集群](/zh-cn/deployment/kubernetes/clusters/)或[部署到
+  AKS](/zh-cn/deployment/kubernetes/aks/)。
+</LearnMore>
+
+## 部署顺序
+
+使用 `aspire deploy` 时，Aspire 会先把应用部署为一个 Helm 图表，然后执行你定义的其他安装步骤。<ApiReference name="Aspire.Hosting.KubernetesHelmChartExtensions.AddHelmChart" /> 会注册其中一个部署后管道步骤。安装顺序为：
+
+<Steps>
+
+1. Aspire 生成并部署应用自己的 Helm 图表（`helm-deploy-{environment}`）。
+2. 每个通过 `AddHelmChart` 注册的外部图表都通过 `helm upgrade --install` 安装（`helm-install-{name}`）。
+
+</Steps>
+
+## 添加外部 Helm 图表
+
+把图表添加到 Kubernetes 或 AKS 环境资源上，并传入图表名称（同时用作资源名称和默认 Helm 发布名称）、图表引用以及图表版本：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var k8s = builder.AddKubernetesEnvironment("k8s");
+
+k8s.AddHelmChart("cert-manager", "oci://quay.io/jetstack/charts/cert-manager", "1.17.0");
+
+var api = builder.AddDotnetProject("api", "../MyApi/MyApi.csproj");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const k8s = await builder.addKubernetesEnvironment('k8s');
+
+await k8s.addHelmChart(
+  'cert-manager',
+  'oci://quay.io/jetstack/charts/cert-manager',
+  '1.17.0'
+);
+
+const api = await builder.addDotnetProject('api', '../MyApi/MyApi.csproj');
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+`chartReference` 参数接受：
+
+- OCI URL——`oci://registry.example.com/repo/chart`
+- HTTP(S) URL——`https://charts.example.com/chart-1.0.0.tgz`
+- 本地路径——`./charts/my-chart`
+- 打包的 `.tgz` 文件名——`my-chart-1.0.0.tgz`
+- 带仓库前缀的名称——`stable/nginx-ingress`
+
+传入图表仓库所期望的版本字符串，例如 `1.17.0` 或 `v1.18.2`。
+
+## 配置 Helm 值
+
+设置 Helm 值，以便向 Helm 安装命令传递 `--set key=value` 参数：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+k8s.AddHelmChart("cert-manager", "oci://quay.io/jetstack/charts/cert-manager", "1.17.0")
+    .WithHelmValue("crds.enabled", "true")
+    .WithHelmValue("config.enableGatewayAPI", "true");
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const k8s = await builder.addKubernetesEnvironment('k8s');
+
+const certManager = await k8s.addHelmChart(
+  'cert-manager',
+  'oci://quay.io/jetstack/charts/cert-manager',
+  '1.17.0'
+);
+
+await certManager.withHelmValue('crds.enabled', 'true');
+await certManager.withHelmValue('config.enableGatewayAPI', 'true');
+```
+
+</TabItem>
+</Tabs>
+
+值键支持点号表示法（`config.enableGatewayAPI`）和带索引的数组路径（`args[0]`）。这些值会通过 `--set` 标志传给 Helm。
+
+## 配置命名空间和发布名称
+
+默认情况下，图表会安装到以图表资源命名的命名空间中，并使用图表资源名称作为 Helm 发布名称。当你需要不同的命名空间或发布名称时，可在 AppHost 中覆盖它们：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+k8s.AddHelmChart("ingress-nginx", "oci://ghcr.io/nginx/helm/nginx-ingress", "2.0.0")
+    .WithNamespace("ingress-nginx")
+    .WithReleaseName("ingress-nginx");
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const k8s = await builder.addKubernetesEnvironment('k8s');
+
+const ingressNginx = await k8s.addHelmChart(
+  'ingress-nginx',
+  'oci://ghcr.io/nginx/helm/nginx-ingress',
+  '2.0.0'
+);
+
+await ingressNginx.withHelmChartNamespace('ingress-nginx');
+await ingressNginx.withHelmChartReleaseName('ingress-nginx');
+```
+
+</TabItem>
+</Tabs>
+
+- 命名空间覆盖必须遵循 [RFC 1123 DNS 标签](https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#dns-label-names)规则（小写字母数字和连字符，最多 63 个字符）。
+- 发布名称覆盖必须遵循 Helm 的发布名称规则（DNS 标签格式，最多 53 个字符）。
+
+## 销毁时卸载
+
+默认情况下，运行 `aspire destroy` 时不会卸载外部图表。这是有意为之：cert-manager 或监控代理这类集群级工具通常由多个工作负载共享，不应该在移除单个应用时被一并拆除。
+
+若要选择在销毁时卸载，请在 AppHost 中启用销毁时卸载：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+k8s.AddHelmChart("podinfo", "oci://ghcr.io/stefanprodan/charts/podinfo", "6.7.1")
+    .WithHelmValue("replicaCount", "2")
+    .WithDestroy();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const k8s = await builder.addKubernetesEnvironment('k8s');
+
+const podinfo = await k8s.addHelmChart(
+  'podinfo',
+  'oci://ghcr.io/stefanprodan/charts/podinfo',
+  '6.7.1'
+);
+
+await podinfo.withHelmValue('replicaCount', '2');
+await podinfo.withHelmChartDestroy();
+```
+
+</TabItem>
+</Tabs>
+
+启用销毁时卸载后，`aspire destroy` 除了移除应用的资源之外，还会为该图表运行 `helm uninstall`。
+
+:::tip
+对于与特定应用紧密耦合的图表——例如离开该应用就没有价值的 sidecar 图表——请启用销毁时卸载；对于共享基础设施（cert-manager、可观测性栈等），请省略该选项。
+:::
+
+## 部署到 AKS
+
+通过 `Aspire.Hosting.Azure.Kubernetes` 包，AKS 环境上也提供相同的 `AddHelmChart` API：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var aks = builder.AddAzureKubernetesEnvironment("aks");
+
+aks.AddHelmChart("podinfo", "oci://ghcr.io/stefanprodan/charts/podinfo", "6.7.1")
+    .WithHelmValue("replicaCount", "2")
+    .WithDestroy();
+
+var api = builder.AddDotnetProject("api", "../MyApi/MyApi.csproj");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const aks = await builder.addAzureKubernetesEnvironment('aks');
+
+const podinfo = await aks.addHelmChart(
+  'podinfo',
+  'oci://ghcr.io/stefanprodan/charts/podinfo',
+  '6.7.1'
+);
+await podinfo.withHelmValue('replicaCount', '2');
+await podinfo.withHelmChartDestroy();
+
+const api = await builder.addDotnetProject('api', '../MyApi/MyApi.csproj');
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+AKS 环境会把外部图表的安装委托给它内部的 Kubernetes 环境，因此同样的 Helm 值、命名空间、发布名称和销毁时卸载选项都适用。
+
+## 完整示例
+
+以下示例在 Kubernetes 上把 cert-manager 和一个自定义 podinfo 图表与 Aspire 应用一起安装：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var k8s = builder.AddKubernetesEnvironment("k8s");
+
+// cert-manager is a cluster-wide tool — don't uninstall it when the app is destroyed
+k8s.AddHelmChart("cert-manager", "oci://quay.io/jetstack/charts/cert-manager", "1.17.0")
+    .WithHelmValue("crds.enabled", "true");
+
+// podinfo is specific to this app — uninstall it on destroy
+k8s.AddHelmChart("podinfo", "oci://ghcr.io/stefanprodan/charts/podinfo", "6.7.1")
+    .WithNamespace("podinfo")
+    .WithHelmValue("replicaCount", "2")
+    .WithDestroy();
+
+var api = builder.AddDotnetProject("api", "../MyApi/MyApi.csproj");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const k8s = await builder.addKubernetesEnvironment('k8s');
+
+// cert-manager is a cluster-wide tool — don't uninstall it when the app is destroyed
+const certManager = await k8s.addHelmChart(
+  'cert-manager',
+  'oci://quay.io/jetstack/charts/cert-manager',
+  '1.17.0'
+);
+await certManager.withHelmValue('crds.enabled', 'true');
+
+// podinfo is specific to this app — uninstall it on destroy
+const podinfo = await k8s.addHelmChart(
+  'podinfo',
+  'oci://ghcr.io/stefanprodan/charts/podinfo',
+  '6.7.1'
+);
+await podinfo.withHelmChartNamespace('podinfo');
+await podinfo.withHelmValue('replicaCount', '2');
+await podinfo.withHelmChartDestroy();
+
+const api = await builder.addDotnetProject('api', '../MyApi/MyApi.csproj');
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+## 另请参阅
+
+- [部署到 Kubernetes 集群](/zh-cn/deployment/kubernetes/clusters/)
+- [部署到 AKS](/zh-cn/deployment/kubernetes/aks/)
+- [Kubernetes 集成](/zh-cn/integrations/compute/kubernetes/)
+- [AKS 集成](/zh-cn/integrations/cloud/azure/aks/)
+- [管道与应用拓扑](/zh-cn/deployment/pipelines/)

@@ -1,0 +1,183 @@
+---
+title: 部署状态缓存
+seoTitle: Aspire 在各次发布运行之间的部署状态缓存
+description: "了解 `aspire deploy` 命令如何通过缓存的配置文件管理部署状态——键、失效以及各环境专用的覆盖行为。"
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+
+`aspire deploy` 命令通过保存在你本地机器上的缓存配置文件管理部署状态。这种缓存机制会保留预配设置和参数，从而简化重复部署，使后续部署更快、更高效。
+
+## 默认行为
+
+`aspire deploy` 命令会根据你的应用和目标环境是否存在缓存配置，自动管理部署状态。
+
+### 首次部署
+
+当你第一次运行 `aspire deploy`，或者第一次在某个目标 `--environment` 中运行时，该命令会：
+
+<Steps>
+
+1. 提示输入预配信息（订阅 ID、资源组名称、位置）。
+1. 提示输入部署参数（例如 API 密钥、连接字符串）。
+1. 启动部署过程。
+1. 把提示输入的所有值和部署状态保存到 `~/.aspire/deployments/AppHostSha/production.json`。
+
+</Steps>
+
+### 后续部署
+
+在后续执行 `aspire deploy` 时，该命令会：
+
+<Steps>
+
+1. 检测 `~/.aspire/deployments/AppHostSha/production.json` 处已有的部署状态文件。
+1. 通知你将从缓存文件中读取设置。
+1. 提示你确认是否加载缓存的设置。
+1. 把缓存文件中的配置加载到配置提供程序。
+1. 使用缓存值继续部署（不再重新提示）。
+
+</Steps>
+
+## 各环境专用的部署
+
+不同的部署环境（例如开发、暂存和生产）通常需要不同的配置、资源名称和连接字符串。`aspire deploy` 命令支持各环境专用的部署，确保每个环境都维护独立的部署状态。
+
+### 指定环境
+
+使用 `--environment` 标志部署到不同环境：
+
+```bash title="Deploy to staging"
+aspire deploy --environment staging
+```
+
+<LearnMore>
+  [命令参考：`aspire deploy`](/zh-cn/reference/cli/commands/aspire-deploy/)
+</LearnMore>
+
+**首次部署到特定环境：**
+
+- 提示输入所有预配和参数信息。
+- 把部署状态保存到 `~/.aspire/deployments/{AppHostSha}/{environment}.json`（例如 `staging.json`）。
+
+**后续部署：**
+
+- 读取该环境专用的缓存文件。
+- 从缓存状态加载配置。
+- 使用缓存值而不再提示。
+
+### 环境变量支持
+
+部署环境也可以使用 `DOTNET_ENVIRONMENT` 环境变量指定：
+
+```bash title="Set environment variable"
+export DOTNET_ENVIRONMENT=staging && aspire deploy
+```
+
+这种行为与使用 `--environment` 标志完全相同，会加载相应的缓存配置文件。
+
+## 缓存管理
+
+`aspire deploy` 命令提供管理部署状态缓存的机制，让你控制何时使用缓存值、何时重新开始。
+
+### 清除缓存
+
+使用 `--clear-cache` 标志重置部署状态：
+
+```bash title="Clear deployment cache"
+aspire deploy --clear-cache
+```
+
+**行为：**
+
+<Steps>
+
+1. 在删除指定环境的缓存之前提示确认。
+1. 删除该环境专用的部署状态文件（例如 `~/.aspire/deployments/{AppHostSha}/production.json`）。
+1. 像首次部署那样提示输入所有预配和参数信息。
+1. 继续部署。
+1. **不会把提示输入的值保存**到缓存。
+
+</Steps>
+
+### 各环境专用的缓存清除
+
+`--clear-cache` 标志会遵循环境上下文：
+
+```bash title="Clear staging cache"
+aspire deploy --environment staging --clear-cache
+```
+
+这会只清除 `staging.json` 缓存文件，而保留其他环境缓存（例如 `production.json`）不变。
+
+## 文件存储位置
+
+- **路径模式：** `~/.aspire/deployments/{AppHostSha}/{environment}.json`。
+- **默认环境：** `production`。
+- **AppHostSha：** 代表应用主机配置的哈希值，确保部署状态特定于每个应用配置。
+
+## 在 CI/CD 管道中使用部署状态
+
+在持续集成和持续部署（CI/CD）管道中使用 `aspire deploy` 命令时，你可能希望跨管道运行保留部署状态。这种方式有助于在无需人工干预的情况下保持一致的部署配置。
+
+### GitHub Actions 示例
+
+以下示例演示如何使用 `actions/cache` 操作在 GitHub Actions 工作流中缓存部署状态：
+
+```yaml title=".github/workflows/deploy.yml"
+name: Deploy to Azure
+
+on:
+  push:
+    branches: [ main ]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Cache Aspire deployment state
+      uses: actions/cache@v4
+      with:
+        path: ~/.aspire/deployments
+        key: aspire-deploy-${{ hashFiles('**/AppHost.csproj') }}-${{ github.ref }}
+        restore-keys: |
+          aspire-deploy-${{ hashFiles('**/AppHost.csproj') }}-
+          aspire-deploy-
+
+    - name: Deploy with Aspire CLI
+      run: aspire deploy --environment production
+      env:
+        AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+```
+
+该工作流会缓存 `~/.aspire/deployments` 目录，并使用 AppHost 项目文件哈希和分支引用作为缓存键。`actions/cache` 操作会在部署步骤之前自动还原缓存，并在作业完成后保存对缓存的更新。后续工作流运行会还原缓存的部署状态，从而实现无需重新提示配置值的自动部署。
+
+<Aside type="caution">
+在 CI/CD 管道中缓存部署状态时，请确保你的管道具备适当的访问控制和机密信息管理实践，因为缓存状态可能包含敏感的配置值。
+</Aside>
+
+## 安全注意事项
+
+部署状态文件保存在你本地机器的 `~/.aspire/deployments` 目录中。这些文件包含预配设置和参数值，其中包括可能与参数资源关联的机密信息。`aspire deploy` 命令遵循与 .NET 用户机密管理器相同的安全模式：
+
+- 文件保存在源代码之外，以降低版本控制中意外泄露机密信息的风险。
+- 机密信息以纯文本形式存储在本地文件系统中。
+- 任何以你的用户账户运行的进程都可以访问这些文件。
+
+请考虑以下安全最佳实践：
+
+- 确保你的本地机器采取了适当的安全措施。
+- 在共享或备份 `~/.aspire/deployments` 目录中的文件时要谨慎。
+- 当你需要更改敏感的参数值时，使用 `--clear-cache` 标志。
+
+## 要点
+
+- 每个环境都维护自己独立的部署状态。
+- 除非显式清除，否则缓存值会跨部署持续保留。
+- `--clear-cache` 标志会执行一次性部署，但不会保存新值。
+- 可以通过标志或环境变量指定环境选择。
+- 加载缓存的设置时会提示你确认。
+- 缓存文件按应用（通过 AppHostSha）和按环境存储。
