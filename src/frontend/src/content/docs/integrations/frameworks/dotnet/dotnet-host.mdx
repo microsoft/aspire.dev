@@ -323,32 +323,10 @@ IDEs with external build support, such as Visual Studio Code, coordinate the bui
 IDEs without external build support, such as Visual Studio, still launch project resources after Aspire builds them, but with these limitations:
 
 - The IDE might build projects again before launching them, because Aspire can't suppress the IDE build.
-- This build customization isn't supported. Aspire fails to start the application and reports an error instead of launching output that the IDE can't reliably locate. Run the application with `aspire run`, use an IDE with external build support, or remove the build customization.
+- Build customization with `WithBuildEnvironment` or an [app-wide build environment](#app-wide-build-environment) isn't supported. Aspire fails to start the application and reports an error instead of launching output that the IDE can't reliably locate. Run the application with `aspire run`, use an IDE with external build support, or remove the build customization.
 - File-based apps build themselves when they launch. They wait for Aspire to finish building project resources, but they aren't serialized with each other, so separate file-based apps can race when they share `#:project` outputs. `WaitForStart` only waits for the file-based app process to start, not for its build to finish. To avoid races, run with `aspire run`, use an IDE with external build support, or add a health check to the preceding app that passes only after it finishes building and call `WaitFor` on the next app.
 
 ## Coordinated builds and restore
-
-### App-wide build environment
-
-Use `WithDotnetBuildEnvironment` on the AppHost builder to supply environment variables, and matching MSBuild global properties, to the shared run-mode builds of every .NET project. This keeps property-conditioned targets consistent with the outer build.
-
-```csharp title="C# — AppHost.cs"
-builder.WithDotnetBuildEnvironment("SkipAssets", "true");
-builder.AddDotnetProject("worker", "../worker/worker.csproj");
-```
-
-```typescript title="TypeScript — apphost.ts"
-await builder.withDotnetBuildEnvironment("SkipAssets", "true");
-await builder.addDotnetProject("worker", "../worker/worker.csproj");
-```
-
-Values set with `WithBuildEnvironment` on an individual project take precedence over app-wide values.
-
-:::caution
-Values are passed to build subprocesses and temporary MSBuild response files, and can appear in diagnostics or IDE launch metadata. Don't use this API for secrets.
-:::
-
-IDE sessions that only build projects (legacy project-only sessions) fail at startup when an app-wide build environment is set, rather than launching output built with different settings. Use `aspire run` or an IDE with external build support.
 
 Before resources start, Aspire groups SDK-style projects that share a compatible SDK and build environment into generated MSBuild traversal projects under the AppHost's intermediate output. Build groups run one after another. Projects within a group build in parallel and share one NuGet graph restore, which avoids restoring overlapping dependency graphs repeatedly. Projects that call `WithBuildEnvironment` build separately from these groups.
 
@@ -369,6 +347,47 @@ The environment-variable equivalent is `Aspire__Dotnet__RestoreProjectsIndividua
 A traversal also restores projects individually when its MSBuild context enables `RestoreUseStaticGraphEvaluation`, because NuGet's static restore requires a restore-capable entry project. The build resource's logs report why individual restore was selected. Restore failures aren't retried with the other strategy.
 
 File-based apps, projects with a custom build environment, individual **Rebuild** commands, and publishing use their own build and restore paths.
+
+### App-wide build environment
+
+Call `WithDotnetBuildEnvironment` on the AppHost builder to pass a value to Aspire's run-mode builds of every SDK-style `.csproj`, `.fsproj`, and `.vbproj` resource. Aspire sets the value as both a build-process environment variable and an MSBuild global property with the same name. Use it when targets in your projects are conditioned on a property, so Aspire's builds evaluate them the same way your own builds do. File-based apps don't receive these values.
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+builder.WithDotnetBuildEnvironment("SkipAssets", "true");
+builder.AddDotnetProject("worker", "../worker/worker.csproj");
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+await builder.withDotnetBuildEnvironment('SkipAssets', 'true');
+await builder.addDotnetProject('worker', '../worker/worker.csproj');
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder.WithDotnetBuildEnvironment("SkipAssets", "true")
+builder.AddDotnetProject("worker", "../worker/worker.csproj")
+```
+
+</TabItem>
+</Tabs>
+
+These values apply only to builds. Aspire doesn't add them to the environment of the launched project processes. If a project also needs the variable at runtime, set it separately with <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" />.
+
+If a project calls `WithBuildEnvironment` with the same name, the project's value takes precedence over the app-wide value.
+
+IDEs without external build support can't use an app-wide build environment. Aspire fails to start the application instead of launching output the IDE can't reliably locate. For details, see [Launch from an IDE](#launch-from-an-ide).
+
+:::caution
+Aspire passes these values to build subprocesses and temporary MSBuild response files, and they can appear in diagnostics or IDE launch metadata. Don't use this API for secrets.
+:::
 
 ### Multithreaded builds
 
