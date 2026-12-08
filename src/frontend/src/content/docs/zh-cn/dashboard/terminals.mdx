@@ -1,0 +1,273 @@
+---
+title: 在仪表板中使用交互式终端
+description: 在 Aspire 仪表板中使用资源终端和内置数据库 REPL、操作终端停靠区，并管理终端会话。
+---
+
+import { CardGrid, LinkCard, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import { Kbd } from 'starlight-kbd/components';
+import { Image } from 'astro:assets';
+import resourceTerminal from '@assets/dashboard/terminals/resource-terminal.png';
+import terminalDock from '@assets/dashboard/terminals/redis-repl-dock.png';
+import detachedTerminal from '@assets/dashboard/terminals/detached-terminal.png';
+import ApiReference from '@components/ApiReference.astro';
+
+Aspire 仪表板除了显示日志，还可以显示交互式终端应用程序。终端让你能向正在运行的进程输入内容、响应其提示，并在不离开仪表板的情况下使用终端用户界面 (TUI)。
+
+:::caution[实验性终端 API]
+AppHost 拥有的终端和终端交互 API 处于实验阶段，未来版本可能发生变化。
+:::
+
+## 选择终端体验
+
+Aspire 有两种终端：附加到应用模型中资源的终端，以及为特定任务创建的临时终端。
+
+| 类型 | 用途 | 出现位置 |
+| ---- | ------- | ---------------- |
+| **资源终端** | 与资源自己的进程交互，例如通过 <ApiReference name="Aspire.Hosting.TerminalResourceBuilderExtensions.WithTerminal" /> 配置的 TUI 或 shell。 | **控制台日志**页面上资源的 **Terminal** 视图。 |
+| **临时终端** | 运行特定用途的工具，例如通过 <ApiReference name="Aspire.Hosting.RedisBuilderExtensions.WithRepl" /> 打开的数据库 REPL。AppHost 拥有这个独立进程。 | 终端停靠区。 |
+
+临时终端不是应用模型中的资源。它们可以为一个任务或会话保持可用；其生命周期由创建它们的 AppHost 代码控制，或由关闭其停靠区标签页控制。在单独窗口中打开资源终端或停靠区终端只会改变其呈现方式，不会改变其类型或进程。
+
+[终端示例](https://github.com/microsoft/aspire-samples/tree/main/samples/terminals)在完整应用中演示了这两种终端：REST 客户端作为交互式资源运行，而 Redis 命令在停靠区中打开一个单独的客户端。示例还涵盖了自定义停靠区命令和编程式终端自动化。
+
+<CardGrid>
+  <LinkCard
+    title="运行交互式资源"
+    description="为资源及其副本配置 WithTerminal。"
+    href="/zh-cn/app-host/with-terminal/"
+  />
+  <LinkCard
+    title="创建临时终端"
+    description="使用 TerminalService 创建 shell 和容器 exec 会话。"
+    href="/zh-cn/dashboard/ephemeral-terminals/"
+  />
+  <LinkCard
+    title="查询数据库或缓存"
+    description="使用 WithRepl 启用内置 REPL 命令。"
+    href="/zh-cn/dashboard/ephemeral-terminals/#打开数据库或缓存-repl"
+  />
+  <LinkCard
+    title="用 tape 文件自动化终端"
+    description="运行 tape 回放示例并了解支持的文件语法。"
+    href="/zh-cn/dashboard/terminal-tape-playback/"
+  />
+</CardGrid>
+
+## 打开资源终端
+
+用 [`WithTerminal()`](/zh-cn/app-host/with-terminal/)向应用模型添加交互式进程。此示例运行 Python 的交互式提示符。请在 AppHost 计算机上安装 Python，并确保 `python3` 位于 `PATH` 上；如果安装后的命令是 `python`，请改用 `python`。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder
+  .addExecutable('repl', 'python3', '.', ['-i', '-q'])
+  .withTerminal();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddExecutable("repl", "python3", ".", "-i", "-q")
+    .WithTerminal();
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 使用 `aspire run` 启动 AppHost。
+2. 在仪表板中打开 **控制台日志**，然后选择 `repl`。
+3. 如果显示的是日志视图，请选择页面工具栏中的 **Settings**，然后选择 **Terminal**。
+4. 在 Python 提示符处输入 `print("Hello from Aspire")` 以查看响应。
+
+</Steps>
+
+<Image
+  src={resourceTerminal}
+  alt="仪表板控制台日志页面中的资源终端，显示交互式 REPL 及其可用命令。"
+/>
+
+选择已启用终端且正在运行的资源时，最初显示 **Terminal**。处于等待、启动中或已退出的资源最初显示 **控制台日志**，以便查看启动和退出消息。初次选择之后，状态变化不会自动切换视图。
+
+使用该工具栏菜单可以在 **Terminal** 和 **控制台日志** 之间切换。切换视图不会停止资源，也不会停止其控制台日志捕获。
+
+有关完整的应用示例，请试用 [TypeScript](https://github.com/microsoft/aspire-samples/tree/main/samples/terminals/basics-typescript) 或 [C#](https://github.com/microsoft/aspire-samples/tree/main/samples/terminals/basics-csharp) 终端基础示例。它使用 `WithTerminal()` 把 Slumber（一个 REST 客户端）作为容器资源运行。选择一个已保存的请求并按 Enter 即可调用示例的 notes API；Aspire 会向客户端提供服务 API 终结点。
+
+## 使用终端停靠区
+
+仪表板命令可以为特定任务在终端停靠区中打开临时终端。例如，为 Redis 资源添加 `WithRepl()` 会向仪表板添加一个 **REPL** 命令。选择该命令会在 Redis 容器内启动 `redis-cli`，并在停靠区中显示其交互式会话，连接详细信息和凭据都已配置好。
+
+有关使用 `TerminalService` API 创建这类体验的详细信息，请参阅[从 AppHost 创建临时终端](/zh-cn/dashboard/ephemeral-terminals/)。
+
+例如，向 AppHost 添加 Redis 托管集成：
+```bash title="Add the Redis hosting integration"
+aspire add Aspire.Hosting.Redis
+```
+
+然后启用其 REPL 命令：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+await builder.addRedis('cache').withRepl();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddRedis("cache").WithRepl();
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+在受支持的容器运行时运行的情况下：
+
+<Steps>
+
+1. 使用 `aspire run` 启动 AppHost，并等待 `cache` 进入运行状态。
+2. 在仪表板的 **Resources** 页面中，打开 `cache` 的 **Actions** 菜单并选择 **REPL**。停靠区会打开一个 `redis-cli` 标签页。
+3. 输入 `PING` 并按 Enter。Redis 会响应 `PONG`。
+4. 完成后，输入 `quit` 并按 Enter，然后关闭标签页。
+
+</Steps>
+
+<Image
+  src={terminalDock}
+  alt="Aspire 仪表板中 cache 资源正在运行，redis-cli 停靠区标签页显示 PING 及其后的 PONG。"
+/>
+
+客户端在 Redis 容器内运行，因此无需在本地安装 `redis-cli`。集成指南说明了如何为 [Redis](/zh-cn/integrations/caching/redis/redis-host/#open-an-interactive-repl)、[PostgreSQL](/zh-cn/integrations/databases/postgres/postgres-host/#open-an-interactive-repl)、[Valkey](/zh-cn/integrations/caching/valkey/valkey-host/#open-an-interactive-repl)、[MongoDB](/zh-cn/integrations/databases/mongodb/mongodb-host/#open-an-interactive-repl)、[MySQL](/zh-cn/integrations/databases/mysql/mysql-host/#open-an-interactive-repl) 和 [SQL Server](/zh-cn/integrations/databases/sql-server/sql-server-host/#open-an-interactive-repl) 启用 REPL。
+
+终端基础示例把这两种体验连接起来：通过 REST 客户端的资源终端创建一条笔记，通过 Redis 的停靠区 REPL 编辑其存储的值，然后发送另一个 API 请求读取更改后的值。终端 API 并不专属于任何一种客户端。
+
+在浏览日志、跟踪或其他仪表板页面时，可以保持 REPL 打开。你可以打开多个会话，并在它们的标签页之间切换。当你不位于终端或文本框中输入时，按反引号键 (<Kbd windows="`" />) 可以显示或隐藏停靠区。拖动停靠区的上边缘可以调整其大小。
+
+:::caution[隐藏不等于关闭]
+隐藏停靠区会让其中的会话继续运行。关闭标签页之前，请先退出数据库客户端：仅关闭标签页可能会让客户端继续在容器内运行。
+
+REPL 会话使用资源已配置的凭据，并且可以更改或删除数据。请仅与受信任的用户共享仪表板访问权限。
+:::
+
+## 打开单独窗口
+
+对于资源终端，请使用终端标题栏中的 **Open in new window**，而不是页面工具栏的 **Settings** 菜单。对于停靠区终端，请选择其标签页，并使用停靠区标签栏中的 **Open terminal in a new window**。
+
+仪表板会为该终端打开或复用一个窗口，而不是启动另一个进程：
+
+- **资源终端**在单独窗口打开期间，仍保留其内联查看器可用。
+- **停靠区终端**在分离期间会在停靠区中显示占位符。选择 **Focus window** 可切换到现有窗口，选择 **Return to panel** 可把查看器移回停靠区。
+
+<Image
+  src={detachedTerminal}
+  alt="分离后的资源终端窗口，显示相同的 REPL，带有字体和网格尺寸控件，但没有仪表板导航。"
+/>
+
+关闭分离的浏览器窗口会释放该查看器，但不会停止终端进程。如果其原始停靠区仍然打开，终端会返回那里。关闭原始仪表板浏览器标签页也不会停止 AppHost 拥有的进程或其独立窗口。
+
+如果浏览器阻止打开新窗口，仪表板会显示提示。请为受信任的仪表板源允许弹出窗口，然后重试终端的启动按钮。
+
+## 调整字体大小和终端尺寸
+
+使用终端页脚中的减号和加号按钮可以调整字体大小。资源 Terminal 视图和分离的窗口还提供尺寸选择器和适应容器控件。停靠区窗格会适应可用空间，而不提供固定尺寸预设。
+
+分离的窗口会以原始查看器选择的字体大小启动，之后独立管理其字体偏好。调整停靠区或窗口大小会改变终端的行数和列数，但不会改变所选的字体大小。
+
+多个查看器可以共享一个终端，但只有一个查看器是控制进程网格尺寸的 **主**查看器。打开分离窗口会请求该角色。显示或返回活动停靠区窗格也会请求尺寸控制权。显式的尺寸调整操作会请求控制权；普通的输入和粘贴不会。失去控制权的查看器不会不断从其他查看器重新夺回控制权。
+
+## 浏览回滚内容并复制终端元数据
+
+资源终端视图和单独的终端窗口会显示标题，并在工作负载报告时显示工作目录。选择任一值即可复制它。对于停靠区中的终端，请在单独窗口中打开以访问这些详细信息。当工作负载报告进度时，会显示进度指示器。
+
+拖动滚动条滑块可以浏览终端历史记录。如果你的 shell 或应用程序提供 OSC 133 shell 集成，命令标记会显示在滚动条上。选择标记可跳转到较早的命令，将鼠标悬停在标记上可查看其详细信息。
+
+默认情况下，只要仍保留相应的回滚文本，命令标记就会保持可用。
+
+## 选择终端配色方案
+
+使用终端页脚中的 **Palette** 为终端内容选择 **Dark** 或 **Light**。默认值为 **Dark**。该选择存储在浏览器中，并应用于所有终端，与 **Settings** 中的仪表板主题无关。你可以在不重新连接的情况下更改配色方案。
+
+## 使用键盘导航
+
+终端应用程序会自行处理许多按键，包括通常用于浏览网页的按键。
+
+| 焦点位置  | 按键                                                       | 操作                                         |
+| --------------- | ---------------------------------------------------------- | ---------------------------------------------- |
+| 终端输入  | <Kbd windows="F6" />                                       | 把焦点移至终端页脚控件。    |
+| 终端输入  | <Kbd windows="Shift+F6" />                                 | 把焦点移至前一个仪表板控件。 |
+| 终端页脚 | <Kbd windows="F6" />                                       | 把焦点移回终端输入。                |
+| 停靠区标签头 | <Kbd windows="ArrowLeft" /> / <Kbd windows="ArrowRight" /> | 选择上一个或下一个终端标签页。      |
+| 停靠区标签头 | <Kbd windows="Home" /> / <Kbd windows="End" />             | 选择第一个或最后一个终端标签页。         |
+| 停靠区标签头 | <Kbd windows="Alt+Shift+Left" /> / <Kbd windows="Alt+Shift+Right" /> | 在停靠区中把焦点所在的标签页左移或右移。 |
+
+你也可以拖动停靠区标签页来调整顺序。当标签页无法在停靠区中全部显示时，请使用滚动按钮来访问它们。
+
+如果你更喜欢通过自己的终端进行交互，请使用 [CLI 附加体验](/zh-cn/reference/cli/commands/aspire-terminal-attach/)。浏览器终端的图形化渲染并不能保证每个 TUI 都能被所有辅助技术访问；控制台日志仍是独立的文本视图。
+
+## 了解什么会终止终端
+
+**查看器**是浏览器视图或 CLI 连接。**生产者**是运行终端应用程序的进程。断开查看器与停止生产者是不同的。
+
+| 操作                                                                         | 对进程的影响                                                                          |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| 隐藏停靠区、切换标签页、切换到控制台日志，或关闭分离的窗口 | 进程继续运行。                                                                     |
+| 关闭 AppHost 拥有的停靠区终端标签页                                       | 释放该终端，并停止其本地由 AppHost 拥有的工作负载。                               |
+| 在代码中释放 AppHost 拥有的终端                                      | 停止其本地由 AppHost 拥有的工作负载，并移除该终端。                               |
+| 释放指向资源终端的句柄                                        | 让资源工作负载继续运行。使用资源生命周期控件停止该资源。    |
+| 关闭 AppHost                                                          | 清理其 AppHost 拥有的终端。资源关闭遵循应用的资源生命周期。 |
+
+停止本地 `docker exec` 子进程并不能保证它在容器内启动的程序也停止。请先正常退出 shell 或客户端，再关闭其标签页；参见 [Docker exec 进程清理](/zh-cn/dashboard/ephemeral-terminals/#打开数据库或缓存-repl)。
+
+## 从断开的终端恢复
+
+当工作负载退出或与终端的连接断开时，仪表板会在可用时保留最后的屏幕内容，并显示带有恢复操作的操作栏：
+
+- 选择 **Reconnect terminal**，在自动重试已停止时重试连接，而不重启资源。
+- 对于资源终端，选择 **Restart resource** 可重启工作负载并重新连接。当资源提供启动或重启命令时，该操作在可写连接上可用。操作栏会在可用时显示退出代码。
+- 对于停靠区终端，选择 **Close tab** 可关闭该终端的标签页。
+- 选择 **Show terminal** 可收起操作栏并查看保留的输出。选择断开连接图标可重新打开恢复操作。
+
+:::note[限制]
+终端断开连接时，你无法选择或复制输出。请重新连接终端后再选择或复制其输出。
+:::
+
+## 先决条件与限制
+
+- **AppHost 连接：** 这些体验需要活动的、可写的 AppHost 资源服务连接。[仅 OTEL 的独立仪表板](/zh-cn/dashboard/standalone/#独立模式下不可用的功能)只有遥测数据，没有终端生产者；它不会显示停靠区。历史只读运行不提供实时资源终端或终端停靠区。
+- **已安装的工具：** 终端不会安装其可执行文件。主机 shell 和工具必须存在于 AppHost 计算机上；容器 exec 命令还需要运行中的容器和合适的容器 CLI。
+- **浏览器支持：** 终端渲染需要支持模块 worker 和 `OffscreenCanvas` 的浏览器。渲染器优先使用 WebGPU，并可回退到 WebGL2。WebGPU 需要 HTTPS 或 localhost；剪贴板访问仍受浏览器权限和安全上下文规则限制。
+- **共享输入：** 浏览器查看器、CLI 附加和自动化共享同一进程。请协调它们的输入；终端不是每个查看器的隔离会话。
+- **敏感操作：** 命令以主机或容器进程的权限运行。输出、复制的文本和录制内容可能包含机密信息。请仅与受信任的用户共享访问权限。
+
+## 另请参阅
+
+- [配置资源终端](/zh-cn/app-host/with-terminal/)
+- [从 AppHost 创建临时终端](/zh-cn/dashboard/ephemeral-terminals/)
+- [从 AppHost 自动化终端](/zh-cn/dashboard/automate-terminals/)
+- [使用 tape 文件自动化终端](/zh-cn/dashboard/terminal-tape-playback/)
+- [Aspire 终端 CLI 参考](/zh-cn/reference/cli/commands/aspire-terminal/)

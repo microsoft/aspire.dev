@@ -1,0 +1,264 @@
+---
+title: Aspire 仪表板安全注意事项
+description: 运行 Aspire 仪表板的安全注意事项——身份验证、网络暴露、OTLP 与资源服务终结点，以及独立模式的安全加固指南。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import OsAwareTabs from '@components/OsAwareTabs.astro';
+
+[Aspire 仪表板](/zh-cn/dashboard/overview/)可为你的应用提供强大的洞察力。仪表板会显示资源的相关信息，包括其配置、控制台日志和深入的遥测数据。
+
+仪表板中显示的数据可能是敏感数据。例如，配置可能包含环境变量中的机密，遥测数据可能包含敏感的运行时数据。应谨慎保护对仪表板的访问。
+
+## 运行仪表板的场景
+
+仪表板可以在不同的场景中运行，例如由 Aspire 工具自动启动，或作为与其他 Aspire 集成分离的独立应用程序运行。保护仪表板安全的步骤取决于它的运行方式。
+
+### Aspire 工具
+
+运行 Aspire AppHost 时会自动启动仪表板。由 Aspire 工具运行时，仪表板默认是安全的：
+
+- 传输层受 HTTPS 保护。_launchSettings.json_ 中默认配置了使用 HTTPS。启动配置文件中的 `applicationUrl` 和 `ASPIRE_DASHBOARD_OTLP_ENDPOINT_URL` 值包含 `https` 地址。
+- 浏览器前端使用浏览器令牌进行身份验证。
+- 传入的遥测数据使用 API 密钥进行身份验证。
+
+仪表板中的 HTTPS 使用 ASP.NET Core 开发证书。必须信任该证书，仪表板才能正常工作。信任开发证书所需的步骤因计算机的操作系统而异：
+
+- 在 Windows 和 macOS 上信任 ASP.NET Core HTTPS 开发证书
+- 在 Linux 上信任 HTTPS 证书
+
+在某些场景中，你可能希望允许不安全的传输。可以通过把 `ASPIRE_ALLOW_UNSECURED_TRANSPORT` 设置为 `true`，让 Aspire AppHost 启动的仪表板在不使用 HTTPS 的情况下运行。
+
+### 独立模式
+
+仪表板可以使用 `aspire dashboard run` 或容器映像以独立模式运行。以独立模式启动时，它默认采用安全与不安全设置混合的方式。
+
+- 浏览器前端使用浏览器令牌进行身份验证。
+- 传入的遥测数据不安全。控制台和仪表板 UI 中会显示警告。
+
+遥测终结点无需身份验证即可接受传入的 <abbr title="OpenTelemetry Protocol" data-tooltip-placement="top">OTLP</abbr> 数据。当终结点不安全时，仪表板会开放接收来自不受信任应用的遥测数据。
+
+有关在独立模式下运行仪表板时保护遥测数据的信息，请参阅[保护遥测终结点](#保护遥测终结点)。
+
+## 保护持久化数据
+
+仪表板把资源、控制台日志、结构化日志、跟踪和指标存储在 SQLite 中。根据所配置的[持久化模式](/zh-cn/dashboard/data-persistence/#持久化模式)，这些文件在仪表板停止后可能仍然存在。
+
+持久化数据可能包含敏感的应用程序提供的值，包括环境变量、资源属性、控制台输出、日志正文和属性、跟踪属性和事件、指标维度以及样本。标记为敏感的资源属性值在存储时不进行脱敏或加密。敏感性标记会被保留，以便仪表板在当前和历史视图中遮蔽这些值，但遮蔽并不能保护直接从数据库、预写日志文件、备份或副本中读取的值。
+
+SQLite 数据库没有独立的授权或加密层。其安全边界是本地文件系统。按应用程序名称划分数据只是一种组织方式，并不是授权边界。
+
+- 配置 `ASPIRE_HOME` 或 `Dashboard:Data:Directory`，使只有仪表板的账户和授权管理员可以读取或修改整个数据目录。
+- 对数据目录的备份、快照和副本应用同等的访问限制。
+- 在类 Unix 系统上，仪表板会以仅所有者可访问的权限（`0700`）创建应用程序特定的目录，并把现有应用程序目录更改为该模式。
+- 在 Windows 上，仪表板使用目录继承的访问控制列表 (ACL)，不会设置或验证特定的 ACL。请确认所配置的数据根目录不会向未授权用户授予访问权限。
+
+不要使用非 Aspire 工具修改仪表板数据文件。这些文件没有加密完整性保护，外部更改可能显示误导性数据、阻止运行打开或导致意外行为。
+
+有关存储位置和操作细节，请参阅 [Aspire 仪表板数据持久化](/zh-cn/dashboard/data-persistence/)。
+
+## 匿名访问
+
+默认情况下，仪表板要求进行浏览器令牌身份验证，因为它可能显示敏感信息，包括资源配置、日志和遥测数据。
+
+在受信任计算机上进行本地开发时，你或许希望允许匿名访问，以免使用浏览器令牌登录：
+
+- 使用 `aspire dashboard run --allow-anonymous` 启动独立仪表板。
+- 当仪表板由 AppHost 启动时，在 [AppHost 配置](/zh-cn/app-host/configuration/)中把 `ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS` 设置为 `true`。
+
+这两种设置都会禁用仪表板身份验证，并具有相同的安全风险。
+
+:::note[限制允许的主机]
+启用匿名访问时，请考虑通过把 `AllowedHosts` 设置为用于访问仪表板的主机名来[配置主机筛选](https://learn.microsoft.com/aspnet/core/fundamentals/servers/kestrel/host-filtering)。浏览器令牌身份验证使用限定到主机的身份验证 Cookie，这有助于防止攻击者控制的主机名在 DNS 重绑定攻击中访问仪表板响应。匿名访问会移除此保护，因此限制接受的 `Host` 标头可提供额外的加固。
+
+例如，提供一个用分号分隔、不带端口号的主机名列表：
+
+```bash title="Aspire CLI"
+aspire dashboard run --allow-anonymous --AllowedHosts='localhost;dashboard.example.com'
+```
+
+:::
+
+:::danger
+任何能访问匿名可访问仪表板的人都可以在无需身份验证的情况下查看可能敏感的资源与遥测数据。不受信任的应用也可以向不安全的 OTLP 终结点发送遥测数据。请仅在受信任的本地开发环境中允许匿名访问，不要把匿名可访问的仪表板或其终结点暴露给不受信任的网络。
+:::
+
+## 按应用程序名称限定 Cookie 范围
+
+浏览器 Cookie 在同一主机名的不同端口之间共享。如果没有可区分的名称，运行在同一主机（例如 `localhost`）不同端口上的仪表板会使用相同的身份验证 Cookie 和防伪造 Cookie 名称，并可能相互干扰，例如在登录一个仪表板时把另一个仪表板登出。
+
+为避免这种情况，仪表板的浏览器令牌和 OpenID Connect 身份验证 Cookie 以及防伪造 Cookie 会包含一个派生自 `Dashboard:ApplicationName` 的后缀。该后缀由最多 32 个字符的小写、Cookie 安全前缀与完整应用程序名称的哈希组合而成。例如，应用程序名称 `My application` 会产生诸如 `.Aspire.Dashboard.Auth.my-application-<hash>` 和 `.Aspire.Dashboard.Antiforgery.my-application-<hash>` 的 Cookie 名称。使用相同应用程序名称配置的仪表板会使用相同的 Cookie 名称，仍可能发生冲突；这并不保证一个仪表板可以解密或接受另一个仪表板的身份验证 Cookie。
+
+对于 Cookie 应保持独立的每个仪表板，请配置不同的 `Dashboard:ApplicationName`：
+
+```json title="Dashboard application settings"
+{
+  "Dashboard": {
+    "ApplicationName": "My application"
+  }
+}
+```
+
+按应用程序名称限定 Cookie 范围可避免仪表板之间的意外冲突；它不是安全边界，用于构建后缀的哈希是非加密的命名哈希，不是身份验证或完整性机制。
+
+更改 `Dashboard:ApplicationName` 会改变 Cookie 名称，因此现有浏览器会话不会迁移：名称更改后需要重新登录。其他不需要按应用程序区分的浏览器首选项（例如时间格式）仍可在使用相同浏览器源的仪表板之间共享。本地存储中的资源折叠状态遵循已连接资源服务上报的应用程序名称，这可能与用于 Cookie 和磁盘持久化的 `Dashboard:ApplicationName` 配置不同；有关持久化数据如何按应用程序名称划分，请参阅[存储布局](/zh-cn/dashboard/data-persistence/#存储布局)。
+
+## 保护遥测终结点
+
+Aspire 仪表板提供多种方式来查看应用的日志、跟踪和指标。这些信息使你能够跟踪应用的行为和性能，并诊断出现的任何问题。确保你可以信任这些信息很重要，如果遥测数据未受保护，仪表板 UI 中会显示一条警告。
+
+当仪表板由 Aspire AppHost 启动时，OTLP 和遥测 API 终结点都会启用，并自动受 API 密钥身份验证保护。然而，当仪表板以[独立模式](/zh-cn/dashboard/standalone/)运行时，需要额外配置才能启用并保护这些终结点。
+
+### 传入 OTLP 终结点
+
+仪表板通过 [OTLP（OpenTelemetry 协议）](https://opentelemetry.io/docs/specs/otel/protocol/)终结点收集遥测数据。应用向该终结点发送遥测数据，仪表板把它收到的外部信息存储在 SQLite 中，随后可通过 UI 访问。
+
+:::danger[只接受来自受信任源的遥测数据]
+请把 OTLP 终结点视为引入服务，而不是公共遥测收集器。恶意或已入侵的发送方可能提交大量遥测数据或恶意构造的遥测数据，例如拥有大量属性、超长值、大量跨度事件或高基数指标的数据。即使仪表板随后会拒绝、截断或清除这些数据，接收、解码、验证和处理它们仍会消耗网络带宽、CPU 和内存。
+
+不受信任的发送方还可以通过在发送方控制的资源属性中声明另一个应用的身份来执行**遥测欺骗**。例如，恶意应用可以使用与受信任应用相同的 `service.name`，并发送看起来来自该应用的伪造日志、跟踪或指标。
+:::
+
+为防止不受信任的应用向 Aspire 发送遥测数据，应保护 OTLP 终结点。当仪表板由 Aspire 工具启动时，OTLP 终结点会自动受到 API 密钥保护。独立模式需要进行额外配置。
+
+通过一些额外配置，可以在遥测终结点上启用 API 密钥身份验证：
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash title="Aspire CLI"
+aspire dashboard run \
+    --Dashboard:Otlp:AuthMode=ApiKey \
+    --Dashboard:Otlp:PrimaryApiKey='{MY_APIKEY}'
+```
+
+</div>
+<div slot="windows">
+
+```powershell title="Aspire CLI"
+aspire dashboard run `
+    --Dashboard:Otlp:AuthMode=ApiKey `
+    --Dashboard:Otlp:PrimaryApiKey='{MY_APIKEY}'
+```
+
+</div>
+</OsAwareTabs>
+
+上述命令会：
+
+- 在端口 `4317`（gRPC）和端口 `4318`（HTTP）上启动带 OTLP 终结点的仪表板。
+- 把 OTLP 终结点配置为使用 `ApiKey` 身份验证。这要求传入的遥测数据携带有效的 `x-otlp-api-key` 标头值。
+- 配置预期的 API 密钥。应把示例值中的 `{MY_APIKEY}` 替换为真实的 API 密钥。API 密钥可以是任意文本，但建议使用至少具有 128 位熵的值。
+
+配置 API 密钥身份验证后，仪表板会验证传入的遥测数据是否带有必需的 API 密钥。向仪表板发送遥测数据的应用必须配置为发送该 API 密钥。以下示例演示如何在每种语言中配置 API 密钥标头：
+
+<Tabs syncKey="consuming-lang">
+<TabItem label="C#">
+
+使用 `OtlpExporterOptions.Headers` 配置标头：
+
+```csharp title="Program.cs"
+builder.Services.Configure<OtlpExporterOptions>(
+    o => o.Headers = $"x-otlp-api-key={MY_APIKEY}");
+```
+
+</TabItem>
+<TabItem label="Go">
+
+设置 `OTEL_EXPORTER_OTLP_HEADERS` 环境变量，或直接在 OTLP 导出器上配置标头：
+
+```go title="main.go"
+import "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
+
+client := otlptracegrpc.NewClient(
+    otlptracegrpc.WithHeaders(map[string]string{
+        "x-otlp-api-key": apiKey,
+    }),
+)
+```
+
+</TabItem>
+<TabItem label="Python">
+
+设置 `OTEL_EXPORTER_OTLP_HEADERS` 环境变量，或在代码中配置标头：
+
+```python title="app.py"
+from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import (
+    OTLPSpanExporter,
+)
+
+exporter = OTLPSpanExporter(
+    headers={"x-otlp-api-key": api_key},
+)
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+设置 `OTEL_EXPORTER_OTLP_HEADERS` 环境变量，或在代码中配置标头：
+
+```typescript title="tracing.ts"
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
+
+const exporter = new OTLPTraceExporter({
+    headers: {
+        'x-otlp-api-key': apiKey,
+    },
+});
+```
+
+</TabItem>
+</Tabs>
+
+向应用传递 [`OTEL_EXPORTER_OTLP_HEADERS` 环境变量](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)是跨所有语言配置标头的通用方式。
+
+### 遥测 API 终结点
+
+仪表板有一个可选的 HTTP API，可在 `/api/telemetry/*` 终结点上以 JSON 形式公开收集到的遥测数据。遥测 API 允许以编程方式访问存储在仪表板中的跨度、日志、跟踪和资源信息。由于遥测数据可能包含敏感的运行时信息，该 API 默认禁用，必须显式启用。
+
+启用后，遥测 API 在与仪表板前端相同的终结点（`ASPNETCORE_URLS`）上提供。使用以下配置启用并保护该 API：
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash title="Aspire CLI"
+aspire dashboard run \
+    --Dashboard:Api:Enabled=true \
+    --Dashboard:Api:AuthMode=ApiKey \
+    --Dashboard:Api:PrimaryApiKey='{MY_APIKEY}'
+```
+
+</div>
+<div slot="windows">
+
+```powershell title="Aspire CLI"
+aspire dashboard run `
+    --Dashboard:Api:Enabled=true `
+    --Dashboard:Api:AuthMode=ApiKey `
+    --Dashboard:Api:PrimaryApiKey='{MY_APIKEY}'
+```
+
+</div>
+</OsAwareTabs>
+
+配置 API 密钥身份验证后，每次请求遥测 API 都必须包含有效的 `x-api-key` 标头。如果在未配置身份验证模式或 API 密钥的情况下启用该 API，它会默认为 `Unsecured`，并在启动时记录一条警告。
+
+## 资源耗尽
+
+仪表板会为收到的每个遥测负载使用资源。存储的资源详细信息和遥测数据会占用磁盘空间，而查询和引入还会消耗内存、网络带宽和 CPU。突发的遥测数据、大量并发发送方，或设计为需要过度处理的负载，都可能降低仪表板的可用性，或耗尽主机上的资源。
+
+### 遥测限制
+
+仪表板会限制其存储的遥测数据数量和大小。例如，结构化日志条目最多 100,000 条，由所有资源共享。达到限制后，每收到一条新日志条目就会移除一条旧条目。可配置的限制还会约束属性、跨度事件、跟踪的资源、跟踪和指标数据点。
+
+存储限制可减少保留的数据，但它们不是准入控制、速率或磁盘配额限制。在应用存储限制之前，仪表板仍需承担接收和处理遥测数据的部分成本，而且这些限制不会限制数据库文件大小或发送方随时间可传输的遥测总量。因此，存储限制只会降低而不会消除资源耗尽的风险。
+
+在接受遥测数据时请采用纵深防御：
+
+- 要求 API 密钥身份验证，如果不受信任的一方可能已获取密钥，请轮换密钥。
+- 使用防火墙规则或专用网络等网络控制来限制对 OTLP 终结点的访问。
+- 当发送方并非完全受信任时，在网关或反向代理处应用请求大小、速率和并发限制。
+- 针对预期工作负载[配置遥测限制](/zh-cn/dashboard/configuration/#遥测限制)，包括属性长度和跨度事件数。
+- 监控仪表板主机的 CPU、内存和磁盘使用情况，并在适当情况下把仪表板与关键工作负载隔离。
+
+每当预期的遥测数据量或受信任发送方集合发生变化时，请重新审查这些控制措施。

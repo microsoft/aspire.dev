@@ -1,0 +1,218 @@
+---
+title: 从 AppHost 创建临时终端
+description: 使用 TerminalService 启动交互式进程、显示停靠区终端，并在 AppHost 中独立于资源管理其生命周期。
+---
+
+import ApiReference from '@components/ApiReference.astro';
+
+临时终端让 AppHost 代码为特定任务启动交互式进程，并在仪表板中显示它。Redis 的 `WithRepl()` 就是一个例子：它添加一个资源命令，用于在正在运行的容器内打开经过身份验证的 `redis-cli` 会话。
+
+同样的构建模块也可用于你自己的命令。使用 `Aspire.Hosting.ApplicationModel.TerminalService` 创建终端、配置其可执行文件和放置方式、启动其进程，并在停靠区中显示它。[自定义停靠区 SQL REPL 示例](https://github.com/microsoft/aspire-samples/tree/main/samples/terminals/docked-repl-csharp)通过 rqlite 的 SQL 客户端演示了这一点。
+
+这些是**临时终端**：AppHost 为特定任务启动并拥有独立的终端工作负载。它们不是应用模型中的资源。它们与[资源终端](/zh-cn/dashboard/terminals/)不同——在资源终端中，Aspire 运行资源，而终端公开该资源已有的进程。
+
+:::caution[实验性 API]
+低级别的终端创作 API 处于实验阶段，并[发出诊断 `ASPIRETERMINAL001`](/zh-cn/diagnostics/aspireterminal001/)。其示例通过 `#pragma warning disable ASPIRETERMINAL001` 显式确认。集成级别的 `WithRepl()` 方法不需要此抑制。
+:::
+
+:::note[AppHost 语言支持]
+集成方法 `withRepl()` 和资源方法 `withTerminal()` 可用于 TypeScript AppHost。直接使用 `TerminalService` 创建并自动化 AppHost 拥有的终端，以及使用 `PromptTerminalAsync` 显示它们，目前尚未导出到 TypeScript。下面仅适用于 C# 的示例针对这些较低级别的操作。
+:::
+
+## 命令如何打开终端
+
+该[示例](https://github.com/microsoft/aspire-samples/blob/main/samples/terminals/docked-repl-csharp/apphost.cs)定义了一个自定义 rqlite 容器资源和一个 **Open SQL REPL** 命令。下面的摘录聚焦于该命令回调中的终端代码。周围的实现负责提供 `context`、资源 `builder` 以及正在运行的容器的当前 `containerId`。
+
+### 解析运行时和终端服务
+
+回调从依赖项注入获取 `TerminalService`。由于此进程将在容器内运行，它还会解析已配置的容器运行时：
+
+```csharp title="apphost.cs — resolve services"
+var runtime = await context.Services.GetRequiredService<IContainerRuntimeResolver>()
+    .ResolveAsync(context.CancellationToken);
+var terminals = context.Services.GetRequiredService<TerminalService>();
+```
+
+### 创建停靠区终端
+
+`CreateTerminal` 返回新终端的句柄。`Executable` 选择容器运行时，`Arguments` 告诉它以交互式 TTY 启动 SQL 客户端。`TerminalPlacement.Dock` 把会话放入仪表板的终端停靠区：
+
+```csharp title="apphost.cs — create the terminal"
+var terminal = terminals.CreateTerminal(new TerminalLaunchOptions
+{
+    Title = $"SQL ({builder.Resource.Name})",
+    Executable = runtime.Name.ToLowerInvariant(),
+    Arguments = ["exec", "-it", containerId, "/bin/rqlite", "-H", "127.0.0.1", "-p", "4001"],
+    Placement = TerminalPlacement.Dock
+});
+```
+
+数据库服务器作为资源继续运行。SQL 客户端是容器内一个独立进程，连接到其容器本地环回终结点。
+
+### 启动、显示并等待就绪
+
+`Start()` 启动终端工作负载。`Show()` 显示其停靠区标签页。然后示例等待客户端提示符出现，再报告命令成功：
+
+```csharp title="apphost.cs — start the session"
+try
+{
+    terminal.Start();
+    terminal.Show();
+    await terminal.WaitForTextAsync("127.0.0.1:4001>", TimeSpan.FromSeconds(20), context.CancellationToken);
+    // Keep the session alive for the user; TerminalService cleans up at AppHost shutdown.
+    return CommandResults.Success();
+}
+catch (Exception ex) when (ex is TimeoutException or OperationCanceledException or InvalidOperationException)
+{
+    await terminal.DisposeAsync();
+    context.Services.GetRequiredService<ResourceLoggerService>().GetLogger(builder.Resource)
+        .LogError(ex, "Could not open the SQL REPL.");
+    return CommandResults.Failure(ex is OperationCanceledException ? "Opening SQL REPL canceled." : ex.Message);
+}
+```
+
+成功创建的终端会有意比命令回调存活更久。请不要在这里用 `await using` 包裹它：否则回调返回时就会释放该会话。如果启动失败或被取消，catch 块会释放它并报告命令失败。
+
+同样的机制可以启动其他交互式程序，而不仅仅是 REPL。例如，当容器映像包含 Bash 时，可以[打开一个 Bash shell](#打开容器-exec-会话)。请根据启动的程序更改可执行文件参数和就绪检查。
+
+## 打开数据库或缓存 REPL
+
+读取-求值-打印循环 (REPL) 接受命令并交互式显示结果。内置的 `WithRepl()` 方法是这种命令驱动体验的示例：它们添加一个可选的 **REPL** 资源命令，用于在仪表板终端停靠区中打开集成自带的客户端。它们不会替换数据库服务器的进程，也不需要 <ApiReference name="Aspire.Hosting.TerminalResourceBuilderExtensions.WithTerminal" />。
+
+完整的 TypeScript 或 C# Redis 示例，请参阅[使用终端停靠区](/zh-cn/dashboard/terminals/#使用终端停靠区)。它涵盖了设置、打开 **REPL** 命令、使用 `PING` 检查连接，以及正常退出。
+
+在容器运行且其运行时 ID 可用之前，该命令处于禁用状态。每次调用都会创建一个新的停靠区终端并使用当前容器 ID，包括容器重启之后。重启容器后请重新打开 REPL；旧会话不会自动重新连接。
+
+:::caution[Docker exec 进程清理]
+中断或终止本地 `docker exec` 子进程可能会让它在容器内启动的程序继续运行。这是 [Docker 的已知问题](https://github.com/moby/moby/issues/9098)，并非 REPL 特有。关闭终端标签页之前，请先正常退出 shell 或客户端。停止容器会结束所有遗留进程。
+:::
+
+REPL 命令是可选的，且仅适用于运行模式。它们使用资源已配置的凭据，并且可以修改数据，因此请仅向受信任的仪表板用户启用。
+
+对于主进程本身是交互式的资源，请使用 `WithTerminal()`。对于停靠区中额外的数据库或缓存客户端，请使用 `WithRepl()`。REPL 停靠区会话不是 [`aspire terminal tape play`](/zh-cn/reference/cli/commands/aspire-terminal-tape-play/)的资源终端目标。
+
+## 解析服务并配置终端
+
+从依赖项注入解析 `TerminalService`，可以通过已构建 AppHost 的 `app.Services.GetRequiredService<TerminalService>()` 或回调的服务提供程序（例如 `commandContext.Services`）。你不需要自己构造或注册该服务。
+
+终端类型位于 `Aspire.Hosting.ApplicationModel` 中，当启用隐式 using 时，AppHost 项目会自动导入它们。
+
+`CreateTerminal(new TerminalLaunchOptions { ... })` 返回 `AspireTerminal` 句柄。启动选项是 `TerminalLaunchOptions` 本身的属性；你不需要终端库生成器或单独的进程选项对象。
+
+例如，配置一个带工作目录、自定义提示符和初始网格尺寸的本地 shell。此示例需要 AppHost 计算机上有 `/bin/sh`：
+
+```csharp title="AppHost.cs — terminal launch options"
+#pragma warning disable ASPIRETERMINAL001
+
+var options = new TerminalLaunchOptions
+{
+    Title = "Local shell",
+    Executable = "/bin/sh",
+    Arguments = ["-i"],
+    WorkingDirectory = builder.AppHostDirectory,
+    EnvironmentVariables =
+    {
+        ["PS1"] = "tools> "
+    },
+    Columns = 100,
+    Rows = 30,
+    Placement = TerminalPlacement.Dock
+};
+```
+
+`Title` 和 `Executable` 是必需的。请单独传递参数；不带完整路径的可执行文件名称会相对于 `PATH` 解析。环境变量条目会添加到继承的 AppHost 环境，或覆盖其中的值。
+
+如果省略，工作目录默认为 AppHost 的工作目录，初始网格为 80 × 24，放置方式为 `Dock`。两个维度都必须为正数。查看器可以调整网格大小，但放置方式在创建终端时即已固定。
+
+请独立于工作负载选择放置方式：
+
+- **`Dock`**：仪表板终端停靠区中的一个标签页。
+- **`Dialog`**：调用方拥有的终端，交互对话框可以借用它。它不会列在停靠区中。
+- **`None`**：仅由自动化使用、不在仪表板中呈现的终端。
+
+`TerminalPlacement.ResourceView` 保留给资源拥有的终端。把它传给 `CreateTerminal` 会抛出异常。
+
+## 打开持久本地 shell
+
+这个完整的 AppHost 使用 Alpine 容器作为资源来显示自定义命令。在 Docker 可用的情况下启动 AppHost，然后在仪表板的 `tools` 资源上选择 **Open local shell**。shell 在 **AppHost 计算机**上运行，而不是在容器内。
+
+```csharp title="AppHost.cs"
+using Microsoft.Extensions.DependencyInjection;
+
+#pragma warning disable ASPIRETERMINAL001
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddContainer("tools", "alpine", "3.22")
+    .WithArgs("sleep", "infinity")
+    .WithCommand("local-shell", "Open local shell", commandContext =>
+    {
+        var terminals = commandContext.Services
+            .GetRequiredService<TerminalService>();
+
+        // Keep the caller-owned terminal alive after this command returns.
+        var terminal = terminals.CreateTerminal(new TerminalLaunchOptions
+        {
+            Title = "Local shell",
+            Executable = OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh",
+            Arguments = OperatingSystem.IsWindows() ? [] : ["-i"],
+            WorkingDirectory = builder.AppHostDirectory,
+            Placement = TerminalPlacement.Dock
+        });
+
+        terminal.Start();
+        terminal.Show();
+
+        return Task.FromResult(CommandResults.Success());
+    });
+
+builder.Build().Run();
+```
+
+`Start()` 是幂等且非阻塞的：它会安排工作负载，但不会等待输出。如果你希望在查看器附加之前就让工作负载运行，请显式调用它。`Show()` 会在**每个已连接的仪表板**中显示停靠区并选择该终端的标签页，而不只是调用该命令的浏览器。它不会让对话框终端变为可见。
+
+不要在命令内把此停靠区终端放在 `await using` 声明中。那样它会在命令返回时立即被释放。在你释放它、用户关闭其停靠区标签页或 AppHost 关闭之前，它会一直保持可用。
+
+## 打开容器 exec 会话
+
+如果要打开 Bash shell 而不是 SQL 客户端，请使用相同的命令模式，并选用包含 `/bin/bash` 的容器映像。把创建终端的代码块替换为：
+
+```csharp title="AppHost.cs — Bash terminal variant"
+var terminal = terminals.CreateTerminal(new TerminalLaunchOptions
+{
+    Title = $"Shell ({builder.Resource.Name})",
+    Executable = runtime.Name.ToLowerInvariant(),
+    Arguments = ["exec", "-it", containerId, "/bin/bash", "-i"],
+    Placement = TerminalPlacement.Dock
+});
+```
+
+保留 `Start()` 和 `Show()` 调用，但把 SQL 专用的 `WaitForTextAsync` 替换为针对你所配置的 shell 提示符的就绪检查。同时更新命令标签和失败消息。并非每个映像都包含 Bash；适当时请使用 `/bin/sh` 等可用的 shell。
+
+请使用当前的容器 ID，而不是根据 Aspire 资源名称猜测名称。示例中周围的命令会在每次调用时解析该 ID，并在资源未运行时禁用该操作。
+
+shell 与容器的主进程相互独立。关闭其标签页之前请先输入 `exit`：释放本地运行时命令并不能保证容器内的 shell 停止。shell 访问以容器用户的权限运行，因此请仅向受信任的仪表板用户公开。
+
+有关输入、屏幕检查、无头工作流和资源终端句柄的信息，请参阅[从 AppHost 自动化终端](/zh-cn/dashboard/automate-terminals/)。
+
+## 分离终端与对话框的生命周期
+
+对于短期的模态工作流，请使用 `await using` 创建 `Dialog` 终端，启动它，然后传递给 [`IInteractionService.PromptTerminalAsync`](/zh-cn/dashboard/terminal-interactions/#终端交互)。交互会**借用**该句柄，且从不释放它。你可以在所有者释放它之前，跨多个提示复用同一个活动终端。
+
+请保持这些生命周期相互独立：
+
+| 生命周期 | 什么会结束它 |
+| --- | --- |
+| AppHost 拥有的工作负载 | 其进程退出，或终端释放会停止它。 |
+| AppHost 拥有的终端 | 显式释放、关闭停靠区终端的停靠区标签页，或 AppHost 关闭。 |
+| 终端交互 | work 成功完成、显式完成交互或取消——而不是进程退出。 |
+| 资源拥有的生产者 | 资源生命周期，而不是释放已获取的自动化句柄。 |
+
+## 另请参阅
+
+- [终端示例](https://github.com/microsoft/aspire-samples/tree/main/samples/terminals)
+- [仪表板终端](/zh-cn/dashboard/terminals/)
+- [从 AppHost 自动化终端](/zh-cn/dashboard/automate-terminals/)
+- [交互服务](/zh-cn/dashboard/terminal-interactions/#终端交互)
+- [自定义资源命令](/zh-cn/fundamentals/custom-resource-commands/)
+- [终端 API 源代码](https://github.com/microsoft/aspire/blob/34db30a7d3733229da64a403dfc4e4e4d7a1a43b/src/Aspire.Hosting/ApplicationModel/TerminalService.cs)

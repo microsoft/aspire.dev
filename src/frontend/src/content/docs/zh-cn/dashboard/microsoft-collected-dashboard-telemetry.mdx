@@ -1,0 +1,97 @@
+---
+title: Microsoft 收集的仪表板遥测数据
+seoTitle: Microsoft 收集的 Aspire 仪表板遥测数据概述
+next: false
+description: 了解 Aspire 仪表板会向 Microsoft 发送哪些遥测数据、这些数据如何用于改进产品，以及如何在独立部署和 AppHost 部署中选择退出。
+---
+
+import OsAwareTabs from '@components/OsAwareTabs.astro';
+
+Aspire 仪表板会收集诊断数据，帮助开发者监控和分析其应用程序。另外，Microsoft 还会收集有关仪表板本身的使用数据。这些数据有助于 Aspire 团队改进产品。此外，仪表板中未经处理的异常详情也会发送给 Microsoft，以帮助识别和解决问题。
+
+## 范围
+
+仪表板使用情况遥测数据的收集方式取决于仪表板版本：
+
+- **Aspire 17.0 及更高版本**：无论仪表板在何处运行，都会收集仪表板使用情况遥测数据，包括由 Aspire CLI（`aspire run`）、AppHost、IDE 启动的仪表板以及独立仪表板。
+- **Aspire 9.3 到 13.x**：仅当从 Visual Studio 或 Visual Studio Code 运行仪表板时才会收集仪表板使用情况遥测数据。
+
+除非你已[选择退出](#如何选择退出)遥测数据收集，否则遥测数据会在仪表板运行期间被收集。
+
+仪表板使用情况遥测数据与应用遥测数据（应用发送到仪表板的日志、跟踪和指标）是分开的。仪表板收到的应用遥测数据绝不会转发给 Microsoft。
+
+## 如何选择退出
+
+从 Aspire 9.3 开始，仪表板使用情况遥测数据默认启用。在 Aspire 9.3 到 13.x 中，仅在以下 IDE 版本中收集遥测数据：
+
+- Visual Studio：17.14 或更高版本。
+- C# Dev Kit：1.18.25 或更高版本。
+
+要选择退出遥测数据收集，请在启动 AppHost 或仪表板进程之前，把 `ASPIRE_DASHBOARD_TELEMETRY_OPTOUT` 环境变量设置为 `true`。这适用于所有访问 Aspire 仪表板的用户：
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash
+export ASPIRE_DASHBOARD_TELEMETRY_OPTOUT=true
+```
+
+</div>
+<div slot="windows">
+
+```powershell
+$env:ASPIRE_DASHBOARD_TELEMETRY_OPTOUT= "true"
+```
+
+</div>
+</OsAwareTabs>
+
+在 AppHost 进程上设置时，退出设置会传递给 AppHost 启动的仪表板。仪表板自身的 `ASPIRE_DASHBOARD_TELEMETRY_OPTOUT` 设置与 AppHost 传递的设置会合并，因此只要其中一个关闭即可停用上报。
+
+:::caution[Aspire 17.0 中的重大变更]
+从 Aspire 17.0 开始，仪表板遥测数据与 IDE 遥测设置相互独立。在 Visual Studio 或 Visual Studio Code 中禁用遥测不再能禁用仪表板遥测。请改用 `ASPIRE_DASHBOARD_TELEMETRY_OPTOUT` 环境变量。
+
+在 Aspire 9.3 到 13.x 中，你也可以通过禁用宿主 IDE 中的遥测数据收集来选择退出。
+:::
+
+### 已部署的仪表板
+
+从 Aspire 17.0 开始，包含在 Docker Compose 和 Kubernetes 发布输出中的仪表板默认禁用遥测。生成的仪表板服务会把 `ASPIRE_DASHBOARD_TELEMETRY_OPTOUT` 设置为 `true`；在 Kubernetes 中，这是通过仪表板 ConfigMap 设置的。这只会禁用仪表板的使用情况和错误上报，不影响仪表板接收的应用遥测数据。
+
+## 披露
+
+启用仪表板使用情况遥测后，设置面板底部会显示一份披露声明，告知你遥测已启用。这份披露声明在启用使用情况遥测时出现。
+
+## 数据点
+
+仪表板遥测数据不包含 IP 地址、浏览器指纹、源代码、作者信息或部署配置。Aspire 17.0 及更高版本会在可用时上报经过哈希处理的 MAC 地址和持久化的设备 ID。当内部检测在 CI 之外识别出用户或计算机为 Microsoft 内部时，遥测数据还可能包含内部别名和域。数据会安全地发送给 Microsoft。遥测上报不需要 IDE 调试会话或 OpenTelemetry 收集器。
+
+保护你的隐私对 Microsoft 非常重要。如果你怀疑遥测数据正在收集敏感数据，或数据正被不安全或不当处理，请在 [GitHub microsoft/aspire](https://github.com/microsoft/aspire) 仓库中提交问题以便调查。
+
+在 Aspire 9.3 到 13.x 中，Aspire 仪表板不会在 Visual Studio 版本低于 `17.14` 或 C# Dev Kit 版本低于 `1.18.25` 时收集遥测数据。它收集以下数据：
+
+| Aspire 仪表板版本 | 数据 | 说明 |
+|---------------------------|------|-------|
+| 9.3 | 页面导航历史。 | 包含页面设置。 |
+| 9.3 | 正在使用的资源类型。 | 自定义资源类型名称不会发送给 Microsoft。 |
+| 9.3 | 请求的用户代理。 | — |
+| 9.3 | 调用的仪表板命令。 | 自定义命令名称不会发送给 Microsoft。 |
+| 9.3 | 请求语言和仪表板设置的语言。 | — |
+| 9.3 | 资源重启耗时。 | — |
+| 9.3 | OTel 数据处理耗时。 | — |
+| 9.3 | 与仪表板相关的未经处理的异常。 | — |
+| 9.3 | GitHub Copilot 使用统计。 | — |
+| 9.3 | GitHub Copilot 有用/无用的反馈。 | — |
+| 17.0 | 仪表板启动结果和耗时。 | 上报启动是否成功、以毫秒计的耗时、启动失败时的失败类型，以及启动上下文（`apphost`、`cli`、`container` 或 `unknown`）。 |
+| 17.0 | 启动时配置的数据持久化模式。 | 上报为 `none`、`run` 或 `resume`。未设置时默认为 `none`。设置解析错误或不支持的枚举值上报为 `unknown`。 |
+| 17.0 | 环境、操作系统和计算机元数据。 | 在所有事件中上报：本次运行是 `ci` 还是 `local`、操作系统名称/类型/版本、仪表板版本/构建号、经过哈希处理的 MAC 地址，以及可用时持久化的设备 ID。绝不会发送原始 MAC 地址。 |
+| 17.0 | Microsoft 内部检测。 | 当前用户或计算机是否表现为 Microsoft 内部，以及检测来源。仅在 CI 环境之外包含内部别名和域。 |
+
+### 遥测属性名称
+
+从 Aspire 17.0 开始，仪表板遥测属性名称遵循 [OpenTelemetry 命名约定](https://opentelemetry.io/docs/specs/semconv/general/naming/)：小写、以点分隔的命名空间、以下划线分隔的单词，并在适用处使用标准 OpenTelemetry 键（例如 `exception.type` 和 `process.runtime.version`）。仪表板特有的属性使用 `aspire.dashboard.*` 命名空间。这些名称取代了早期的 PascalCase `Aspire.Dashboard.*` 键，但事件名称保持不变。Aspire 17.0 还新增了上文列出的持久化、环境与计算机，以及 Microsoft 内部数据点。
+
+## 另请参阅
+
+- [Aspire 仪表板](/zh-cn/dashboard/overview/)
+- [Aspire 仪表板配置](/zh-cn/dashboard/configuration/)

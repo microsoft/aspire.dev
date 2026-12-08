@@ -1,0 +1,89 @@
+---
+title: API 与数据访问
+seoTitle: Aspire 仪表板 API 与 OpenTelemetry 数据访问
+description: Aspire 仪表板读写 API 参考——OTLP 终结点、HTTP 遥测 API、gRPC 资源服务，以及以编程方式访问时的身份验证。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Aspire 仪表板对外提供 API，既能接收也能查询遥测数据。应用程序通过 OpenTelemetry 协议（OTLP）终结点向仪表板写入数据，开发者与工具则可通过 Aspire CLI、Aspire MCP 服务器或 HTTP 遥测 API 把数据读回来。
+
+## 写入 API
+
+仪表板通过 [OpenTelemetry 协议（OTLP）](https://opentelemetry.io/docs/specs/otlp/)终结点接收来自应用程序的遥测数据。任何使用 OpenTelemetry SDK 插桩的应用程序都可以向仪表板发送跟踪、日志和指标。
+
+仪表板支持所有 OTLP 传输方式：
+
+| Transport | Protocol |
+|-----------|----------|
+| gRPC | [OTLP/gRPC](https://opentelemetry.io/docs/specs/otlp/#otlpgrpc) — 基于 gRPC 的 Protobuf |
+| HTTP | [OTLP/HTTP](https://opentelemetry.io/docs/specs/otlp/#otlphttp) — 基于 HTTP 的 Protobuf 或 JSON |
+
+当仪表板由 Aspire AppHost 启动时，端口会被自动配置，并映射到资源容器中的标准 OTLP 端口（gRPC 使用 `4317`，HTTP 使用 `4318`）。在独立模式下，端口映射由你自行配置——示例请参阅[独立 Aspire 仪表板](/zh-cn/dashboard/standalone/)。
+
+要配置应用程序发送遥测数据，请设置标准的 OpenTelemetry 环境变量：
+
+- `OTEL_EXPORTER_OTLP_ENDPOINT` —— 仪表板的 OTLP 终结点（例如 gRPC 使用 `http://localhost:4317`，HTTP 使用 `http://localhost:4318`）
+- `OTEL_EXPORTER_OTLP_PROTOCOL` —— `grpc`、`http/protobuf` 或 `http/json`
+
+OTLP 终结点可以使用 API 密钥或客户端证书身份验证来保护。配置细节请参阅 [OTLP 身份验证](/zh-cn/dashboard/configuration/#otlp)。
+
+## 读取 API
+
+有几种方式可以从仪表板读取遥测数据和资源数据。
+
+### Aspire CLI
+
+[Aspire CLI](/zh-cn/reference/cli/overview/)提供在终端中直接读取仪表板遥测数据的命令：
+
+| Command | Description |
+|---------|-------------|
+| [`aspire otel logs`](/zh-cn/reference/cli/commands/aspire-otel-logs/) | 查询仪表板收集的结构化日志。 |
+| [`aspire otel traces`](/zh-cn/reference/cli/commands/aspire-otel-traces/) | 列出仪表板收集的分布式跟踪。 |
+| [`aspire otel spans`](/zh-cn/reference/cli/commands/aspire-otel-spans/) | 查询仪表板收集的跟踪跨度。 |
+
+所有命令都支持 `--format Json`，以输出适合脚本和自动化的结构化结果。要在[独立仪表板](/zh-cn/dashboard/standalone/)上使用这些命令，请用 `--dashboard-url` 指向该仪表板实例。
+
+### 导出为 zip 文件
+
+[`aspire export`](/zh-cn/reference/cli/commands/aspire-export/)命令会把运行中 AppHost 的遥测数据和资源数据打包成 zip 文件。可以用它收集诊断信息、与同事共享运行时状态，或保存数据供后续分析：
+
+```bash title="Aspire CLI"
+aspire export --output ./diagnostics.zip
+```
+
+你也可以把导出范围限定为单个资源：
+
+```bash title="Aspire CLI"
+aspire export webfrontend
+```
+
+导出的 zip 文件可以通过 UI 中的导入功能重新导入仪表板。
+
+要配合[独立仪表板](/zh-cn/dashboard/standalone/)导出，请用 `--dashboard-url` 指向该仪表板实例。
+
+### Aspire MCP 服务器
+
+[Aspire MCP 服务器](/zh-cn/get-started/aspire-mcp-server/)通过模型上下文协议（MCP）向 AI 编码代理公开仪表板数据。`list_structured_logs`、`list_traces` 和 `list_console_logs` 等 MCP 工具提供与 HTTP API 和 CLI 命令相同的数据，使代理能够以编程方式查询遥测数据。
+
+有关在仪表板中使用 AI 编码代理的详细信息，请参阅[仪表板与 AI 编码代理](/zh-cn/dashboard/ai-coding-agents/)。
+
+### HTTP 遥测 API
+
+仪表板在 `/api/telemetry/` 下公开 HTTP 终结点，以 OTLP JSON 格式返回数据。可用终结点：
+
+- `GET /api/telemetry/resources` —— 列出具有遥测数据的资源
+- `GET /api/telemetry/logs` —— 使用可选筛选条件查询日志。返回 [OTLP `ResourceLogs`](https://opentelemetry.io/docs/specs/otlp/) JSON。
+- `GET /api/telemetry/spans` —— 使用可选筛选条件查询跨度。返回 [OTLP `ResourceSpans`](https://opentelemetry.io/docs/specs/otlp/) JSON。
+- `GET /api/telemetry/traces` —— 获取匹配可选筛选条件的跟踪的全部跨度。返回 [OTLP `ResourceSpans`](https://opentelemetry.io/docs/specs/otlp/) JSON。
+- `GET /api/telemetry/traces/{traceId}` —— 获取指定跟踪的全部跨度。返回 [OTLP `ResourceSpans`](https://opentelemetry.io/docs/specs/otlp/) JSON。
+
+跨度和日志终结点支持通过 `?follow=true` 进行实时流式传输，随着新遥测数据到达返回 NDJSON（换行分隔的 JSON）。可以重复 `resource` 查询参数来指定多个资源名（例如 `?resource=api&resource=worker`）。
+
+该 API 由可配置的身份验证保护。身份验证选项和设置请参阅 [API 配置](/zh-cn/dashboard/configuration/#api)。
+
+## 另请参阅
+
+- [仪表板配置](/zh-cn/dashboard/configuration/) —— OTLP、API 和身份验证设置
+- [仪表板安全注意事项](/zh-cn/dashboard/security-considerations/)
+- [Aspire CLI 参考](/zh-cn/reference/cli/overview/)

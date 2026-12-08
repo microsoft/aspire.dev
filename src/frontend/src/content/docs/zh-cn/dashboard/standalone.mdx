@@ -1,0 +1,321 @@
+---
+title: 用于 OpenTelemetry 的独立 Aspire 仪表板
+description: 在没有 AppHost 的情况下运行本地 OpenTelemetry 查看器。把 Python、Node.js 或其他已插桩应用的 OTLP 日志、跟踪和指标发送到 Aspire 仪表板。
+---
+
+import { Image } from 'astro:assets';
+import { Aside } from '@astrojs/starlight/components';
+import OsAwareTabs from '@components/OsAwareTabs.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+import standaloneModeImage from '@assets/dashboard/standalone/standalone-mode.png';
+import standaloneModeImageLight from '@assets/dashboard/standalone/standalone-mode-light.png';
+import containerLogImage from '@assets/dashboard/standalone/aspire-dashboard-container-log.png';
+
+把 [Aspire 仪表板](/zh-cn/dashboard/overview/)作为独立 OTLP 查看器运行，无需 AppHost 即可检查本地应用程序日志、分布式跟踪和指标。保留你现有的应用程序启动工作流（包括 Docker Compose），并把应用配置为向仪表板导出 OpenTelemetry。
+
+可以通过两种方式启动仪表板：
+
+- 使用 [Aspire CLI](/zh-cn/reference/cli/overview/)以默认本地终结点启动仪表板。
+- 当你想用 Docker 或其他符合 OCI 规范的容器运行时运行仪表板时，使用独立仪表板容器映像。
+
+两种方式都会接收启用了 OpenTelemetry 的应用的遥测数据。每个应用都需要配置插桩和导出；启动仪表板并不会为代码添加插桩。有关特定语言的设置，请参阅 [Python 遥测数据](/zh-cn/dashboard/standalone-for-python/)或 [JavaScript 和 Node.js 遥测数据](/zh-cn/dashboard/standalone-for-nodejs/)。
+
+<ThemeImage
+  light={standaloneModeImageLight}
+  dark={standaloneModeImage} 
+  alt="以独立模式运行 Aspire 仪表板的屏幕截图。" />
+
+## 启动仪表板
+
+选择最适合你工作流的启动方式。Aspire CLI 提供最简短的本地设置，而容器映像适合你已通过容器运行时管理工具的场景。
+
+### Aspire CLI
+
+启动独立仪表板的最快方式是通过 `npx` 使用 Aspire CLI。
+`npx` 命令是 [Node.js](https://nodejs.org/)附带的包运行器。
+
+要使用 `npx` 运行 Aspire CLI 包：
+
+```bash title="Run with npx"
+npx -y @microsoft/aspire-cli dashboard run
+```
+
+或者安装 [Aspire CLI](/zh-cn/get-started/install-cli/) 后再启动仪表板：
+
+```bash title="Aspire CLI"
+aspire dashboard run
+```
+
+仪表板会以以下默认值启动：
+
+- **前端 UI** 位于 `http://localhost:18888`
+- **OTLP/gRPC** 终结点位于 `http://localhost:4317`
+- **OTLP/HTTP** 终结点位于 `http://localhost:4318`
+
+仪表板默认受浏览器令牌保护。终端输出中会显示带令牌的登录 URL。在本地开发期间可以使用 `--allow-anonymous` 禁用身份验证。有关安全影响，请参阅[仪表板安全注意事项](/zh-cn/dashboard/security-considerations/#匿名访问)。
+
+有关所有可用选项，请参阅 [`aspire dashboard run`](/zh-cn/reference/cli/commands/aspire-dashboard-run/) 命令参考。
+
+### 容器映像
+
+仪表板还以独立容器映像的形式发布。当容器工作流适合你的环境，或你希望使用现有容器工具管理仪表板托管时，请使用此选项。
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash
+docker run --rm -it -p 18888:18888 -p 4317:18889 -p 4318:18890 -d --name aspire-dashboard \
+    mcr.microsoft.com/aspire/dashboard:latest
+```
+
+</div>
+<div slot="windows">
+
+```powershell
+docker run --rm -it -p 18888:18888 -p 4317:18889 -p 4318:18890 -d --name aspire-dashboard `
+    mcr.microsoft.com/aspire/dashboard:latest
+```
+
+</div>
+</OsAwareTabs>
+
+上述 Docker 命令会：
+
+- 从 `mcr.microsoft.com/aspire/dashboard:latest` 映像启动容器。
+- 容器公开三个端口：
+  - 把仪表板的端口 `18888` 映射到主机的端口 `18888`。端口 `18888` 承载仪表板 UI。在浏览器中导航到 `http://localhost:18888` 即可查看仪表板。
+  - 把仪表板的 OTLP/gRPC 端口 `18889` 映射到主机的端口 `4317`。端口 `4317` 接收使用 [OTLP/gRPC](https://opentelemetry.io/docs/specs/otlp/#otlpgrpc) 的应用发送的 OpenTelemetry 数据。
+  - 把仪表板的 OTLP/HTTP 端口 `18890` 映射到主机的端口 `4318`。端口 `4318` 接收使用 [OTLP/HTTP](https://opentelemetry.io/docs/specs/otlp/#otlphttp) 的应用发送的 OpenTelemetry 数据。
+
+### 容器映像存储库与迁移
+
+仪表板映像发布到 Microsoft 容器注册表 (MCR) 的 `aspire` 产品系列下：
+
+| 渠道 | 存储库 | 用途 |
+| --- | --- | --- |
+| 稳定版 | `mcr.microsoft.com/aspire/dashboard` | 已发布的仪表板映像；建议用于独立使用。 |
+| 每日构建 | `mcr.microsoft.com/aspire/nightly/dashboard` | 用于测试即将到来的更改的预览版本。 |
+
+使用[稳定版映像目录](https://mcr.microsoft.com/en-us/product/aspire/dashboard/tags)或[每日构建映像目录](https://mcr.microsoft.com/en-us/product/aspire/nightly/dashboard/tags)查看可用标记。每日构建不能替代稳定版本。
+
+如果你自行管理仪表板容器，请更新 Docker 命令、Compose 文件、Kubernetes 清单以及映像镜像或允许列表配置中的映像存储库：
+
+| 以前的存储库 | 新存储库 |
+| --- | --- |
+| `mcr.microsoft.com/dotnet/aspire-dashboard` | `mcr.microsoft.com/aspire/dashboard` |
+| `mcr.microsoft.com/dotnet/nightly/aspire-dashboard` | `mcr.microsoft.com/aspire/nightly/dashboard` |
+
+请保留你的稳定版或每日构建渠道，并在更改前确认所选标记存在于新存储库中。迁移并不保证所有历史标记都以新名称提供。如果某个版本特定的标记在新存储库中不可用，请保留旧引用，而不是静默升级仪表板。`latest` 标记跟随其存储库中的最新映像；如果希望停留在某个版本线上，请选择已发布的版本标记；如果需要不可变的映像引用，请使用摘要。
+
+:::note[Aspire 13 兼容性]
+Aspire 13 映像会继续发布到旧存储库，以提供服务和安全更新。此兼容性涵盖已发布的固定版本、次要、主要和特定体系结构标记。旧版 `latest` 仍停留在 Aspire 13 线上；它不是新存储库 `latest` 的永久别名。后续主要版本会使用新存储库，不再进行这种旧版联合发布。
+:::
+
+存储库更改不会重命名 `aspire-dashboard` 容器、更改其端口或环境变量，也不会更改 `aspire dashboard run`。由较早 Aspire 版本生成的 Docker Compose 和 Kubernetes 输出仍可能包含旧的映像引用。请让这些输出与发布者版本保持一致，不要假设映像存储库迁移会改变已安装的工具。
+
+## 登录仪表板
+
+仪表板中显示的数据可能是敏感数据。默认情况下，仪表板受需要令牌登录的身份验证保护。
+
+使用 `aspire dashboard run` 运行仪表板时，Aspire CLI 会直接在终端中打印登录 URL。在浏览器中打开该 URL 即可登录。
+
+从独立容器运行仪表板时，登录令牌会打印到容器日志中。在 Docker Desktop 用户界面中，**aspire-dashboard** 容器的 **Logs** 选项卡会显示这些日志：
+
+<Image src={containerLogImage} alt="Aspire 仪表板容器日志的屏幕截图。" />
+
+把高亮显示的令牌复制到登录页后，选择 *Login* 按钮。
+
+或者，你可以使用 `docker` 命令从日志中获取令牌：
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash frame="terminal"
+#!/bin/bash
+loginLine=$(docker container logs aspire-dashboard | grep "login?t=")
+match=$(echo "$loginLine" | sed -n 's/.*login?t=\([^[:space:]]*\).*/\1/p')
+echo -n "$match" | xclip -selection clipboard
+echo "$match"
+```
+
+<Aside type="tip">
+此脚本要求系统已安装 `sed` 和 `xclip` 工具。
+</Aside>
+
+</div>
+<div slot="windows">
+
+```powershell
+$loginLine =  docker container logs aspire-dashboard | Select-String "login\?t="
+$matches = [regex]::Match($loginLine, "(?<=login\?t=)(\S+)")
+$matches.Value | Set-Clipboard
+echo $matches.Value
+```
+
+</div>
+</OsAwareTabs>
+
+<Aside type="tip">
+为避免在本地开发期间登录，请使用 `aspire dashboard run --allow-anonymous` 启动仪表板。如果运行的是仪表板容器，请把 `ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS` 环境变量设置为 `true`。安全影响请参阅[仪表板安全注意事项](/zh-cn/dashboard/security-considerations/#匿名访问)，其他配置请参阅[仪表板配置](/zh-cn/dashboard/configuration/)。
+</Aside>
+
+有关登录仪表板的详细信息，请参阅[仪表板身份验证](/zh-cn/dashboard/explore/#仪表板身份验证)。
+
+## 浏览仪表板
+
+仪表板提供了用于查看遥测数据的 UI。请参阅文档以了解遥测功能：
+
+- [结构化日志页](/zh-cn/dashboard/explore/#结构化日志页面)
+- [跟踪页](/zh-cn/dashboard/explore/#跟踪页面)
+- [指标页](/zh-cn/dashboard/explore/#指标页面)
+
+虽然仪表板的运行位置不受限制，但它面向开发和短期诊断，而不是生产遥测数据保留：
+
+- 如果超出[遥测限制](/zh-cn/dashboard/configuration/#遥测限制)，遥测数据会被自动移除。
+- 仪表板可以配置为持久化遥测数据，但其用途是开发历史和有限数量的诊断，而不是长期生产可观测性。
+
+### 独立模式下不可用的功能
+
+遥测服务名称不是由 AppHost 管理的资源。在独立模式下，仪表板不通过资源 UI 提供进程健康状态、控制台输出捕获或启动/停止/重启控制。要启用这些资源功能，请[配置资源服务](/zh-cn/dashboard/configuration/#资源)。
+
+仅 OTEL 的仪表板也没有资源终端或 AppHost 终端停靠区。发送遥测数据无法创建终端会话：[仪表板终端](/zh-cn/dashboard/terminals/)需要活动的 AppHost 连接和终端生产者。
+
+AI 编码代理仍可以通过 Aspire CLI 和 MCP 服务器使用独立仪表板。详细信息请参阅[仪表板与 AI 编码代理](/zh-cn/dashboard/ai-coding-agents/#独立模式)。
+
+## 向仪表板发送遥测数据
+
+应用使用 [OpenTelemetry 协议 (OTLP)](https://opentelemetry.io/docs/specs/otlp/) 向仪表板发送遥测数据。仪表板必须公开一个用于接收 OpenTelemetry 数据的端口，并把应用配置为向该地址发送数据。
+
+前面介绍的两种启动方式都会把仪表板配置为在端口 `4317`（gRPC）和端口 `4318`（HTTP）上接收 OpenTelemetry 数据。<abbr title="OpenTelemetry Protocol" data-tooltip-placement="top">OTLP</abbr> 终结点地址为 gRPC 的 `http://localhost:4317` 和 HTTP 的 `http://localhost:4318`。Docker 命令会把容器的 OTLP 端口映射到相同的主机端口。
+
+### 配置 OpenTelemetry SDK
+
+应用使用[其语言的 OpenTelemetry SDK](https://opentelemetry.io/docs/languages/)收集并发送遥测数据。
+
+需要配置的重要 OpenTelemetry SDK 选项：
+
+- OTLP 终结点，应与仪表板的配置匹配，例如 gRPC 的 `http://localhost:4317` 或 HTTP 的 `http://localhost:4318`。
+- OTLP 协议。仪表板支持所有 OTLP 协议：
+  - [OTLP/gRPC](https://opentelemetry.io/docs/specs/otlp/#otlpgrpc)（`grpc`）
+  - [OTLP/HTTP](https://opentelemetry.io/docs/specs/otlp/#otlphttp)（`http/protobuf` 或 `http/json`）
+
+要配置应用程序，可以：
+
+- 在应用程序内使用 OpenTelemetry SDK API，或者
+- 使用[已知环境变量](https://opentelemetry.io/docs/specs/otel/protocol/exporter/#configuration-options)启动应用：
+  - `OTEL_EXPORTER_OTLP_PROTOCOL`，值为 `grpc`、`http/protobuf` 或 `http/json`。
+  - `OTEL_EXPORTER_OTLP_ENDPOINT`，gRPC 使用 `http://localhost:4317`，HTTP 使用 `http://localhost:4318`。
+
+<Aside type="note">
+如果你已把仪表板配置为保护遥测终结点，则可能需要额外配置才能通过仪表板身份验证。详细信息请参阅[保护遥测终结点](/zh-cn/dashboard/security-considerations/#保护遥测终结点)。
+</Aside>
+
+## 使用 Aspire CLI 查询遥测数据
+
+[Aspire CLI](/zh-cn/reference/cli/overview/)可以直接从仪表板的 API 查询遥测数据，让你无需打开仪表板 UI 即可从终端查看日志、跟踪和跨度。
+
+仪表板的遥测 API 默认受 API 密钥身份验证保护。使用 CLI 命令时，可以通过 `--dashboard-url` 传入仪表板的登录 URL（包括浏览器令牌），令牌会自动兑换为 API 密钥。另外，如果仪表板以 `aspire dashboard run --allow-anonymous` 启动，或 `ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS` 环境变量设置为 `true`，则不需要身份验证。安全影响请参阅[仪表板安全注意事项](/zh-cn/dashboard/security-considerations/#匿名访问)。
+
+### 使用 `aspire otel` 查看遥测数据
+
+[`aspire otel`](/zh-cn/reference/cli/commands/aspire-otel/) 命令从仪表板检索遥测数据。使用 `--dashboard-url` 指向独立仪表板——你可以粘贴完整的登录 URL，浏览器令牌会自动兑换为 API 密钥：
+
+```bash title="Aspire CLI"
+aspire otel logs --dashboard-url "http://localhost:18888/login?t=<token>"
+aspire otel traces --dashboard-url "http://localhost:18888/login?t=<token>"
+aspire otel spans --dashboard-url "http://localhost:18888/login?t=<token>"
+```
+
+详细信息请参阅 [`aspire otel logs`](/zh-cn/reference/cli/commands/aspire-otel-logs/)、[`aspire otel traces`](/zh-cn/reference/cli/commands/aspire-otel-traces/) 和 [`aspire otel spans`](/zh-cn/reference/cli/commands/aspire-otel-spans/) 命令参考。
+
+### 使用 `aspire agent mcp` 的 AI 代理
+
+[`aspire agent mcp`](/zh-cn/reference/cli/commands/aspire-agent-mcp/) 命令会启动一个 AI 助手可以连接的 MCP（模型上下文协议）服务器。与 `--dashboard-url` 一起使用时，它以仅仪表板模式运行，并向兼容 MCP 的客户端公开遥测工具（结构化日志和跟踪）：
+
+与 `aspire otel` 不同，MCP 命令不会兑换登录 URL 中的浏览器令牌。请使用显式的遥测 API 密钥启动仪表板：
+
+```bash title="Aspire CLI"
+aspire dashboard run --Dashboard:Api:AuthMode=ApiKey --Dashboard:Api:PrimaryApiKey="<api-key>"
+```
+
+然后在另一个终端中使用仪表板基 URL 和相同的密钥启动 MCP 服务器：
+
+```bash title="Aspire CLI"
+aspire agent mcp --dashboard-url "http://localhost:18888" --api-key "<api-key>"
+```
+
+请使用高熵密钥，不要提交或共享它。详细信息请参阅[保护遥测 API 终结点](/zh-cn/dashboard/security-considerations/#遥测-api-终结点)。
+
+## 启用持久化
+
+独立仪表板默认不持久化，仪表板关闭时遥测数据会丢失。要保留数据，请选择一种持久化模式：
+
+- `Run` 会把每个仪表板会话保留为单独的一次运行，并允许选择历史运行。
+- `Resume` 会在仪表板重启后延续相同的遥测历史。新遥测数据会追加。
+
+有关持久化模式、运行历史和保留策略的详细信息，请参阅 [Aspire 仪表板数据持久化](/zh-cn/dashboard/data-persistence/)。
+
+### Aspire CLI 持久化
+
+向 `aspire dashboard run` 传递持久化模式和稳定的应用程序名称。
+
+```bash title="Aspire CLI"
+aspire dashboard run --application-name my-app --persistence run
+```
+
+应用程序名称用于划分持久化数据。
+
+### 在容器运行之间保留数据
+
+对于仪表板容器，需要更多配置，因为本地文件系统是临时的。你必须挂载持久化存储。
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash title="Create the volume and run the dashboard"
+docker volume create aspire-dashboard-data
+
+docker run --rm -d --name aspire-dashboard \
+  -p 18888:18888 \
+  -p 4317:18889 \
+  -p 4318:18890 \
+  --mount type=volume,source=aspire-dashboard-data,target=/home/app \
+  -e ASPIRE_DASHBOARD_APPLICATION_NAME=my-app \
+  -e ASPIRE_DASHBOARD_DATA_DIRECTORY=/home/app/dashboard-data \
+  -e ASPIRE_DASHBOARD_PERSISTENCE_MODE=run \
+  mcr.microsoft.com/aspire/dashboard:latest
+```
+
+</div>
+<div slot="windows">
+
+```powershell title="Create the volume and run the dashboard"
+docker volume create aspire-dashboard-data
+
+docker run --rm -d --name aspire-dashboard `
+  -p 18888:18888 `
+  -p 4317:18889 `
+  -p 4318:18890 `
+  --mount type=volume,source=aspire-dashboard-data,target=/home/app `
+  -e ASPIRE_DASHBOARD_APPLICATION_NAME=my-app `
+  -e ASPIRE_DASHBOARD_DATA_DIRECTORY=/home/app/dashboard-data `
+  -e ASPIRE_DASHBOARD_PERSISTENCE_MODE=run `
+  mcr.microsoft.com/aspire/dashboard:latest
+```
+
+</div>
+</OsAwareTabs>
+
+仪表板容器以非 root 用户运行，因此卷会挂载到该用户的主目录 `/home/app`。Docker 会为新卷赋予其挂载位置目录的所有权。如果挂载到映像中不存在的路径，卷的所有者会是 root，仪表板会因 "Access to the path is denied" 错误而无法启动。
+
+停止容器并再次运行相同的 `docker run` 命令即可访问保留的数据。在容器运行之间请保持卷、应用程序名称和持久化模式不变。
+
+持久化的遥测数据可能包含敏感数据。请限制对该卷的访问，持久化行为请参阅 [Aspire 仪表板数据持久化](/zh-cn/dashboard/data-persistence/)，安全要求请参阅[仪表板安全注意事项](/zh-cn/dashboard/security-considerations/#保护持久化数据)。
+
+## 示例
+
+有关使用独立仪表板的示例，请参阅[独立 Aspire 仪表板示例应用](https://github.com/microsoft/aspire-samples/tree/main/samples/standalone-dashboard)。
+
+## 后续步骤
+
+- [配置 Aspire 仪表板](/zh-cn/dashboard/configuration/)

@@ -1,0 +1,146 @@
+---
+title: 浏览器应用配置
+description: 配置通用的 JavaScript 浏览器应用，使用 OTLP HTTP 导出器向 Aspire 仪表板发送 OpenTelemetry 数据。
+---
+
+通用浏览器应用使用 [JavaScript OTEL SDK](https://opentelemetry.io/docs/languages/js/getting-started/browser/)向仪表板发送遥测数据。要成功把遥测数据发送到仪表板，需要为 SDK 配置 OTLP HTTP 导出器。
+
+在配置浏览器应用之前，请确保仪表板已配置 [OTLP HTTP 终结点和 CORS](/zh-cn/dashboard/enable-browser-telemetry/)。对于 Blazor WebAssembly 应用，请使用 Aspire 13.4 的 Blazor 托管网关/代理流程，而不是这种直接向仪表板发送数据的 JavaScript 方案。详细信息请参阅 [Blazor WebAssembly 集成](/zh-cn/dashboard/enable-browser-telemetry/blazor-webassembly/)。
+
+## OTLP 导出器
+
+必须在浏览器应用中包含 OTLP 导出器并通过 SDK 进行配置。例如，使用 OTLP 导出分布式跟踪需要使用 [@opentelemetry/exporter-trace-otlp-proto](https://www.npmjs.com/package/@opentelemetry/exporter-trace-otlp-proto) 包。
+
+向 SDK 添加 OTLP 时，请指定以下导出器选项：
+
+- `url`：发出 HTTP OTLP 请求的地址。该地址应为仪表板的 HTTP OTLP 终结点加上 OTLP HTTP API 的路径。例如，跟踪 OTLP 导出器使用 `https://localhost:4318/v1/traces`。
+- `headers`：随请求发送的可选标头。如果 OTLP 终结点要求身份验证，只有当值可以安全地让用户看到时，才把它放进浏览器可见的配置中。
+
+:::caution
+浏览器应用配置对用户可见。不要把生产仪表板的 API 密钥或其他机密暴露给浏览器。如果 OTLP 终结点要求机密标头，请通过同源服务器代理发送遥测数据，由代理在服务器端注入这些标头。
+:::
+
+## 浏览器元数据
+
+当浏览器应用配置为收集分布式跟踪时，浏览器应用可以使用 HTML 中的 `meta` 元素为浏览器跨度设置跟踪父级。`name="traceparent"` 元元素的值应对应当前跟踪。
+
+在服务器端渲染的 .NET 应用中，可以把 `Activity.Current` 的 `Activity.Id` 值作为 `content` 来指定跟踪父级的值：
+
+```razor title="Layout"
+<head>
+    @if (Activity.Current is { } currentActivity)
+    {
+        <meta name="traceparent" content="@currentActivity.Id" />
+    }
+    <!-- Other elements omitted for brevity... -->
+</head>
+```
+
+前面的代码把 `traceparent` 元元素设置为当前活动 ID。
+
+## 浏览器遥测代码示例
+
+以下 JavaScript 代码演示如何初始化 OpenTelemetry JavaScript SDK 并向仪表板发送遥测数据：
+
+```javascript title="telemetry.js"
+import { ConsoleSpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
+import { DocumentLoadInstrumentation } from '@opentelemetry/instrumentation-document-load';
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
+import { registerInstrumentations } from '@opentelemetry/instrumentation';
+import { resourceFromAttributes } from '@opentelemetry/resources';
+import { WebTracerProvider } from '@opentelemetry/sdk-trace-web';
+import { ZoneContextManager } from '@opentelemetry/context-zone';
+
+export function initializeTelemetry(otlpUrl, headers, resourceAttributes) {
+    const otlpOptions = {
+        url: ${otlpUrl}/v1/traces`,
+        headers: parseDelimitedValues(headers),
+    };
+
+    const attributes = {
+        'service.name': 'browser',
+        ...parseDelimitedValues(resourceAttributes),
+    };
+
+    const provider = new WebTracerProvider({
+        resource: resourceFromAttributes(attributes),
+    });
+    provider.addSpanProcessor(new SimpleSpanProcessor(new ConsoleSpanExporter()));
+    provider.addSpanProcessor(new SimpleSpanProcessor(new OTLPTraceExporter(otlpOptions)));
+
+    provider.register({
+        contextManager: new ZoneContextManager(),
+    });
+
+    registerInstrumentations({
+        instrumentations: [new DocumentLoadInstrumentation()],
+    });
+}
+
+function parseDelimitedValues(value) {
+    const result = {};
+
+    if (!value) {
+        return result;
+    }
+
+    for (const entry of value.split(',')) {
+        const separatorIndex = entry.indexOf('=');
+        if (separatorIndex === -1) {
+            continue;
+        }
+
+        const key = entry.slice(0, separatorIndex).trim();
+        const parsedValue = entry.slice(separatorIndex + 1).trim();
+        result[key] = parsedValue;
+    }
+
+    return result;
+}
+```
+
+前面的 JavaScript 代码定义了一个 `initializeTelemetry` 函数，它接收 OTLP 终结点 URL、可选标头和资源属性。服务器端渲染的应用可以把对浏览器安全的值传给页面：
+
+```razor title="Layout"
+@using System.Diagnostics
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] - BrowserTelemetry</title>
+
+    @if (Activity.Current is { } currentActivity)
+    {
+        <meta name="traceparent" content="@currentActivity.Id" />
+    }
+</head>
+<body>
+    @RenderBody()
+
+    <script src="scripts/bundle.js"></script>
+    @if (Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT") is { Length: > 0 } endpointUrl)
+    {
+        var headers = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_HEADERS");
+        var attributes = Environment.GetEnvironmentVariable("OTEL_RESOURCE_ATTRIBUTES");
+        <script>
+            BrowserTelemetry.initializeTelemetry('@endpointUrl', '@headers', '@attributes');
+        </script>
+    }
+</body>
+</html>
+```
+
+:::tip
+JavaScript 代码的打包和压缩不在本文的讨论范围内。
+:::
+
+有关配置 JavaScript OTEL SDK 向仪表板发送遥测数据的完整可运行示例，请参阅[浏览器遥测示例](https://github.com/microsoft/aspire/tree/main/playground/BrowserTelemetry)。
+
+## 另请参阅
+
+- [启用浏览器遥测概述](/zh-cn/dashboard/enable-browser-telemetry/)
+- [Blazor WebAssembly 集成](/zh-cn/dashboard/enable-browser-telemetry/blazor-webassembly/)
+- [Aspire 仪表板配置](/zh-cn/dashboard/configuration/)
+- [独立 Aspire 仪表板](/zh-cn/dashboard/standalone/)
+- [部署后的遥测数据](/zh-cn/dashboard/telemetry-after-deployment/)

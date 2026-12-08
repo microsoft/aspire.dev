@@ -1,0 +1,138 @@
+---
+title: Blazor WebAssembly 集成
+description: 通过 Aspire 的 Blazor 托管、网关代理和客户端服务默认值，为 Blazor WebAssembly 应用启用浏览器遥测。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Blazor WebAssembly 应用在浏览器中运行 .NET，因此它们需要一条启动路径，在 WebAssembly 运行时启动之前就提供遥测配置。从 Aspire 13.4 开始，你可以使用 Aspire Blazor 托管集成，而不必像通用 JavaScript 浏览器应用那样配置 Blazor WebAssembly 应用直接向仪表板发送 OTLP。
+
+Blazor 托管集成为服务调用和 OTLP 遥测配置同源网关或主机路由。浏览器把遥测数据发送到相对路径 `/_otlp`，或带应用前缀的等效路径（例如 `/app/_otlp`），再由网关或主机转发到 Aspire 仪表板。这样就不必为仪表板配置 CORS，并且可以把仪表板的 OTLP 标头保留在服务器端代理上，而不是放进浏览器可见的配置中。
+
+## 配置独立的 Blazor WebAssembly
+
+对于独立的 Blazor WebAssembly 项目，请添加 WASM 项目资源，从该资源引用所需的后端服务，并将它绑定到 Blazor 网关。请把网关配置为使用 HTTP/protobuf OTLP 导出，因为基于浏览器的客户端无法使用 OTLP/gRPC。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var weatherApi = builder.AddDotnetProject("weatherapi", "../WeatherApi/WeatherApi.csproj");
+
+var blazorApp = builder.AddBlazorWasmProject<Projects.Client>("app")
+    .WithReference(weatherApi);
+
+builder.AddBlazorGateway("gateway")
+    .WithExternalHttpEndpoints()
+    .WithOtlpExporter(OtlpProtocol.HttpProtobuf)
+    .WithBlazorClientApp(blazorApp);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder, OtlpProtocol } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const weatherApi = await builder.addDotnetProject(
+  'weatherapi',
+  '../WeatherApi/WeatherApi.csproj'
+);
+
+const blazorApp = await builder.addBlazorWasmProject(
+  'app',
+  '../Client/Client.csproj'
+);
+await blazorApp.withReference(await weatherApi.getEndpoint('http'));
+
+const gateway = await builder
+  .addBlazorGateway('gateway')
+  .withExternalHttpEndpoints()
+  .withOtlpExporter({ protocol: OtlpProtocol.HttpProtobuf });
+
+await gateway.withBlazorClientApp(blazorApp);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+网关会在应用路径下（例如 `/app/_blazor/_configuration`）公开对浏览器安全的配置。Blazor JavaScript 初始化器会在运行时启动之前读取该配置，并把服务发现终结点、`OTEL_SERVICE_NAME`、`OTEL_EXPORTER_OTLP_ENDPOINT` 和 `OTEL_EXPORTER_OTLP_PROTOCOL` 等值加入 WebAssembly 运行时环境。`OTEL_EXPORTER_OTLP_HEADERS` 不会发送到浏览器；网关的代理路由在转发遥测数据时会注入仪表板的 OTLP 标头。
+
+## 配置托管的 Blazor WebAssembly
+
+对于托管交互式 WebAssembly 客户端的 Blazor Web 应用，请配置主机项目为 WebAssembly 客户端代理 API 调用和遥测数据：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var weatherApi = builder.AddDotnetProject("weatherapi", "../WeatherApi/WeatherApi.csproj");
+
+builder.AddDotnetProject("blazorapp", "../BlazorWeb/BlazorWeb.csproj")
+    .ProxyBlazorService(weatherApi)
+    .ProxyBlazorTelemetry();
+
+builder.Build().Run();
+```
+
+:::note
+`ProxyBlazorService` 和 `ProxyBlazorTelemetry` 是 Aspire 13.4 中的 C# AppHost API。它们尚未导出到 TypeScript AppHost。
+:::
+
+AppHost 会为主机项目生成 YARP 反向代理配置和 Blazor 客户端配置响应。在主机应用中，请加载反向代理配置并映射代理路由：
+
+```csharp title="Program.cs"
+builder.Services.AddReverseProxy()
+    .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"))
+    .AddServiceDiscoveryDestinationResolver();
+
+// Other app configuration omitted for brevity.
+
+app.MapReverseProxy();
+```
+
+对于托管的 Blazor WebAssembly，启动配置在预渲染期间提供。JavaScript 初始化器会在 WebAssembly 运行时启动之前运行，读取渲染出的配置，并把值注入运行时环境。
+
+## 配置 Blazor 客户端
+
+在 JavaScript 初始化器注入环境变量之后，请把它们桥接到 `IConfiguration`，并从 WebAssembly 应用初始化 OpenTelemetry 提供程序：
+
+```csharp title="Program.cs"
+using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
+using Microsoft.Extensions.Hosting;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Trace;
+
+var builder = WebAssemblyHostBuilder.CreateDefault(args);
+
+builder.Configuration.AddEnvironmentVariables();
+builder.AddBlazorClientServiceDefaults();
+
+var host = builder.Build();
+
+_ = host.Services.GetService<MeterProvider>();
+_ = host.Services.GetService<TracerProvider>();
+
+await host.RunAsync();
+```
+
+`AddBlazorClientServiceDefaults` 是你在 Blazor 客户端服务默认值项目中定义的辅助方法。在 Aspire 示例中，该辅助方法会添加 Blazor 组件指标和跟踪、配置 OpenTelemetry 日志、指标和跟踪、添加服务发现，并为浏览器应用配置 HTTP 客户端默认值。
+
+:::caution
+不要添加向浏览器返回仪表板 OTLP URL 或 API 密钥的公开终结点。请使用 Blazor 网关或托管代理路由，让浏览器把遥测数据发送到它自己的源，并由服务器端代理负责转发到仪表板。
+:::
+
+## 另请参阅
+
+- [启用浏览器遥测概述](/zh-cn/dashboard/enable-browser-telemetry/)
+- [在 AppHost 中设置 Blazor 托管](/zh-cn/integrations/dotnet/blazor-hosting/)
+- [连接 Blazor 应用与 API](/zh-cn/integrations/dotnet/blazor-connect/)
+- [浏览器应用配置](/zh-cn/dashboard/enable-browser-telemetry/browser-app-configuration/)
+- [部署后的遥测数据](/zh-cn/dashboard/telemetry-after-deployment/)
