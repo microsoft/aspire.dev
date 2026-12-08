@@ -25,7 +25,7 @@ The `--timeout` option here controls how long to wait for a *resource* to reach 
 
 The command connects to a running AppHost via the backchannel and streams resource state changes in real-time. It validates that the specified resource exists before entering the wait loop, so typos in resource names are caught immediately rather than causing a silent timeout. If the resource enters the `FailedToStart` state, the wait fails immediately with exit code 18, even when the target status is `down` — a resource that failed to start is never treated as a successful "down" outcome.
 
-When waiting on several resources, each resource is considered done as follows:
+Whether you wait on one resource or several, each resource is considered done as follows. The skip rules for explicit-start, lifetime-less, and hidden resources apply only to `--all`:
 
 - **Services** must reach the `--status` target (`healthy` by default).
 - **One-shot resources**, such as migrations, count as `completed` when they exit with code `0` for `healthy` and `up` waits.
@@ -62,7 +62,7 @@ The following options are available:
 
 - **`--format <Table|Json>`**
 
-  The output format. With `Json`, the command writes an object with the overall `outcome` (`success`, `failure`, or `timeout`), the `status` target, and a `resources` array. Each resource has `name`, `displayName`, `outcome`, `state`, `healthStatus`, `exitCode`, `urls`, and `error`. A resource's `outcome` is one of `success`, `completed`, `skipped`, `timeout`, `cancelled`, `unknown`, or `failure`.
+  The output format. With `Json`, the command writes an object with the overall `outcome` (`success`, `failure`, or `timeout`), the `status` target, and a `resources` array. Each resource always has `name`, `outcome`, and `urls` (an array, empty when the resource has no endpoints). The `displayName`, `state`, `healthStatus`, `exitCode`, and `error` properties are omitted when they have no value. A resource's `outcome` is one of `success`, `completed`, `skipped`, `timeout`, `cancelled`, `unknown`, or `failure`.
 
 - **`--status <healthy|up|down>`**
 
@@ -98,12 +98,12 @@ The following options are available:
 
 ## Exit codes
 
-| Code | Meaning                                                                         |
-| ---- | ------------------------------------------------------------------------------- |
-| 0    | Every resource reached the target status (or completed or was skipped)          |
-| 7    | No running AppHost found                                                        |
-| 17   | Timeout exceeded before the resources reached the target status, and none failed |
-| 18   | A resource failed, entered the `FailedToStart` state, or ended as `unknown`      |
+| Code | Meaning                                                                                                                                                                   |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Every resource reached the target status (or completed or was skipped)                                                                                                    |
+| 7    | No running AppHost found                                                                                                                                                  |
+| 17   | Timeout exceeded before the resources reached the target status, and none failed or ended as `unknown`; or, with `--all`, the AppHost didn't report its resources in time |
+| 18   | A resource failed, entered the `FailedToStart` state, or ended as `unknown`                                                                                               |
 
 ## Examples
 
@@ -128,7 +128,7 @@ The following options are available:
 - Wait for every resource and emit JSON:
 
   ```bash title="Aspire CLI"
-  aspire wait --all --format json
+  aspire wait --all --format Json
   ```
 
 - Wait for a resource to stop:
