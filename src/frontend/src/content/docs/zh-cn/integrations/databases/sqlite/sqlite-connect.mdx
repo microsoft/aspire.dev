@@ -1,0 +1,282 @@
+---
+title: 连接到 SQLite
+seoTitle: "从 Aspire 应用连接到 SQLite（C#、Python、TypeScript）"
+description: 了解在 Aspire 解决方案中，C#、Go、Python 和 TypeScript 使用方应用如何连接到 SQLite。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import sqliteIcon from '@assets/icons/sqlite-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ 社区工具包" variant="tip" size="large" />
+
+<Image
+  src={sqliteIcon}
+  alt="SQLite 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 SQLite 资源。有关 AppHost API 面（添加 SQLite 资源、设置自定义数据库文件路径、SQLiteWeb UI 等）的信息，请参阅 [SQLite 托管集成](../sqlite-host/)。
+
+有关 EF Core 上下文注册、配置、运行状况检查和跟踪的信息，请参阅 [SQLite Entity Framework Core 集成](/zh-cn/integrations/databases/efcore/sqlite/)。
+
+从 AppHost 引用 SQLite 资源时，Aspire 会将数据库文件路径作为环境变量注入使用方应用。你的应用可以直接读取该环境变量——该模式在任何语言中的工作方式都相同——或者在 C# 中使用 Aspire SQLite 客户端集成，以自动获得依赖注入、运行状况检查和遥测。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `sqlite` 的资源的 `DataSource` 属性会变成 `SQLITE_DATASOURCE`。
+
+SQLite 资源公开以下连接属性：
+
+| 属性名称 | 描述 |
+| ------------- | ----------- |
+| `DataSource`  | SQLite 数据库文件的文件系统路径 |
+
+**示例值：**
+
+```
+DataSource: C:\Users\username\AppData\Local\Temp\sqlite.db
+```
+
+## 从应用连接
+
+选择使用方应用所使用的语言。每个示例都假设你的 AppHost 添加了名为 `sqlite` 的 SQLite 资源，并让使用方应用引用它。
+
+<Tabs syncKey="sqlite-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，推荐的方法是使用 Aspire SQLite 客户端集成（来自 [Aspire 社区工具包](https://github.com/CommunityToolkit/Aspire)）。它通过依赖注入注册 [`SqliteConnection`](https://learn.microsoft.com/dotnet/api/microsoft.data.sqlite.sqliteconnection)，并自动添加运行状况检查和遥测。如果你更愿意直接读取环境变量，请参阅此选项卡末尾的[读取环境变量](#在-c-中读取环境变量)一节。
+
+### 安装客户端集成
+
+请在客户端使用方项目中安装 [📦 CommunityToolkit.Aspire.Microsoft.Data.Sqlite](https://www.nuget.org/packages/CommunityToolkit.Aspire.Microsoft.Data.Sqlite) NuGet 包：
+
+<InstallDotNetPackage packageName="CommunityToolkit.Aspire.Microsoft.Data.Sqlite" />
+
+### 添加 SQLite 连接
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddSqliteConnection` 以注册 `SqliteConnection`：
+
+```csharp title="Program.cs"
+builder.AddSqliteConnection(connectionName: "sqlite");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 SQLite 资源名称一致。有关详细信息，请参阅[添加 SQLite 资源](../sqlite-host/#add-sqlite-resource)。
+</Aside>
+
+通过依赖注入解析连接：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(SqliteConnection connection)
+{
+    // Use connection to query the database...
+}
+```
+
+### 添加键控 SQLite 连接
+
+要注册多个具有不同连接名称的 `SqliteConnection` 实例，请使用 `AddKeyedSqliteConnection`：
+
+```csharp title="Program.cs"
+builder.AddKeyedSqliteConnection(name: "chat");
+builder.AddKeyedSqliteConnection(name: "queue");
+```
+
+<Aside type="caution">
+  只有当 AppHost 项目配置了两个 SQLite 资源（一个名为 `chat`，另一个名为 `queue`）时，使用方应用才能获取两个键控 SQLite 连接。
+</Aside>
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("chat")] SqliteConnection chatConnection,
+    [FromKeyedServices("queue")] SqliteConnection queueConnection)
+{
+    // Use connections...
+}
+```
+
+### 配置
+
+Aspire SQLite 客户端集成提供多种提供配置的方式。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddSqliteConnection`：
+
+```csharp title="Program.cs"
+builder.AddSqliteConnection("sqlite");
+```
+
+连接字符串从 `ConnectionStrings` 节中解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "sqlite": "Data Source=C:\\Database\\Location\\my-database.db"
+  }
+}
+```
+
+有关详细信息，请参阅 [Microsoft.Data.Sqlite 连接字符串](https://learn.microsoft.com/dotnet/standard/data/sqlite/connection-strings)。
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它从 `Aspire:Sqlite:Client` 键加载设置：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Sqlite": {
+      "Client": {
+        "ConnectionString": "Data Source=C:\\Database\\Location\\my-database.db",
+        "DisableHealthChecks": true
+      }
+    }
+  }
+}
+```
+
+**内联委托。** 传递 `Action<SqliteConnectionSettings>` 以内联配置设置，例如禁用运行状况检查：
+
+```csharp title="Program.cs"
+builder.AddSqliteConnection(
+    "sqlite",
+    static settings => settings.DisableHealthChecks = true);
+```
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。SQLite 客户端集成会添加：
+
+- 当 `SqliteConnectionSettings.DisableHealthChecks` 为 `false` 时，尝试打开与数据库文件连接的一项运行状况检查。
+- 与 `/health` HTTP 终结点集成，其中所有已注册的运行状况检查都必须通过，应用才被视为已准备好接受流量。
+
+### 可观测性和遥测
+
+Aspire SQLite 客户端集成通过 OpenTelemetry 自动配置日志记录、跟踪和指标。由于 SQLite 是嵌入式数据库引擎，其遥测支持比基于服务器的数据库更有限。
+
+**日志记录**使用标准 .NET 日志记录机制记录数据库操作。
+
+**跟踪**在配置后通过 OpenTelemetry 发出数据库操作的活动。
+
+由于 SQLite 是进程内引擎，**指标**支持相比基于服务器的数据库集成更有限。
+
+上述任何遥测功能都可以通过前面的[配置选项](#配置)禁用。
+
+### 在 C\# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境中读取 Aspire 注入的数据源路径并直接打开连接：
+
+```csharp title="Program.cs"
+using Microsoft.Data.Sqlite;
+
+var dataSource = Environment.GetEnvironmentVariable("SQLITE_DATASOURCE");
+
+using var connection = new SqliteConnection($"Data Source={dataSource}");
+await connection.OpenAsync();
+
+// Use connection to query the database...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+Go 的 SQLite 库通常需要 CGo。如果需要无 CGo 依赖的纯 Go 替代方案，请使用 [`modernc.org/sqlite`](https://pkg.go.dev/modernc.org/sqlite)：
+
+```bash title="Terminal"
+go get modernc.org/sqlite
+```
+
+<Aside type="note">
+    如果你更愿意使用 [`mattn/go-sqlite3`](https://github.com/mattn/go-sqlite3)，请注意它使用 CGo，并且需要在构建环境中提供 C 编译器 (GCC)。对于大多数 Aspire 部署，推荐使用 `modernc.org/sqlite` 包，因为它无需 CGo 工具链即可工作。
+</Aside>
+
+读取注入的环境变量并连接：
+
+```go title="main.go"
+package main
+
+import (
+    "database/sql"
+    "fmt"
+    "os"
+    _ "modernc.org/sqlite"
+)
+
+func main() {
+    // Read the Aspire-injected data source path
+    dataSource := os.Getenv("SQLITE_DATASOURCE")
+
+    db, err := sql.Open("sqlite", dataSource)
+    if err != nil {
+        panic(err)
+    }
+    defer db.Close()
+
+    if err := db.Ping(); err != nil {
+        panic(err)
+    }
+
+    fmt.Println("Connected to SQLite:", dataSource)
+    // Use db to query the database...
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+Python 内置 `sqlite3` 模块——无需额外安装：
+
+```python title="app.py"
+import os
+import sqlite3
+
+# Read the Aspire-injected data source path
+data_source = os.getenv("SQLITE_DATASOURCE")
+
+connection = sqlite3.connect(data_source)
+cursor = connection.cursor()
+
+# Use cursor to query the database...
+connection.close()
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 [`better-sqlite3`](https://github.com/WiseLibs/better-sqlite3)，这是一个适用于 Node.js 的同步 SQLite 客户端：
+
+```bash title="Terminal"
+npm install better-sqlite3
+npm install --save-dev @types/better-sqlite3
+```
+
+<Aside type="note">
+    `better-sqlite3` 提供适合 SQLite 单写入器模型的同步 API。如需无需本机编译的基于 WebAssembly 的替代方案，请考虑 [`node-sqlite3-wasm`](https://github.com/tndrle/node-sqlite3-wasm)。
+</Aside>
+
+读取注入的环境变量并连接：
+
+```typescript title="index.ts"
+import Database from 'better-sqlite3';
+
+// Read the Aspire-injected data source path
+const dataSource = process.env.SQLITE_DATASOURCE!;
+
+const db = new Database(dataSource);
+
+// Use db to query the database...
+db.close();
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    如果你的应用需要与 Aspire 默认名称不同的特定环境变量名称，可以使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 从 AppHost 传递各个连接属性。请参阅托管集成参考中的[将连接信息传递给应用资源](../sqlite-host/#connection-properties)。
+</Aside>

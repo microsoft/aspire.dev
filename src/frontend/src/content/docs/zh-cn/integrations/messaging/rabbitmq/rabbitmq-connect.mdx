@@ -1,0 +1,383 @@
+---
+title: 连接到 RabbitMQ
+seoTitle: '从 Aspire 应用连接到 RabbitMQ（C# 和 TypeScript）'
+description: 了解如何在 Aspire 解决方案中从 C#、Go、Python 和 TypeScript 使用方应用连接到 RabbitMQ。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import rabbitmqIcon from '@assets/icons/rabbitmq-icon.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={rabbitmqIcon}
+  alt="RabbitMQ 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 RabbitMQ 资源。有关 AppHost API 表面（添加 RabbitMQ 服务器、数据卷、管理插件、参数等）的信息，请参阅 [RabbitMQ 托管集成](/zh-cn/integrations/messaging/rabbitmq/rabbitmq-host/)。
+
+当你从 AppHost 引用 RabbitMQ 资源时，Aspire 会将连接信息作为配置和环境变量注入到使用方应用中。你的应用可以直接读取这些信息（此模式在任何语言中的用法都相同），也可以在使用 C# 时使用 Aspire 客户端集成。
+
+当 AppHost 对类型化的 RabbitMQ 资源建模（例如 `AddRabbitMQ("messaging")`）并从使用方应用引用它时，应用会收到 `ConnectionStrings:messaging` 以及解构后的资源变量，例如 `MESSAGING_URI`、`MESSAGING_HOST` 和 `MESSAGING_PORT`。如果 AppHost 使用 `AddConnectionString("messaging")` 或 `addConnectionString("messaging")`，则使用方应用只会收到 `ConnectionStrings` 值。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `messaging` 的资源的 `Uri` 属性会变为 `MESSAGING_URI`。
+
+RabbitMQ 服务器资源公开以下连接属性：
+
+| 属性名称 | 说明 |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `Host`        | RabbitMQ 服务器的主机名或 IP 地址                                                                                         |
+| `Port`        | RabbitMQ 服务器正在侦听的端口号                                                                                       |
+| `Username`    | 用于身份验证的用户名                                                                                                           |
+| `Password`    | 用于身份验证的密码                                                                                                           |
+| `VirtualHost` | 虚拟主机路径。默认为 `/`（默认虚拟主机）。非默认时作为连接 URI 的路径组成部分嵌入。 |
+| `Uri`         | 连接 URI，格式为 `amqp://{Username}:{Password}@{Host}:{Port}`                                                          |
+
+**示例连接字符串：**
+
+```
+Uri: amqp://guest:p%40ssw0rd1@localhost:5672
+```
+
+## 环境变量和连接字符串格式
+
+Aspire 公开连接信息的方式取决于 RabbitMQ 资源在 AppHost 中的建模方式：
+
+### 使用 `WithReference`（类型化 RabbitMQ 资源）
+
+当你的 AppHost 使用 `builder.AddRabbitMQ("messaging")` 添加类型化的 RabbitMQ 资源并使用 `.WithReference(messaging)` 引用它时，Aspire 会使用 `[RESOURCE]_[PROPERTY]` 格式将**各个连接属性**作为环境变量注入：
+
+- `MESSAGING_HOST` = 主机名
+- `MESSAGING_PORT` = 端口号
+- `MESSAGING_USERNAME` = 用户名
+- `MESSAGING_PASSWORD` = 密码
+- `MESSAGING_URI` = 完整连接 URI
+- `ConnectionStrings__messaging` = 完整连接字符串
+
+这是**推荐的方法**，因为 Aspire 会管理资源生命周期和配置，并提供类型化的客户端集成。
+
+### 使用 `AddConnectionString`（外部连接字符串）
+
+当 AppHost 使用 `builder.AddConnectionString("messaging")` 引用 Aspire 控制范围之外的现有、预先配置的 RabbitMQ 服务器时，只会注入**一个连接字符串**环境变量：
+
+- `ConnectionStrings__messaging` = 提供给 <ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.AddConnectionString" /> 的完整连接字符串
+
+使用此方法时，**没有各个属性变量**（`MESSAGING_HOST`、`MESSAGING_PORT` 等）。使用方应用必须自行分析连接字符串，或使用直接接受连接字符串的客户端库。
+
+## 从应用进行连接
+
+选择你的使用方应用所用的语言。每个示例都假设你的 AppHost 添加了名为 `messaging` 的 RabbitMQ 资源，并从使用方应用引用了该资源。
+
+<Tabs syncKey="rabbitmq-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，推荐的方法是 Aspire RabbitMQ 客户端集成。它通过依赖注入注册 [`IConnection`](https://rabbitmq.github.io/rabbitmq-dotnet-client/api/RabbitMQ.Client.IConnection.html)，并自动添加运行状况检查和遥测。如果你更愿意直接读取环境变量，请参阅此选项卡末尾的[在 C# 中读取环境变量](#在-c-中读取环境变量)部分。
+
+### 安装客户端集成
+
+在使用客户端的项目中安装 [📦 Aspire.RabbitMQ.Client](https://www.nuget.org/packages/Aspire.RabbitMQ.Client) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.RabbitMQ.Client" />
+
+`Aspire.RabbitMQ.Client` 包引用 `RabbitMQ.Client` 7.x 版本。从 Aspire 17.0 开始，发行版不再包含带版本后缀的 `Aspire.RabbitMQ.Client.v6` 包。从该旧版包升级的项目应直接引用 `Aspire.RabbitMQ.Client`。有关 API 迁移指南，请参阅[迁移到 RabbitMQ .NET 客户端 7.x](https://github.com/rabbitmq/rabbitmq-dotnet-client/blob/main/v7-MIGRATION.md)。
+
+### 添加 RabbitMQ 客户端
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddRabbitMQClient`，以注册 `IConnection`：
+
+```csharp title="Program.cs"
+builder.AddRabbitMQClient(connectionName: "messaging");
+```
+
+<Aside type="tip">
+  `connectionName` 必须与 AppHost 中的 RabbitMQ 资源名称匹配。
+  有关详细信息，请参阅[添加 RabbitMQ 服务器资源](/zh-cn/integrations/messaging/rabbitmq/rabbitmq-host/#添加-rabbitmq-服务器资源)。
+</Aside>
+
+通过依赖注入解析连接：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(IConnection connection)
+{
+    // Use connection...
+}
+```
+
+### 添加键控 RabbitMQ 客户端
+
+若要使用不同的连接名称注册多个 `IConnection` 实例，请使用 `AddKeyedRabbitMQClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedRabbitMQClient(name: "chat");
+builder.AddKeyedRabbitMQClient(name: "queue");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("chat")] IConnection chatConnection,
+    [FromKeyedServices("queue")] IConnection queueConnection)
+{
+    // Use connections...
+}
+```
+
+有关键控服务的详细信息，请参阅 [.NET 依赖项注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+### 配置
+
+Aspire RabbitMQ 客户端集成提供多种配置方式。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddRabbitMQClient`：
+
+```csharp title="Program.cs"
+builder.AddRabbitMQClient("messaging");
+```
+
+连接字符串从 `ConnectionStrings` 节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "messaging": "amqp://username:password@localhost:5672"
+  }
+}
+```
+
+有关如何格式化此连接字符串的详细信息，请参阅 [RabbitMQ URI 规范](https://www.rabbitmq.com/uri-spec.html)。
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:RabbitMQ:Client` 键从 _appsettings.json_（或任何其他配置源）加载 `RabbitMQClientSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "RabbitMQ": {
+      "Client": {
+        "ConnectionString": "amqp://username:password@localhost:5672",
+        "DisableHealthChecks": false,
+        "DisableTracing": false,
+        "MaxConnectRetryCount": 2
+      }
+    }
+  }
+}
+```
+
+有关完整的 JSON 架构，请参阅 [Aspire.RabbitMQ.Client/ConfigurationSchema.json](https://github.com/microsoft/aspire/blob/v9.1.0/src/Components/Aspire.RabbitMQ.Client/ConfigurationSchema.json)。
+
+**内联委托。** 传递 `Action<RabbitMQClientSettings>` 以内联方式配置设置，例如禁用运行状况检查：
+
+```csharp title="Program.cs"
+builder.AddRabbitMQClient(
+    "messaging",
+    static settings => settings.DisableHealthChecks = true);
+```
+
+还可以使用 `configureConnectionFactory` 委托参数以内联方式配置 [`IConnectionFactory`](https://rabbitmq.github.io/rabbitmq-dotnet-client/api/RabbitMQ.Client.IConnectionFactory.html)：
+
+```csharp title="Program.cs"
+builder.AddRabbitMQClient(
+    "messaging",
+    configureConnectionFactory:
+        static factory => factory.ClientProvidedName = "MyApp");
+```
+
+### 自动激活
+
+自动激活会在启动期间打开 RabbitMQ 连接，而不是在首次使用时延迟打开，从而确保尽早检测到任何连接问题。
+
+为保持向后兼容性，自动激活在 Aspire 9.5 中**默认禁用**。若要启用它，请将 `DisableAutoActivation` 设置为 `false`：
+
+```csharp title="Program.cs"
+builder.AddRabbitMQClient("messaging", o => o.DisableAutoActivation = false);
+```
+
+<Aside type="note">
+  在 Aspire 的未来版本中，自动激活计划**默认启用**。此更改发生后，如果你希望保持延迟初始化行为，需要显式设置 `DisableAutoActivation = true`。
+</Aside>
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。RabbitMQ 客户端集成会：
+
+- 在 `DisableHealthChecks` 为 `false` 时添加一个运行状况检查，该检查会尝试连接 RabbitMQ 服务器并在其上创建通道。
+- 与 `/health` HTTP 终结点集成，必须先通过所有已注册的运行状况检查，应用才会被视为已准备好接受流量。
+
+### 可观测性和遥测
+
+Aspire RabbitMQ 客户端集成通过 OpenTelemetry 自动配置日志记录、跟踪和指标。
+
+**日志记录**类别：
+
+- `RabbitMQ.Client`
+
+**跟踪**活动：
+
+- `Aspire.RabbitMQ.Client`
+
+**指标**：RabbitMQ 客户端集成目前默认不支持指标。
+
+### 使用 MassTransit
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+对于使用 MassTransit 的应用，请在使用方项目中安装 [📦 CommunityToolkit.Aspire.MassTransit.RabbitMQ](https://www.nuget.org/packages/CommunityToolkit.Aspire.MassTransit.RabbitMQ) 包：
+
+<InstallDotNetPackage packageName="CommunityToolkit.Aspire.MassTransit.RabbitMQ" />
+
+使用 AppHost 中所用的相同资源名称注册 MassTransit：
+
+```csharp title="Program.cs"
+using MassTransit;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddMassTransitRabbitMq(
+    "messaging",
+    massTransitConfiguration: registration =>
+        registration.AddConsumer<OrderSubmittedConsumer>());
+
+var app = builder.Build();
+app.Run();
+
+public sealed record OrderSubmitted(Guid OrderId);
+
+public sealed class OrderSubmittedConsumer : IConsumer<OrderSubmitted>
+{
+    public Task Consume(ConsumeContext<OrderSubmitted> context) =>
+        Task.CompletedTask;
+}
+```
+
+`AddMassTransitRabbitMq` 直接从使用方应用的配置中读取 `ConnectionStrings:messaging`。该名称必须与所引用的 RabbitMQ 资源匹配；当该连接字符串缺失或为空时，注册会抛出 `InvalidOperationException`。它不会读取 `MESSAGING_URI`，也不会绑定 `Aspire:RabbitMQ` 设置节。
+
+可选的 `configureOptions` 委托用于配置 `MassTransitRabbitMqSettings`；仅当你不想让该集成注册其 OpenTelemetry 插桩时，才将 `DisableTelemetry` 设置为 `true`。使用 `AddMassTransitRabbitMq<TBus>` 可添加额外的 MassTransit 总线类型。
+
+### 在 C\# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境中读取 Aspire 注入的连接 URI，并将其直接传递给 [📦 RabbitMQ.Client](https://www.nuget.org/packages/RabbitMQ.Client/) 库：
+
+```csharp title="Program.cs"
+using RabbitMQ.Client;
+
+var uri = new Uri(Environment.GetEnvironmentVariable("MESSAGING_URI")!);
+var factory = new ConnectionFactory { Uri = uri };
+
+using var connection = await factory.CreateConnectionAsync();
+using var channel = await connection.CreateChannelAsync();
+// Use channel to publish or consume messages...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用 [`rabbitmq/amqp091-go`](https://github.com/rabbitmq/amqp091-go)，这是 AMQP 0-9-1 的官方 Go 客户端：
+
+```bash title="Terminal"
+go get github.com/rabbitmq/amqp091-go
+```
+
+读取注入的环境变量并连接：
+
+```go title="main.go"
+package main
+
+import (
+    "os"
+    amqp "github.com/rabbitmq/amqp091-go"
+)
+
+func main() {
+    // Read the Aspire-injected connection URI
+    conn, err := amqp.Dial(os.Getenv("MESSAGING_URI"))
+    if err != nil {
+        panic(err)
+    }
+    defer conn.Close()
+
+    ch, err := conn.Channel()
+    if err != nil {
+        panic(err)
+    }
+    defer ch.Close()
+
+    // Use ch to publish or consume messages...
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装 [`pika`](https://pika.readthedocs.io/)，这是纯 Python 的 AMQP 0-9-1 客户端：
+
+```bash title="Terminal"
+pip install pika
+```
+
+读取注入的环境变量并连接：
+
+```python title="app.py"
+import os
+import pika
+
+# Read the Aspire-injected connection URI
+params = pika.URLParameters(os.getenv("MESSAGING_URI"))
+connection = pika.BlockingConnection(params)
+channel = connection.channel()
+
+# Use channel to publish or consume messages...
+connection.close()
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 [`amqplib`](https://github.com/amqp-node/amqplib)，这是 Node.js 中最广泛使用的 AMQP 0-9-1 客户端：
+
+```bash title="Terminal"
+npm install amqplib
+npm install --save-dev @types/amqplib
+```
+
+读取注入的环境变量并连接：
+
+```typescript title="index.ts"
+import amqp from 'amqplib';
+
+// Read Aspire-injected connection URI
+const connection = await amqp.connect(process.env.MESSAGING_URI!);
+const channel = await connection.createChannel();
+
+// Use channel to publish or consume messages...
+await channel.close();
+await connection.close();
+```
+
+或者，从各个属性构建连接选项：
+
+```typescript title="Connect with individual properties"
+import amqp from 'amqplib';
+
+const connection = await amqp.connect({
+  hostname: process.env.MESSAGING_HOST,
+  port: Number(process.env.MESSAGING_PORT),
+  username: process.env.MESSAGING_USERNAME,
+  password: process.env.MESSAGING_PASSWORD,
+});
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+  如果你的应用需要与 Aspire 默认名称不同的特定环境变量名称，可以从 AppHost 传递各个连接属性。请参阅托管集成参考中的[传递自定义环境变量](/zh-cn/integrations/messaging/rabbitmq/rabbitmq-host/#传递自定义环境变量)。
+</Aside>

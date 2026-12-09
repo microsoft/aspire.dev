@@ -1,0 +1,296 @@
+---
+title: AppHost 中的 SeaweedFS 集成
+description: 启用 SeaweedFS Master、Filer 或 S3 API，并配置凭据、终结点、持久性和群集就绪状态。
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+SeaweedFS 托管包会运行 SeaweedFS 容器，并在启用后公开其 API。有关概述，请参阅 [SeaweedFS 集成入门](/zh-cn/integrations/databases/seaweedfs/seaweedfs-get-started/)。
+
+## 安装
+
+在 AppHost 中安装该包：
+
+<InstallPackage
+  packageName="CommunityToolkit.Aspire.Hosting.SeaweedFS"
+  shortName="seaweedfs"
+/>
+
+## 添加 SeaweedFS 资源
+
+`AddSeaweedFS` 启动 Master 和 Volume API。调用 `WithFiler` 可启用原生 Filer API。调用 `WithS3` 可启用 S3 网关；这也会启用 Filer，因为该网关依赖 Filer。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const seaweedfs = await builder.addSeaweedFS('seaweedfs');
+await seaweedfs.withS3();
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(seaweedfs);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var seaweedfs = builder.AddSeaweedFS("seaweedfs")
+    .WithS3();
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(seaweedfs);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+该资源启动时使用 Master 端口 `9333` 和 Volume 端口 `8080`。`WithFiler` 会添加 Filer 端口 `8888`；`WithS3` 会添加 S3 端口 `8333`。除非方法收到固定端口，否则 Aspire 会自动分配主机端口。
+
+## 选择 API 和主机端口
+
+在不启动 S3 的情况下使用原生 Filer 终结点。该示例还为 Master API 和 Filer API 设置了主机端口：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const seaweedfs = await builder.addSeaweedFS('seaweedfs');
+await seaweedfs.withFiler(8888);
+await seaweedfs.withHostPort(9333);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var seaweedfs = builder.AddSeaweedFS("seaweedfs")
+    .WithFiler(filerPort: 8888)
+    .WithHostPort(9333);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+`WithHostPort` 设置 Master API 的主机端口。`WithFiler` 和 `WithS3` 上的可选端口参数设置这些终结点的主机端口。
+
+## 配置 S3 凭据
+
+`AddSeaweedFS` 会创建一个 `admin` 访问密钥参数和一个生成的机密密钥参数。如果 S3 身份应使用其他凭据，请提供你自己的参数：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const accessKey = await builder.addParameter('seaweedfs-access-key', {
+  secret: true,
+});
+const secretKey = await builder.addParameter('seaweedfs-secret-key', {
+  secret: true,
+});
+const seaweedfs = await builder.addSeaweedFS('seaweedfs');
+await seaweedfs.withAccessKey(accessKey);
+await seaweedfs.withSecretKey(secretKey);
+await seaweedfs.withS3();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var accessKey = builder.AddParameter("seaweedfs-access-key", secret: true);
+var secretKey = builder.AddParameter("seaweedfs-secret-key", secret: true);
+
+var seaweedfs = builder.AddSeaweedFS("seaweedfs")
+    .WithAccessKey(accessKey)
+    .WithSecretKey(secretKey)
+    .WithS3();
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+该集成会将所选凭据写入它为容器生成的 S3 身份配置中。请将机密存储在机密提供程序中，而不是源代码管理中。
+
+## 持久化 SeaweedFS 数据
+
+使用 `WithDataVolume` 将 `/data` 持久化到容器生命周期之外。除非你提供卷名，否则 Aspire 会生成一个卷名：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const seaweedfs = await builder.addSeaweedFS('seaweedfs');
+await seaweedfs.withS3();
+await seaweedfs.withDataVolume('seaweedfs-data');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var seaweedfs = builder.AddSeaweedFS("seaweedfs")
+    .WithS3()
+    .WithDataVolume("seaweedfs-data");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+使用 `WithDataBindMount` 直接访问特定的主机目录：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const seaweedfs = await builder.addSeaweedFS('seaweedfs');
+await seaweedfs.withFiler();
+await seaweedfs.withDataBindMount('./data/seaweedfs');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var seaweedfs = builder.AddSeaweedFS("seaweedfs")
+    .WithFiler()
+    .WithDataBindMount("./data/seaweedfs");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+命名卷无需依赖主机路径即可持久化数据。绑定装载在开发期间需要直接检查或编辑主机文件时很有用。
+
+## 使用自定义 S3 配置文件
+
+启用 S3 后调用 `WithS3ConfigFile`，以只读方式将自定义配置文件装载到 `/etc/seaweedfs/s3-custom.json`。如果尚未调用 `WithS3`，该方法会抛出异常：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const seaweedfs = await builder.addSeaweedFS('seaweedfs');
+await seaweedfs.withS3();
+await seaweedfs.withS3ConfigFile('./seaweedfs/s3.json');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var seaweedfs = builder.AddSeaweedFS("seaweedfs")
+    .WithS3()
+    .WithS3ConfigFile("./seaweedfs/s3.json");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+自定义文件会替换生成的 S3 身份配置。在该文件中定义所需身份和凭据。AppHost 仍会在连接字符串中公开其凭据参数；请将 `WithAccessKey` 和 `WithSecretKey` 设置为与该文件中某个身份匹配的凭据。
+
+<Aside type="note">
+  该文件以只读方式装载。使用该文件时，请在该文件中管理 S3 身份，而不是期望集成生成这些身份。
+</Aside>
+
+## 托管集成运行状况检查
+
+该集成会添加一个 SeaweedFS 运行状况检查，它使用 `Accept: application/json` 查询 Master API 的 `/dir/status`。它要求获得包含非零 `Topology.Max` 值的成功响应，该值表示 Volume Server 已注册存储容量。仅 Master 正在运行并不视为就绪。此探测不会单独检查 S3 或 Filer API。
+
+## 连接属性
+
+同时启用 S3 和 Filer 时，引用该资源会创建具有以下形式的连接字符串：
+
+```text
+Endpoint=http://{s3-host}:{s3-port};AccessKey={key};SecretKey={secret};FilerEndpoint=http://{filer-host}:{filer-port}
+```
+
+`Endpoint` 在启用 S3 时指向 S3 API，否则指向 Master API。连接属性包括 `Host`、`Port` 和 `MasterUrl`；启用 S3 时可用 `S3Url`、`AccessKey` 和 `SecretKey`；启用 Filer 时可用 `FilerUrl`。有关客户端配置，请参阅[连接到 SeaweedFS](/zh-cn/integrations/databases/seaweedfs/seaweedfs-connect/)。
+
+## 导出的 AppHost API
+
+- `AddSeaweedFS(name)` 创建基础的 Master 和 Volume 资源。
+- `WithS3(s3Port)` 启用 S3 网关，并隐式启用 Filer。
+- `WithFiler(filerPort)` 启用原生 Filer API。
+- `WithHostPort(port)` 选择 Master API 的主机端口。
+- `WithAccessKey(parameter)` 和 `WithSecretKey(parameter)` 选择自定义 S3 凭据参数。
+- `WithS3ConfigFile(configFilePath)` 装载自定义 S3 配置文件。请在启用 S3 后调用它。
+- `WithDataBindMount(source, isReadOnly)` 将主机目录装载到 `/data`。
+- `WithDataVolume(name, isReadOnly)` 将命名卷装载到 `/data`。
+
+所有列出的 API 都会以对应的 camel-case 名称导出到 TypeScript AppHost。
+
+## 另请参阅
+
+- [SeaweedFS 集成入门](/zh-cn/integrations/databases/seaweedfs/seaweedfs-get-started/)
+- [连接到 SeaweedFS](/zh-cn/integrations/databases/seaweedfs/seaweedfs-connect/)
+- [📦 CommunityToolkit.Aspire.Hosting.SeaweedFS](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.SeaweedFS)

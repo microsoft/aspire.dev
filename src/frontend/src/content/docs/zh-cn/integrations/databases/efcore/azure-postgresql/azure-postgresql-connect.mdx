@@ -1,0 +1,269 @@
+---
+title: 使用 EF Core 连接到 Azure PostgreSQL
+description: 了解如何使用 Entity Framework Core 在 Aspire 解决方案中从 C# 消费应用连接到 Azure PostgreSQL。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import postgresqlIcon from '@assets/icons/azure-postgresql-icon.png';
+
+<Image
+  src={postgresqlIcon}
+  alt="Azure Database for PostgreSQL 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍 C# 消费应用如何使用 Entity Framework Core 连接到已在 AppHost 中建模的 Azure PostgreSQL 资源。有关 AppHost API 面（添加 Azure PostgreSQL 灵活服务器、数据库、身份验证等）的信息，请参阅 [Azure PostgreSQL 托管集成](/zh-cn/integrations/cloud/azure/azure-postgresql/azure-postgresql-host/)。
+
+当你在 AppHost 中引用 Azure PostgreSQL 资源时，Aspire 会将连接信息作为环境变量注入消费应用。C# 应用既可以直接读取这些环境变量，也可以使用 Aspire Azure PostgreSQL EF Core 客户端集成来实现自动依赖项注入、运行状况检查和遥测。
+
+## 安装
+
+若要开始使用 Aspire Azure PostgreSQL Entity Framework Core 客户端集成，请在客户端消费项目中安装 [📦 Aspire.Azure.Npgsql.EntityFrameworkCore.PostgreSQL](https://www.nuget.org/packages/Aspire.Azure.Npgsql.EntityFrameworkCore.PostgreSQL/) NuGet 包，即使用 Azure PostgreSQL EF Core 客户端的应用程序项目。Aspire Azure PostgreSQL Entity Framework Core 客户端集成会注册所需的 `DbContext` 子类实例，你可以使用这些实例与 PostgreSQL 交互。
+
+<InstallDotNetPackage packageName="Aspire.Azure.Npgsql.EntityFrameworkCore.PostgreSQL" />
+
+## 连接属性
+
+Aspire 会将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `postgresdb` 的资源的 `Uri` 属性会变为 `POSTGRESDB_URI`。
+
+### Azure PostgreSQL 灵活服务器资源
+
+Azure PostgreSQL 灵活服务器资源公开以下连接属性：
+
+| 属性名称          | 说明 |
+| ---------------------- | ----------- |
+| `Host`                 | Azure PostgreSQL 灵活服务器的主机名或 IP 地址 |
+| `Port`                 | PostgreSQL 服务器正在侦听的端口号 |
+| `Username`             | 用于身份验证的用户名。使用密码身份验证时发出；使用 Microsoft Entra ID 身份验证时可能省略。 |
+| `Password`             | 用于身份验证的密码。仅在使用密码身份验证时存在；使用 Microsoft Entra ID 身份验证时不存在。 |
+| `Uri`                  | 采用 `postgresql://` 格式且不包含嵌入凭据的连接 URI，例如 `postgresql://{Host}:{Port}?sslmode=Require` |
+| `JdbcConnectionString` | 采用 JDBC 格式且不包含嵌入凭据的连接字符串，例如 `jdbc:postgresql://{Host}:{Port}?sslmode=require&authenticationPluginClassName=com.azure.identity.extensions.jdbc.postgresql.AzurePostgresqlAuthenticationPlugin`。使用密码身份验证时，凭据通过单独的 `Username` 和 `Password` 属性提供。 |
+
+### Azure PostgreSQL 数据库资源
+
+Azure PostgreSQL 数据库资源继承其父级 `AzurePostgresFlexibleServerResource` 的所有属性，并添加：
+
+| 属性名称          | 说明 |
+| ---------------------- | ----------- |
+| `Uri`                  | 采用 `postgresql://` 格式且不包含嵌入凭据的连接 URI，例如 `postgresql://{Host}:{Port}/{DatabaseName}?sslmode=Require` |
+| `JdbcConnectionString` | 包含数据库名称且不包含嵌入凭据的 JDBC 连接字符串，例如 `jdbc:postgresql://{Host}:{Port}/{DatabaseName}?sslmode=require&authenticationPluginClassName=com.azure.identity.extensions.jdbc.postgresql.AzurePostgresqlAuthenticationPlugin`。使用密码身份验证时，凭据通过单独的 `Username` 和 `Password` 属性提供。 |
+| `DatabaseName`         | 数据库的名称 |
+
+## 从应用连接
+
+对于 C# 应用，推荐的方法是使用 Aspire Azure PostgreSQL EF Core 客户端集成。它通过依赖项注入注册池化的 `DbContext`，并自动添加运行状况检查和遥测。
+
+<Tabs syncKey="azure-postgres-efcore-consuming-lang">
+<TabItem label="C#">
+
+### 安装客户端集成
+
+在客户端消费项目中安装 [📦 Aspire.Azure.Npgsql.EntityFrameworkCore.PostgreSQL](https://www.nuget.org/packages/Aspire.Azure.Npgsql.EntityFrameworkCore.PostgreSQL/) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Azure.Npgsql.EntityFrameworkCore.PostgreSQL" />
+
+### 添加 DbContext
+
+在 _Program.cs_ 中，在 `IHostApplicationBuilder` 上调用 `AddAzureNpgsqlDbContext`，以注册默认使用 Azure 身份验证（[Microsoft Entra ID](https://learn.microsoft.com/azure/postgresql/flexible-server/concepts-azure-ad-authentication)）的池化 `DbContext`：
+
+```csharp title="Program.cs"
+builder.AddAzureNpgsqlDbContext<YourDbContext>(connectionName: "postgresdb");
+```
+
+<Aside type="note">
+你必须先在项目中创建名为 `YourDbContext` 的 `DbContext` 类。此类使用 EF Core 定义数据库架构。有关创建和配置 `DbContext` 的详细信息，请参阅 EF Core 文档中的 [DbContext 生存期、配置和初始化](https://learn.microsoft.com/ef/core/dbcontext-configuration/)。
+</Aside>
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 Azure PostgreSQL 数据库资源名称匹配。有关详细信息，请参阅[添加 Azure Database for PostgreSQL 资源](/zh-cn/integrations/cloud/azure/azure-postgresql/azure-postgresql-host/#添加-azure-database-for-postgresql-资源)。
+</Aside>
+
+通过依赖项注入解析 `DbContext`：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(YourDbContext context)
+{
+    // Use context...
+}
+```
+
+有关依赖项注入的详细信息，请参阅 [.NET 依赖项注入](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection)。
+
+### 添加键控 DbContext 实例
+
+若要注册多个具有不同连接名称的 `DbContext` 实例，请通过配置单独的命名节来使用键控服务模式。有关详细信息，请参阅[配置多个 DbContext 类](#配置多个-dbcontext-类)。
+
+### 扩充手动注册的 DbContext
+
+如果你需要对 `DbContext` 注册进行更多控制（例如重用现有配置代码、使用 EF Core 侦听器或选择不使用上下文池），请手动注册 `DbContext` 并调用 `EnrichAzureNpgsqlDbContext`，以添加 Aspire 运行状况检查、重试、日志记录和遥测：
+
+```csharp title="Program.cs"
+builder.Services.AddDbContext<YourDbContext>(options =>
+    options.UseNpgsql(builder.Configuration.GetConnectionString("postgresdb")
+        ?? throw new InvalidOperationException("Connection string 'postgresdb' not found.")));
+
+builder.EnrichAzureNpgsqlDbContext<YourDbContext>(
+    configureSettings: settings =>
+    {
+        settings.DisableRetry = false;
+        settings.CommandTimeout = 30;
+    });
+```
+
+`settings` 参数是 `AzureNpgsqlEntityFrameworkCorePostgreSQLSettings` 的实例。
+
+### 配置
+
+客户端集成支持多种提供配置的方式。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddAzureNpgsqlDbContext`：
+
+```csharp title="Program.cs"
+builder.AddAzureNpgsqlDbContext<YourDbContext>("postgresdb");
+```
+
+连接字符串从 `ConnectionStrings` 节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "postgresdb": "Host=myserver;Database=test"
+  }
+}
+```
+
+用户名和密码会从设置中配置的凭据自动推断。有关详细信息，请参阅 [Npgsql 连接字符串文档](https://www.npgsql.org/doc/connection-string-parameters.html)。
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:Npgsql:EntityFrameworkCore:PostgreSQL` 键从 _appsettings.json_ 加载 `AzureNpgsqlEntityFrameworkCorePostgreSQLSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Npgsql": {
+      "EntityFrameworkCore": {
+        "PostgreSQL": {
+          "DisableHealthChecks": true,
+          "DisableTracing": true
+        }
+      }
+    }
+  }
+}
+```
+
+**内联委托。** 传递 `Action<AzureNpgsqlEntityFrameworkCorePostgreSQLSettings>` 以以内联方式配置设置，例如禁用运行状况检查：
+
+```csharp title="Program.cs"
+builder.AddAzureNpgsqlDbContext<YourDbContext>(
+    "postgresdb",
+    settings => settings.DisableHealthChecks = true);
+```
+
+使用 `AzureNpgsqlEntityFrameworkCorePostgreSQLSettings.Credential` 属性建立连接。如果未配置凭据，则使用[默认 Azure 凭据](/zh-cn/integrations/cloud/azure/azure-default-credential/)。当连接字符串包含用户名和密码时，将忽略该凭据。
+
+**疑难解答。** 在极少数情况下，如果未提供 `Username` 属性且集成无法使用应用程序的托管标识检测到它，Npgsql 会引发类似以下内容的异常：
+
+> Npgsql.PostgresException (0x80004005): 28P01: password authentication failed for user ...
+
+在这种情况下，请在连接字符串中配置 `Username` 属性并使用 `EnrichAzureNpgsqlDbContext`：
+
+```csharp title="Program.cs"
+builder.Services.AddDbContextPool<YourDbContext>(
+    options => options.UseNpgsql(connectionString));
+
+builder.EnrichAzureNpgsqlDbContext<YourDbContext>();
+```
+
+### 配置多个 DbContext 类
+
+若要注册多个具有不同配置的 `DbContext`，请使用 `$"Aspire:Npgsql:EntityFrameworkCore:PostgreSQL:{typeof(TContext).Name}"` 配置节名称：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Npgsql": {
+      "EntityFrameworkCore": {
+        "PostgreSQL": {
+          "ConnectionString": "<YOUR CONNECTION STRING>",
+          "DisableHealthChecks": true,
+          "DisableTracing": true,
+          "AnotherDbContext": {
+            "ConnectionString": "<ANOTHER CONNECTION STRING>",
+            "DisableTracing": false
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+使用 `AnotherDbContext` 类型参数调用 `AddAzureNpgsqlDbContext`，以从 `Aspire:Npgsql:EntityFrameworkCore:PostgreSQL:AnotherDbContext` 节加载设置：
+
+```csharp title="Program.cs"
+builder.AddAzureNpgsqlDbContext<AnotherDbContext>();
+```
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。Azure PostgreSQL EF Core 客户端集成会添加：
+
+- [`DbContextHealthCheck`](https://github.com/Xabaril/AspNetCore.Diagnostics.HealthChecks/blob/master/src/HealthChecks.NpgSql/NpgSqlHealthCheck.cs)，它调用 EF Core 的 `CanConnectAsync` 方法。运行状况检查的名称就是 `TContext` 类型的名称。
+- 与 `/health` HTTP 终结点集成，所有注册的运行状况检查都必须通过，应用才被视为已准备好接受流量。
+
+### 可观测性和遥测
+
+Aspire Azure PostgreSQL EF Core 客户端集成通过 OpenTelemetry 自动配置日志记录、跟踪和指标。
+
+**日志记录**类别：
+
+- `Microsoft.EntityFrameworkCore.ChangeTracking`
+- `Microsoft.EntityFrameworkCore.Database.Command`
+- `Microsoft.EntityFrameworkCore.Database.Connection`
+- `Microsoft.EntityFrameworkCore.Database.Transaction`
+- `Microsoft.EntityFrameworkCore.Infrastructure`
+- `Microsoft.EntityFrameworkCore.Migrations`
+- `Microsoft.EntityFrameworkCore.Model`
+- `Microsoft.EntityFrameworkCore.Model.Validation`
+- `Microsoft.EntityFrameworkCore.Query`
+- `Microsoft.EntityFrameworkCore.Update`
+
+**跟踪**活动：
+
+- `Npgsql`
+
+**指标**：
+
+- Microsoft.EntityFrameworkCore:
+  - `ec_Microsoft_EntityFrameworkCore_active_db_contexts`
+  - `ec_Microsoft_EntityFrameworkCore_total_queries`
+  - `ec_Microsoft_EntityFrameworkCore_queries_per_second`
+  - `ec_Microsoft_EntityFrameworkCore_total_save_changes`
+  - `ec_Microsoft_EntityFrameworkCore_save_changes_per_second`
+  - `ec_Microsoft_EntityFrameworkCore_compiled_query_cache_hit_rate`
+  - `ec_Microsoft_Entity_total_execution_strategy_operation_failures`
+  - `ec_Microsoft_E_execution_strategy_operation_failures_per_second`
+  - `ec_Microsoft_EntityFramew_total_optimistic_concurrency_failures`
+  - `ec_Microsoft_EntityF_optimistic_concurrency_failures_per_second`
+
+- Npgsql:
+  - `ec_Npgsql_bytes_written_per_second`
+  - `ec_Npgsql_bytes_read_per_second`
+  - `ec_Npgsql_commands_per_second`
+  - `ec_Npgsql_total_commands`
+  - `ec_Npgsql_current_commands`
+  - `ec_Npgsql_failed_commands`
+  - `ec_Npgsql_prepared_commands_ratio`
+  - `ec_Npgsql_connection_pools`
+  - `ec_Npgsql_multiplexing_average_commands_per_batch`
+  - `ec_Npgsql_multiplexing_average_write_time_per_batch`
+
+这些遥测功能中的任何一项都可以通过上面的配置选项禁用。
+
+</TabItem>
+</Tabs>

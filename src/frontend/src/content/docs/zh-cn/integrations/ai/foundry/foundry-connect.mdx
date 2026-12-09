@@ -1,0 +1,702 @@
+---
+title: 连接到 Microsoft Foundry
+seoTitle: 使用 Aspire 从 .NET 应用连接到 Microsoft Foundry
+description: 了解如何在 Aspire 解决方案中从 C#、Go、Python 和 TypeScript 使用方应用连接到 Microsoft Foundry。
+next: false
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import aiFoundryIcon from '@assets/icons/foundry-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={aiFoundryIcon}
+  alt="Microsoft Foundry 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 Microsoft Foundry 资源。有关 AppHost API 表面（添加 Foundry 账户、模型部署、Foundry 项目、托管代理等）的信息，请参阅 [Foundry 托管集成](../foundry-host/)。
+
+当你从 AppHost 引用 Foundry 部署资源时，Aspire 会将连接信息作为环境变量注入使用方应用。对于运行 Foundry Local 的 C# 应用，请使用 Aspire OpenAI 客户端集成来实现依赖注入和遥测。对于使用 Microsoft Entra ID 进行身份验证的云预配 Foundry 资源，请使用 `Aspire.Azure.AI.Extensions.OpenAI` 客户端集成来处理模型部署和 Foundry 项目，或使用 `Aspire.Azure.AI.Projects` 执行项目和代理管理操作。Python、Go 和 TypeScript 示例直接使用各自的 SDK。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `chat` 的资源的 `Uri` 属性会变成 `CHAT_URI`。
+
+<Aside type="caution">
+  这些属性名称反映资源类型的实际 `GetConnectionProperties()` 实现。如果你看到引用 `Endpoint`、`ApiKey`、`Deployment` 或 `Model` 的旧指南，这些名称已经过时。请改用下面的名称。
+</Aside>
+
+### Foundry 账户资源
+
+Foundry 账户资源公开以下连接属性：
+
+| 属性名称    | 说明 |
+| ----------------- | ----------- |
+| `Uri`             | Foundry 账户的基础终结点 URI |
+| `AIInferenceUri`  | 账户的模型推理终结点（基础 URI 加上 `models` 后缀） |
+| `Key`             | API 密钥，**仅在运行 [Foundry Local](../foundry-host/#use-foundry-local-for-development) 时存在**；无论资源自身的本地身份验证设置如何，云预配的 Foundry 账户和现有 Foundry 账户都绝不会通过 Aspire 公开密钥 |
+
+**示例环境变量**（云环境，资源名为 `chat`）：
+
+```
+CHAT_URI=https://my-foundry.services.ai.azure.com/
+CHAT_AIINFERENCEURI=https://my-foundry.services.ai.azure.com/models
+```
+
+<Aside type="note">
+  默认情况下，<ApiReference name="Aspire.Hosting.FoundryExtensions.AddFoundry" /> 会使用 `disableLocalAuth: true` 预配 Foundry 账户，并创建使用方应用所需的角色分配，因此应用会通过托管标识进行身份验证。由于 Aspire 仅对 Foundry Local 公开 `Key`，下面的示例在除 Foundry Local 之外的每个场景中都默认使用基于令牌的身份验证（`DefaultAzureCredential`）。
+</Aside>
+
+### Foundry 部署资源
+
+Foundry 部署资源继承其父账户资源的所有属性，并新增：
+
+| 属性名称 | 说明 |
+| -------------- | ----------- |
+| `ModelName`    | 在 Foundry 中配置的部署名称 |
+| `Format`       | 模型提供程序格式，例如 `OpenAI` |
+| `Version`      | 模型版本，例如 `2025-06-01` |
+
+**示例环境变量**（云环境，部署资源名为 `chat`）：
+
+```
+CHAT_URI=https://my-foundry.services.ai.azure.com/
+CHAT_AIINFERENCEURI=https://my-foundry.services.ai.azure.com/models
+CHAT_MODELNAME=chat
+CHAT_FORMAT=OpenAI
+CHAT_VERSION=2025-06-01
+```
+
+对于使用组合后的 `ConnectionStrings:{name}` 值（例如通过 `AddAzureOpenAIClient(connectionName: "chat")`）而不是上述各个属性的 .NET 应用，格式为：
+
+```
+Endpoint=https://my-foundry.services.ai.azure.com/;EndpointAIInference=https://my-foundry.services.ai.azure.com/models;Deployment=chat
+```
+
+### Foundry 项目资源
+
+Foundry 项目资源公开：
+
+| 属性名称                        | 说明 |
+| ------------------------------------- | ----------- |
+| `Uri`                                 | 项目范围的终结点 URI（已包含项目名称和 `api-version` 查询字符串） |
+| `ConnectionString`                    | 组合后的 `Endpoint=...` 连接字符串，供使用 `ConnectionStrings:{name}` 的 .NET 应用使用 |
+| `ApplicationInsightsConnectionString` | 项目的 Application Insights 连接字符串（如果已配置） |
+
+**示例环境变量**（项目资源名为 `myProject`）：
+
+```
+MYPROJECT_URI=https://my-foundry.services.ai.azure.com/api/projects/my-project?api-version=...
+```
+
+<Aside type="note">
+  项目资源绝不会通过 Aspire 公开 API 密钥或单独的项目名称属性。请使用 `DefaultAzureCredential` 进行身份验证，并直接将 `Uri` 用作项目终结点。
+</Aside>
+
+### Foundry Toolbox 资源
+
+Toolbox 为其配置的工具公开一个 MCP 终结点。有关 AppHost 演练，请参阅[添加 Toolbox](../foundry-host/#add-a-toolbox)。
+
+| 属性 | 说明 |
+| -------- | ----------- |
+| `Uri` | 默认 MCP 终结点，或固定的不可变版本的终结点 |
+| `ProjectEndpoint` | 父 Foundry 项目终结点 |
+| `Name` | Toolbox 名称 |
+| `ApiVersion` | Toolbox 数据平面 API 版本 |
+| `Version` | 固定的不可变版本（如果已配置） |
+| `FoundryFeatures` | 必需的 `Foundry-Features` 请求头值 |
+| `AuthorizationScope` | 用于 Toolbox 请求的 Microsoft Entra 范围 |
+
+对于名为 `field-tools` 的资源，请读取 `FIELD_TOOLS_URI`、`FIELD_TOOLS_FOUNDRYFEATURES` 和 `FIELD_TOOLS_AUTHORIZATIONSCOPE`。为提供的范围获取 Entra 令牌，包含 `Foundry-Features` 请求头，并针对 `Uri` 执行 MCP `initialize` 和 `tools/list` 握手。组合后的连接字符串包含 `Uri=https://.../toolboxes/field-tools/mcp`。
+
+探索期间返回的工具审批策略不会由 Toolbox 服务强制执行。你的客户端必须检查这些策略，并在调用工具前获取批准。
+
+## 从应用连接
+
+选择你的使用方应用所使用的语言。每个示例都假定你的 AppHost 添加了一个名为 `chat` 的 Foundry 部署资源，并在使用方应用中引用了该资源。
+
+<Tabs syncKey="foundry-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，请使用与所引用资源相匹配的 Aspire 客户端集成：
+
+- **Foundry Local：** [Aspire.OpenAI](#使用-aspireopenai-连接foundry-local) 会注册一个 `OpenAIClient`，该客户端使用 Foundry Local 的 API 密钥。
+- **云模型部署：** [Aspire.Azure.AI.Extensions.OpenAI](#连接到模型部署) 会注册一个使用 Microsoft Entra ID 进行身份验证的 `OpenAIClient`。
+- **Foundry 项目：** [Aspire.Azure.AI.Extensions.OpenAI](#连接到-foundry-项目) 会为模型和代理注册 `ProjectOpenAIClient`，而 [Aspire.Azure.AI.Projects](#使用-aiprojectclient-管理-foundry-项目) 会为项目和代理管理操作注册 `AIProjectClient`。
+
+每个基于 OpenAI 的集成还可以通过 `Microsoft.Extensions.AI` 注册 [`IChatClient`](https://learn.microsoft.com/dotnet/api/microsoft.extensions.ai.ichatclient)。如果要在不使用客户端集成的情况下使用 OpenAI SDK，请参阅[使用 OpenAI SDK 连接](#使用-openai-sdk-连接)。
+
+### 使用 Aspire.OpenAI 连接（Foundry Local）
+
+在客户端使用方项目中安装 [📦 Aspire.OpenAI](https://www.nuget.org/packages/Aspire.OpenAI) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.OpenAI" />
+
+Aspire 会将 Foundry Local 部署的连接字符串注入为 `ConnectionStrings:chat`，其格式为 `Endpoint=<uri>;Key=unused;Model=<id>`。`unused` 密钥是占位符，因为 Foundry Local 不需要身份验证。
+
+`AddOpenAIClient("chat")` 会在调用设置回调之前分析终结点和密钥。该回调仅将终结点更改为 Foundry Local 的 `/v1/` 路由，该路由记录在 [Foundry Local REST API 参考](https://learn.microsoft.com/azure/foundry-local/reference/reference-rest#post-v1chatcompletions)中。`AddChatClient()` 会从同一连接字符串中读取模型，并注册 `IChatClient`：
+
+```csharp title="Program.cs"
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddOpenAIClient(
+        "chat",
+        settings =>
+        {
+            ArgumentNullException.ThrowIfNull(settings.Endpoint);
+            settings.Endpoint = new Uri(settings.Endpoint, "v1/");
+        })
+    .AddChatClient();
+```
+
+### 连接到模型部署
+
+对于云预配的 Foundry 部署，请在客户端使用方项目中安装 [📦 Aspire.Azure.AI.Extensions.OpenAI](https://www.nuget.org/packages/Aspire.Azure.AI.Extensions.OpenAI) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Azure.AI.Extensions.OpenAI" />
+
+部署的连接字符串包含账户终结点和 `Deployment` 名称。调用 `AddAzureOpenAIClient` 为账户的 `/openai/v1/` 路由注册 `OpenAIClient`，然后调用 `AddChatClient()` 为该部署注册 `IChatClient`：
+
+```csharp title="Program.cs"
+builder.AddAzureOpenAIClient("chat")
+    .AddChatClient();
+```
+
+客户端使用 Microsoft Entra ID 进行身份验证：Aspire 在本地使用开发凭据，部署到 Azure 时使用托管标识。请通过依赖注入解析 `OpenAI.OpenAIClient` 或 `IChatClient`。对于嵌入部署，请使用 `AddEmbeddingGenerator()`；对于键控注册，请使用 `AddKeyedAzureOpenAIClient`。有关配置和遥测选项，请参阅[连接到 Azure OpenAI](/zh-cn/integrations/cloud/azure/azure-openai/azure-openai-connect/#配置)。
+
+<Aside type="tip">
+  若要对 Foundry Local 和云部署使用相同的代码，请调用 `builder.AddOpenAIClientFromConfiguration("chat").AddChatClient()`。它会读取连接字符串，并对 Foundry Local 使用其 API 密钥，对 Azure 使用 Microsoft Entra ID，而无需在应用端进行切换。
+</Aside>
+
+### 连接到 Foundry 项目
+
+若要调用 [Foundry 项目](../foundry-host/#add-a-foundry-project)中的模型或代理，请在 AppHost 中从使用方应用引用 Foundry 资源和该项目。项目引用会提供项目终结点；Foundry 资源引用会配置应用标识和访问权限。然后从 [📦 Aspire.Azure.AI.Extensions.OpenAI](https://www.nuget.org/packages/Aspire.Azure.AI.Extensions.OpenAI) 调用 `AddAzureProjectOpenAIClient`。它会注册 `ProjectOpenAIClient`（也可以 `OpenAIClient` 形式解析）。连接名称与项目资源名称匹配：
+
+```csharp title="Program.cs"
+var clientBuilder = builder.AddAzureProjectOpenAIClient("my-project");
+clientBuilder.AddChatClient("chat");
+clientBuilder.AddEmbeddingGenerator("embeddings");
+```
+
+模型名称指的是项目可用的部署。若要调用提示代理，请解析 `ProjectOpenAIClient`：
+
+```csharp title="AgentService.cs"
+using Azure.AI.Extensions.OpenAI;
+
+public class AgentService(ProjectOpenAIClient client)
+{
+    public async Task AskAsync(string prompt)
+    {
+        var responses = client.GetProjectResponsesClientForAgent(new AgentReference("my-agent"));
+        var response = await responses.CreateResponseAsync(prompt);
+        // Use response...
+    }
+}
+```
+
+托管代理改用 `GetProjectResponsesClientForAgentEndpoint("my-agent")`。Responses API 可能需要禁止 `OPENAI001` 实验性 API 警告。
+
+项目客户端仅使用 Microsoft Entra ID 进行身份验证；带有 `Key` 的连接字符串会被拒绝。设置从 `Aspire:Azure:AI:Extensions:OpenAI` 配置节读取。对于键控注册，请使用 `AddKeyedAzureProjectOpenAIClient`。
+
+### 使用 AIProjectClient 管理 Foundry 项目
+
+对于项目和代理管理操作（例如项目连接、部署、数据集和代理管理），请安装 [📦 Aspire.Azure.AI.Projects](https://www.nuget.org/packages/Aspire.Azure.AI.Projects) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Azure.AI.Projects" />
+
+调用 `AddAzureAIProjectClient` 注册 `AIProjectClient`：
+
+```csharp title="Program.cs"
+builder.AddAzureAIProjectClient("my-project");
+```
+
+```csharp title="ProjectService.cs"
+using Azure.AI.Projects;
+
+public class ProjectService(AIProjectClient projectClient)
+{
+    // Use projectClient...
+}
+```
+
+对于键控注册，请使用 `AddKeyedAzureAIProjectClient`。设置从 `Aspire:Azure:AI:Projects` 配置节读取；将 `DisableTracing` 设置为 `true` 可关闭 `Azure.AI.Projects.*` 跟踪。与项目 OpenAI 客户端一样，它使用 Microsoft Entra ID 并拒绝 API 密钥。这两种项目集成都不会注册运行状况检查。
+
+### 安装 OpenAI SDK
+
+<InstallDotNetPackage packageName="OpenAI" />
+
+<InstallDotNetPackage packageName="Azure.Identity" />
+
+### 使用 OpenAI SDK 连接
+
+如果你不想对云预配的 Foundry 资源使用客户端集成，请在 _Program.cs_ 中读取 Aspire 注入的连接属性，构造使用 `DefaultAzureCredential` 进行身份验证的 `ChatClient`，并让其指向 Foundry 终结点的 `openai/v1` 路由：
+
+```csharp title="Program.cs"
+using Azure.Identity;
+using OpenAI;
+using OpenAI.Chat;
+using System.ClientModel.Primitives;
+
+#pragma warning disable OPENAI001
+
+var endpoint = Environment.GetEnvironmentVariable("CHAT_URI");
+var deployment = Environment.GetEnvironmentVariable("CHAT_MODELNAME");
+
+var tokenPolicy = new BearerTokenPolicy(
+    new DefaultAzureCredential(),
+    "https://ai.azure.com/.default");
+
+var client = new ChatClient(
+    model: deployment,
+    authenticationPolicy: tokenPolicy,
+    options: new OpenAIClientOptions
+    {
+        Endpoint = new Uri($"{endpoint}openai/v1/")
+    });
+
+ChatCompletion completion = client.CompleteChat(
+    new UserChatMessage("Hello from Aspire!"));
+
+Console.WriteLine(completion.Content[0].Text);
+```
+
+<Aside type="note">
+  `BearerTokenPolicy` 在当前 OpenAI SDK 中标记为实验性（`OPENAI001`），因此需要 `#pragma warning disable`。Aspire 仅对 [Foundry Local](../foundry-host/#use-foundry-local-for-development) 公开 `Key` 属性——云预配或现有的 Foundry 账户无论其自身的本地身份验证设置如何，都绝不会通过 Aspire 公开 API 密钥。对于 Foundry Local，请优先使用上面的 [Aspire.OpenAI 示例](#使用-aspireopenai-连接foundry-local)，该示例使用本地 `/v1/` 路由，而不是云 `/openai/v1/` 路由。有关更多身份验证示例，请参阅 Microsoft 的[迁移指南](https://learn.microsoft.com/azure/foundry/how-to/model-inference-to-openai-migration?tabs=openai&pivots=programming-language-dotnet)。
+</Aside>
+
+如果你的应用具有主机生成器（例如使用 `WebApplication.CreateBuilder(args)` 或 `Host.CreateApplicationBuilder(args)` 的 ASP.NET Core 或辅助角色服务 `Program.cs`），则可以改为从 `Microsoft.Extensions.AI` 注册 [`IChatClient`](https://learn.microsoft.com/dotnet/api/microsoft.extensions.ai.ichatclient)以进行依赖注入。安装 [📦 Microsoft.Extensions.AI.OpenAI](https://www.nuget.org/packages/Microsoft.Extensions.AI.OpenAI)，按照上面所示的方式构造 `ChatClient`，然后链式调用 `AsIChatClient()` 并在调用 `Build()` 之前注册它：
+
+```csharp title="Program.cs"
+using Azure.Identity;
+using Microsoft.Extensions.AI;
+using OpenAI;
+using OpenAI.Chat;
+using System.ClientModel.Primitives;
+
+#pragma warning disable OPENAI001
+
+var builder = Host.CreateApplicationBuilder(args);
+
+var endpoint = Environment.GetEnvironmentVariable("CHAT_URI");
+var deployment = Environment.GetEnvironmentVariable("CHAT_MODELNAME");
+
+var tokenPolicy = new BearerTokenPolicy(
+    new DefaultAzureCredential(),
+    "https://ai.azure.com/.default");
+
+var client = new ChatClient(
+    model: deployment,
+    authenticationPolicy: tokenPolicy,
+    options: new OpenAIClientOptions
+    {
+        Endpoint = new Uri($"{endpoint}openai/v1/")
+    });
+
+IChatClient chatClient = client.AsIChatClient();
+builder.Services.AddSingleton(chatClient);
+
+var host = builder.Build();
+host.Run();
+```
+
+通过依赖注入解析 `IChatClient`：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(IChatClient chatClient)
+{
+    public async Task<string> GetResponseAsync(string prompt)
+    {
+        var response = await chatClient.GetResponseAsync(prompt);
+        return response.Text;
+    }
+}
+```
+
+### 从 Aspire.Azure.AI.Inference 或 Aspire.Azure.AI.OpenAI 迁移
+
+`Aspire.Azure.AI.Inference` 和 `Aspire.Azure.AI.OpenAI` 客户端集成已停用，之前发布的版本仍保留在 NuGet 上。Microsoft 还停用了 Azure AI Inference SDK（`Azure.AI.Inference` / `ChatCompletionsClient`），改用 OpenAI SDK。若要升级 Foundry 应用：
+
+| 之前 | 之后 |
+| ------ | ----- |
+| `Aspire.Azure.AI.Inference` 或 `Aspire.Azure.AI.OpenAI` 包 | `Aspire.Azure.AI.Extensions.OpenAI` 包 |
+| 针对部署的 `AddAzureChatCompletionsClient("chat")` | `AddAzureOpenAIClient("chat").AddChatClient()` |
+| 针对项目的 `AddAzureChatCompletionsClient` 或 `AddAzureOpenAIClient` | 使用**项目**终结点的 `AddAzureProjectOpenAIClient("my-project")` |
+| 解析 `ChatCompletionsClient`、`EmbeddingsClient` 或 `AzureOpenAIClient` | 解析 `OpenAIClient`、`ProjectOpenAIClient` 或 `IChatClient` |
+| 通过推理终结点进行项目管理 | `Aspire.Azure.AI.Projects` 和 `AddAzureAIProjectClient` |
+
+Azure AI Inference SDK 的请求和响应类型无法与 OpenAI SDK 类型互换，因此请相应地更新调用。项目客户端不接受 API 密钥；请改为向应用的标识授予所需的权限。有关 SDK 级别的差异，请参阅 Microsoft 的 [Azure AI Inference SDK 到 OpenAI SDK 迁移指南](https://learn.microsoft.com/azure/foundry/how-to/model-inference-to-openai-migration)。
+
+</TabItem>
+<TabItem label="Go">
+
+请使用官方 [openai-go](https://github.com/openai/openai-go) SDK（Microsoft 建议使用它调用 Foundry 模型），并结合 Azure SDK for Go 的 `azure` 帮助程序包进行令牌身份验证：
+
+```bash title="Terminal"
+go get github.com/openai/openai-go/v3
+go get github.com/Azure/azure-sdk-for-go/sdk/azidentity
+```
+
+<Aside type="note">
+  Microsoft 已停用经典的 `azopenai` 客户端调用（针对带版本 REST API 的 `GetChatCompletions`），改用针对 `openai/v1` 路由的 `openai-go`。有关详细信息，请参阅 Microsoft 的 [Azure AI Inference SDK 到 OpenAI SDK 迁移指南](https://learn.microsoft.com/azure/foundry/how-to/model-inference-to-openai-migration)。下面为尚未迁移的应用提供了使用 `azopenai` 的[旧版示例](#旧版azopenaigo)。
+</Aside>
+
+默认的 `AddFoundry(...)` 资源已禁用本地身份验证，因此请使用 `azidentity` 包进行身份验证：
+
+```go title="main.go"
+package main
+
+import (
+    "context"
+    "fmt"
+    "os"
+
+    "github.com/Azure/azure-sdk-for-go/sdk/azidentity"
+    "github.com/openai/openai-go/v3"
+    "github.com/openai/openai-go/v3/azure"
+    "github.com/openai/openai-go/v3/option"
+)
+
+func main() {
+    // Read the Aspire-injected connection properties
+    endpoint   := os.Getenv("CHAT_URI")
+    deployment := os.Getenv("CHAT_MODELNAME")
+
+    tokenCredential, err := azidentity.NewDefaultAzureCredential(nil)
+    if err != nil {
+        panic(err)
+    }
+
+    client := openai.NewClient(
+        option.WithBaseURL(fmt.Sprintf("%sopenai/v1", endpoint)),
+        azure.WithTokenCredential(tokenCredential),
+    )
+
+    resp, err := client.Chat.Completions.New(context.TODO(), openai.ChatCompletionNewParams{
+        Messages: []openai.ChatCompletionMessageParamUnion{
+            openai.UserMessage("Hello from Aspire!"),
+        },
+        Model: deployment,
+    })
+    if err != nil {
+        panic(err)
+    }
+
+    fmt.Println(resp.Choices[0].Message.Content)
+}
+```
+
+<Aside type="note">
+  如果你运行的是 [Foundry Local](../foundry-host/#use-foundry-local-for-development)（这是 Aspire 公开 `Key` 属性的唯一场景），请读取 `CHAT_KEY`，并使用 `option.WithAPIKey(apiKey)`（来自 `github.com/openai/openai-go/v3/option`）代替 `azure.WithTokenCredential(...)`。
+</Aside>
+
+### 旧版：azopenai（Go）
+
+<Aside type="caution">
+  Microsoft 已停用此模式——通过 `azopenai.GetChatCompletions` 调用经典的带版本 Azure OpenAI REST API——改用上面所示的针对 `openai/v1` 路由的 `openai-go`。仅对尚未迁移的现有应用使用此方式。
+</Aside>
+
+```bash title="Terminal"
+go get github.com/Azure/azure-sdk-for-go/sdk/ai/azopenai
+go get github.com/Azure/azure-sdk-for-go/sdk/azidentity
+```
+
+```go title="main.go (legacy)"
+package main
+
+import (
+    "context"
+    "fmt"
+    "os"
+
+    "github.com/Azure/azure-sdk-for-go/sdk/ai/azopenai"
+    "github.com/Azure/azure-sdk-for-go/sdk/azidentity"
+)
+
+func main() {
+    // Read the Aspire-injected connection properties
+    endpoint   := os.Getenv("CHAT_URI")
+    deployment := os.Getenv("CHAT_MODELNAME")
+
+    credential, err := azidentity.NewDefaultAzureCredential(nil)
+    if err != nil {
+        panic(err)
+    }
+
+    client, err := azopenai.NewClient(endpoint, credential, nil)
+    if err != nil {
+        panic(err)
+    }
+
+    resp, err := client.GetChatCompletions(
+        context.Background(),
+        azopenai.ChatCompletionsOptions{
+            DeploymentName: &deployment,
+            Messages: []azopenai.ChatRequestMessageClassification{
+                &azopenai.ChatRequestUserMessage{
+                    Content: azopenai.NewChatRequestUserMessageContent("Hello!"),
+                },
+            },
+        },
+        nil,
+    )
+    if err != nil {
+        panic(err)
+    }
+
+    fmt.Println(*resp.Choices[0].Message.Content)
+}
+```
+
+<Aside type="note">
+  如果你运行的是 Foundry Local，请读取 `CHAT_KEY`，并改用 `azopenai.NewClientWithKeyCredential(endpoint, azcore.NewKeyCredential(apiKey), nil)`（来自 `github.com/Azure/azure-sdk-for-go/sdk/azcore`）。
+</Aside>
+
+</TabItem>
+<TabItem label="Python">
+
+安装 [openai](https://pypi.org/project/openai/)、[azure-identity](https://pypi.org/project/azure-identity/) 和 [azure-ai-projects](https://pypi.org/project/azure-ai-projects/) 包：
+
+```bash title="Terminal"
+pip install openai azure-identity azure-ai-projects
+```
+
+<Aside type="note">
+  Microsoft 已停用 `azure-ai-inference` SDK，改用 `openai` 包调用 Foundry 模型。有关详细信息，请参阅 Microsoft 的 [Azure AI Inference SDK 到 OpenAI SDK 迁移指南](https://learn.microsoft.com/azure/foundry/how-to/model-inference-to-openai-migration)。下面为尚未迁移的应用提供了使用 `azure-ai-inference` 的[旧版示例](#旧版azure-ai-inference-sdkpython)。
+</Aside>
+
+**使用 OpenAI SDK 进行直接模型调用（推荐）：**
+
+默认的 `AddFoundry(...)` 资源已禁用本地身份验证，因此请使用 `azure-identity` 进行身份验证：
+
+```python title="app.py"
+import os
+from openai import OpenAI
+from azure.identity import DefaultAzureCredential, get_bearer_token_provider
+
+# Read the Aspire-injected connection properties
+endpoint   = os.environ["CHAT_URI"]
+deployment = os.environ["CHAT_MODELNAME"]
+
+token_provider = get_bearer_token_provider(
+    DefaultAzureCredential(),
+    "https://ai.azure.com/.default",
+)
+
+client = OpenAI(
+    base_url=f"{endpoint}openai/v1/",
+    api_key=token_provider,
+)
+
+response = client.chat.completions.create(
+    model=deployment,
+    messages=[{"role": "user", "content": "Hello from Aspire!"}],
+)
+
+print(response.choices[0].message.content)
+```
+
+<Aside type="note">
+  如果你运行的是 [Foundry Local](../foundry-host/#use-foundry-local-for-development)（这是 Aspire 公开 `Key` 属性的唯一场景），请读取 `CHAT_KEY` 并将其作为 `api_key` 传递，而不是使用令牌提供程序。
+</Aside>
+
+**使用 `azure-ai-projects` 进行 Foundry 项目范围访问：**
+
+```python title="app.py"
+import os
+from azure.ai.projects import AIProjectClient
+from azure.identity import DefaultAzureCredential
+
+# Read the Aspire-injected project connection properties
+project_endpoint = os.environ["MYPROJECT_URI"]
+
+project_client = AIProjectClient(
+    endpoint=project_endpoint,
+    credential=DefaultAzureCredential(),
+)
+
+client = project_client.get_openai_client()
+
+response = client.chat.completions.create(
+    model=os.environ.get("CHAT_MODELNAME", "gpt-5-mini"),
+    messages=[{"role": "user", "content": "Hello from Aspire!"}],
+)
+
+print(response.choices[0].message.content)
+```
+
+### 旧版：Azure AI Inference SDK（Python）
+
+<Aside type="caution">
+  Microsoft 已停用 Azure AI Inference SDK，改用上面所示的 OpenAI SDK。仅对尚未迁移的现有应用使用此方式。
+</Aside>
+
+安装 [azure-ai-inference](https://pypi.org/project/azure-ai-inference/) 和 [azure-identity](https://pypi.org/project/azure-identity/) 包：
+
+```bash title="Terminal"
+pip install azure-ai-inference azure-identity
+```
+
+默认的 `AddFoundry(...)` 资源已禁用本地身份验证，因此此示例使用 `DefaultAzureCredential` 进行身份验证：
+
+```python title="app.py (legacy)"
+import os
+from azure.ai.inference import ChatCompletionsClient
+from azure.identity import DefaultAzureCredential
+
+# Read the Aspire-injected connection properties
+endpoint   = os.environ["CHAT_AIINFERENCEURI"]
+deployment = os.environ["CHAT_MODELNAME"]
+
+client = ChatCompletionsClient(
+    endpoint=endpoint,
+    credential=DefaultAzureCredential(),
+    credential_scopes=["https://cognitiveservices.azure.com/.default"],
+)
+
+response = client.complete(
+    model=deployment,
+    messages=[{"role": "user", "content": "Hello from Aspire!"}],
+)
+
+print(response.choices[0].message.content)
+```
+
+<Aside type="note">
+  如果你运行的是 [Foundry Local](../foundry-host/#use-foundry-local-for-development)（这是 Aspire 公开 `Key` 属性的唯一场景），请读取 `CHAT_KEY`，并改用 `AzureKeyCredential(api_key)`（来自 `azure.core.credentials`）。
+</Aside>
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装官方 [openai](https://www.npmjs.com/package/openai)、[@azure/identity](https://www.npmjs.com/package/@azure/identity) 和 [@azure/ai-projects](https://www.npmjs.com/package/@azure/ai-projects) 包：
+
+```bash title="Terminal"
+npm install openai @azure/identity @azure/ai-projects
+```
+
+<Aside type="note">
+  Microsoft 已停用 `@azure-rest/ai-inference` SDK，改用 `openai` 包调用 Foundry 模型。有关详细信息，请参阅 Microsoft 的 [Azure AI Inference SDK 到 OpenAI SDK 迁移指南](https://learn.microsoft.com/azure/foundry/how-to/model-inference-to-openai-migration)。下面为尚未迁移的应用提供了使用 `@azure-rest/ai-inference` 的[旧版示例](#旧版azure-ai-inference-sdktypescript)。
+</Aside>
+
+**使用 OpenAI SDK 进行直接模型调用（推荐）：**
+
+默认的 `AddFoundry(...)` 资源已禁用本地身份验证，因此请使用 `@azure/identity` 进行身份验证：
+
+```typescript title="index.ts"
+import OpenAI from 'openai';
+import { DefaultAzureCredential, getBearerTokenProvider } from '@azure/identity';
+
+// Read Aspire-injected connection properties
+const endpoint   = process.env.CHAT_URI!;
+const deployment = process.env.CHAT_MODELNAME ?? 'chat';
+
+const tokenProvider = getBearerTokenProvider(
+    new DefaultAzureCredential(),
+    'https://ai.azure.com/.default',
+);
+
+const client = new OpenAI({
+    baseURL: `${endpoint}openai/v1/`,
+    apiKey: tokenProvider,
+});
+
+const response = await client.chat.completions.create({
+    model: deployment,
+    messages: [{ role: 'user', content: 'Hello from Aspire!' }],
+});
+
+console.log(response.choices[0].message.content);
+```
+
+<Aside type="note">
+  如果你运行的是 [Foundry Local](../foundry-host/#use-foundry-local-for-development)（这是 Aspire 公开 `Key` 属性的唯一场景），请读取 `CHAT_KEY` 并将其作为 `apiKey` 传递，而不是使用令牌提供程序。
+</Aside>
+
+**使用 `@azure/ai-projects` 进行 Foundry 项目范围访问：**
+
+```typescript title="index.ts"
+import { AIProjectClient } from '@azure/ai-projects';
+import { DefaultAzureCredential } from '@azure/identity';
+
+// Read Aspire-injected project connection properties
+const projectEndpoint = process.env.MYPROJECT_URI!;
+
+const projectClient = new AIProjectClient(
+    projectEndpoint,
+    new DefaultAzureCredential(),
+);
+
+const client = projectClient.getOpenAIClient();
+
+const response = await client.chat.completions.create({
+    model: process.env.CHAT_MODELNAME ?? 'gpt-5-mini',
+    messages: [{ role: 'user', content: 'Hello from Aspire!' }],
+});
+
+console.log(response.choices[0].message.content);
+```
+
+### 旧版：Azure AI Inference SDK（TypeScript）
+
+<Aside type="caution">
+  Microsoft 已停用 Azure AI Inference SDK，改用上面所示的 OpenAI SDK。仅对尚未迁移的现有应用使用此方式。
+</Aside>
+
+安装 [@azure-rest/ai-inference](https://www.npmjs.com/package/@azure-rest/ai-inference) 和 [@azure/identity](https://www.npmjs.com/package/@azure/identity) 包：
+
+```bash title="Terminal"
+npm install @azure-rest/ai-inference @azure/identity
+```
+
+默认的 `AddFoundry(...)` 资源已禁用本地身份验证，因此此示例使用 `DefaultAzureCredential` 进行身份验证：
+
+```typescript title="index.ts (legacy)"
+import ModelClient from '@azure-rest/ai-inference';
+import { DefaultAzureCredential } from '@azure/identity';
+
+// Read Aspire-injected connection properties
+const endpoint   = process.env.CHAT_AIINFERENCEURI!;
+const deployment = process.env.CHAT_MODELNAME ?? 'chat';
+
+const client = ModelClient(endpoint, new DefaultAzureCredential(), {
+    credentials: { scopes: ['https://cognitiveservices.azure.com/.default'] },
+});
+
+const response = await client.path('/chat/completions').post({
+    body: {
+        model: deployment,
+        messages: [{ role: 'user', content: 'Hello from Aspire!' }],
+    },
+});
+
+if (response.status !== '200') {
+    throw new Error(`Request failed: ${response.status}`);
+}
+
+console.log(response.body.choices[0].message.content);
+```
+
+<Aside type="note">
+  如果你运行的是 [Foundry Local](../foundry-host/#use-foundry-local-for-development)（这是 Aspire 公开 `Key` 属性的唯一场景），请读取 `CHAT_KEY`，并改用 `AzureKeyCredential(apiKey)`（来自 `@azure/core-auth`）。
+</Aside>
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+  上面的每个示例（包括旧版 Azure AI Inference SDK 示例）都默认使用托管标识（`DefaultAzureCredential`），因为 `AddFoundry(...)` 就是这样预配资源的，并且 Aspire 仅对 Foundry Local 公开 `Key` 属性。每个示例都包含在运行 Foundry Local 时替换为 `CHAT_KEY` 的说明。有关详细信息，请参阅上面的“Foundry 账户资源”和“Foundry 项目资源”连接属性。
+</Aside>
+
+## 另请参阅
+
+- [Microsoft Foundry 集成入门](/zh-cn/integrations/ai/foundry/foundry-get-started/)
+- [Microsoft Foundry 托管集成](/zh-cn/integrations/ai/foundry/foundry-host/)
+- [Azure AI Inference SDK 到 OpenAI SDK 迁移指南](https://learn.microsoft.com/azure/foundry/how-to/model-inference-to-openai-migration)
+- [Azure AI Inference 集成（旧版）](/zh-cn/integrations/cloud/azure/azure-ai-inference/azure-ai-inference-get-started/)
+- [Microsoft Foundry 文档](https://learn.microsoft.com/azure/ai-foundry/)

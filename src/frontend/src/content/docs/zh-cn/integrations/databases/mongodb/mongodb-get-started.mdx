@@ -1,0 +1,90 @@
+---
+title: MongoDB 集成入门
+description: 了解 Aspire MongoDB 集成如何预配 MongoDB 容器资源，并为你的 AppHost 配置 .NET 客户端驱动程序。
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import mongodbIcon from '@assets/icons/mongodb-icon.png';
+
+<Image
+  src={mongodbIcon}
+  alt="MongoDB 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[MongoDB](https://www.mongodb.com/) 是一种面向文档的 NoSQL 数据库，以灵活的类 JSON 文档存储数据，具有高性能、高可用性和易于横向扩展的特点。Aspire MongoDB 集成让你能够在 AppHost 中将 MongoDB 服务器及其数据库建模为一等资源，然后将连接信息交给任何使用方应用——无论使用哪种语言。
+
+## 为什么将 MongoDB 与 Aspire 一起使用
+
+通过 Aspire 添加 MongoDB——而不是手动配置容器和连接字符串——可为你带来以下优势：
+
+- **零配置本地开发。** Aspire 从 [`docker.io/library/mongo`](https://hub.docker.com/_/mongo) 容器映像运行 MongoDB，并自动为你生成凭据。
+- **跨语言一致的连接信息。** 从使用方应用引用数据库后，Aspire 会以可预测的格式将连接属性作为环境变量注入，适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **内置运行状况检查。** 托管集成会自动注册运行状况检查，以便仪表板和你的编排器能够判断服务器何时准备就绪。
+- **仪表板可观测性。** 数据库资源会与其他服务一起显示在 Aspire 仪表板中，并附带日志、状态和遥测。
+- **一流的 C# 客户端集成。** C# 应用可以使用 `Aspire.MongoDB.Driver` 包实现依赖注入、运行状况检查和 OpenTelemetry，所有这些都通过同一资源名称进行配置。
+- **MongoDB Express。** 可以选择通过一次 API 调用，在数据库旁边启动 [Mongo Express](https://github.com/mongo-express/mongo-express) Web 管理界面。
+
+## 各部分如何协同工作
+
+MongoDB 集成包含两个方面：你在 AppHost 中用于为数据库资源建模的**托管集成**，以及引用该资源的应用所对应的**连接方案**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service mongo(logos:mongodb)[MongoDB server] in apphost
+  service db(database)[mongodbname] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:mongo
+  mongo:R --> L:db
+  db:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，将 MongoDB 服务器和数据库建模为资源。**客户端集成**位于每个 C# 使用方应用中，使用 Aspire 注入的连接信息与数据库通信。以其他语言编写的应用则直接读取注入的同一组环境变量。
+
+实现这一目标分为两步：在 AppHost 中为 MongoDB 资源建模，然后从每个需要它的应用连接到数据库。
+
+<Steps>
+
+1. ### 在 AppHost 中为 MongoDB 建模
+
+   将 MongoDB 托管集成添加到 AppHost，然后声明一个 MongoDB 服务器、一个或多个数据库，并从需要与数据库通信的应用中引用它们。[MongoDB 托管集成](/zh-cn/integrations/databases/mongodb/mongodb-host/) 一文介绍了所有功能——添加数据库、Mongo Express、数据卷、初始化文件、自定义参数等——并提供了 C# 和 TypeScript 并排示例。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/databases/mongodb/mongodb-host/'>
+        在 AppHost 中设置 MongoDB
+    </LinkButton>
+
+2. ### 从使用方应用进行连接
+
+   当从使用方应用引用 MongoDB 数据库时，Aspire 会将其连接信息作为环境变量注入。有关连接属性参考以及 C#、Go、Python 和 TypeScript 的分语言示例（包括完整的 C# 客户端集成），请参阅[连接到 MongoDB](/zh-cn/integrations/databases/mongodb/mongodb-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/databases/mongodb/mongodb-connect/'>
+        连接到 MongoDB
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [MongoDB 社区扩展](/zh-cn/integrations/databases/mongodb/mongodb-extensions/)
+- [MongoDB Entity Framework Core 集成入门](/zh-cn/integrations/databases/efcore/mongodb/mongodb-efcore-get-started/)

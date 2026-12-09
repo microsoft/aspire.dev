@@ -1,0 +1,305 @@
+---
+title: 连接到 Azure App Configuration
+description: 了解如何从 Aspire 解决方案中的 C#、Go、Python 和 TypeScript 使用方应用连接到 Azure App Configuration。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import appConfigIcon from '@assets/icons/azure-appconfig-icon.png';
+
+<Image
+  src={appConfigIcon}
+  alt="Azure App Configuration 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 Azure App Configuration 资源。有关 AppHost API 表面（添加存储资源、预配、模拟器、角色分配和基础结构自定义）的信息，请参阅 [Azure App Configuration 托管集成](../azure-app-configuration-host/)。
+
+当你从 AppHost 引用 Azure App Configuration 资源时，Aspire 会将存储终结点作为环境变量注入到使用方应用中。你的应用可以直接读取该环境变量（此模式在任何语言中的用法都相同）；在使用 C# 时，也可以使用 Aspire Azure App Configuration 客户端集成来实现自动配置提供程序注册和功能标志支持。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `config` 的资源的 `Endpoint` 属性会变为 `CONFIG_ENDPOINT`。
+
+Azure App Configuration 资源公开以下连接属性：
+
+| 属性名称 | 说明 |
+| ------------- | ----------- |
+| `Endpoint`    | Azure App Configuration 存储的终结点 URL，通常为 `https://<store-name>.azconfig.io` |
+
+**示例连接值：**
+
+```
+Endpoint: https://config-abc123.azconfig.io
+```
+
+## 从应用进行连接
+
+选择你的使用方应用所用的语言。每个示例都假设你的 AppHost 添加了名为 `config` 的 Azure App Configuration 资源，并从使用方应用引用了该资源。
+
+<Tabs syncKey="azure-app-configuration-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，推荐的方法是 Aspire Azure App Configuration 客户端集成。它通过依赖注入将 Azure App Configuration 提供程序注册到 `IConfiguration` 管道中，并支持功能标志。如果你更愿意直接读取环境变量，请参阅此选项卡末尾的[在 C# 中读取环境变量](#在-c-中读取环境变量)部分。
+
+### 安装客户端集成
+
+在使用客户端的项目中安装 [📦 Aspire.Microsoft.Extensions.Configuration.AzureAppConfiguration](https://www.nuget.org/packages/Aspire.Microsoft.Extensions.Configuration.AzureAppConfiguration) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Microsoft.Extensions.Configuration.AzureAppConfiguration" />
+
+### 添加 Azure App Configuration 提供程序
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddAzureAppConfiguration`，以注册 Azure App Configuration 提供程序并填充 `IConfiguration`：
+
+```csharp title="Program.cs"
+builder.AddAzureAppConfiguration(connectionName: "config");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 Azure App Configuration 资源名称匹配。有关详细信息，请参阅[添加 Azure App Configuration 资源](../azure-app-configuration-host/#add-azure-app-configuration-resource)。
+</Aside>
+
+通过依赖注入解析 `IConfiguration` 实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(IConfiguration configuration)
+{
+    private readonly string _someValue = configuration["SomeKey"];
+}
+```
+
+### 配置 App Configuration 提供程序
+
+`AddAzureAppConfiguration` 方法接受可选的 `Action<AzureAppConfigurationOptions>` 委托。这与标准 `Microsoft.Extensions.Configuration.AzureAppConfiguration` 包的模式相同，但 Aspire 会自动处理连接——你无需调用 `options.Connect`：
+
+```csharp title="Program.cs"
+builder.AddAzureAppConfiguration(
+    "config",
+    configureOptions: options =>
+    {
+        // Select specific keys or labels
+        options.Select("MyApp:*");
+        options.Select("MyApp:*", "Production");
+
+        // Configure refresh
+        options.ConfigureRefresh(refresh =>
+        {
+            refresh.Register("MyApp:Sentinel", refreshAll: true)
+                   .SetRefreshInterval(TimeSpan.FromSeconds(30));
+        });
+    });
+```
+
+有关可用选项的详细信息，请参阅 [Azure App Configuration 提供程序参考](https://learn.microsoft.com/azure/azure-app-configuration/reference-dotnet-provider)。
+
+### 使用功能标志
+
+若要使用功能标志，请安装 [📦 Microsoft.FeatureManagement](https://www.nuget.org/packages/Microsoft.FeatureManagement) NuGet 包：
+
+<InstallDotNetPackage packageName="Microsoft.FeatureManagement" />
+
+通过 `configureOptions` 委托调用 `UseFeatureFlags()`，并注册功能管理服务：
+
+```csharp title="Program.cs"
+builder.AddAzureAppConfiguration(
+    "config",
+    configureOptions: options => options.UseFeatureFlags());
+
+builder.Services.AddFeatureManagement();
+```
+
+使用 `IFeatureManager` 在应用中评估功能标志：
+
+```csharp title="Program.cs"
+app.MapGet("/", async (IFeatureManager featureManager) =>
+{
+    if (await featureManager.IsEnabledAsync("NewFeature"))
+    {
+        return Results.Ok("New feature is enabled!");
+    }
+
+    return Results.Ok("Using standard implementation.");
+});
+```
+
+有关详细信息，请参阅 [.NET 功能管理](https://learn.microsoft.com/azure/azure-app-configuration/feature-management-dotnet-reference)。
+
+### 配置
+
+Aspire Azure App Configuration 客户端集成提供多种配置方式。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddAzureAppConfiguration`。终结点从 `ConnectionStrings` 节检索：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "config": "https://{store_name}.azconfig.io"
+  }
+}
+```
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:Microsoft:Extensions:Configuration:AzureAppConfiguration` 键从 _appsettings.json_ 加载 `AzureAppConfigurationSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Microsoft": {
+      "Extensions": {
+        "Configuration": {
+          "AzureAppConfiguration": {
+            "Endpoint": "YOUR_APPCONFIGURATION_ENDPOINT_URI"
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+有关完整的 JSON 架构，请参阅 [ConfigurationSchema.json](https://github.com/microsoft/aspire/blob/main/src/Components/Aspire.Microsoft.Extensions.Configuration.AzureAppConfiguration/ConfigurationSchema.json)。
+
+**内联委托。** 传递 `Action<AzureAppConfigurationSettings>` 以内联方式配置设置：
+
+```csharp title="Program.cs"
+builder.AddAzureAppConfiguration(
+    "config",
+    configureSettings: settings => settings.Endpoint = new Uri("https://YOUR_URI"));
+```
+
+### 客户端集成运行状况检查
+
+Azure App Configuration 客户端集成不注册专用的运行状况检查。应用运行状况通过标准 ASP.NET Core 运行状况检查终结点进行监视。
+
+### 可观测性和遥测
+
+**日志记录**类别：
+
+- `Microsoft.Extensions.Configuration.AzureAppConfiguration.Refresh`
+
+**跟踪：** Azure App Configuration 客户端集成不发出活动源。
+
+**指标：** Azure App Configuration 客户端集成目前不支持指标。
+
+### 在 C\# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境中读取 Aspire 注入的终结点，并使用 [📦 Azure.Data.AppConfiguration](https://www.nuget.org/packages/Azure.Data.AppConfiguration/) NuGet 包直接创建 `ConfigurationClient`：
+
+```csharp title="Program.cs"
+using Azure.Data.AppConfiguration;
+using Azure.Identity;
+
+var endpoint = new Uri(Environment.GetEnvironmentVariable("CONFIG_ENDPOINT")!);
+var client = new ConfigurationClient(endpoint, new DefaultAzureCredential());
+
+// Use client to read configuration...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+安装适用于 Go 的 Azure App Configuration 客户端库，以及用于身份验证的 Azure 标识库：
+
+```bash title="Terminal"
+go get github.com/Azure/azure-sdk-for-go/sdk/data/azappconfig
+go get github.com/Azure/azure-sdk-for-go/sdk/azidentity
+```
+
+读取 Aspire 注入的终结点并创建客户端：
+
+```go title="main.go"
+package main
+
+import (
+    "context"
+    "fmt"
+    "os"
+
+    "github.com/Azure/azure-sdk-for-go/sdk/azidentity"
+    "github.com/Azure/azure-sdk-for-go/sdk/data/azappconfig"
+)
+
+func main() {
+    // Read the Aspire-injected endpoint
+    endpoint := os.Getenv("CONFIG_ENDPOINT")
+
+    cred, err := azidentity.NewDefaultAzureCredential(nil)
+    if err != nil {
+        panic(err)
+    }
+
+    client, err := azappconfig.NewClient(endpoint, cred, nil)
+    if err != nil {
+        panic(err)
+    }
+
+    resp, err := client.GetSetting(context.Background(), "MyApp:SomeKey", nil)
+    if err != nil {
+        panic(err)
+    }
+
+    fmt.Println("Value:", *resp.Value)
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装 Azure App Configuration 客户端库和 Azure 标识库：
+
+```bash title="Terminal"
+pip install azure-appconfiguration azure-identity
+```
+
+读取 Aspire 注入的终结点并创建客户端：
+
+```python title="app.py"
+import os
+from azure.identity import DefaultAzureCredential
+from azure.appconfiguration import AzureAppConfigurationClient
+
+# Read the Aspire-injected endpoint
+endpoint = os.getenv("CONFIG_ENDPOINT")
+
+credential = DefaultAzureCredential()
+client = AzureAppConfigurationClient(base_url=endpoint, credential=credential)
+
+setting = client.get_configuration_setting(key="MyApp:SomeKey")
+print("Value:", setting.value)
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 Azure App Configuration 客户端库和 Azure 标识库：
+
+```bash title="Terminal"
+npm install @azure/app-configuration @azure/identity
+```
+
+读取 Aspire 注入的终结点并创建客户端：
+
+```typescript title="index.ts"
+import { AppConfigurationClient } from '@azure/app-configuration';
+import { DefaultAzureCredential } from '@azure/identity';
+
+// Read the Aspire-injected endpoint
+const endpoint = process.env.CONFIG_ENDPOINT!;
+
+const credential = new DefaultAzureCredential();
+const client = new AppConfigurationClient(endpoint, credential);
+
+const setting = await client.getConfigurationSetting({ key: 'MyApp:SomeKey' });
+console.log('Value:', setting.value);
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    以上所有语言示例都使用 `DefaultAzureCredential`，它会自动选取为环境配置的托管标识或开发人员凭据。在本地开发时，请确保你的开发人员帐户已分配适当的 App Configuration 角色（例如 `App Configuration Data Reader`）。
+</Aside>

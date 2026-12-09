@@ -1,0 +1,613 @@
+---
+title: k3s 集成
+seoTitle: Aspire k3s 集成：用于轻量级 Kubernetes
+description: 了解如何使用 CommunityToolkit.Aspire.Hosting.K3s 托管集成，在 Aspire AppHost 中运行 k3s Kubernetes 集群。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Badge, FileTree, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import k3sIcon from '@assets/icons/k3s-icon.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<Image
+  src={k3sIcon}
+  alt="k3s 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire k3s 托管集成的参考文档。它列举了 AppHost API（附 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 示例），你可以使用这些 API 在本地开发内循环中运行轻量级 [k3s](https://k3s.io/) Kubernetes 集群。集群、Helm 图表安装、清单应用以及服务终结点公开都会作为一等资源显示在 Aspire 仪表板中——除了受支持的容器运行时之外，无需任何外部工具。
+
+<Aside type="note">
+k3s 集成会在容器中运行一个真实的 Kubernetes 集群，用于本地开发。若要将 Aspire 应用程序*部署*到 Kubernetes 集群，请参阅 [Kubernetes 集成](/zh-cn/integrations/compute/kubernetes/)。
+</Aside>
+
+## 先决条件
+
+支持特权 Linux 容器的容器运行时：
+
+- **Docker Engine 20.10+**（Linux）或 **Docker Desktop**（macOS / Windows）
+- **Podman 4.0+**（Linux，仅 rootful——rootless 需要 cgroup v2 委托）
+
+:::note[特权容器]
+k3s 需要 `--privileged`、`--cgroupns=host` 以及可写的 cgroup 文件系统。该集成会自动传递这些标志。
+:::
+
+要验证 Docker Desktop 是否已配置为支持特权容器，请运行：
+
+```bash
+docker run --rm --privileged alpine echo "Privileged containers supported"
+```
+
+如果此命令因权限错误而失败，你可能需要在 Docker Desktop 设置中启用特权模式，或将 Linux 运行时配置为 rootful 操作。
+
+## 安装
+
+要开始构建使用 k3s 的 Aspire 应用，请安装 [📦 CommunityToolkit.Aspire.Hosting.K3s](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.K3s) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add communitytoolkit-k3s
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的更多信息。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package CommunityToolkit.Aspire.Hosting.K3s@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="CommunityToolkit.Aspire.Hosting.K3s" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add communitytoolkit-k3s
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的更多信息。
+</LearnMore>
+
+这会使用 k3s 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.K3s": "*"
+  }
+}
+```
+
+k3s 的 TypeScript AppHost 绑定由 Community Toolkit 包提供。安装后，项目中的 `.aspire/modules/aspire.mjs` 文件将包含 `addK3sCluster` 及相关 API。
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add communitytoolkit-k3s
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的更多信息。
+</LearnMore>
+
+这会使用 k3s 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.K3s": "*"
+  }
+}
+```
+
+k3s 的 Go AppHost 绑定由 Community Toolkit 包提供。安装后，项目中生成的 `modules/aspire` 包将包含 `AddK3sCluster` 及相关 API。
+
+</TabItem>
+</Tabs>
+
+## 添加 k3s 集群
+
+在 AppHost 项目中安装托管集成后，添加一个 k3s 集群，并从某个项目引用它，即可自动注入 `KUBECONFIG`。
+
+:::note[代码示例为参考片段]
+以下示例演示如何使用 k3s 集成 API。它们假设你已定义项目（例如 `Projects.MyOperator`、`Projects.MyApi`）并准备好配置文件（例如 `./k8s/...`、`./deploy/...`）。如需完整可运行的示例，请从以下最小结构开始：
+
+<FileTree>
+- MyDistributedApp/
+  - AppHost/
+    - AppHost.csproj
+    - AppHost.cs 在此处添加 k3s 集群
+  - MyOperator/ 现有项目
+    - MyOperator.csproj
+  - k8s/ 与 <ApiReference name="Aspire.Hosting.K3sManifestBuilderExtensions.AddK8sManifest" /> 一起使用的清单
+    - app-config.yaml Kubernetes 清单
+</FileTree>
+
+然后根据你的项目结构和配置调整下面的代码片段。
+:::
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cluster = builder.AddK3sCluster("k8s");
+
+builder.AddDotnetProject("operator", "../MyOperator/MyOperator.csproj")
+    .WaitFor(cluster)
+    .WithReference(cluster);   // injects KUBECONFIG automatically
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cluster = await builder.addK3sCluster('k8s');
+
+await builder
+    .addDotnetProject('operator', '../MyOperator/MyOperator.csproj')
+    .withReference(cluster);   // injects KUBECONFIG automatically
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	cluster := builder.AddK3sCluster("k8s")
+
+	operator := builder.AddDotnetProject("operator", "../MyOperator/MyOperator.csproj")
+	operator.WithReference(cluster) // injects KUBECONFIG automatically
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 配置集群
+
+所有集群选项都以 Fluent 生成器方法的形式提供：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var cluster = builder
+    .AddK3sCluster("k8s",
+        apiServerPort: 16443,   // fixed host port for the API server (random by default)
+        agentCount: 2)          // 1 server + 2 agent nodes
+    .WithK3sVersion("v1.32.3-k3s1")        // pin the k3s image tag
+    .WithPodSubnet("10.42.0.0/16")         // --cluster-cidr
+    .WithServiceSubnet("10.43.0.0/16")     // --service-cidr
+    .WithDisabledComponent("traefik")      // --disable=traefik (repeatable)
+    .WithExtraArg("--write-kubeconfig-mode=644")   // raw k3s server flag (repeatable)
+    .WithHelmImage(tag: "3.18.0")          // override the alpine/helm image
+    .WithKubectlImage(tag: "1.37.0")       // override the alpine/kubectl image
+    .WithDataVolume()                      // persist cluster state across restarts
+    .WithLifetime(ContainerLifetime.Persistent);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder, ContainerLifetime } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cluster = await builder
+    .addK3sCluster('k8s', { apiServerPort: 16443, agentCount: 2 })
+    .withK3sVersion('v1.32.3-k3s1')
+    .withPodSubnet('10.42.0.0/16')
+    .withServiceSubnet('10.43.0.0/16')
+    .withDisabledComponent('traefik')
+    .withExtraArg('--write-kubeconfig-mode=644')
+    .withDataVolume({ name: 'k8s-data' })
+    .withHelmImage({ tag: '3.18.0' })
+    .withKubectlImage({ tag: '1.37.0' })
+    .withLifetime(ContainerLifetime.Persistent);
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+cluster := builder.AddK3sCluster("k8s", aspire.AddK3sClusterApiServerPort(16443),
+	aspire.AddK3sClusterAgentCount(2)).
+	WithK3sVersion("v1.32.3-k3s1").
+	WithPodSubnet("10.42.0.0/16").
+	WithServiceSubnet("10.43.0.0/16").
+	WithDisabledComponent("traefik").
+	WithExtraArg("--write-kubeconfig-mode=644").
+	WithDataVolume(aspire.DataVolumeName("k8s-data")).
+	WithHelmImage(aspire.HelmImageTag("3.18.0")).
+	WithKubectlImage(aspire.KubectlImageTag("1.37.0")).
+	WithLifetime(aspire.ContainerLifetimePersistent)
+```
+
+</TabItem>
+</Tabs>
+
+可用选项如下：
+
+| 方法 | 参数 / 效果 |
+|---|---|
+| `AddK3sCluster(agentCount:)` | 工作节点数（`0` = 单节点）。等同于 <ApiReference name="Aspire.Hosting.K3sBuilderExtensions.WithAgentCount" />。 |
+| `WithAgentCount(n)` | 同上，Fluent 替代写法。运行状况检查会等待全部 `1 + n` 个节点变为 `Ready`。 |
+| `WithK3sVersion(tag)` | 覆盖 k3s 映像标签，例如 `v1.32.3-k3s1`。会自动同步到代理节点。 |
+| `WithPodSubnet(cidr)` | 设置 `--cluster-cidr`。默认为 k3s 内置的 `10.42.0.0/16`。 |
+| `WithServiceSubnet(cidr)` | 设置 `--service-cidr`。默认为 k3s 内置的 `10.43.0.0/16`。 |
+| `WithDisabledComponent(c)` | 传递 `--disable=<c>`。对多个组件多次调用。 |
+| `WithExtraArg(arg)` | 向 `k3s server` 追加原始参数。 |
+| `WithHelmImage(tag?, image?, registry?)` | 覆盖 <ApiReference name="Aspire.Hosting.K3sHelmBuilderExtensions.AddHelmRelease" /> 使用的 `alpine/helm` 映像。 |
+| `WithKubectlImage(tag?, image?, registry?)` | 覆盖 `AddK8sManifest` 使用的 `alpine/kubectl` 映像。 |
+| `WithDataVolume(name?)` | 将命名 Docker 卷挂载到 `/var/lib/rancher/k3s`。 |
+| `WithLifetime(lifetime)` | 为集群及其代理节点设置 `ContainerLifetime.Persistent` 或 `Session`。 |
+
+## 在多次运行之间保留集群状态
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var cluster = builder.AddK3sCluster("k8s")
+    .WithDataVolume()
+    .WithLifetime(ContainerLifetime.Persistent);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const cluster = await builder.addK3sCluster('k8s')
+    .withDataVolume({ name: 'k8s-data' })
+    .withLifetime(ContainerLifetime.Persistent);
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+cluster := builder.AddK3sCluster("k8s").
+	WithDataVolume(aspire.DataVolumeName("k8s-data")).
+	WithLifetime(aspire.ContainerLifetimePersistent)
+```
+
+</TabItem>
+</Tabs>
+
+<ApiReference name="Aspire.Hosting.K3sBuilderExtensions.WithDataVolume" /> 会在 AppHost 重启后持久保留 k3s 数据库、证书和节点令牌。`WithLifetime(Persistent)` 告知 DCP 在多次运行之间保持 Docker 容器存活，从而使后续启动快得多。
+
+<Aside type="caution">
+使用持久容器时，`agentCount` 必须在多次运行之间保持不变。减小该值会遗留孤立的代理容器，它们无法重新加入集群；请使用 `docker rm -f` 手动删除它们。
+</Aside>
+
+## 部署 Helm 图表
+
+`AddHelmRelease` 在 `alpine/helm` 容器内运行 `helm upgrade --install --wait`——无需主机端的 `helm` 二进制文件：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var podinfo = cluster.AddHelmRelease(
+    name: "podinfo",
+    chart: "podinfo",
+    repo: "https://stefanprodan.github.io/podinfo",
+    version: "6.7.1",
+    @namespace: "podinfo")
+    .WithHelmValue("replicaCount", "2")
+    .WithHelmValuesFile("./deploy/podinfo-values.yaml");
+
+// Wait for the chart install to complete before starting the operator.
+builder.AddDotnetProject("operator", "../MyOperator/MyOperator.csproj")
+    .WaitForCompletion(podinfo)
+    .WithReference(cluster);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const podinfo = await cluster.addHelmRelease('podinfo', 'podinfo', {
+    repo: 'https://stefanprodan.github.io/podinfo',
+    version: '6.7.1',
+    namespace: 'podinfo',
+});
+
+// Wait for the chart install to complete before starting the operator.
+const operator = await builder.addDotnetProject('operator', '../MyOperator/MyOperator.csproj');
+await operator.waitForCompletion(podinfo);
+await operator.withReference(cluster);
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+podinfo := cluster.AddHelmRelease("podinfo", "podinfo", aspire.AddHelmReleaseRepo("https://stefanprodan.github.io/podinfo"),
+	aspire.AddHelmReleaseVersion("6.7.1"),
+	aspire.AddHelmReleaseNamespace("podinfo")).
+	WithHelmValue("replicaCount", "2").
+	WithHelmValuesFile("./deploy/podinfo-values.yaml")
+
+// Wait for the chart install to complete before starting the operator.
+operator := builder.AddDotnetProject("operator", "../MyOperator/MyOperator.csproj")
+operator.WaitForCompletion(podinfo)
+operator.WithReference(cluster)
+```
+
+</TabItem>
+</Tabs>
+
+值按以下顺序应用，后一个覆盖前一个：
+
+1. <ApiReference name="Aspire.Hosting.K3sHelmBuilderExtensions.WithHelmValuesFile" /> — 按声明顺序
+2. <ApiReference name="Aspire.Hosting.K3sHelmBuilderExtensions.WithHelmValue" />（`--set` 标志）— 始终覆盖文件
+
+对结构化覆盖（包含逗号、花括号或反斜杠的值）使用 `WithHelmValuesFile`。`WithHelmValue` 适合单个标量覆盖。
+
+## 应用 Kubernetes 清单
+
+`AddK8sManifest` 在 `alpine/kubectl` 容器中运行 `kubectl apply --server-side`。应用模式会根据路径自动检测：
+
+| 路径 | 模式 |
+|---|---|
+| 单个 `.yaml` / `.yml` 文件 | `kubectl apply -f <file>` |
+| 目录（无 `kustomization.yaml`） | `kubectl apply -f <dir>`（所有 YAML 文件，按字典序） |
+| 包含 `kustomization.yaml` 的目录 | `kubectl apply -k <dir>`（Kustomize） |
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+// Plain YAML
+var appConfig = cluster.AddK8sManifest("app-config", "./k8s/app-config.yaml")
+    .WaitForCompletion(podinfo);
+
+// Kustomize overlay — auto-detected; directory is bind-mounted to preserve base references
+var monitoring = cluster.AddK8sManifest("monitoring-config", "./k8s/monitoring")
+    .WaitForCompletion(podinfo)
+    .WaitForCompletion(appConfig);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+// Plain YAML
+const appConfig = await cluster.addK8sManifest('app-config', './k8s/app-config.yaml');
+await appConfig.waitForCompletion(podinfo);
+
+// Kustomize overlay — auto-detected; directory is bind-mounted to preserve base references
+const monitoring = await cluster.addK8sManifest('monitoring-config', './k8s/monitoring');
+await monitoring.waitForCompletion(podinfo);
+await monitoring.waitForCompletion(appConfig);
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+// Plain YAML
+appConfig := cluster.AddK8sManifest("app-config", "./k8s/app-config.yaml")
+appConfig.WaitForCompletion(podinfo)
+
+// Kustomize overlay — auto-detected; directory is bind-mounted to preserve base references
+monitoring := cluster.AddK8sManifest("monitoring-config", "./k8s/monitoring")
+monitoring.WaitForCompletion(podinfo)
+monitoring.WaitForCompletion(appConfig)
+```
+
+</TabItem>
+</Tabs>
+
+## 公开 Kubernetes 服务
+
+<ApiReference name="Aspire.Hosting.K3sServiceEndpointExtensions.AddServiceEndpoint" /> 会启动一个绑定到 `0.0.0.0:{allocatedPort}` 的进程内 WebSocket 端口转发——无需 `NodePort` 或 `LoadBalancer` 配置。只有在目标服务具有就绪的 Pod 之后，终结点才会转换为 `Running`。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var podinfoWeb = cluster
+    .AddServiceEndpoint("podinfo-web", "podinfo", servicePort: 9898, @namespace: "podinfo")
+    .WaitForCompletion(podinfo);
+
+// Host processes receive http://localhost:{port}
+builder.AddDotnetProject("api", "../MyApi/MyApi.csproj")
+    .WaitFor(podinfoWeb)
+    .WithReference(podinfoWeb);
+
+// DCP-network containers receive http://host.docker.internal:{port}
+// --add-host=host.docker.internal:host-gateway is injected automatically
+builder.AddContainer("sidecar", "myorg/sidecar")
+    .WaitFor(podinfoWeb)
+    .WithReference(podinfoWeb);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const podinfoWeb = await cluster
+    .addServiceEndpoint('podinfo-web', 'podinfo', 9898, { namespace: 'podinfo' })
+    .waitForCompletion(podinfo);
+
+// Host processes receive http://localhost:{port}
+await builder
+    .addDotnetProject('api', '../MyApi/MyApi.csproj')
+    .withReference(podinfoWeb);
+
+// DCP-network containers receive http://host.docker.internal:{port}
+// --add-host=host.docker.internal:host-gateway is injected automatically
+await builder
+    .addContainer('sidecar', 'myorg/sidecar')
+    .withReference(podinfoWeb);
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+podinfoWeb := cluster.AddServiceEndpoint("podinfo-web", "podinfo", 9898, aspire.AddServiceEndpointNamespace("podinfo"))
+podinfoWeb.WaitForCompletion(podinfo)
+
+// Host processes receive http://localhost:{port}
+api := builder.AddDotnetProject("api", "../MyApi/MyApi.csproj")
+api.WithReference(podinfoWeb)
+
+// DCP-network containers receive http://host.docker.internal:{port}
+// --add-host=host.docker.internal:host-gateway is injected automatically
+sidecar := builder.AddContainer("sidecar", "myorg/sidecar")
+sidecar.WithReference(podinfoWeb)
+```
+
+</TabItem>
+</Tabs>
+
+注入的环境变量遵循 Aspire 服务发现约定：`services__{name}__url=http(s)://{host}:{port}`。
+
+方案（scheme）根据端口推断：`443` 和 `8443` 解析为 `https`，其他所有端口解析为 `http`。可以使用 `scheme` 参数覆盖它，例如 `AddServiceEndpoint("ep", "svc", 8080, scheme: "https")`。
+
+## Kubeconfig 注入
+
+`K3sClusterResource` 和 `K3sServiceEndpointResource` 都实现了 `IResourceWithConnectionString`，因此标准的 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 重载会自动处理凭据注入：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+// Projects and executables receive KUBECONFIG pointing to the host-accessible variant
+builder.AddDotnetProject("operator", "../MyOperator/MyOperator.csproj")
+    .WithReference(cluster);   // KUBECONFIG=…/.k3s/k8s/local/kubeconfig.yaml
+
+// Containers receive a bind-mounted kubeconfig at /tmp/k3s-kubeconfig.yaml
+builder.AddContainer("sidecar", "myorg/sidecar")
+    .WithReference(cluster);   // KUBECONFIG=/tmp/k3s-kubeconfig.yaml + file bind-mount
+```
+
+所有标准 Kubernetes 工具都会自动读取 `KUBECONFIG`：
+
+```csharp
+var config = KubernetesClientConfiguration.BuildConfigFromConfigFile(
+    Environment.GetEnvironmentVariable("KUBECONFIG"));
+using var client = new Kubernetes(config);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+// Standard withReference — injects KUBECONFIG or services__name__url
+const operator = await builder.addDotnetProject('operator', '../MyOperator/MyOperator.csproj');
+await operator.withReference(cluster);
+
+const api = await builder.addDotnetProject('api', '../MyApi/MyApi.csproj');
+await api.withReference(podinfoWeb);
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+// Standard WithReference — injects KUBECONFIG or services__name__url
+operator := builder.AddDotnetProject("operator", "../MyOperator/MyOperator.csproj")
+operator.WithReference(cluster)
+
+api := builder.AddDotnetProject("api", "../MyApi/MyApi.csproj")
+api.WithReference(podinfoWeb)
+```
+
+</TabItem>
+</Tabs>
+
+## 从 k3s Pod 访问 Aspire 服务
+
+k3s Pod 运行在内部 Pod 网络（`10.42.0.0/16`）上。Flannel 会通过 k3s 容器的 DCP 网络 IP 伪装 Pod 的出站流量，因此 Pod 可以使用 `host.docker.internal` 和主机映射端口访问 DCP 服务：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var postgres = builder.AddPostgres("db");
+
+cluster.AddHelmRelease("my-operator", "my-operator-chart")
+    .WithHelmValue("database.host", "host.docker.internal")
+    .WithHelmValue("database.port", "5432");
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const postgres = await builder.addPostgres('db');
+
+const helmRelease = await cluster.addHelmRelease('my-operator', 'my-operator-chart')
+    .withHelmValue('database.host', 'host.docker.internal')
+    .withHelmValue('database.port', '5432');
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+cluster.AddHelmRelease("my-operator", "my-operator-chart").
+	WithHelmValue("database.host", "host.docker.internal").
+	WithHelmValue("database.port", "5432")
+```
+
+</TabItem>
+</Tabs>
+
+## 另请参阅
+
+- [k3s 网站](https://k3s.io/)
+- [k3s 文档](https://docs.k3s.io/)
+- [Aspire Community Toolkit GitHub](https://github.com/CommunityToolkit/Aspire)
+- [CommunityToolkit.Aspire.Hosting.K3s 存储库](https://github.com/CommunityToolkit/Aspire/blob/main/src/CommunityToolkit.Aspire.Hosting.K3s/README.md)

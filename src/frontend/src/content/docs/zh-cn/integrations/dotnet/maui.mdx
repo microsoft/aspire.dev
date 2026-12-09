@@ -1,0 +1,309 @@
+---
+title: .NET MAUI 集成
+seoTitle: ".NET MAUI 与 Aspire 的集成：托管和客户端连接"
+description: 了解如何使用 Aspire .NET MAUI 集成，在 AppHost 中将 .NET MAUI 移动和桌面应用与后端服务一起协调。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import mauiIcon from '@assets/icons/maui-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={mauiIcon}
+  alt=".NET MAUI 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire .NET MAUI 集成的参考。它记录了在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中协调 .NET MAUI 移动和桌面应用所使用的 AppHost API，并展示如何配置 .NET MAUI 应用，以发现并连接到 Aspire 管理的服务。
+
+<Aside type="caution" title="预览功能">
+此功能目前处于预览阶段。部分功能仍在实现中，与 Visual Studio 2026 的集成也尚未完全可用。
+</Aside>
+
+## 先决条件
+
+要将 .NET MAUI 集成与 Aspire 配合使用，需要：
+
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) 或更高版本。
+- [Aspire 13](/zh-cn/whats-new/aspire-13/) 或更高版本。
+- 一个面向 .NET 10 或更高版本的 .NET MAUI 应用。
+
+## 托管集成
+
+.NET MAUI 托管集成通过 [📦 Aspire.Hosting.Maui](https://www.nuget.org/packages/Aspire.Hosting.Maui) NuGet 包分发。它使你能够在 AppHost 项目中协调 .NET MAUI 应用程序，并注册平台特定的设备配置。
+
+### 安装
+
+要将 .NET MAUI 托管集成添加到 AppHost，请安装 [📦 Aspire.Hosting.Maui](https://www.nuget.org/packages/Aspire.Hosting.Maui) NuGet 包：
+
+```bash title="Terminal"
+aspire add maui
+```
+
+<LearnMore>
+  请在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Maui@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Maui" Version="*" />
+```
+
+<Aside type="note">
+此集成尚不支持 TypeScript AppHost。
+</Aside>
+
+### 添加 .NET MAUI 项目
+
+要在 AppHost 中协调 .NET MAUI 应用程序，请调用 <ApiReference name="Aspire.Hosting.MauiProjectExtensions.AddMauiProject" />，并提供 `.csproj` 文件的名称和路径：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var weatherApi = builder.AddDotnetProject("webapi", "../WeatherApi/WeatherApi.csproj");
+
+var mauiapp = builder.AddMauiProject("mauiapp", "../YourMauiApp/YourMauiApp.csproj");
+
+// Add platform-specific device configurations here...
+
+builder.Build().Run();
+```
+
+<Aside type="caution" title="不要添加项目引用">
+此处的 .NET MAUI 应用是通过将其 `.csproj` 路径传递给 `AddMauiProject` 添加的。不要从 AppHost 项目向 .NET MAUI 项目添加 `ProjectReference`；由于二者的目标框架不兼容，这会导致 AppHost 项目生成失败。
+</Aside>
+
+### 平台特定的设备配置
+
+每个目标平台都需要从 MAUI 项目资源链接一个特定的设备配置：
+
+<Tabs syncKey="platform">
+<TabItem label="Windows">
+
+Windows 应用使用 localhost 直接在主机上运行：
+
+```csharp title="AppHost.cs"
+mauiapp.AddWindowsDevice()
+    .WithReference(weatherApi);
+```
+
+</TabItem>
+<TabItem label="Mac Catalyst">
+
+Mac Catalyst 应用在 macOS 上也直接使用 localhost：
+
+```csharp title="AppHost.cs"
+mauiapp.AddMacCatalystDevice()
+    .WithReference(weatherApi);
+```
+
+</TabItem>
+<TabItem label="iOS Simulator">
+
+iOS 模拟器需要 Dev Tunnels 才能连接到本地服务：
+
+```csharp title="AppHost.cs"
+var publicDevTunnel = builder.AddDevTunnel("devtunnel-public")
+    .WithAnonymousAccess()
+    .WithReference(weatherApi.GetEndpoint("https"));
+
+mauiapp.AddiOSSimulator()
+    .WithOtlpDevTunnel()
+    .WithReference(weatherApi, publicDevTunnel);
+```
+
+</TabItem>
+<TabItem label="Android Emulator">
+
+Android 模拟器同样需要 Dev Tunnels 才能连接：
+
+```csharp title="AppHost.cs"
+mauiapp.AddAndroidEmulator()
+    .WithOtlpDevTunnel()
+    .WithReference(weatherApi, publicDevTunnel);
+```
+
+</TabItem>
+</Tabs>
+
+在 Windows 和 Mac Catalyst 上，本地服务连接通过 localhost 直接工作，无需 Dev Tunnels。iOS 模拟器和 Android 模拟器需要 Dev Tunnels；<ApiReference name="Aspire.Hosting.MauiOtlpExtensions.WithOtlpDevTunnel" /> 方法专门为 OpenTelemetry Protocol (OTLP) 流量创建 Dev Tunnel，以便移动目标的遥测能够到达 Aspire 仪表板。
+
+<Aside type="tip">
+你可以为同一个 MAUI 项目添加多个设备配置。每个设备配置可以面向不同的平台，使你能够从同一个 AppHost 同时在多个目标上部署和测试应用。
+</Aside>
+
+### 完整 AppHost 示例
+
+以下示例在单个 AppHost 中展示了所有平台配置：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var weatherApi = builder.AddDotnetProject("webapi", "../WeatherApi/WeatherApi.csproj");
+
+var publicDevTunnel = builder.AddDevTunnel("devtunnel-public")
+    .WithAnonymousAccess()
+    .WithReference(weatherApi.GetEndpoint("https"));
+
+var mauiapp = builder.AddMauiProject("mauiapp", "../YourMauiApp/YourMauiApp.csproj");
+
+mauiapp.AddWindowsDevice()
+    .WithReference(weatherApi);
+
+mauiapp.AddMacCatalystDevice()
+    .WithReference(weatherApi);
+
+mauiapp.AddiOSSimulator()
+    .WithOtlpDevTunnel()
+    .WithReference(weatherApi, publicDevTunnel);
+
+mauiapp.AddAndroidEmulator()
+    .WithOtlpDevTunnel()
+    .WithReference(weatherApi, publicDevTunnel);
+
+builder.Build().Run();
+```
+
+## 配置 .NET MAUI 应用
+
+要将 .NET MAUI 应用配置为发现并连接到 Aspire 管理的服务：
+
+<Steps>
+
+1. 创建一个 MAUI 服务默认值项目。
+2. 从 MAUI 应用引用该项目。
+3. 在 MAUI 应用中配置服务默认值。
+
+</Steps>
+
+### 创建 MAUI 服务默认值项目
+
+MAUI 服务默认值项目包含 MAUI 应用的共享配置，包括服务发现、恢复能力和遥测设置：
+
+```bash title=".NET CLI — New service defaults"
+dotnet new maui-aspire-servicedefaults -n YourApp.MauiServiceDefaults
+```
+
+从 MAUI 应用向该项目添加引用：
+
+```bash title=".NET CLI — Add project reference"
+dotnet add YourMauiApp.csproj reference YourApp.MauiServiceDefaults/YourApp.MauiServiceDefaults.csproj
+```
+
+### 配置 MAUI 应用
+
+在 `MauiProgram.cs` 中，添加服务默认值并配置 HTTP 客户端：
+
+```csharp title="MauiProgram.cs"
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+
+public static class MauiProgram
+{
+    public static MauiApp CreateMauiApp()
+    {
+        var builder = MauiApp.CreateBuilder();
+
+        builder
+            .UseMauiApp<App>()
+            .ConfigureFonts(fonts =>
+            {
+                fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular");
+                fonts.AddFont("OpenSans-Semibold.ttf", "OpenSansSemibold");
+            });
+
+        builder.AddServiceDefaults();
+
+        builder.Services.AddHttpClient<WeatherApiClient>(client =>
+        {
+            client.BaseAddress = new Uri("https+http://webapi");
+        });
+
+        return builder.Build();
+    }
+}
+```
+
+<Aside type="note">
+`https+http://` 方案同时启用 HTTPS 和 HTTP 协议，并优先使用 HTTPS。服务名称（`webapi`）必须与在 AppHost 中注册服务时使用的名称一致。
+</Aside>
+
+### 创建类型化客户端
+
+创建一个强类型 HTTP 客户端来使用 Web 服务：
+
+```csharp title="WeatherApiClient.cs"
+public class WeatherApiClient
+{
+    private readonly HttpClient _httpClient;
+
+    public WeatherApiClient(HttpClient httpClient)
+    {
+        _httpClient = httpClient;
+    }
+
+    public async Task<WeatherForecast[]?> GetWeatherForecastAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return await _httpClient.GetFromJsonAsync<WeatherForecast[]>(
+            "/weatherforecast",
+            cancellationToken);
+    }
+}
+
+public record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
+{
+    public int TemperatureF => 32 + (int)(TemperatureC * 1.8);
+}
+```
+
+### 在应用中使用客户端
+
+在页面或视图模型中注入并使用客户端：
+
+```csharp title="MainPage.cs"
+public partial class MainPage : ContentPage
+{
+    private readonly WeatherApiClient _weatherClient;
+
+    public MainPage(WeatherApiClient weatherClient)
+    {
+        _weatherClient = weatherClient;
+        InitializeComponent();
+    }
+
+    private async void OnGetWeatherClicked(object sender, EventArgs e)
+    {
+        try
+        {
+            var forecasts = await _weatherClient.GetWeatherForecastAsync();
+
+            if (forecasts is not null)
+            {
+                ResultLabel.Text = $"Retrieved {forecasts.Length} forecasts";
+            }
+        }
+        catch (Exception ex)
+        {
+            ResultLabel.Text = $"Error: {ex.Message}";
+        }
+    }
+}
+```
+
+## 另请参阅
+
+- [.NET MAUI 文档](https://learn.microsoft.com/dotnet/maui/)
+- [Microsoft Learn 上关于 .NET MAUI 与 Aspire 的集成](https://learn.microsoft.com/dotnet/maui/data-cloud/aspire-integration)
+- [Dev Tunnels 文档](https://learn.microsoft.com/aspnet/core/test/dev-tunnels)
+- [AspireWithMaui 示例](https://github.com/microsoft/aspire/tree/main/playground/AspireWithMaui)

@@ -1,0 +1,1244 @@
+---
+title: Docker 集成
+seoTitle: 适用于容器化资源的 Aspire Docker 集成
+description: 了解如何使用 Aspire Docker 托管集成通过 Docker Compose 部署你的应用。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import dockerIcon from '@assets/icons/docker.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={dockerIcon}
+  alt="Docker 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+Aspire Docker 托管集成让你可以使用 Docker Compose 部署 Aspire 应用。此集成将 Docker Compose 环境建模为可托管应用服务的计算资源。使用此集成时，Aspire 会生成 Docker Compose 文件，用于定义在容器化环境中运行应用所需的所有服务、网络和卷。它支持：
+
+- 根据应用模型生成 Docker Compose 文件以进行部署
+- 编排多个服务，包括用于遥测可视化的 Aspire 仪表板
+- 配置环境变量和服务依赖关系
+- 自定义生成的 Docker Compose 文件、`.env` 文件、仪表板和服务定义
+- 管理容器网络和服务发现
+- 从现有或通过代码生成的 Dockerfile 构建映像
+
+## 安装
+
+要开始构建使用 Docker Compose 的 Aspire 应用，请安装 [📦 Aspire.Hosting.Docker](https://www.nuget.org/packages/Aspire.Hosting.Docker) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add docker
+```
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Docker@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Docker" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add docker
+```
+
+这会将 Docker 托管集成包添加到你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Docker": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add docker
+```
+
+这会将 Docker 托管集成包添加到你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Docker": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+### 添加 Docker Compose 环境资源
+
+以下示例演示如何向应用模型添加 Docker Compose 环境：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var compose = builder.AddDockerComposeEnvironment("compose");
+
+var cache = builder.AddRedis("cache")
+    .PublishAsDockerComposeService((resource, service) =>
+    {
+        service.Name = "redis";
+    });
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(cache)
+    .PublishAsDockerComposeService((resource, service) =>
+    {
+        service.Name = "api";
+    });
+
+var web = builder.AddDotnetProject("web", "../Web/Web.csproj")
+    .WithReference(cache)
+    .WithReference(api)
+    .PublishAsDockerComposeService((resource, service) =>
+    {
+        service.Name = "web";
+    });
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addDockerComposeEnvironment("compose");
+
+const cache = await builder.addRedis("cache");
+await cache.publishAsDockerComposeService(async (resource, service) => {
+  await service.name.set("redis");
+});
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withReference(cache);
+await api.publishAsDockerComposeService(async (resource, service) => {
+  await service.name.set("api");
+});
+
+const web = await builder.addDotnetProject("web", "../Web/Web.csproj");
+await web.withReference(cache);
+await web.withReference(api);
+await web.publishAsDockerComposeService(async (resource, service) => {
+  await service.name.set("web");
+});
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+compose := builder.AddDockerComposeEnvironment("compose")
+
+cache := builder.AddRedis("cache")
+cache.PublishAsDockerComposeService(func(resource aspire.DockerComposeServiceResource, service aspire.Service) {
+	service.SetName("redis")
+})
+
+api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+api.WithReference(cache)
+api.PublishAsDockerComposeService(func(resource aspire.DockerComposeServiceResource, service aspire.Service) {
+	service.SetName("api")
+})
+
+web := builder.AddDotnetProject("web", "../Web/Web.csproj")
+web.WithReference(cache)
+web.WithReference(api)
+web.PublishAsDockerComposeService(func(resource aspire.DockerComposeServiceResource, service aspire.Service) {
+	service.SetName("web")
+})
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+上述代码：
+
+- 创建名为 `compose` 的 Docker Compose 环境
+- 添加一个将包含在 Docker Compose 部署中的 Redis 缓存服务
+- 添加一个将被容器化并包含在部署中的 API 服务项目
+- 添加一个同时引用缓存和 API 服务的 Web 应用
+
+存在 Docker Compose 环境时，所有资源都会自动作为 Docker Compose 服务发布——无需额外选择加入。
+
+<Aside type="tip">
+  分配了 `compose` 变量后，你可以将其传递给计算环境 API，以便
+  在定义多个计算环境的解决方案中区分计算资源。否则，`compose`
+  变量并非必需。此 API 在 C# AppHost 中名为 `WithComputeEnvironment`，在
+  TypeScript AppHost 中则为 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithComputeEnvironment" />。
+
+  <Tabs syncKey='aspire-lang'>
+  <TabItem id='csharp' label='C#'>
+  ```csharp title="AppHost.cs"
+  var compose = builder.AddDockerComposeEnvironment("compose");
+
+  builder.AddDotnetProject("api", "../Api/Api.csproj")
+      .WithComputeEnvironment(compose);
+  ```
+  </TabItem>
+  <TabItem id='typescript' label='TypeScript'>
+  ```typescript title="apphost.mts"
+  const compose = await builder.addDockerComposeEnvironment("compose");
+
+  const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+  await api.withComputeEnvironment(compose);
+  ```
+  </TabItem>
+  <TabItem id='go' label='Go'>
+  ```go title="apphost.go"
+  compose := builder.AddDockerComposeEnvironment("compose")
+
+  api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+  api.WithComputeEnvironment(compose)
+  ```
+  </TabItem>
+  </Tabs>
+</Aside>
+
+### 添加带属性的 Docker Compose 环境资源
+
+你可以使用 <ApiReference name="Aspire.Hosting.DockerComposeEnvironmentExtensions.WithProperties" /> 方法配置 Docker Compose 环境的各种属性：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+builder.AddDockerComposeEnvironment("compose")
+    .WithProperties(env =>
+    {
+        env.DashboardEnabled = true;
+    });
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const compose = await builder.addDockerComposeEnvironment("compose");
+await compose.withProperties(async (environment) => {
+  await environment.dashboardEnabled.set(true);
+});
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+compose := builder.AddDockerComposeEnvironment("compose")
+compose.WithProperties(func(environment aspire.DockerComposeEnvironmentResource) {
+	environment.SetDashboardEnabled(true)
+})
+```
+</TabItem>
+</Tabs>
+
+`DashboardEnabled` 属性决定是否在此环境中包含用于遥测可视化的 Aspire 仪表板。
+
+### 使用 Compose 文件添加 Docker Compose 环境资源
+
+你可以使用 <ApiReference name="Aspire.Hosting.DockerComposeEnvironmentExtensions.ConfigureComposeFile" /> 方法自定义生成的 Docker Compose 文件：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+builder.AddDockerComposeEnvironment("compose")
+    .ConfigureComposeFile(composeFile =>
+    {
+        composeFile.Name = "my-app";
+
+        var api = composeFile.Services["api"];
+        api.PullPolicy = "always";
+    });
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const compose = await builder.addDockerComposeEnvironment("compose");
+await compose.configureComposeFile(async (composeFile) => {
+  await composeFile.name.set("my-app");
+
+  const api = await composeFile.services.get("api");
+  await api.pullPolicy.set("always");
+});
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+compose := builder.AddDockerComposeEnvironment("compose")
+compose.ConfigureComposeFile(func(composeFile aspire.ComposeFile) {
+	composeFile.SetName(aspire.StringPtr("my-app"))
+
+	api, err := composeFile.Services().Get("api")
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	api.SetPullPolicy(aspire.StringPtr("always"))
+})
+```
+</TabItem>
+</Tabs>
+
+`ConfigureComposeFile` 回调在 Aspire 生成 Docker Compose 模型之后、写入 `docker-compose.yml` 文件之前运行。
+
+### 向环境添加 Aspire 仪表板资源
+
+Docker 托管集成包含用于遥测可视化的 Aspire 仪表板。你可以使用 <ApiReference name="Aspire.Hosting.DockerComposeEnvironmentExtensions.WithDashboard" /> 方法配置或禁用它：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+// Enable dashboard with custom configuration
+builder.AddDockerComposeEnvironment("compose")
+    .WithDashboard(dashboard =>
+    {
+        dashboard.WithHostPort(8080)
+                 .WithForwardedHeaders(enabled: true);
+    });
+
+// Disable dashboard
+builder.AddDockerComposeEnvironment("compose")
+    .WithDashboard(enabled: false);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const compose = await builder.addDockerComposeEnvironment("compose");
+await compose.configureDashboard(async (dashboard) => {
+  await dashboard.withHostPort({ port: 8080 });
+  await dashboard.withForwardedHeaders({ enabled: true });
+});
+
+await compose.withDashboard({ enabled: false });
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+compose := builder.AddDockerComposeEnvironment("compose")
+compose.ConfigureDashboard(func(dashboard aspire.DockerComposeAspireDashboardResource) {
+	dashboard.WithHostPort(aspire.HostPortPort(8080))
+	dashboard.WithForwardedHeaders(aspire.ForwardedHeadersEnabled(true))
+})
+
+compose.WithDashboard(aspire.DashboardEnabled(false))
+```
+</TabItem>
+</Tabs>
+
+<ApiReference name="Aspire.Hosting.DockerComposeAspireDashboardResourceBuilderExtensions.WithHostPort" /> 方法配置从浏览器访问 Aspire 仪表板所用的端口。<ApiReference name="Aspire.Hosting.DockerComposeAspireDashboardResourceBuilderExtensions.WithForwardedHeaders" /> 方法在通过反向代理或负载均衡器访问仪表板时启用转发标头处理。
+
+发布的 Compose 文件中包含的仪表板容器默认选择退出仪表板使用情况和错误遥测（`ASPIRE_DASHBOARD_TELEMETRY_OPTOUT=true`）。此设置仅影响仪表板自身的产品遥测——发送到仪表板的应用 OpenTelemetry 数据不受影响。
+
+### 解析 Docker Compose 服务主机名
+
+使用 <ApiReference name="Aspire.Hosting.Docker.DockerComposeEnvironmentResource.GetHostAddressExpression" /> 获取另一个服务应为其终结点使用的 Docker Compose 主机名。在 Docker Compose 部署中，此表达式会解析为 Compose 网络上生成的服务名。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var compose = builder.AddDockerComposeEnvironment("compose");
+
+var api = builder.AddContainer("api", "nginx", "alpine")
+    .WithHttpEndpoint(name: "http", targetPort: 80);
+
+var apiHost = compose.Resource.GetHostAddressExpression(
+    api.GetEndpoint("http"));
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const compose = await builder.addDockerComposeEnvironment("compose");
+
+const api = await builder.addContainer("api", "nginx:alpine");
+await api.withHttpEndpoint({ name: "http", targetPort: 80 });
+
+const apiEndpoint = await api.getEndpoint("http");
+const apiHost = await compose.getHostAddressExpression(apiEndpoint);
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+compose := builder.AddDockerComposeEnvironment("compose")
+
+api := builder.AddContainer("api", "nginx:alpine")
+api.WithHttpEndpoint(aspire.HttpEndpointName("http"), aspire.HttpEndpointTargetPort(80))
+
+apiEndpoint := api.GetEndpoint("http")
+apiHost := compose.GetHostAddressExpression(apiEndpoint)
+```
+</TabItem>
+</Tabs>
+
+### 发布与部署
+
+有关 Docker Compose 部署工作流的完整指南——发布产物、准备环境、部署和清理——请参阅[部署到 Docker Compose](/zh-cn/deployment/docker-compose/)。
+
+### 环境变量
+
+Docker 托管集成会从应用模型捕获环境变量，并将它们包含在 `.env` 文件中。这确保所有配置都能正确传递给容器化服务。
+
+#### 自定义环境文件
+
+对于高级场景，请使用 <ApiReference name="Aspire.Hosting.DockerComposeEnvironmentExtensions.ConfigureEnvFile" /> 自定义生成的 `.env` 文件：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddContainer("api", "nginx", "alpine")
+    .WithBindMount("/host/path/data", "/container/data");
+
+builder.AddDockerComposeEnvironment("compose")
+    .ConfigureEnvFile(env =>
+    {
+        env["API_BINDMOUNT_0"].Description = "Customized bind mount source";
+        env["API_BINDMOUNT_0"].DefaultValue = "./data";
+    });
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addContainer("api", "nginx:alpine");
+await api.withBindMount("/host/path/data", "/container/data");
+
+const compose = await builder.addDockerComposeEnvironment("compose");
+await compose.configureEnvFile(async (envVars) => {
+  const bindMount = await envVars.get("API_BINDMOUNT_0");
+  await bindMount.description.set("Customized bind mount source");
+  await bindMount.defaultValue.set("./data");
+});
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+api := builder.AddContainer("api", "nginx:alpine")
+api.WithBindMount("/host/path/data", "/container/data")
+
+compose := builder.AddDockerComposeEnvironment("compose")
+compose.ConfigureEnvFile(func(envVars *aspire.Dict[string, aspire.CapturedEnvironmentVariable]) {
+	bindMount, err := envVars.Get("API_BINDMOUNT_0")
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	bindMount.SetDescription(aspire.StringPtr("Customized bind mount source"))
+	bindMount.SetDefaultValue(aspire.StringPtr("./data"))
+})
+```
+</TabItem>
+</Tabs>
+
+当你需要向生成的 `.env` 文件添加自定义环境变量或修改环境变量的捕获方式时，这很有用。
+
+### 自定义 Docker Compose 服务
+
+要自定义特定资源的生成 Docker Compose 服务，请使用 <ApiReference name="Aspire.Hosting.DockerComposeServiceExtensions.PublishAsDockerComposeService" /> 方法。此操作是可选的——所有资源都会自动包含在 Docker Compose 输出中。仅当你需要修改生成的服务定义时才使用此方法：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDockerComposeEnvironment("compose");
+
+var containerName = builder.AddParameter("container-name");
+
+builder.AddContainer("cache", "redis", "latest")
+    .PublishAsDockerComposeService((resource, service) =>
+    {
+        // Customize the generated Docker Compose service
+        service.ContainerName =
+            containerName.AsEnvironmentPlaceholder(resource);
+        service.Labels.Add("com.example.team", "backend");
+        service.Restart = "unless-stopped";
+    });
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addDockerComposeEnvironment("compose");
+
+const containerName = await builder.addParameter("container-name");
+const cache = await builder.addContainer("cache", "redis:latest");
+await cache.publishAsDockerComposeService(async (composeService, service) => {
+  await service.containerName.set(
+    await containerName.asEnvironmentPlaceholder(composeService)
+  );
+  await service.labels.set("com.example.team", "backend");
+  await service.restart.set("unless-stopped");
+});
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddDockerComposeEnvironment("compose")
+
+containerName := builder.AddParameter("container-name")
+cache := builder.AddContainer("cache", "redis:latest")
+cache.PublishAsDockerComposeService(func(composeService aspire.DockerComposeServiceResource, service aspire.Service) {
+	name, err := containerName.AsEnvironmentPlaceholder(composeService)
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	service.SetContainerName(aspire.StringPtr(name))
+	service.Labels().Set("com.example.team", "backend")
+	service.SetRestart(aspire.StringPtr("unless-stopped"))
+})
+```
+</TabItem>
+</Tabs>
+
+`configure` 回调接收 `DockerComposeServiceResource` 和生成的 `Service` 对象，允许你修改标签、重启策略、容器名称或其他 Docker Compose 服务设置等属性。对于应在生成的 YAML 和 `.env` 文件中写为 Compose 环境变量占位符的值，请使用 <ApiReference name="Aspire.Hosting.DockerComposeServiceExtensions.AsEnvironmentPlaceholder" />。
+
+### 以编程方式生成 Dockerfile
+
+使用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.AddDockerfileBuilder" /> 从 AppHost 代码生成的 Dockerfile 创建容器资源。当你希望将生成的 Dockerfile 应用于现有容器资源时，请使用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithDockerfileBuilder" />。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+using Aspire.Hosting.ApplicationModel.Docker;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDockerfileBuilder("frontend", "../frontend", context =>
+{
+    var build = context.Builder.From("node:22-alpine", "build");
+    build.WorkDir("/app")
+        .Copy("package*.json", "./")
+        .Run("npm ci")
+        .Copy(".", ".")
+        .Run("npm run build");
+
+    var runtime = context.Builder.From("nginx:alpine", "runtime");
+    runtime.CopyFrom("build", "/app/dist", "/usr/share/nginx/html")
+        .Expose(80);
+
+    return Task.CompletedTask;
+}, stage: "runtime");
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+import type { DockerfileBuilderCallbackContext } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const configureDockerfile = async (context: DockerfileBuilderCallbackContext) => {
+  const dockerfile = await context.builder();
+
+  await dockerfile
+    .from("node:22-alpine", { stageName: "build" })
+    .workDir("/app")
+    .copy("package*.json", "./")
+    .run("npm ci")
+    .copy(".", ".")
+    .run("npm run build");
+
+  await dockerfile
+    .from("nginx:alpine", { stageName: "runtime" })
+    .copyFrom("build", "/app/dist", "/usr/share/nginx/html")
+    .expose(80);
+};
+
+await builder.addDockerfileBuilder("frontend", "../frontend", configureDockerfile, {
+  stage: "runtime",
+});
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddDockerfileBuilder("frontend", "../frontend", func(context aspire.DockerfileBuilderCallbackContext) {
+	dockerfile := context.Builder()
+
+	dockerfile.From("node:22-alpine", aspire.FromStageName("build")).
+		WorkDir("/app").
+		Copy("package*.json", "./").
+		Run("npm ci").
+		Copy(".", ".").
+		Run("npm run build")
+
+	dockerfile.From("nginx:alpine", aspire.FromStageName("runtime")).
+		CopyFrom("build", "/app/dist", "/usr/share/nginx/html").
+		Expose(80)
+}, aspire.AddDockerfileBuilderStage("runtime"))
+```
+</TabItem>
+</Tabs>
+
+## 配置映像拉取策略
+
+容器资源支持 `ImagePullPolicy`，它控制容器运行时何时拉取映像。以下策略可用：
+
+| 策略 | 说明 |
+|--------|-------------|
+| `Default` | 使用容器运行时的默认行为。 |
+| `Always` | 始终拉取映像，即使本地已存在。 |
+| `Missing` | 仅在本地不存在时拉取映像。 |
+| `Never` | 从不从注册表拉取映像。映像必须已存在于本地。 |
+
+使用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithImagePullPolicy" /> 扩展方法在容器资源上设置策略：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddContainer("mycontainer", "myimage:latest")
+    .WithImagePullPolicy(ImagePullPolicy.Always);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder, ImagePullPolicy } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const container = await builder.addContainer("mycontainer", { image: "myimage", tag: "latest" });
+await container.withImagePullPolicy(ImagePullPolicy.Always);
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+container := builder.AddContainer("mycontainer", &aspire.AddContainerOptions{
+	Image: "myimage",
+	Tag:   aspire.StringPtr("latest"),
+})
+container.WithImagePullPolicy(aspire.ImagePullPolicyAlways)
+```
+</TabItem>
+</Tabs>
+
+### 将 `Never` 用于本地构建的映像
+
+当你处理不应从注册表拉取的本地构建映像时，`Never` 策略很有用。例如，当你使用在本地构建并标记的基于 Dockerfile 的资源时：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddContainer("myapp", "my-local-image:dev")
+    .WithImagePullPolicy(ImagePullPolicy.Never);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder, ImagePullPolicy } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const app = await builder.addContainer("myapp", { image: "my-local-image", tag: "dev" });
+await app.withImagePullPolicy(ImagePullPolicy.Never);
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+app := builder.AddContainer("myapp", &aspire.AddContainerOptions{
+	Image: "my-local-image",
+	Tag:   aspire.StringPtr("dev"),
+})
+app.WithImagePullPolicy(aspire.ImagePullPolicyNever)
+```
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+  `Never` 策略在 Aspire 13.2 中添加。如果使用此策略时映像在本地不可用，容器将无法启动。
+</Aside>
+
+### Docker Compose 中的映像拉取策略
+
+当你将资源发布到 Docker Compose 环境时，通过 `WithImagePullPolicy` 设置的 `ImagePullPolicy` 会自动映射到生成的服务的 Docker Compose [`pull_policy`](https://docs.docker.com/reference/compose-file/services/#pull_policy) 字段：
+
+| `ImagePullPolicy` | Docker Compose `pull_policy` |
+|--------------------|------------------------------|
+| `Always` | `always` |
+| `Missing` | `missing` |
+| `Never` | `never` |
+| `Default` | _（省略——使用运行时默认值）_ |
+
+## 自定义容器映像推送选项
+
+部署容器时，你可以自定义容器映像推送到注册表时的命名和标记方式。当你需要执行以下操作时，这很有用：
+
+- 为不同环境使用不同的映像名称
+- 应用自定义标记策略（例如语义化版本、Git 提交哈希）
+- 推送到不同的注册表或命名空间
+
+### 设置远程映像名称和标记
+
+使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithRemoteImageName" /> 和 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithRemoteImageTag" /> 自定义映像引用：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+#pragma warning disable ASPIREPIPELINES003 // WithRemoteImageName and WithRemoteImageTag are experimental APIs and may change in future releases.
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .PublishAsDockerComposeService((resource, service) => { service.Name = "api"; })
+    .WithRemoteImageName("myorg/myapi")
+    .WithRemoteImageTag("v1.0.0");
+#pragma warning restore ASPIREPIPELINES003
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.publishAsDockerComposeService(async (resource, service) => {
+  await service.name.set("api");
+});
+await api.withRemoteImageName("myorg/myapi");
+await api.withRemoteImageTag("v1.0.0");
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+api.PublishAsDockerComposeService(func(resource aspire.DockerComposeServiceResource, service aspire.Service) {
+	service.SetName("api")
+})
+api.WithRemoteImageName("myorg/myapi")
+api.WithRemoteImageTag("v1.0.0")
+```
+</TabItem>
+</Tabs>
+
+### 使用回调进行高级自定义
+
+对于更复杂的场景，请使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithImagePushOptions" /> 注册可动态配置推送选项的回调：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+#pragma warning disable ASPIREPIPELINES003 // WithImagePushOptions is an experimental API and may change in future releases.
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .PublishAsDockerComposeService((resource, service) => { service.Name = "api"; })
+    .WithImagePushOptions(context =>
+    {
+        // Customize the image name based on the resource
+        // Note: Ensure resource names are valid for container image names
+        var imageName = context.Resource.Name.ToLowerInvariant();
+        context.Options.RemoteImageName = $"myorg/{imageName}";
+
+        // Apply a custom tag based on environment or version
+        var version = Environment.GetEnvironmentVariable("APP_VERSION") ?? "latest";
+        context.Options.RemoteImageTag = version;
+    });
+#pragma warning restore ASPIREPIPELINES003
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api
+  .publishAsDockerComposeService(async (resource, service) => {
+    await service.name.set("api");
+  })
+  .withImagePushOptions(async (context) => {
+    const imageName = context.resource.getResourceName().toLowerCase();
+    context.options.setRemoteImageName(`myorg/${imageName}`);
+    context.options.setRemoteImageTag("latest");
+  });
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+api.PublishAsDockerComposeService(func(resource aspire.DockerComposeServiceResource, service aspire.Service) {
+	service.SetName("api")
+})
+api.WithImagePushOptions(func(context aspire.ContainerImagePushOptionsCallbackContext) {
+	resource, ok := context.Resource().(interface{ GetResourceName() (string, error) })
+	if !ok {
+		log.Fatal("resource has no name")
+	}
+	imageName, err := resource.GetResourceName()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	options := context.Options()
+	options.SetRemoteImageName(aspire.StringPtr("myorg/" + strings.ToLower(imageName)))
+	options.SetRemoteImageTag(aspire.StringPtr("latest"))
+})
+```
+</TabItem>
+</Tabs>
+
+对于异步操作（例如从外部源检索配置），请使用异步重载：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+#pragma warning disable ASPIREPIPELINES003 // WithImagePushOptions is an experimental API and may change in future releases.
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .PublishAsDockerComposeService((resource, service) => { service.Name = "api"; })
+    .WithImagePushOptions(async context =>
+    {
+        // Retrieve configuration asynchronously
+        var config = await LoadConfigurationAsync();
+        context.Options.RemoteImageName = config.ImageName;
+        context.Options.RemoteImageTag = config.ImageTag;
+    });
+#pragma warning restore ASPIREPIPELINES003
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api
+  .publishAsDockerComposeService(async (resource, service) => {
+    await service.name.set("api");
+  })
+  .withImagePushOptions(async (context) => {
+    const config = await loadImageConfiguration();
+    context.options.setRemoteImageName(config.imageName);
+    context.options.setRemoteImageTag(config.imageTag);
+  });
+
+async function loadImageConfiguration() {
+  return {
+    imageName: "myorg/api",
+    imageTag: "latest",
+  };
+}
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+api.PublishAsDockerComposeService(func(resource aspire.DockerComposeServiceResource, service aspire.Service) {
+	service.SetName("api")
+})
+api.WithImagePushOptions(func(context aspire.ContainerImagePushOptionsCallbackContext) {
+	// loadImageConfiguration is your own function that returns the image name and tag.
+	config := loadImageConfiguration()
+	options := context.Options()
+	options.SetRemoteImageName(aspire.StringPtr(config.imageName))
+	options.SetRemoteImageTag(aspire.StringPtr(config.imageTag))
+})
+```
+</TabItem>
+</Tabs>
+
+可以在同一资源上注册多个回调，它们将按添加顺序被调用。
+
+## 将映像推送到容器注册表
+
+你可以使用 <ApiReference name="Aspire.Hosting.ContainerRegistryResourceBuilderExtensions.AddContainerRegistry" /> 方法配置 Aspire 应用，将容器映像推送到 GitHub Container Registry (GHCR)、Docker Hub 或私有注册表等注册表。
+
+<Aside type="caution">
+  `AddContainerRegistry` API 是实验性的，在将来的版本中可能会更改。使用诊断代码 `ASPIRECOMPUTE003` 可抑制实验性警告。有关详细信息，请参阅 [ASPIRECOMPUTE003](/zh-cn/diagnostics/aspirecompute003/)。
+</Aside>
+
+### 配置容器注册表
+
+使用 `AddContainerRegistry` 方法定义容器注册表，并使用 <ApiReference name="Aspire.Hosting.ContainerRegistryResourceBuilderExtensions.WithContainerRegistry" /> 方法将资源与该注册表关联：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add a container registry
+var registry = builder.AddContainerRegistry(
+    "ghcr",                              // Registry name
+    "ghcr.io",                           // Registry endpoint
+    "your-github-username/your-repo"     // Repository path
+);
+
+// Associate resources with the registry
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .PublishAsDockerComposeService((resource, service) => { service.Name = "api"; })
+    .WithContainerRegistry(registry);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Add a container registry
+const registry = await builder.addContainerRegistry(
+  "ghcr",
+  "ghcr.io",
+  { repository: "your-github-username/your-repo" }
+);
+
+// Associate resources with the registry
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.publishAsDockerComposeService(async (resource, service) => {
+  await service.name.set("api");
+});
+await api.withContainerRegistry(registry);
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+// Add a container registry
+registry := builder.AddContainerRegistry("ghcr", "ghcr.io", aspire.AddContainerRegistryRepository("your-github-username/your-repo"))
+
+// Associate resources with the registry
+api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+api.PublishAsDockerComposeService(func(resource aspire.DockerComposeServiceResource, service aspire.Service) {
+	service.SetName("api")
+})
+api.WithContainerRegistry(registry)
+```
+</TabItem>
+</Tabs>
+
+对于 GitHub Container Registry，注册表终结点是 `ghcr.io`，存储库路径通常遵循 `owner/repository` 模式。
+
+### 使用参数进行注册表配置
+
+若要实现更灵活的配置（尤其是在 CI/CD 管道中），可以将参数与环境变量配合使用：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Define parameters from configuration (reads from environment variables)
+var registryEndpoint = builder.AddParameterFromConfiguration("registryEndpoint", "REGISTRY_ENDPOINT");
+var registryRepository = builder.AddParameterFromConfiguration("registryRepository", "REGISTRY_REPOSITORY");
+
+#pragma warning disable ASPIRECOMPUTE003 // AddContainerRegistry and WithContainerRegistry are experimental APIs and may change in future releases.
+// Add registry with parameters
+var registry = builder.AddContainerRegistry(
+    "my-registry",
+    registryEndpoint,
+    registryRepository
+);
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .PublishAsDockerComposeService((resource, service) => { service.Name = "api"; })
+    .WithContainerRegistry(registry);
+#pragma warning restore ASPIRECOMPUTE003
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Define parameters from configuration (reads from environment variables)
+const registryEndpoint = await builder.addParameterFromConfiguration(
+  "registryEndpoint",
+  "REGISTRY_ENDPOINT"
+);
+const registryRepository = await builder.addParameterFromConfiguration(
+  "registryRepository",
+  "REGISTRY_REPOSITORY"
+);
+
+// Add registry with parameters
+const registry = await builder.addContainerRegistry(
+  "my-registry",
+  registryEndpoint,
+  registryRepository
+);
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.publishAsDockerComposeService(async (resource, service) => {
+  await service.name.set("api");
+});
+await api.withContainerRegistry(registry);
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+// Define parameters from configuration (reads from environment variables)
+registryEndpoint := builder.AddParameterFromConfiguration("registryEndpoint", "REGISTRY_ENDPOINT")
+registryRepository := builder.AddParameterFromConfiguration("registryRepository", "REGISTRY_REPOSITORY")
+
+// Add registry with parameters
+registry := builder.AddContainerRegistry("my-registry", registryEndpoint, aspire.AddContainerRegistryRepository(registryRepository))
+
+api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+api.PublishAsDockerComposeService(func(resource aspire.DockerComposeServiceResource, service aspire.Service) {
+	service.SetName("api")
+})
+api.WithContainerRegistry(registry)
+```
+</TabItem>
+</Tabs>
+
+然后，你可以通过环境变量提供参数值：
+
+<Tabs syncKey="terminal">
+<TabItem label="Unix/macOS">
+
+```bash
+export REGISTRY_ENDPOINT=ghcr.io
+export REGISTRY_REPOSITORY=your-github-username/your-repo
+```
+
+</TabItem>
+<TabItem label="Windows">
+
+```powershell
+$env:REGISTRY_ENDPOINT = "ghcr.io"
+$env:REGISTRY_REPOSITORY = "your-github-username/your-repo"
+```
+
+</TabItem>
+</Tabs>
+
+### 使用 Aspire CLI 推送映像
+
+配置容器注册表后，使用 [`aspire do push`](/zh-cn/reference/cli/commands/aspire-do/) 命令构建并推送容器映像：
+
+```bash
+aspire do push
+```
+
+此命令将：
+
+- 为所有配置了容器注册表的资源构建容器映像
+- 使用适当的注册表路径标记映像
+- 将映像推送到指定的注册表
+
+在运行此命令之前，请确保你已向容器注册表完成身份验证。对于 GitHub Container Registry：
+
+```bash
+echo $GITHUB_TOKEN | docker login ghcr.io -u your-github-username --password-stdin
+```
+
+### GitHub Actions 工作流示例
+
+以下 GitHub Actions 工作流使用上文所示的 C# AppHost 和 .NET API 构建映像并将它们推送到 GHCR。.NET 安装步骤为这些项目提供 SDK。请调整运行时安装步骤，以匹配你的 AppHost 语言以及你构建的服务。
+
+```yaml title=".github/workflows/build-and-push.yml"
+name: Build and Push Images
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET for the C# AppHost and API
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install Aspire CLI
+        run: |
+          curl -sSL https://aspire.dev/install.sh | bash
+          echo "$HOME/.aspire/bin" >> $GITHUB_PATH
+
+      - name: Output Aspire CLI version
+        run: aspire --version
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push images
+        env:
+          REGISTRY_ENDPOINT: ghcr.io
+          REGISTRY_REPOSITORY: ${{ github.repository }}
+        run: aspire do push
+```
+
+此工作流将：
+
+- 检出你的代码
+- 为 C# AppHost 和 API 安装 .NET，然后安装 Aspire CLI
+- 使用内置的 `GITHUB_TOKEN` 向 GHCR 进行身份验证
+- 使用 [`aspire do push`](/zh-cn/reference/cli/commands/aspire-do/) 构建并推送容器映像
+
+## 另请参阅
+
+- [部署到 Docker Compose](/zh-cn/deployment/docker-compose/)
+- [`Aspire.Hosting.Docker` API 参考](https://learn.microsoft.com/dotnet/api/aspire.hosting.docker?view=dotnet-aspire-13.0)
+- [部署你的第一个 Aspire 应用](/zh-cn/get-started/deploy-first-app/)
+- [ASPIRECOMPUTE003 - 容器注册表资源](/zh-cn/diagnostics/aspirecompute003/)
+- [Aspire 13.1 中的新增功能 - 容器注册表支持](/zh-cn/whats-new/aspire-13-1/#容器注册表资源)
+- [Aspire GitHub 存储库](https://github.com/microsoft/aspire)
+- [使用 GitHub Container Registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)

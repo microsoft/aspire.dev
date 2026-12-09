@@ -1,0 +1,123 @@
+---
+title: Ngrok 集成入门
+description: 了解如何从 Aspire AppHost 运行 ngrok，并通过公共隧道公开本地服务终结点以进行开发和测试。
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+import ngrokIcon from '@assets/icons/ngrok-icon.png';
+import ngrokLightIcon from '@assets/icons/ngrok-light-icon.png';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<ThemeImage
+  light={ngrokLightIcon}
+  dark={ngrokIcon}
+  alt="ngrok 徽标"
+  width={100}
+  height={100}
+  zoomable={false}
+  classOverride="float-inline-left icon"
+/>
+
+[ngrok](https://ngrok.com/) 创建可将流量转发到开发环境中运行的服务的公共终结点。来自 [Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire) 的 Aspire Ngrok 集成会向 AppHost 添加 ngrok 容器，并将其配置为隧道指定的资源终结点。
+
+使用该集成可共享开发终结点，或接收来自外部系统（例如 webhook 发送方）的请求。ngrok URL 由 ngrok 创建，或作为保留 URL 提供。该集成负责配置和运行隧道；使用方应用不会使用单独的 Aspire 客户端集成来连接它。
+
+## 为什么将 Ngrok 与 Aspire 一起使用
+
+- 在 AppHost 中与其他分布式应用程序一起声明 ngrok 及其上游终结点。
+- 将身份验证令牌保存在 Aspire 机密参数中，而不是 AppHost 源代码中。
+- 使用 ngrok 的检查 API 查找每个已配置隧道的公共 URL 和上游地址。
+
+## 工作原理
+
+AppHost 声明要公开的服务终结点和一个 ngrok 资源。启动时，该集成会写入 ngrok 配置文件，并使用已配置的上游终结点启动 ngrok 容器。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+
+  service apiService(iconoir:code)[Application service] in apphost
+  service ngrok(logos:ngrok)[ngrok container] in apphost
+
+  service external(cloud)[External caller]
+
+  apiService:R --> L:ngrok
+  external:R --> L:ngrok
+```
+
+隧道将请求从 ngrok 的公共 URL 转发到选定的服务终结点。你可以查询 ngrok 容器的本地检查 API，以查找生成的公共 URL。
+
+## 先决条件
+
+- 一个具有 Docker 的 Aspire AppHost 项目，用于运行 ngrok 容器。
+- 一个 ngrok 账户和有效的身份验证令牌。请将令牌存储为机密参数，而不要将其添加到源代码管理中。
+
+在你的 AppHost 项目中安装托管包：
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.Ngrok" />
+
+## 在 AppHost 中设置 Ngrok
+
+安装该包后，为应用程序终结点添加隧道：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const authToken = await builder.addParameter('ngrok-auth-token', {
+  secret: true,
+});
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+
+const ngrok = await builder.addNgrok('ngrok');
+await ngrok.withAuthToken(authToken);
+await ngrok.withTunnelEndpoint(api, 'http');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var authToken = builder.AddParameter("ngrok-auth-token", secret: true);
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj");
+
+builder.AddNgrok("ngrok")
+    .WithAuthToken(authToken)
+    .WithTunnelEndpoint(api, "http");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+`WithTunnelEndpoint` 调用使用 AppHost 资源名称和终结点名称来选择上游。省略自定义 ngrok URL 时，由 ngrok 分配一个。
+
+<Aside type="note">
+  Ngrok 集成没有使用方应用的客户端集成。请在 AppHost 中配置隧道，然后当你需要
+  从开发环境外部调用公开的服务时，使用 ngrok 报告的公共
+  URL。
+</Aside>
+
+## 后续步骤
+
+请按照[使用 Ngrok 集成托管服务](/zh-cn/integrations/reverse-proxies/ngrok/ngrok-host/)操作，查看可用的资源配置、终结点和 API 选项。
+
+## 另请参阅
+
+- [Aspire 的 Ngrok 集成](https://learn.microsoft.com/dotnet/aspire/community-toolkit/ngrok)
+- [ngrok 文档](https://ngrok.com/docs)
+- [Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire)

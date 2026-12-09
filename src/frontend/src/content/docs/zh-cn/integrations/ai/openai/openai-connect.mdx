@@ -1,0 +1,347 @@
+---
+title: 连接到 OpenAI
+seoTitle: "从 Aspire 应用连接到 OpenAI（C#、Python、TypeScript）"
+description: 了解 Aspire 解决方案中的 C#、Go、Python 和 TypeScript 消费应用如何连接到 OpenAI API。
+next: false
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import openaiIcon from '@assets/icons/openai-icon.png';
+
+<Image
+  src={openaiIcon}
+  alt="OpenAI 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍消费应用如何连接到已在 AppHost 中建模的 OpenAI 模型资源。有关 AppHost API 接口 —— 添加 OpenAI 父资源、模型资源、API 密钥参数和终结点重写 —— 的详细信息，请参阅 [OpenAI 托管集成](../openai-host/)。
+
+当你从 AppHost 引用 OpenAI 模型资源时，Aspire 会以环境变量的形式将连接信息注入消费应用。你的应用可以直接读取这些环境变量 —— 该模式在任何语言中的工作方式都相同 —— 也可以在 C# 中使用 Aspire OpenAI 客户端集成来实现自动依赖注入、运行状况检查和遥测。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `chat` 的资源的 `Endpoint` 属性会变为 `CHAT_ENDPOINT`。
+
+### OpenAI 父资源
+
+OpenAI 父资源公开以下连接属性：
+
+| 属性名称 | 说明 |
+| ------------- | ----------- |
+| `Endpoint`    | OpenAI API 的基础终结点 URI，格式为 `https://api.openai.com/v1` |
+| `Uri`         | 终结点 URI（与 `Endpoint` 相同），格式为 `https://api.openai.com/v1` |
+| `Key`         | 用于身份验证的 API 密钥 |
+
+**示例连接字符串：**
+
+```
+Endpoint=https://api.openai.com/v1;Key=sk-proj-abc123...
+```
+
+### OpenAI 模型资源
+
+OpenAI 模型资源继承其父资源的所有属性，并增加：
+
+| 属性名称 | 说明 |
+| ------------- | ----------- |
+| `ModelName`   | 用于推理请求的模型标识符，例如 `gpt-4o-mini` |
+
+**示例连接字符串：**
+
+```
+Endpoint=https://api.openai.com/v1;Key=sk-proj-abc123...;Model=gpt-4o-mini
+```
+
+## 从应用连接
+
+选择消费应用所用的语言。每个示例都假设你的 AppHost 添加了名为 `chat` 的 OpenAI 模型资源，并从消费应用中引用它。
+
+<Tabs syncKey="openai-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，推荐使用 Aspire OpenAI 客户端集成。它通过依赖注入注册 [`OpenAIClient`](https://learn.microsoft.com/dotnet/api/azure.ai.openai.openaiclient)，并可选地通过 `Microsoft.Extensions.AI` 注册 [`IChatClient`](https://learn.microsoft.com/dotnet/api/microsoft.extensions.ai.ichatclient) 或 [`IEmbeddingGenerator`](https://learn.microsoft.com/dotnet/api/microsoft.extensions.ai.iembeddinggenerator-2)。如果更愿意直接读取环境变量，请参阅此选项卡末尾的[读取环境变量](#在-c-中读取环境变量)部分。
+
+### 安装客户端集成
+
+在客户端消费项目中安装 [📦 Aspire.OpenAI](https://www.nuget.org/packages/Aspire.OpenAI) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.OpenAI" />
+
+### 添加 OpenAI 客户端
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddOpenAIClient` 以注册 `OpenAIClient`：
+
+```csharp title="Program.cs"
+builder.AddOpenAIClient(connectionName: "chat");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 OpenAI 模型资源名称匹配。有关详细信息，请参阅[添加 OpenAI 资源](../openai-host/#add-openai-resource)。
+</Aside>
+
+通过依赖注入解析客户端：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(OpenAIClient client)
+{
+    // Use client...
+}
+```
+
+### 添加聊天客户端
+
+在 `AddOpenAIClient` 之后调用 `AddChatClient`，以同时从 `Microsoft.Extensions.AI` 注册 `IChatClient`。模型名称从连接字符串的 `Model` 属性推断：
+
+```csharp title="Program.cs"
+builder.AddOpenAIClient("chat")
+       .AddChatClient();
+```
+
+如果只定义了父资源（没有子模型资源），请显式提供模型名称：
+
+```csharp title="Program.cs"
+builder.AddOpenAIClient("openai")
+       .AddChatClient("gpt-4o-mini");
+```
+
+通过依赖注入解析 `IChatClient`：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(IChatClient chatClient)
+{
+    // Use chatClient...
+}
+```
+
+### 添加键控 OpenAI 客户端
+
+若要使用不同的连接名称注册多个 `OpenAIClient` 实例，请使用 `AddKeyedOpenAIClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedOpenAIClient(name: "chat");
+builder.AddKeyedOpenAIClient(name: "embeddings");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("chat")] OpenAIClient chatClient,
+    [FromKeyedServices("embeddings")] OpenAIClient embeddingsClient)
+{
+    // Use clients...
+}
+```
+
+### 配置
+
+Aspire OpenAI 客户端集成提供多种配置方式。
+
+**连接字符串。**使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddOpenAIClient`：
+
+```csharp title="Program.cs"
+builder.AddOpenAIClient("chat");
+```
+
+连接字符串从 `ConnectionStrings` 节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "chat": "Endpoint=https://api.openai.com/v1;Key=${OPENAI_API_KEY};Model=gpt-4o-mini"
+  }
+}
+```
+
+**配置提供程序。**客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:OpenAI` 键（全局）或 `Aspire:OpenAI:{connectionName}` 键（按命名客户端）从 _appsettings.json_（或任何其他配置源）加载 `OpenAISettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "OpenAI": {
+      "DisableTracing": false,
+      "DisableMetrics": false,
+      "ClientOptions": {
+        "UserAgentApplicationId": "myapp",
+        "NetworkTimeout": "00:00:30"
+      }
+    }
+  }
+}
+```
+
+**内联委托。**传入 `Action<OpenAISettings>` 以内联配置设置：
+
+```csharp title="Program.cs"
+builder.AddOpenAIClient("chat", settings => settings.DisableTracing = true);
+builder.AddOpenAIClient("chat", configureOptions: o => o.NetworkTimeout = TimeSpan.FromSeconds(30));
+```
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。OpenAI 客户端集成本身不注册运行时运行状况检查（运行状况检查在托管层面按模型选择加入 —— 请参阅[为每个模型添加运行状况检查](../openai-host/#add-health-check-per-model)）。
+
+### 可观测性与遥测
+
+Aspire OpenAI 客户端集成通过 OpenTelemetry 自动配置日志记录、跟踪和指标。
+
+<Aside type="note">
+  遥测（跟踪和指标）在 OpenAI .NET SDK 中属于实验性功能。可通过 `OpenAI.Experimental.EnableOpenTelemetry` AppContext 开关或 `OPENAI_EXPERIMENTAL_ENABLE_OPEN_TELEMETRY=true` 环境变量全局启用它。启用后，可使用 `DisableTracing` / `DisableMetrics` 选择退出。
+</Aside>
+
+**日志记录**类别：
+
+- `OpenAI.*`
+
+**跟踪**活动：
+
+- `OpenAI.*`（启用 OpenTelemetry 时）
+
+**指标：**
+
+- `OpenAI.*` 计量器（启用 OpenTelemetry 时）
+
+### 在 C# 中读取环境变量
+
+如果不想使用 Aspire 客户端集成，可以从环境读取 Aspire 注入的连接属性并直接构造 `OpenAIClient`：
+
+```csharp title="Program.cs"
+using OpenAI;
+
+var endpoint = Environment.GetEnvironmentVariable("CHAT_ENDPOINT");
+var apiKey = Environment.GetEnvironmentVariable("CHAT_KEY");
+var modelName = Environment.GetEnvironmentVariable("CHAT_MODELNAME");
+
+var client = new OpenAIClient(new ApiKeyCredential(apiKey!), new OpenAIClientOptions
+{
+    Endpoint = new Uri(endpoint!)
+});
+
+var chatClient = client.GetChatClient(modelName);
+// Use chatClient...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用 [`go-openai`](https://github.com/sashabaranov/go-openai)，这是 Go 中最广泛使用的 OpenAI 客户端：
+
+```bash title="Terminal"
+go get github.com/sashabaranov/go-openai
+```
+
+读取注入的环境变量并连接：
+
+```go title="main.go"
+package main
+
+import (
+    "context"
+    "fmt"
+    "os"
+
+    openai "github.com/sashabaranov/go-openai"
+)
+
+func main() {
+    // Read the Aspire-injected connection properties
+    apiKey := os.Getenv("CHAT_KEY")
+    endpoint := os.Getenv("CHAT_ENDPOINT")
+    modelName := os.Getenv("CHAT_MODELNAME")
+
+    config := openai.DefaultConfig(apiKey)
+    config.BaseURL = endpoint
+
+    client := openai.NewClientWithConfig(config)
+
+    resp, err := client.CreateChatCompletion(
+        context.Background(),
+        openai.ChatCompletionRequest{
+            Model: modelName,
+            Messages: []openai.ChatCompletionMessage{
+                {Role: openai.ChatMessageRoleUser, Content: "Hello!"},
+            },
+        },
+    )
+    if err != nil {
+        panic(err)
+    }
+
+    fmt.Println(resp.Choices[0].Message.Content)
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装官方 [OpenAI Python 库](https://github.com/openai/openai-python)：
+
+```bash title="Terminal"
+pip install openai
+```
+
+读取注入的环境变量并连接：
+
+```python title="app.py"
+import os
+from openai import OpenAI
+
+# Read the Aspire-injected connection properties
+client = OpenAI(
+    api_key=os.environ["CHAT_KEY"],
+    base_url=os.environ["CHAT_ENDPOINT"],
+)
+
+model_name = os.environ["CHAT_MODELNAME"]
+
+response = client.chat.completions.create(
+    model=model_name,
+    messages=[{"role": "user", "content": "Hello!"}],
+)
+
+print(response.choices[0].message.content)
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装官方 [OpenAI Node.js 库](https://github.com/openai/openai-node)：
+
+```bash title="Terminal"
+npm install openai
+```
+
+读取注入的环境变量并连接：
+
+```typescript title="index.ts"
+import OpenAI from 'openai';
+
+// Read Aspire-injected connection properties
+const client = new OpenAI({
+    apiKey: process.env.CHAT_KEY,
+    baseURL: process.env.CHAT_ENDPOINT,
+});
+
+const modelName = process.env.CHAT_MODELNAME ?? 'gpt-4o-mini';
+
+const response = await client.chat.completions.create({
+    model: modelName,
+    messages: [{ role: 'user', content: 'Hello!' }],
+});
+
+console.log(response.choices[0].message.content);
+```
+
+</TabItem>
+</Tabs>
+
+## 另请参阅
+
+- [OpenAI 集成入门](/zh-cn/integrations/ai/openai/openai-get-started/)
+- [OpenAI 托管集成](/zh-cn/integrations/ai/openai/openai-host/)
+- [OpenAI API 文档](https://platform.openai.com/docs)

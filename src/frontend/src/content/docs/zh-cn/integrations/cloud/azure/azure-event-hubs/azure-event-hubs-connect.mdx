@@ -1,0 +1,518 @@
+---
+title: 连接到 Azure Event Hubs
+seoTitle: 使用 Aspire 从 .NET 应用连接到 Azure Event Hubs
+description: 了解如何在 Aspire 解决方案中从 C#、Go、Python 和 TypeScript 消费应用连接到 Azure Event Hubs。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import eventHubsIcon from '@assets/icons/azure-eventhubs-icon.png';
+
+<Image
+  src={eventHubsIcon}
+  alt="Azure Event Hubs 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍消费应用如何连接到已在 AppHost 中建模的 Azure Event Hubs 资源。有关 AppHost API 接口——添加命名空间、中心、使用者组、模拟器等内容——请参阅 [Azure Event Hubs 托管集成](../azure-event-hubs-host/)。
+
+当你在 AppHost 中引用 Azure Event Hubs 资源时，Aspire 会将连接信息以环境变量形式注入消费应用。你的应用可以直接读取这些环境变量（这种模式在任何语言中都以相同方式工作），也可以在 C# 中使用 Aspire Azure Messaging Event Hubs 客户端集成，以获得自动依赖项注入、运行状况检查和遥测。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `event-hubs` 的资源的 `Uri` 属性会变为 `EVENT_HUBS_URI`。
+
+### Event Hubs 命名空间
+
+Event Hubs 命名空间资源公开以下连接属性：
+
+| 属性名称 | 说明 |
+| ------------------ | ----------- |
+| `Host` | Event Hubs 命名空间的主机名 |
+| `Port` | Event Hubs 命名空间的端口（仅模拟器） |
+| `Uri` | 连接 URI：在 Azure 上的格式为 `sb://myeventhubs.servicebus.windows.net`，模拟器为 `sb://localhost:62824` |
+| `ConnectionString` | **仅模拟器。** 包含本地模拟器 SAS 密钥材料的完整连接字符串 |
+
+**连接字符串示例：**
+
+```
+Uri: sb://myeventhubs.servicebus.windows.net
+ConnectionString: Endpoint=sb://localhost:62824;SharedAccessKeyName=...  (emulator only)
+```
+
+### Event Hub
+
+Event Hub 资源继承其父命名空间的所有属性，并添加以下属性：
+
+| 属性名称 | 说明 |
+| -------------- | ----------- |
+| `EventHubName` | Event Hub 的名称 |
+
+### Event Hub 使用者组
+
+Event Hub 使用者组资源继承其父中心的所有属性，并添加以下属性：
+
+| 属性名称 | 说明 |
+| ------------------- | ----------- |
+| `ConsumerGroupName` | 使用者组的名称 |
+
+例如，如果添加名为 `messages` 的中心，并从消费应用引用它，则可以使用以下环境变量：
+
+- `MESSAGES_HOST`
+- `MESSAGES_URI`
+- `MESSAGES_EVENTHUBNAME`
+
+## 从应用连接
+
+选择消费应用所使用的语言。每个示例都假设你的 AppHost 添加了名为 `event-hubs` 的 Azure Event Hubs 命名空间以及名为 `messages` 的中心，并从消费应用引用它们。
+
+<Tabs syncKey="azure-event-hubs-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，推荐的方法是使用 Aspire Azure Messaging Event Hubs 客户端集成。它通过依赖项注入注册强类型的 Event Hubs 客户端实例，并自动添加运行状况检查和遥测。如果你更愿意直接读取环境变量，请参阅本选项卡末尾的[在 C# 中读取环境变量](#在-c-中读取环境变量)部分。
+
+### 安装客户端集成
+
+在客户端消费项目中安装 [📦 Aspire.Azure.Messaging.EventHubs](https://www.nuget.org/packages/Aspire.Azure.Messaging.EventHubs) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Azure.Messaging.EventHubs" />
+
+### 支持的客户端类型
+
+支持以下 Event Hubs 客户端类型，以及它们对应的选项类和设置类：
+
+| Azure 客户端类型                | Azure 选项类                     | Aspire 设置类                              |
+| -------------------------------- | --------------------------------------- | -------------------------------------------------- |
+| `EventHubProducerClient`         | `EventHubProducerClientOptions`         | `AzureMessagingEventHubsProducerSettings`          |
+| `EventHubBufferedProducerClient` | `EventHubBufferedProducerClientOptions` | `AzureMessagingEventHubsBufferedProducerSettings`  |
+| `EventHubConsumerClient`         | `EventHubConsumerClientOptions`         | `AzureMessagingEventHubsConsumerSettings`          |
+| `EventProcessorClient`           | `EventProcessorClientOptions`           | `AzureMessagingEventHubsProcessorSettings`         |
+| `PartitionReceiver`              | `PartitionReceiverOptions`              | `AzureMessagingEventHubsPartitionReceiverSettings` |
+
+### 添加 Event Hubs 生产者客户端
+
+在 _Program.cs_ 中，调用 `AddAzureEventHubProducerClient` 注册一个 `EventHubProducerClient`：
+
+```csharp title="Program.cs"
+builder.AddAzureEventHubProducerClient(connectionName: "messages");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 Event Hub 资源名称匹配。有关详细信息，请参阅[添加 Azure Event Hubs 资源](../azure-event-hubs-host/#add-an-azure-event-hubs-resource)。
+</Aside>
+
+通过依赖项注入解析客户端：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(EventHubProducerClient producerClient)
+{
+    // Use producerClient...
+}
+```
+
+### 添加 Event Hubs 处理器客户端
+
+若要消费事件，请注册 `EventProcessorClient`：
+
+```csharp title="Program.cs"
+builder.AddAzureEventProcessorClient(connectionName: "messages");
+```
+
+通过依赖项注入解析它：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(EventProcessorClient processorClient)
+{
+    // Use processorClient...
+}
+```
+
+### 所有注册 API
+
+当需要注册其他客户端类型时，请使用相应的 API：
+
+| Azure 客户端类型                | 注册 API                         |
+| -------------------------------- | ---------------------------------------- |
+| `EventHubProducerClient`         | `AddAzureEventHubProducerClient`         |
+| `EventHubBufferedProducerClient` | `AddAzureEventHubBufferedProducerClient` |
+| `EventHubConsumerClient`         | `AddAzureEventHubConsumerClient`         |
+| `EventProcessorClient`           | `AddAzureEventProcessorClient`           |
+| `PartitionReceiver`              | `AddAzurePartitionReceiverClient`        |
+
+### 添加键控 Event Hubs 客户端
+
+若要使用不同的连接名称注册多个客户端实例，请使用键控 API：
+
+```csharp title="Program.cs"
+builder.AddKeyedAzureEventHubProducerClient(name: "messages");
+builder.AddKeyedAzureEventHubProducerClient(name: "commands");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [KeyedService("messages")] EventHubProducerClient messagesClient,
+    [KeyedService("commands")] EventHubProducerClient commandsClient)
+{
+    // Use clients...
+}
+```
+
+完整的键控注册 API 集：
+
+| Azure 客户端类型                | 键控注册 API                        |
+| -------------------------------- | --------------------------------------------- |
+| `EventHubProducerClient`         | `AddKeyedAzureEventHubProducerClient`         |
+| `EventHubBufferedProducerClient` | `AddKeyedAzureEventHubBufferedProducerClient` |
+| `EventHubConsumerClient`         | `AddKeyedAzureEventHubConsumerClient`         |
+| `EventProcessorClient`           | `AddKeyedAzureEventProcessorClient`           |
+| `PartitionReceiver`              | `AddKeyedAzurePartitionReceiverClient`        |
+
+有关详细信息，请参阅 [.NET 中的键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+### 配置
+
+Aspire Azure Messaging Event Hubs 库支持多种配置方法。必须提供 `FullyQualifiedNamespace` 或 `ConnectionString` 之一。
+
+**完全限定命名空间（推荐）。** 使用完全限定命名空间和默认凭据：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "messages": "{your_namespace}.servicebus.windows.net"
+  }
+}
+```
+
+如果未配置凭据，则使用[默认凭据](/zh-cn/integrations/cloud/azure/azure-default-credential/)。
+
+**连接字符串。** 或者，提供完整的连接字符串：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "messages": "Endpoint=sb://mynamespace.servicebus.windows.net/;SharedAccessKeyName=accesskeyname;SharedAccessKey=accesskey;EntityPath=messages"
+  }
+}
+```
+
+**配置提供程序。** 该库从 `Aspire:Azure:Messaging:EventHubs:` 键前缀（后跟特定客户端名称）加载 `AzureMessagingEventHubsSettings` 及关联的客户端选项。例如，若要配置 `EventProcessorClient`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Azure": {
+      "Messaging": {
+        "EventHubs": {
+          "EventProcessorClient": {
+            "EventHubName": "messages",
+            "ClientOptions": {
+              "Identifier": "PROCESSOR_ID"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+**命名配置。** 若要使用不同的设置为同一客户端类型的多个实例进行配置，请使用命名配置：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Azure": {
+      "Messaging": {
+        "EventHubs": {
+          "EventProcessorClient": {
+            "processor1": {
+              "EventHubName": "messages",
+              "ClientOptions": { "Identifier": "PROCESSOR_1" }
+            },
+            "processor2": {
+              "EventHubName": "commands",
+              "ClientOptions": { "Identifier": "PROCESSOR_2" }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+然后在注册时使用这些连接名称：
+
+```csharp title="Program.cs"
+builder.AddAzureEventProcessorClient("processor1");
+builder.AddAzureEventProcessorClient("processor2");
+```
+
+**内联委托。** 可通过传递 `Action<IAzureClientBuilder<...>>` 内联配置客户端生成器：
+
+```csharp title="Program.cs"
+builder.AddAzureEventProcessorClient(
+    "messages",
+    configureClientBuilder: clientBuilder => clientBuilder.ConfigureOptions(
+        options => options.Identifier = "PROCESSOR_ID"));
+```
+
+有关完整的 JSON 架构，请参阅 [Aspire.Azure.Messaging.EventHubs/ConfigurationSchema.json](https://github.com/microsoft/aspire/blob/main/src/Components/Aspire.Azure.Messaging.EventHubs/ConfigurationSchema.json)。
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。Azure Messaging Event Hubs 客户端集成会注册一个运行状况检查，用于验证与命名空间的连接。该运行状况检查已接入 `/health` HTTP 终结点。
+
+### 可观测性和遥测
+
+Aspire Azure Messaging Event Hubs 客户端集成通过 OpenTelemetry 自动配置日志记录、跟踪和指标。
+
+**日志记录**类别：
+
+- `Azure.Core`
+- `Azure.Identity`
+
+**跟踪**活动：
+
+- `Azure.Messaging.EventHubs.*`
+
+**指标：** 由于 Azure SDK for .NET 的限制，Azure Messaging Event Hubs 客户端集成目前默认不支持指标。如果情况发生变化，将更新本部分。
+
+### 在 C# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境中读取连接 URI，并直接使用 Azure SDK：
+
+```csharp title="Program.cs"
+using Azure.Messaging.EventHubs.Producer;
+
+var fullyQualifiedNamespace = Environment.GetEnvironmentVariable("EVENT_HUBS_HOST");
+var eventHubName = Environment.GetEnvironmentVariable("MESSAGES_EVENTHUBNAME");
+
+var producer = new EventHubProducerClient(fullyQualifiedNamespace, eventHubName, new DefaultAzureCredential());
+
+// Use producer to send events...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用 [Azure SDK for Go Event Hubs 客户端](https://github.com/Azure/azure-sdk-for-go/tree/main/sdk/messaging/azeventhubs)：
+
+```bash title="Terminal"
+go get github.com/Azure/azure-sdk-for-go/sdk/messaging/azeventhubs
+go get github.com/Azure/azure-sdk-for-go/sdk/azidentity
+```
+
+读取 Aspire 注入的环境变量并连接：
+
+```go title="main.go"
+package main
+
+import (
+    "context"
+    "os"
+
+    "github.com/Azure/azure-sdk-for-go/sdk/azidentity"
+    "github.com/Azure/azure-sdk-for-go/sdk/messaging/azeventhubs"
+)
+
+func main() {
+    // Read Aspire-injected connection properties
+    namespace := os.Getenv("EVENT_HUBS_HOST")
+    hubName   := os.Getenv("MESSAGES_EVENTHUBNAME")
+
+    cred, err := azidentity.NewDefaultAzureCredential(nil)
+    if err != nil {
+        panic(err)
+    }
+
+    producer, err := azeventhubs.NewProducerClient(namespace, hubName, cred, nil)
+    if err != nil {
+        panic(err)
+    }
+    defer producer.Close(context.Background())
+
+    // Use producer to send events...
+}
+```
+
+若要消费事件，请使用 `EventProcessorClient` 或 `ConsumerClient`：
+
+```go title="consumer.go"
+package main
+
+import (
+    "context"
+    "os"
+
+    "github.com/Azure/azure-sdk-for-go/sdk/azidentity"
+    "github.com/Azure/azure-sdk-for-go/sdk/messaging/azeventhubs"
+)
+
+func main() {
+    namespace         := os.Getenv("EVENT_HUBS_HOST")
+    hubName           := os.Getenv("MESSAGES_EVENTHUBNAME")
+    consumerGroupName := os.Getenv("MESSAGESCONSUMER_CONSUMERGROUPNAME")
+
+    cred, err := azidentity.NewDefaultAzureCredential(nil)
+    if err != nil {
+        panic(err)
+    }
+
+    consumer, err := azeventhubs.NewConsumerClient(
+        namespace, hubName, consumerGroupName, cred, nil)
+    if err != nil {
+        panic(err)
+    }
+    defer consumer.Close(context.Background())
+
+    // Receive events from partition "0"...
+    partitionClient, err := consumer.NewPartitionClient("0", nil)
+    if err != nil {
+        panic(err)
+    }
+    defer partitionClient.Close(context.Background())
+
+    events, err := partitionClient.ReceiveEvents(context.Background(), 10, nil)
+    if err != nil {
+        panic(err)
+    }
+    _ = events
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装 [azure-eventhub](https://pypi.org/project/azure-eventhub/) 包：
+
+```bash title="Terminal"
+pip install azure-eventhub azure-identity
+```
+
+读取 Aspire 注入的环境变量并连接：
+
+```python title="app.py"
+import os
+from azure.eventhub import EventHubProducerClient, EventData
+from azure.identity import DefaultAzureCredential
+
+# Read Aspire-injected connection properties
+fully_qualified_namespace = os.getenv("EVENT_HUBS_HOST")
+eventhub_name = os.getenv("MESSAGES_EVENTHUBNAME")
+
+credential = DefaultAzureCredential()
+
+with EventHubProducerClient(
+    fully_qualified_namespace=fully_qualified_namespace,
+    eventhub_name=eventhub_name,
+    credential=credential,
+) as producer:
+    event_data_batch = producer.create_batch()
+    event_data_batch.add(EventData("First event"))
+    producer.send_batch(event_data_batch)
+```
+
+若要消费事件，请使用 `EventHubConsumerClient`：
+
+```python title="consumer.py"
+import os
+from azure.eventhub import EventHubConsumerClient
+from azure.identity import DefaultAzureCredential
+
+fully_qualified_namespace = os.getenv("EVENT_HUBS_HOST")
+eventhub_name = os.getenv("MESSAGES_EVENTHUBNAME")
+consumer_group = os.getenv("MESSAGESCONSUMER_CONSUMERGROUPNAME", "$Default")
+
+credential = DefaultAzureCredential()
+
+def on_event(partition_context, event):
+    print(f"Received: {event.body_as_str()}")
+    partition_context.update_checkpoint(event)
+
+with EventHubConsumerClient(
+    fully_qualified_namespace=fully_qualified_namespace,
+    eventhub_name=eventhub_name,
+    consumer_group=consumer_group,
+    credential=credential,
+) as consumer:
+    consumer.receive(on_event=on_event)
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 [@azure/event-hubs](https://www.npmjs.com/package/@azure/event-hubs) 包：
+
+```bash title="Terminal"
+npm install @azure/event-hubs @azure/identity
+```
+
+读取 Aspire 注入的环境变量并连接：
+
+```typescript title="index.ts"
+import { EventHubProducerClient } from '@azure/event-hubs';
+import { DefaultAzureCredential } from '@azure/identity';
+
+// Read Aspire-injected connection properties
+const fullyQualifiedNamespace = process.env.EVENT_HUBS_HOST!;
+const eventHubName = process.env.MESSAGES_EVENTHUBNAME!;
+
+const credential = new DefaultAzureCredential();
+const producer = new EventHubProducerClient(
+    fullyQualifiedNamespace,
+    eventHubName,
+    credential
+);
+
+const batch = await producer.createBatch();
+batch.tryAdd({ body: 'First event' });
+await producer.sendBatch(batch);
+
+await producer.close();
+```
+
+若要消费事件，请使用 `EventHubConsumerClient`：
+
+```typescript title="consumer.ts"
+import { EventHubConsumerClient } from '@azure/event-hubs';
+import { DefaultAzureCredential } from '@azure/identity';
+
+const fullyQualifiedNamespace = process.env.EVENT_HUBS_HOST!;
+const eventHubName = process.env.MESSAGES_EVENTHUBNAME!;
+const consumerGroup = process.env.MESSAGESCONSUMER_CONSUMERGROUPNAME ?? '$Default';
+
+const credential = new DefaultAzureCredential();
+const consumer = new EventHubConsumerClient(
+    consumerGroup,
+    fullyQualifiedNamespace,
+    eventHubName,
+    credential
+);
+
+const subscription = consumer.subscribe({
+    processEvents: async (events, context) => {
+        for (const event of events) {
+            console.log(`Received: ${event.body}`);
+        }
+    },
+    processError: async (err, context) => {
+        console.error(err);
+    },
+});
+
+// Call subscription.close() when done
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    如果你的应用需要与 Aspire 默认值不同的特定环境变量名称，可以从 AppHost 传递各个连接属性。请参阅托管集成参考中的[基于角色的访问](../azure-event-hubs-host/#role-based-access)以及[连接到现有 Azure Event Hubs 命名空间](../azure-event-hubs-host/#connect-to-an-existing-azure-event-hubs-namespace)。
+</Aside>

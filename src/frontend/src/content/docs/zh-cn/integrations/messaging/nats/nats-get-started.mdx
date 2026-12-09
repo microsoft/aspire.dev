@@ -1,0 +1,90 @@
+---
+title: NATS 集成入门
+seoTitle: Aspire NATS 集成入门（.NET）
+description: "使用 Aspire NATS 托管和客户端集成在本地启动 NATS 服务器、共享凭据，并从 C# 和 TypeScript 应用通过运行状况检查进行连接。"
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import natsIcon from '@assets/icons/nats-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={natsIcon}
+  alt="NATS 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[NATS](https://nats.io/) 是适用于云原生应用程序、IoT 消息传送和微服务体系结构的高性能开源消息传送系统。它既支持核心消息传送，也通过 [JetStream](https://docs.nats.io/nats-concepts/jetstream) 支持具有至少一次传送保证的持久流式处理。Aspire NATS 集成让你在 AppHost 中将 NATS 服务器建模为一等资源，然后把连接信息交给任何使用方应用——无论使用哪种语言。
+
+## 为什么将 NATS 与 Aspire 一起使用
+
+通过 Aspire 添加 NATS——而不是手动装配容器和连接字符串——可为你带来：
+
+- **零配置本地开发。** Aspire 从 [`docker.io/library/nats`](https://hub.docker.com/_/nats) 容器映像运行 NATS，并自动为你生成凭据。
+- **跨语言一致的连接信息。** 一旦你从使用方应用引用 NATS 资源，Aspire 就会以可预测的格式将连接属性作为环境变量注入，这些属性可用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **内置运行状况检查。** 托管集成会自动注册运行状况检查，以便仪表板和你的编排器判断 NATS 何时就绪。
+- **仪表板可观测性。** NATS 资源会与其他服务一起显示在 Aspire 仪表板中，并带有日志、状态和遥测。
+- **JetStream 支持。** 只需调用 <ApiReference name="Aspire.Hosting.NatsBuilderExtensions.WithJetStream" /> 即可启用持久流式处理，并将其与数据卷结合使用，以便在容器重启后保持持久存储。
+- **一流的 C# 客户端集成。** C# 应用可以使用 `Aspire.NATS.Net` 包实现依赖注入、运行状况检查和 OpenTelemetry，所有这些都通过同一个资源名称连接。
+
+## 各部分如何协同工作
+
+NATS 集成有两个方面：你在 AppHost 中用来为 NATS 资源建模的**托管集成**，以及引用该资源的使用方应用的**连接方案**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service nats(logos:nats-icon)[NATS server] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:nats
+  nats:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，将 NATS 服务器建模为资源。**客户端集成**位于每个使用方应用中，使用 Aspire 注入的连接信息与 NATS 通信。
+
+达成目标需要两个步骤：在 AppHost 中为 NATS 资源建模，然后从每个需要它的应用连接到该资源。
+
+<Steps>
+
+1. ### 在 AppHost 中为 NATS 建模
+
+   将 NATS 托管集成添加到你的 AppHost，然后声明一个 NATS 资源，并从需要接收或发布消息的应用中引用它。[NATS 托管集成](/zh-cn/integrations/messaging/nats/nats-host/)一文通过并排的 C# 和 TypeScript 示例介绍了每一项能力——JetStream、数据卷、数据绑定装载和自定义参数。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/messaging/nats/nats-host/'>
+        在 AppHost 中设置 NATS
+    </LinkButton>
+
+2. ### 从使用方应用连接
+
+   当你从使用方应用引用 NATS 资源时，Aspire 会将其连接信息作为环境变量注入。请参阅[连接到 NATS](/zh-cn/integrations/messaging/nats/nats-connect/)，了解连接属性参考以及 C#、Go、Python 和 TypeScript 的分语言示例——包括完整的 C# 客户端集成。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/messaging/nats/nats-connect/'>
+        连接到 NATS
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [NATS 文档](https://docs.nats.io/)
+- [JetStream 文档](https://docs.nats.io/nats-concepts/jetstream)

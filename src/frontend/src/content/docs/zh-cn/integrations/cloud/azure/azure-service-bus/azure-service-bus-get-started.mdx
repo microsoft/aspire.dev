@@ -1,0 +1,99 @@
+---
+title: Azure Service Bus 集成入门
+description: 了解为何使用 Aspire Azure Service Bus 集成，以及它们如何融入你的 Aspire AppHost。
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import serviceBusIcon from '@assets/icons/azure-servicebus-icon.png';
+
+<Image
+  src={serviceBusIcon}
+  alt="Azure Service Bus 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Azure Service Bus](https://learn.microsoft.com/azure/service-bus-messaging/) 是一种完全托管的企业消息代理，提供消息队列和发布-订阅主题。Aspire Azure Service Bus 集成让你在 AppHost 中将 Service Bus 命名空间及其队列、主题和订阅建模为一等资源，然后把连接信息交给任何使用方应用——无论使用哪种语言。
+
+## 为什么将 Azure Service Bus 与 Aspire 一起使用
+
+通过 Aspire 添加 Azure Service Bus——而不是手动装配连接字符串和环境变量——可为你带来：
+
+- **本地模拟器支持。** Aspire 可以将 [Azure Service Bus 模拟器](https://learn.microsoft.com/azure/service-bus-messaging/overview-emulator) 作为容器运行以进行本地开发，因此你无需 Azure 订阅即可开发和测试消息传递流程。
+- **跨语言一致的连接信息。** 一旦你从使用方应用引用 Service Bus 资源，Aspire 就会以可预测的格式将连接属性作为环境变量注入，这些属性可用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **内置运行状况检查。** 托管集成会自动注册运行状况检查，以便仪表板和你的编排器判断 Service Bus 资源何时就绪。
+- **仪表板可观测性。** Service Bus 资源会与其他服务一起显示在 Aspire 仪表板中，并带有日志、状态和遥测。
+- **一流的 C# 客户端集成。** C# 应用可以使用 `Aspire.Azure.Messaging.ServiceBus` 包实现 `ServiceBusClient` 的自动依赖注入、运行状况检查和 OpenTelemetry。
+- **基于角色的访问控制。** 在 Azure 中预配时，Aspire 会自动生成 Bicep，将 Azure Service Bus Data Owner 角色分配给应用的托管标识。
+
+## 各部分如何协同工作
+
+Azure Service Bus 集成有两个方面：你在 AppHost 中用来为命名空间及其资源建模的**托管集成**，以及引用这些资源的使用方应用的**连接方案**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service namespace(aspire:azure-service-bus)[Service Bus namespace] in apphost
+  service queue(iconoir:message)[Queue or topic] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:namespace
+  namespace:R --> L:queue
+  queue:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，将 Azure Service Bus 命名空间、队列、主题和订阅建模为资源。**客户端集成**位于每个使用方应用中，使用 Aspire 注入的连接信息与 Service Bus 通信。
+
+达成目标需要两个步骤：在 AppHost 中为 Service Bus 资源建模，然后从每个需要它们的应用进行连接。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Azure Service Bus 建模
+
+    将 Azure Service Bus 托管集成添加到 AppHost，然后声明一个 Service Bus 命名空间，并从需要它们的应用中引用其队列或主题。[Azure Service Bus 托管集成](/zh-cn/integrations/cloud/azure/azure-service-bus/azure-service-bus-host/)一文介绍了每项功能——添加队列、主题、订阅、本地模拟器、现有命名空间和预配自定义——并提供了 C# 与 TypeScript 的并排示例。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-service-bus/azure-service-bus-host/'>
+        在 AppHost 中设置 Azure Service Bus
+    </LinkButton>
+
+2. ### 从使用方应用连接
+
+    当你从使用方应用引用 Service Bus 资源时，Aspire 会将其连接信息作为环境变量注入。请参阅[连接到 Azure Service Bus](/zh-cn/integrations/cloud/azure/azure-service-bus/azure-service-bus-connect/)，了解连接属性参考以及 C#、Go、Python 和 TypeScript 的分语言示例——包括完整的 C# 客户端集成。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-service-bus/azure-service-bus-connect/'>
+        连接到 Azure Service Bus
+    </LinkButton>
+
+</Steps>
+
+## 与消息传递框架配合使用
+
+在 Aspire 管理 Azure Service Bus 资源并提供连接信息的基础上，你可以在其上叠加更高级别的消息传递框架，例如 [MassTransit](https://masstransit.massient.com/) 或 [NServiceBus](https://particular.net/nservicebus)。
+这些框架基于原始的 Service Bus 连接增加消息处理程序、可恢复性、saga 和事务性发件箱支持等能力，而 Aspire 继续在底层处理资源生命周期和连接装配。
+
+例如，[Particular Service Platform Aspire 集成](https://docs.particular.net/platform/aspire/)可以在 Azure Service Bus 资源旁边编排 NServiceBus 终结点和支持的 Service Platform 组件。
+
+## 另请参阅
+
+- [Azure Service Bus 文档](https://learn.microsoft.com/azure/service-bus-messaging/)
+- [Azure Service Bus 模拟器概述](https://learn.microsoft.com/azure/service-bus-messaging/overview-emulator)
+- [将 MassTransit 与 Aspire 配合使用的示例](https://github.com/MassTransit/Sample-Aspire)
+- [在 Aspire 中将 Particular Service Platform 与 Azure Service Bus 配合使用（示例）](https://docs.particular.net/samples/aspire/platform-asb/)

@@ -1,0 +1,108 @@
+---
+title: Azure Functions 集成入门
+description: 了解 Aspire Azure Functions 集成如何在本地运行 Azure Functions 工作进程资源，并将其与 AppHost 的其余部分一起编排。
+prev: false
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import functionsIcon from '@assets/icons/azure-functionapps-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={functionsIcon}
+  alt="Azure Functions 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Azure Functions](https://learn.microsoft.com/azure/azure-functions/) 是一种无服务器计算服务，让你无需显式预配或管理基础结构即可运行事件触发的代码。Aspire Azure Functions 集成让你能够在 AppHost 中将 Functions 项目建模为一等计算资源，将其连接到存储、消息传递和数据库资源，并通过 Aspire 注入的环境变量自动配置绑定。
+
+## 为什么将 Azure Functions 与 Aspire 一起使用
+
+通过 Aspire 添加 Azure Functions，而不是手动配置主机 JSON 和连接字符串，可带来以下好处：
+
+- **零配置本地开发。** Aspire 会启动本地 Azure Functions 主机，为所需的主机存储配置 Azurite，并为你从 AppHost 引用的任何 Azure 资源注入连接字符串。
+- **一致的资源引用。** Service Bus、Storage、Cosmos DB 和 Event Hubs 的触发器和绑定配置会在运行时自动注入到 Functions 主机。
+- **仪表板可观测性。** Functions 项目会与其他服务一起显示在 Aspire 仪表板中，并附带日志、状态和遥测。
+- **基于 KEDA 的部署。** 部署到 Azure Container Apps 时，该集成会自动为你的函数配置 KEDA 自动缩放规则。
+- **Durable Task Scheduler 支持。** 使用 <ApiReference name="Aspire.Hosting.DurableTaskResourceExtensions.AddDurableTaskScheduler" /> 和命名的任务中心附加本地或现有的 Durable Task Scheduler。
+
+## 各部分如何协同工作
+
+Azure Functions 集成只有一侧：在 AppHost 中用于将 Functions 项目建模为计算资源的**托管集成**。Azure Functions 不是后备服务，它使用其他资源，而不是向这些资源提供连接信息。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group functions(aspire:azure-functions)[Functions project]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service storage(aspire:azure-storage)[Host storage] in apphost
+  service trigger(iconoir:play)[Trigger resource] in apphost
+
+  service worker(aspire:azure-functions)[Functions runtime] in functions
+
+  hosting:R --> L:storage
+  hosting:R --> L:trigger
+  trigger:R --> L:worker
+```
+
+**托管集成**位于 AppHost 项目中，为 Azure Functions 项目及其资源依赖项建模。运行时，Functions 项目会读取 Aspire 注入的环境变量来连接触发器和绑定。
+
+这分为两步：先在 AppHost 中为 Functions 项目建模，然后配置函数绑定以读取注入的连接信息。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Azure Functions 建模
+
+    将 Azure Functions 托管集成添加到 AppHost，然后声明一个 Functions 项目并引用它所需的 Azure 资源。[Azure Functions 托管集成](/zh-cn/integrations/cloud/azure/azure-functions/azure-functions-host/)一文通过并排的 C# 和 TypeScript 示例，介绍了每项功能：主机存储、资源引用、外部 HTTP 终结点、Durable Task Scheduler 等。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-functions/azure-functions-host/'>
+        在 AppHost 中设置 Azure Functions
+    </LinkButton>
+
+2. ### 配置运行时绑定
+
+    当 AppHost 从 Functions 项目引用其他 Azure 资源时，Aspire 会将连接信息作为环境变量注入到 Functions 主机。有关如何在 .NET 独立工作进程、TypeScript/JavaScript 和 Python 函数中读取这些值，以及指向特定绑定集成文章的交叉链接，请参阅 [Azure Functions 运行时配置](/zh-cn/integrations/cloud/azure/azure-functions/azure-functions-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-functions/azure-functions-connect/'>
+        配置运行时绑定
+    </LinkButton>
+
+</Steps>
+
+## 支持的触发器
+
+下表列出了 Aspire 集成中 Azure Functions 支持的触发器：
+
+| 触发器 | 特性 | 详细信息 |
+|--|--|--|
+| Azure 事件中心触发器 | `EventHubTrigger` | [📦 Aspire.Hosting.Azure.EventHubs](https://www.nuget.org/packages/Aspire.Hosting.Azure.EventHubs) |
+| Azure 服务总线触发器 | `ServiceBusTrigger` | [📦 Aspire.Hosting.Azure.ServiceBus](https://www.nuget.org/packages/Aspire.Hosting.Azure.ServiceBus) |
+| Azure 存储 Blob 触发器 | `BlobTrigger` | [📦 Aspire.Hosting.Azure.Storage](https://www.nuget.org/packages/Aspire.Hosting.Azure.Storage) |
+| Azure 存储队列触发器 | `QueueTrigger` | [📦 Aspire.Hosting.Azure.Storage](https://www.nuget.org/packages/Aspire.Hosting.Azure.Storage) |
+| Azure CosmosDB 触发器 | `CosmosDbTrigger` | [📦 Aspire.Hosting.Azure.CosmosDB](https://www.nuget.org/packages/Aspire.Hosting.Azure.CosmosDB) |
+| HTTP 触发器 | `HttpTrigger` | 无需任何额外资源依赖项即可支持。 |
+| 定时器触发器 | `TimerTrigger` | 无需任何额外资源依赖项即可支持，依赖于隐式的主机存储。 |
+
+:::caution
+Aspire Azure Functions 集成目前不支持其他 Azure Functions 触发器和绑定。
+:::
+
+## 另请参阅
+
+- [Azure Functions 与 Aspire 集成](https://learn.microsoft.com/azure/azure-functions/dotnet-aspire-integration)
+- [Azure 服务总线集成](/zh-cn/integrations/cloud/azure/azure-service-bus/azure-service-bus-get-started/)
+- [Azure Blob 存储集成](/zh-cn/integrations/cloud/azure/azure-storage-blobs/azure-storage-blobs-get-started/)

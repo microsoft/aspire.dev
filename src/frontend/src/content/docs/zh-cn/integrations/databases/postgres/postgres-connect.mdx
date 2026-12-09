@@ -1,0 +1,327 @@
+---
+title: 连接到 PostgreSQL
+seoTitle: 使用 Aspire 从 .NET 应用连接到 PostgreSQL
+description: "了解如何在 Aspire AppHost 中从 C#、Go、Python 和 TypeScript 使用方应用连接到 PostgreSQL。"
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import postgresIcon from '@assets/icons/postgresql-icon.png';
+
+<Image
+  src={postgresIcon}
+  alt="PostgreSQL 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 PostgreSQL 资源。有关 AppHost API 表面（添加 PostgreSQL 服务器、数据库、pgAdmin、pgWeb、数据卷等）的信息，请参阅 [PostgreSQL 托管集成](../postgres-host/)。
+
+当你在 AppHost 中引用 PostgreSQL 资源时，Aspire 会将连接信息作为环境变量注入到使用方应用中。你的应用既可以直接读取这些环境变量（这种模式在任何语言中的工作方式都相同），也可以在 C# 中使用 Aspire PostgreSQL 客户端集成，以实现自动依赖注入、运行状况检查和遥测。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `postgresdb` 的资源的 `Uri` 属性会变成 `POSTGRESDB_URI`。
+
+### PostgreSQL 服务器
+
+PostgreSQL 服务器资源公开以下连接属性：
+
+| 属性名称 | 说明 |
+| ---------------------- | ----------- |
+| `Host` | PostgreSQL 服务器的主机名或 IP 地址 |
+| `Port` | PostgreSQL 服务器正在侦听的端口号 |
+| `Username` | 用于身份验证的用户名 |
+| `Password` | 用于身份验证的密码 |
+| `Uri` | 采用 `postgresql://` 格式的连接 URI，格式为 `postgresql://{Username}:{Password}@{Host}:{Port}` |
+| `JdbcConnectionString` | JDBC 格式的连接字符串，格式为 `jdbc:postgresql://{Host}:{Port}`。用户名和密码凭据作为单独的 `Username` 和 `Password` 属性提供。 |
+
+**示例连接字符串：**
+
+```
+Uri: postgresql://postgres:p%40ssw0rd1@localhost:5432
+JdbcConnectionString: jdbc:postgresql://localhost:5432
+```
+
+### PostgreSQL 数据库
+
+PostgreSQL 数据库资源继承其父服务器资源的所有属性，并添加以下属性：
+
+| 属性名称 | 说明 |
+| ---------------------- | ----------- |
+| `Uri` | 带数据库名称的连接 URI，格式为 `postgresql://{Username}:{Password}@{Host}:{Port}/{DatabaseName}` |
+| `JdbcConnectionString` | 带数据库名称的 JDBC 连接字符串，格式为 `jdbc:postgresql://{Host}:{Port}/{DatabaseName}`。用户名和密码凭据作为单独的 `Username` 和 `Password` 属性提供。 |
+| `DatabaseName` | 数据库的名称 |
+
+**示例连接字符串：**
+
+```
+Uri: postgresql://postgres:p%40ssw0rd1@localhost:5432/catalog
+JdbcConnectionString: jdbc:postgresql://localhost:5432/catalog
+```
+
+## 从应用连接
+
+选择使用方应用所用的语言。每个示例都假定 AppHost 添加了名为 `postgresdb` 的 PostgreSQL 数据库资源，并从使用方应用引用该资源。
+
+<Tabs syncKey="postgres-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，推荐的方法是使用 Aspire PostgreSQL 客户端集成。它通过依赖注入注册 [`NpgsqlDataSource`](https://www.npgsql.org/doc/api/Npgsql.NpgsqlDataSource.html)，并自动添加运行状况检查和遥测。如果你更愿意直接读取环境变量，请参阅此选项卡末尾的[读取环境变量](#在-c-中读取环境变量)部分。
+
+### 安装客户端集成
+
+在客户端使用方项目中安装 [📦 Aspire.Npgsql](https://www.nuget.org/packages/Aspire.Npgsql) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Npgsql" />
+
+### 添加 Npgsql 数据源
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddNpgsqlDataSource` 以注册 `NpgsqlDataSource`：
+
+```csharp title="Program.cs"
+builder.AddNpgsqlDataSource(connectionName: "postgresdb");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 PostgreSQL 数据库资源名称匹配。有关详细信息，请参阅[添加 PostgreSQL 服务器资源](../postgres-host/#add-postgresql-server-resource)。
+</Aside>
+
+通过依赖注入解析数据源：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(NpgsqlDataSource dataSource)
+{
+    // Use dataSource...
+}
+```
+
+### 添加键控 Npgsql 客户端
+
+若要使用不同的连接名称注册多个 `NpgsqlDataSource` 实例，请使用 `AddKeyedNpgsqlDataSource`：
+
+```csharp title="Program.cs"
+builder.AddKeyedNpgsqlDataSource(name: "chat");
+builder.AddKeyedNpgsqlDataSource(name: "queue");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("chat")] NpgsqlDataSource chatDataSource,
+    [FromKeyedServices("queue")] NpgsqlDataSource queueDataSource)
+{
+    // Use data sources...
+}
+```
+
+### 配置
+
+Aspire PostgreSQL 客户端集成提供多种配置方式。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddNpgsqlDataSource`：
+
+```csharp title="Program.cs"
+builder.AddNpgsqlDataSource("postgresdb");
+```
+
+连接字符串从 `ConnectionStrings` 节中解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "postgresdb": "Host=myserver;Database=postgresdb"
+  }
+}
+```
+
+有关详细信息，请参阅 [Npgsql 连接字符串参数](https://www.npgsql.org/doc/connection-string-parameters.html)。
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:Npgsql` 键从 _appsettings.json_（或其他任何配置源）加载 `NpgsqlSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Npgsql": {
+      "ConnectionString": "Host=myserver;Database=postgresdb",
+      "DisableHealthChecks": false,
+      "DisableTracing": true,
+      "DisableMetrics": false
+    }
+  }
+}
+```
+
+有关完整的 PostgreSQL 客户端集成 JSON 架构，请参阅 [Aspire.Npgsql/ConfigurationSchema.json](https://github.com/microsoft/aspire/blob/v9.1.0/src/Components/Aspire.Npgsql/ConfigurationSchema.json)。
+
+**内联委托。** 传递 `Action<NpgsqlSettings>` 以以内联方式配置设置，例如禁用运行状况检查：
+
+```csharp title="Program.cs"
+builder.AddNpgsqlDataSource(
+    "postgresdb",
+     static settings => settings.DisableHealthChecks = true);
+```
+
+### 客户端集成运行状况检查
+
+默认情况下，Aspire 客户端集成会启用运行状况检查。PostgreSQL 客户端集成会添加：
+
+- [`NpgSqlHealthCheck`](https://github.com/Xabaril/AspNetCore.Diagnostics.HealthChecks/blob/master/src/HealthChecks.NpgSql/NpgSqlHealthCheck.cs)，用于验证能否针对基础 PostgreSQL 数据库成功执行命令。
+- 与 `/health` HTTP 终结点的集成，所有已注册的运行状况检查都必须通过，应用才会被视为已就绪，可以接受流量。
+
+### 可观测性和遥测
+
+Aspire PostgreSQL 客户端集成通过 OpenTelemetry 自动配置日志记录、跟踪和指标。
+
+**日志记录**类别：
+
+- `Npgsql.Connection`
+- `Npgsql.Command`
+- `Npgsql.Transaction`
+- `Npgsql.Copy`
+- `Npgsql.Replication`
+- `Npgsql.Exception`
+
+**跟踪**活动：
+
+- `Npgsql`
+
+**指标**：
+
+- `ec_Npgsql_bytes_written_per_second`
+- `ec_Npgsql_bytes_read_per_second`
+- `ec_Npgsql_commands_per_second`
+- `ec_Npgsql_total_commands`
+- `ec_Npgsql_current_commands`
+- `ec_Npgsql_failed_commands`
+- `ec_Npgsql_prepared_commands_ratio`
+- `ec_Npgsql_connection_pools`
+- `ec_Npgsql_multiplexing_average_commands_per_batch`
+- `ec_Npgsql_multiplexing_average_write_time_per_batch`
+
+可以通过上述配置选项禁用其中任何遥测功能。
+
+### 在 C# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境中读取 Aspire 注入的连接 URI，并将其传递给 [📦 Npgsql](https://www.nuget.org/packages/Npgsql/) NuGet 包，以创建 `NpgsqlDataSource` 并打开连接：
+
+```csharp title="Program.cs"
+using Npgsql;
+
+var connectionString = Environment.GetEnvironmentVariable(
+    "POSTGRESDB_URI");
+
+await using var dataSource = NpgsqlDataSource.Create(connectionString!);
+await using var conn = await dataSource.OpenConnectionAsync();
+
+// Use conn to query the database...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用 `pgx` 驱动程序，这是 Go 中维护最活跃的 PostgreSQL 驱动程序：
+
+```bash title="Terminal"
+go get github.com/jackc/pgx/v5
+```
+
+<Aside type="note">
+    [`lib/pq`](https://github.com/lib/pq) 是另一个流行的 Go PostgreSQL 驱动程序，但建议新项目使用 `pgx`，因为它提供更好的性能、原生 PostgreSQL 协议支持以及积极的维护。
+</Aside>
+
+读取注入的环境变量并进行连接：
+
+```go title="main.go"
+package main
+
+import (
+    "context"
+    "os"
+    "github.com/jackc/pgx/v5"
+)
+
+func main() {
+    // Read the Aspire-injected connection URI
+    connStr := os.Getenv("POSTGRESDB_URI")
+
+    conn, err := pgx.Connect(context.Background(), connStr)
+    if err != nil {
+        panic(err)
+    }
+    defer conn.Close(context.Background())
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装 PostgreSQL 驱动程序。此示例使用 `psycopg`：
+
+```bash title="Terminal"
+pip install psycopg[binary]
+```
+
+读取注入的环境变量并进行连接：
+
+```python title="app.py"
+import os
+import psycopg
+
+# Read the Aspire-injected connection URI
+postgres_uri = os.getenv("POSTGRESDB_URI")
+
+async with await psycopg.AsyncConnection.connect(
+    postgres_uri, autocommit=True
+) as conn:
+    # Use conn to query the database...
+    pass
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 PostgreSQL 客户端库：
+
+```bash title="Terminal"
+npm install pg
+npm install --save-dev @types/pg
+```
+
+读取注入的环境变量并进行连接：
+
+```typescript title="index.ts"
+import { Client } from 'pg';
+
+// Read Aspire-injected connection properties
+const client = new Client({
+    user: process.env.POSTGRESDB_USERNAME,
+    host: process.env.POSTGRESDB_HOST,
+    database: process.env.POSTGRESDB_DATABASENAME,
+    password: process.env.POSTGRESDB_PASSWORD,
+    port: Number(process.env.POSTGRESDB_PORT),
+});
+
+await client.connect();
+```
+
+或者直接使用连接 URI：
+
+```typescript title="Connect with URI"
+const client = new Client({
+    connectionString: process.env.POSTGRESDB_URI,
+});
+
+await client.connect();
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    如果应用需要与 Aspire 默认名称不同的特定环境变量名称，可以从 AppHost 传递各个连接属性。请参阅托管集成参考中的[传递自定义环境变量](../postgres-host/#pass-custom-environment-variables)。
+</Aside>

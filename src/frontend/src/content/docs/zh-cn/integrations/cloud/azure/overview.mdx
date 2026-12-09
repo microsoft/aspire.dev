@@ -1,0 +1,665 @@
+---
+title: Azure 集成概述
+description: 了解如何使用 Azure 托管集成和客户端集成在 Aspire 应用程序中对 Azure 资源进行建模、配置和部署。
+---
+
+import { Kbd } from 'starlight-kbd/components'
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import azureIcon from '@assets/icons/azure-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={azureIcon}
+  alt="Azure 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+Aspire 为 Azure 服务提供了一套全面的集成，使你能够构建云原生分布式应用程序。这些集成负责各种 Azure 服务的配置、运行状况检查、遥测和部署。使用 AppHost API 可以将 Azure 资源与应用程序服务一同建模——Aspire 会在本地开发期间自动预配它们，并为生产部署生成 Bicep 模板。支持 C#、TypeScript 和 Go AppHost，并且所有 Azure 集成都遵循一致的 API 约定。
+
+## 将应用连接到 Azure Blob 存储
+
+在 AppHost 目录中运行 `aspire add azure-storage`。此示例将现有的 `Api` 项目连接到由本地 Azurite 模拟器提供支持的 Blob 存储。运行此示例需要[容器运行时](/zh-cn/get-started/prerequisites/)，但不需要 Azure 订阅。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const storage = await builder.addAzureStorage('storage');
+await storage.runAsEmulator();
+const blobs = await storage.addBlobs('blobs');
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(blobs);
+await api.waitFor(blobs);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var blobs = builder.AddAzureStorage("storage")
+    .RunAsEmulator()
+    .AddBlobs("blobs");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(blobs)
+    .WaitFor(blobs);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	storage := builder.AddAzureStorage("storage")
+	storage.RunAsEmulator()
+	blobs := storage.AddBlobs("blobs")
+
+	api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+	api.WithReference(blobs)
+	api.WaitFor(blobs)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+资源引用将连接信息提供给 API，启动依赖会等待 Blob 存储就绪。你的应用仍然使用 Blob 存储客户端来读取和写入数据——无需将模拟器终结点或连接字符串复制到其配置中。模拟器仅用于本地运行；发布时会为 Azure 存储账户建模。
+
+- [连接到 Azure Blob 存储](/zh-cn/integrations/cloud/azure/azure-storage-blobs/azure-storage-blobs-connect/)，以添加使用方客户端。
+- 为 Blob 容器、持久化模拟器数据和现有账户[配置托管集成](/zh-cn/integrations/cloud/azure/azure-storage-blobs/azure-storage-blobs-host/)。
+- 当你准备好部署应用程序和 Azure 资源时，[部署到 Azure 容器应用](/zh-cn/deployment/azure/container-apps/)。
+
+## 为什么将 Azure 与 Aspire 配合使用？
+
+- **统一的应用模型**：在单个 AppHost 项目中并排定义 Azure 服务和应用程序代码。
+- **顺畅的本地开发**：在本地运行应用时，Aspire 会自动预配真实的 Azure 资源（或模拟器/容器）。
+- **内置可观测性**：Azure 客户端集成开箱即用地接入运行状况检查、分布式跟踪和指标。
+- **Bicep 优先的部署**：Aspire 根据应用模型生成 Bicep 模板，让你完全控制部署到 Azure 的内容。
+- **一致的 API 模式**：所有 Azure 集成都共享通用的 `AddAzure*`、`RunAs*`、`PublishAs*` 和 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.AsExisting" /> 约定。
+
+## 什么是 Azure 集成？
+
+Aspire 中的 Azure 集成提供两项主要功能：
+
+<Steps>
+
+1. **托管集成**：在 AppHost 项目中为 Azure 资源建模，从而实现本地开发和简化的部署。
+2. **客户端集成**：将 .NET 客户端配置为连接到 Azure 服务，并为可观测性和复原能力提供适当的默认值。
+
+</Steps>
+
+## 添加 Azure 资源
+
+所有 Aspire Azure 托管集成都会公开 Azure 资源，并且按照约定使用 `AddAzure*` API 添加。当你将这些资源添加到 Aspire AppHost 时，它们表示一项 Azure 服务。`AddAzure*` API 返回 `IResourceBuilder<T>`，其中 `T` 是 Azure 资源的类型。这些 `IResourceBuilder<T>`（生成器）接口提供 Fluent API，使你能够在[应用模型](/zh-cn/get-started/app-host/)中配置基础 Azure 资源。这些 API 既可用于添加新的 Azure 资源，也可用于将资源标记为现有资源，以及配置资源在各种执行上下文中的行为。
+
+### 典型的开发者体验
+
+当 Aspire AppHost 包含 Azure 资源并在本地运行时（常见的开发者体验是 <Kbd windows="F5" /> 或 `dotnet run`），[Azure 资源会在你的 Azure 订阅中预配](/zh-cn/integrations/cloud/azure/local-provisioning/)。这使你作为开发者可以在 AppHost 的上下文中于本地针对这些资源进行调试。
+
+Aspire 通过为其 Azure 集成默认使用 _基本_ 或 _标准_ [库存单位 (SKU)](https://learn.microsoft.com/partner-center/developer/product-resources#sku) 来尽量降低成本。尽管提供了这些合理的默认值，你仍可以[自定义 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/#azureprovisioning-自定义)以满足需求。此外，某些集成支持[模拟器](#本地模拟器)或[容器](#本地容器)，它们对于本地开发、测试和调试很有用。默认情况下，在本地运行应用时，Azure 资源会使用实际的 Azure 服务。不过，你可以将它们配置为使用本地模拟器或容器，从而在本地开发期间避免与实际 Azure 服务相关的成本。
+
+### 本地模拟器
+
+某些 Azure 服务可以模拟以在本地运行。目前，Aspire 支持以下 Azure 模拟器：
+
+| 托管集成 | 说明 |
+|--|--|
+| [Azure 应用配置](/zh-cn/integrations/cloud/azure/azure-app-configuration/azure-app-configuration-get-started/) | 在 `IResourceBuilder<AzureAppConfigurationResource>` 上调用 `RunAsEmulator`，将 Azure 应用配置资源配置为[使用 Azure 应用配置模拟器模拟](https://learn.microsoft.com/azure/azure-app-configuration/emulator-overview)。 |
+| [Azure Cosmos DB](/zh-cn/integrations/cloud/azure/azure-cosmos-db/azure-cosmos-db-get-started/) | 在 `IResourceBuilder<AzureCosmosDBResource>` 上调用 `RunAsEmulator`，将 Cosmos DB 资源配置为[使用 NoSQL API 模拟](https://learn.microsoft.com/azure/cosmos-db/how-to-develop-emulator)。 |
+| [Microsoft Foundry](/zh-cn/integrations/ai/foundry/foundry-get-started/) | 在 `IResourceBuilder<FoundryResource>` 上调用 <ApiReference name="Aspire.Hosting.FoundryExtensions.RunAsFoundryLocal" />，将该资源配置为[使用 Foundry Local 模拟](https://learn.microsoft.com/azure/ai-foundry/foundry-local/get-started)。 |
+| [Azure 事件中心](/zh-cn/integrations/cloud/azure/azure-event-hubs/azure-event-hubs-get-started/) | 在 `IResourceBuilder<AzureEventHubsResource>` 上调用 `RunAsEmulator`，将事件中心资源配置为[模拟](https://learn.microsoft.com/azure/event-hubs/overview-emulator)。 |
+| [Azure 服务总线](/zh-cn/integrations/cloud/azure/azure-service-bus/azure-service-bus-get-started/) | 在 `IResourceBuilder<AzureServiceBusResource>` 上调用 `RunAsEmulator`，将服务总线资源配置为[使用服务总线模拟器模拟](https://learn.microsoft.com/azure/service-bus-messaging/overview-emulator)。 |
+| [Azure SignalR 服务](/zh-cn/integrations/cloud/azure/azure-signalr/azure-signalr-get-started/) | 在 `IResourceBuilder<AzureSignalRResource>` 上调用 `RunAsEmulator`，将 SignalR 资源配置为[使用 Azure SignalR 模拟器模拟](https://learn.microsoft.com/azure/azure-signalr/signalr-howto-emulator)。 |
+| [Azure 存储](/zh-cn/integrations/cloud/azure/azure-storage-blobs/azure-storage-blobs-get-started/) | 在 `IResourceBuilder<AzureStorageResource>` 上调用 `RunAsEmulator`，将存储资源配置为[使用 Azurite 模拟](https://learn.microsoft.com/azure/storage/common/storage-use-azurite)。 |
+
+要让 Azure 资源使用本地模拟器，请在 Azure 资源生成器上链式调用 `RunAsEmulator` 方法。此方法将 Azure 资源配置为使用本地模拟器，而不是实际的 Azure 服务。
+
+<Aside type="caution">
+在 Azure 资源生成器上调用任何可用的 `RunAsEmulator` API 都不会影响[发布清单](/zh-cn/architecture/resource-publishing/)。发布应用时，[生成的 Bicep 文件](/zh-cn/integrations/cloud/azure/customize-resources/)反映的是实际的 Azure 服务，而不是本地模拟器。
+</Aside>
+
+运行 AppHost 时，Aspire 会添加一个 `azure-environment` 资源来表示 Azure 预配环境。如果应用模型中的每个 Azure 资源都配置了 `RunAsEmulator`（因此没有任何资源需要预配），Aspire 会从仪表板中隐藏 `azure-environment` 资源，因为它没有需要表示的预配工作。添加任何需要预配的 Azure 资源（即未作为模拟器运行的资源）都会使 `azure-environment` 资源重新可见。
+
+### 本地容器
+
+某些 Azure 资源可以在本地使用开源或本地部署的容器替代。要在本地用容器替代 Azure 资源，请在 Azure 资源生成器上链式调用 `RunAsContainer` 方法。此方法将 Azure 资源配置为使用该服务的容器化版本进行本地开发和测试，而不是使用实际的 Azure 服务。
+
+目前，Aspire 支持将以下 Azure 服务作为容器运行：
+
+| 托管集成 | 详细信息 |
+|--|--|
+| [用于 Redis 的 Azure 缓存](/zh-cn/integrations/cloud/azure/azure-cache-redis/azure-cache-redis-get-started/) | 在 `IResourceBuilder<AzureRedisCacheResource>` 上调用 `RunAsContainer`，将其配置为在容器中本地运行，基于 `docker.io/library/redis` 映像。 |
+| [Azure PostgreSQL 灵活服务器](/zh-cn/integrations/cloud/azure/azure-postgresql/azure-postgresql-get-started/) | 在 `IResourceBuilder<AzurePostgresFlexibleServerResource>` 上调用 `RunAsContainer`，将其配置为在容器中本地运行，基于 `docker.io/library/postgres` 映像。 |
+| [Azure SQL Server](/zh-cn/integrations/cloud/azure/azure-sql-database/azure-sql-database-get-started/) | 在 `IResourceBuilder<AzureSqlServerResource>` 上调用 `RunAsContainer`，将其配置为在容器中本地运行，基于 `mcr.microsoft.com/mssql/server` 映像。 |
+
+<Aside type="note">
+与模拟器一样，在 Azure 资源生成器上调用 `RunAsContainer` 不会影响[发布清单](/zh-cn/architecture/resource-publishing/)。发布应用时，[生成的 Bicep 文件](/zh-cn/integrations/cloud/azure/customize-resources/)反映的是实际的 Azure 服务，而不是本地容器。
+</Aside>
+
+### 了解 Azure 集成 API
+
+Aspire 的优势在于它能够提供出色的开发者内循环。Azure 集成也不例外。它们提供了一组在所有 Azure 资源之间共享的通用 API 和模式。这些 API 和模式旨在让你以一致的方式轻松处理 Azure 资源。
+
+在前面的容器部分，你了解了如何在本地以容器方式运行 Azure 服务。如果你熟悉 Aspire，可能会想：调用 `AddAzureRedis("redis").RunAsContainer()` 获得本地 `docker.io/library/redis` 容器，与调用 `AddRedis("redis")` 有何不同——因为二者都会得到相同的本地容器。
+
+答案是：在本地运行时没有区别。不过，发布后得到的资源不同：
+
+| API | 运行模式 | 发布模式 |
+|--|--|--|
+| `AddAzureRedis("redis").RunAsContainer()` | 本地 Redis 容器 | 用于 Redis 的 Azure 缓存 |
+| `AddRedis("redis")` | 本地 Redis 容器 | 使用 Redis 映像的 Azure 容器应用 |
+
+SQL 和 PostgreSQL 服务也是如此：
+
+| API | 运行模式 | 发布模式 |
+|--|--|--|
+| `AddAzurePostgresFlexibleServer("postgres").RunAsContainer()` | 本地 PostgreSQL 容器 | Azure PostgreSQL 灵活服务器 |
+| `AddPostgres("postgres")` | 本地 PostgreSQL 容器 | 使用 PostgreSQL 映像的 Azure 容器应用 |
+| `AddAzureSqlServer("sql").RunAsContainer()` | 本地 SQL Server 容器 | Azure SQL Server |
+| `AddSqlServer("sql")` | 本地 SQL Server 容器 | 使用 SQL Server 映像的 Azure 容器应用 |
+
+有关运行模式与发布模式之间差异的详细信息，请参阅 [Aspire AppHost：执行上下文](/zh-cn/get-started/app-host/)。
+
+### 用于在不同模式下表示 Azure 资源的 API
+
+分布式应用程序生成器是 [AppHost](/zh-cn/get-started/app-host/) 的一部分，它使用生成器模式将 `AddAzure*` 资源添加到[_应用模型_](/zh-cn/architecture/resource-model/)。开发者可以配置这些资源，并定义它们在不同执行上下文中的行为。Azure 托管集成提供 API 来指定这些资源应如何“发布”和“运行”。
+
+当 AppHost 执行时，会使用[_执行上下文_](/zh-cn/get-started/app-host/)来确定 AppHost 处于 `Run` 还是 `Publish` 模式。这些 API 的命名约定指明了资源的预期操作。
+
+下表总结了用于表示 Azure 资源的命名约定：
+
+| 操作 | API | 说明 |
+|--|--|--|
+| 发布 | <ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.PublishAsConnectionString" /> _（已过时）_ | 将资源更改为在清单中作为连接字符串引用发布。请改用 <ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.AddConnectionString" /> 配合[执行上下文](/zh-cn/get-started/app-host/)。 |
+| 发布 | <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.PublishAsExisting" /> | 部署应用程序时使用现有 Azure 资源，而不是创建新资源。 |
+| 运行 | `RunAsContainer` | 配置一个等效的容器以在本地运行。有关详细信息，请参阅[本地容器](#本地容器)。 |
+| 运行 | `RunAsEmulator` | 将 Azure 资源配置为模拟运行。有关详细信息，请参阅[本地模拟器](#本地模拟器)。 |
+| 运行 | <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.RunAsExisting" /> | 应用程序运行时使用现有资源，而不是创建新资源。 |
+| 发布和运行 | `AsExisting` | 无论执行何种操作都使用现有资源。 |
+
+:::caution[PublishAsConnectionString 已过时]
+`PublishAsConnectionString` 自 Aspire 9.5 起已过时。它只更改清单表示形式，对其他发布者没有影响。要在运行模式下添加 Azure 资源并在发布模式下将其表示为连接字符串，请配合执行上下文使用 [`AddConnectionString`](/zh-cn/fundamentals/external-parameters/#连接字符串值)：
+
+```csharp
+IResourceBuilder<IResourceWithConnectionString> resource = builder.ExecutionContext.IsPublishMode
+    ? builder.AddConnectionString("messaging")
+    : builder.AddAzureServiceBus("messaging");
+```
+
+:::
+
+<Aside type="note">
+并非所有 API 都在所有 Azure 资源上可用。例如，某些 Azure 资源可以容器化或模拟，而其他资源则不能。
+</Aside>
+
+有关执行模式的详细信息，请参阅[执行上下文](/zh-cn/get-started/app-host/)。
+
+#### 常规运行模式 API 用例
+
+当需要在运行时与现有资源动态交互，而无需部署或更新它时，请使用 `RunAsExisting`。当将现有资源声明为部署配置的一部分，以确保应用正确的作用域和权限时，请使用 `PublishAsExisting`。最后，当在两种配置中都声明现有资源，并且需要对引用进行参数化时，请使用 `AsExisting`。
+
+你可以通过在 `IResource` 上调用 `IsExisting` 扩展方法来查询资源是否被标记为现有资源。有关详细信息，请参阅[使用现有 Azure 资源](#使用现有-azure-资源)。
+
+## 使用现有 Azure 资源
+
+Aspire 支持引用现有的 Azure 资源。通过 `PublishAsExisting`、`RunAsExisting` 和 `AsExisting` API 将资源标记为现有资源。这些 API 允许开发者引用已部署的 Azure 资源、对其进行配置，并使用 Bicep 模板生成相应的部署清单。
+
+<Aside type="caution">
+当你调用 `RunAsExisting`、`PublishAsExisting` 或 `AsExisting` 方法处理 Azure 订阅中已存在的资源时，必须向 AppHost 添加某些配置值，以确保 Aspire 能够找到它们。必要的配置值包括 **SubscriptionId**、**AllowResourceGroupCreation**、**ResourceGroup** 和 **Location**。如果未设置这些值，Aspire 仪表板中会出现“缺少配置”错误。有关如何设置它们的详细信息，请参阅[配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)。
+</Aside>
+
+使用这些 API 引用的现有资源可以通过[角色分配](/zh-cn/integrations/cloud/azure/role-assignments/)以及 Aspire [基础结构即代码功能](/zh-cn/integrations/cloud/azure/customize-resources/)提供的其他自定义项进行增强。这些 API 仅限于可使用 Bicep 模板部署的 Azure 资源。
+
+### 为运行模式配置现有 Azure 资源
+
+`RunAsExisting` 方法在分布式应用程序以“运行”模式执行时使用。在此模式下，它假定引用的 Azure 资源已存在，并在执行期间与其集成，而无需预配该资源。要将 Azure 资源标记为现有资源，请在资源生成器上调用 `RunAsExisting` 方法。请考虑以下示例：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder();
+
+var existingServiceBusName = builder.AddParameter("existingServiceBusName");
+var existingServiceBusResourceGroup = builder.AddParameter("existingServiceBusResourceGroup");
+
+var serviceBus = builder.AddAzureServiceBus("messaging")
+                        .RunAsExisting(existingServiceBusName, existingServiceBusResourceGroup);
+
+serviceBus.AddServiceBusQueue("queue");
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const existingServiceBusName = await builder.addParameter("existingServiceBusName");
+const existingServiceBusResourceGroup = await builder.addParameter("existingServiceBusResourceGroup");
+
+const serviceBus = await builder.addAzureServiceBus("messaging");
+await serviceBus.runAsExisting(existingServiceBusName, existingServiceBusResourceGroup);
+
+await serviceBus.addServiceBusQueue("queue");
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	existingServiceBusName := builder.AddParameter("existingServiceBusName")
+	existingServiceBusResourceGroup := builder.AddParameter("existingServiceBusResourceGroup")
+
+	serviceBus := builder.AddAzureServiceBus("messaging")
+	serviceBus.RunAsExisting(existingServiceBusName, aspire.RunAsExistingResourceGroup(existingServiceBusResourceGroup))
+
+	serviceBus.AddServiceBusQueue("queue")
+}
+```
+</TabItem>
+</Tabs>
+
+前面的代码：
+
+- 创建一个新的 `builder` 实例。
+- 向生成器添加一个名为 `existingServiceBusName` 的参数。
+- 向生成器添加一个名为 `messaging` 的 Azure 服务总线资源。
+- 在 `serviceBus` 资源生成器上调用 `RunAsExisting` 方法，并传递 `existingServiceBusName` 参数——或者，也可以使用 `string` 参数重载。
+- 向 `serviceBus` 资源添加一个名为 `queue` 的队列。
+
+默认情况下，假定服务总线参数引用位于同一个 Azure 资源组中。但是，如果它位于不同的资源组中，则可以将资源组作为参数显式传递，以正确指定相应的资源分组。
+
+### 为发布模式配置现有 Azure 资源
+
+`PublishAsExisting` 方法在“发布”模式下使用，适用于希望在发布模式下声明并引用已存在 Azure 资源的场景。此 API 有助于创建包含资源定义的清单和模板，这些资源定义在 Bicep 中映射到现有资源。
+
+要将 Azure 资源标记为在“发布”模式下为现有资源，请在资源生成器上调用 `PublishAsExisting` 方法。请考虑以下示例：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder();
+
+var existingServiceBusName = builder.AddParameter("existingServiceBusName");
+var existingServiceBusResourceGroup = builder.AddParameter("existingServiceBusResourceGroup");
+
+var serviceBus = builder.AddAzureServiceBus("messaging")
+                        .PublishAsExisting(existingServiceBusName, existingServiceBusResourceGroup);
+
+serviceBus.AddServiceBusQueue("queue");
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const existingServiceBusName = await builder.addParameter("existingServiceBusName");
+const existingServiceBusResourceGroup = await builder.addParameter("existingServiceBusResourceGroup");
+
+const serviceBus = await builder.addAzureServiceBus("messaging");
+await serviceBus.publishAsExisting(existingServiceBusName, existingServiceBusResourceGroup);
+
+await serviceBus.addServiceBusQueue("queue");
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	existingServiceBusName := builder.AddParameter("existingServiceBusName")
+	existingServiceBusResourceGroup := builder.AddParameter("existingServiceBusResourceGroup")
+
+	serviceBus := builder.AddAzureServiceBus("messaging")
+	serviceBus.PublishAsExisting(existingServiceBusName, aspire.PublishAsExistingResourceGroup(existingServiceBusResourceGroup))
+
+	serviceBus.AddServiceBusQueue("queue")
+}
+```
+</TabItem>
+</Tabs>
+
+前面的代码：
+
+- 创建一个新的 `builder` 实例。
+- 向生成器添加一个名为 `existingServiceBusName` 的参数。
+- 向生成器添加一个名为 `messaging` 的 Azure 服务总线资源。
+- 在 `serviceBus` 资源生成器上调用 `PublishAsExisting` 方法，并传递 `existingServiceBusName` 参数——或者，也可以使用 `string` 参数重载。
+- 向 `serviceBus` 资源添加一个名为 `queue` 的队列。
+
+在发布模式下执行 AppHost 后，生成的 Bicep 输出将使用 `existingServiceBusName` 参数引用现有的 Azure 资源。请考虑以下生成的 Bicep 模板：
+
+```bicep
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+param existingServiceBusName string
+
+param principalType string
+
+param principalId string
+
+resource messaging 'Microsoft.ServiceBus/namespaces@2024-01-01' existing = {
+  name: existingServiceBusName
+}
+
+resource messaging_AzureServiceBusDataOwner 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(messaging.id, principalId, subscriptionResourceId(
+    'Microsoft.Authorization/roleDefinitions', '090c5cfd-751d-490a-894a-3ce6f1109419'))
+  properties: {
+    principalId: principalId
+    roleDefinitionId: subscriptionResourceId(
+        'Microsoft.Authorization/roleDefinitions', '090c5cfd-751d-490a-894a-3ce6f1109419')
+    principalType: principalType
+  }
+  scope: messaging
+}
+
+resource queue 'Microsoft.ServiceBus/namespaces/queues@2024-01-01' = {
+  name: 'queue'
+  parent: messaging
+}
+
+output serviceBusEndpoint string = messaging.properties.serviceBusEndpoint
+```
+
+有关生成的 Bicep 模板的详细信息，请参阅[自定义 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)并[考虑其他发布 API](#发布为-azure-容器应用)。
+
+<Aside type="caution">
+当与需要身份验证的现有资源交互时，请确保你在 Aspire 应用程序模型中配置的身份验证策略与现有资源允许的身份验证策略一致。例如，无法针对未配置为允许托管标识的现有 Azure PostgreSQL 资源使用托管标识。同样，如果现有 Azure Redis 资源禁用了访问密钥，则无法使用访问密钥身份验证。
+</Aside>
+
+### 在所有模式下配置现有 Azure 资源
+
+`AsExisting` 方法在分布式应用程序以“运行”或“发布”模式运行时使用。由于 `AsExisting` 方法在两种场景下都有效，它仅支持对资源名称或资源组名称的参数化引用。此方法有助于防止在测试环境和生产环境中使用相同的资源。
+
+要将 Azure 资源标记为现有资源，请在资源生成器上调用 `AsExisting` 方法。请考虑以下示例：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder();
+
+var existingServiceBusName = builder.AddParameter("existingServiceBusName");
+var existingServiceBusResourceGroup = builder.AddParameter("existingServiceBusResourceGroup");
+
+var serviceBus = builder.AddAzureServiceBus("messaging")
+    .AsExisting(existingServiceBusName, existingServiceBusResourceGroup);
+
+serviceBus.AddServiceBusQueue("queue");
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const existingServiceBusName = await builder.addParameter("existingServiceBusName");
+const existingServiceBusResourceGroup = await builder.addParameter("existingServiceBusResourceGroup");
+
+const serviceBus = await builder.addAzureServiceBus("messaging");
+await serviceBus.asExisting(existingServiceBusName, existingServiceBusResourceGroup);
+
+await serviceBus.addServiceBusQueue("queue");
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	existingServiceBusName := builder.AddParameter("existingServiceBusName")
+	existingServiceBusResourceGroup := builder.AddParameter("existingServiceBusResourceGroup")
+
+	serviceBus := builder.AddAzureServiceBus("messaging")
+	serviceBus.AsExisting(existingServiceBusName, aspire.AsExistingResourceGroup(existingServiceBusResourceGroup))
+
+	serviceBus.AddServiceBusQueue("queue")
+}
+```
+</TabItem>
+</Tabs>
+
+前面的代码：
+
+- 创建一个新的 `builder` 实例。
+- 向生成器添加一个名为 `existingServiceBusName` 的参数。
+- 向生成器添加一个名为 `messaging` 的 Azure 服务总线资源。
+- 在 `serviceBus` 资源生成器上调用 `AsExisting` 方法，并传递 `existingServiceBusName` 参数。
+- 向 `serviceBus` 资源添加一个名为 `queue` 的队列。
+
+## 使用连接字符串添加现有 Azure 资源
+
+Aspire 提供了[连接到现有资源](/zh-cn/get-started/resources/)（包括 Azure 资源）的功能。当你拥有想要在 Aspire 应用中使用的现有 Azure 资源时，表达连接字符串很有用。`AddConnectionString` API 与 AppHost 的[执行上下文](/zh-cn/get-started/app-host/)结合使用，以有条件地向应用模型添加连接字符串。
+
+<Aside type="note">
+连接字符串用于表示各种连接信息，包括数据库连接、消息代理、终结点 URI 和其他服务。在 Aspire 术语中，“连接字符串”一词用于表示任何类型的连接信息。
+</Aside>
+
+请考虑以下示例：在_发布_模式下添加 Azure 存储资源，而在_运行_模式下添加指向现有 Azure 存储的连接字符串：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.ExecutionContext.IsPublishMode
+    ? builder.AddAzureStorage("storage")
+    : builder.AddConnectionString("storage");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(storage);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const storage = builder.executionContext.isPublishMode
+    ? await builder.addAzureStorage("storage")
+    : await builder.addConnectionString("storage");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(storage);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	isPublish, err := builder.ExecutionContext().IsPublishMode()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	var storage aspire.Resource
+	if isPublish {
+		storage = builder.AddAzureStorage("storage")
+	} else {
+		storage = builder.AddConnectionString("storage")
+	}
+
+	api := builder.AddNodeApp("api", "./api", "index.js")
+	api.WithReference(storage)
+
+	// After adding all resources, run the app...
+}
+```
+</TabItem>
+</Tabs>
+
+前面的代码：
+
+- 创建一个新的 `builder` 实例。
+- 在“发布”模式下添加一个名为 `storage` 的 Azure 存储资源。
+- 在“运行”模式下添加一个指向名为 `storage` 的现有 Azure 存储的连接字符串。
+- 向生成器添加一个名为 `api` 的项目。
+- 无论处于哪种模式，`api` 项目都引用 `storage` 资源。
+
+使用方 API 项目使用连接字符串信息，而无需了解 AppHost 是如何配置它的。在“发布”模式下，代码会添加一个新的 Azure 存储资源——这会相应地反映在[部署清单](/zh-cn/architecture/resource-publishing/)中。在“运行”模式下，连接字符串对应于 AppHost 可见的配置值。假定目标资源的所有角色分配都已配置。这意味着你很可能需要配置环境变量或用户机密来存储连接字符串。配置从 `ConnectionStrings__storage`（或 `ConnectionStrings:storage`）配置键解析。应用运行时可以查看这些配置值。有关详细信息，请参阅[资源详细信息](/zh-cn/dashboard/explore/#资源详细信息)。
+
+与使用[一流的 `AsExisting` API](#使用现有-azure-资源)建模的现有资源不同，以连接字符串方式建模的现有资源无法通过其他角色分配或基础结构自定义项进行增强。
+
+## 发布为 Azure 容器应用
+
+Aspire 通过 ACA 环境将计算资源部署到 [Azure 容器应用](https://learn.microsoft.com/azure/container-apps/overview)。支持的计算资源类型包括：
+
+- `ContainerResource`：表示指定的容器。
+- `ExecutableResource`：表示指定的可执行进程。
+- `DotnetProjectResource`：表示 .NET 项目或基于 C# 文件的应用程序。它是一种可执行资源。
+
+使用 <ApiReference name="Aspire.Hosting.AzureContainerAppExtensions.AddAzureContainerAppEnvironment" /> 添加 ACA 环境，以将这些资源作为 Azure 容器应用的目标。
+
+当你想要为特定资源自定义生成的容器应用资源时，请使用以下 API：
+
+- 用于容器的 `PublishAsAzureContainerApp`
+- 用于可执行文件（包括 .NET 项目）的 `PublishAsAzureContainerApp`
+
+标准 ACA 部署不需要 `PublishAsAzureContainerApp`。仅当要自定义生成的容器应用资源时才使用它。例如，请考虑以下代码：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var env = builder.AddParameter("env");
+
+builder.AddAzureContainerAppEnvironment("aca-env");
+
+var api = builder.AddDotnetProject("api", "../AspireApi/AspireApi.csproj")
+    .PublishAsAzureContainerApp((infra, app) =>
+    {
+        app.Template.Containers[0].Value!.Env.Add(new ContainerAppEnvironmentVariable
+        {
+            Name = "Hello",
+            Value = env.AsProvisioningParameter(infra)
+        });
+    });
+```
+
+<Aside type="note">
+`PublishAsAzureContainerApp` 自定义回调使用强类型 Azure SDK 类型（`AzureResourceInfrastructure`、`ContainerApp`、`ContainerAppEnvironmentVariable`），这些类型仅在 C# AppHost 中可用。TypeScript AppHost 支持标准 ACA 部署，但不直接公开这些强类型 Azure 预配 API。
+</Aside>
+
+前面的代码：
+
+- 创建一个新的 `builder` 实例。
+- 向生成器添加一个名为 `env` 的参数。
+- 添加一个名为 `aca-env` 的 ACA 环境。
+- 向生成器添加一个名为 `api` 的项目。
+- 在 `api` 资源生成器上调用 `PublishAsAzureContainerApp` 方法以自定义生成的容器应用——其中 `infra` 是 `AzureResourceInfrastructure`，`app` 是 `ContainerApp`。
+  - 使用 `env` 参数向容器应用添加一个名为 `Hello` 的环境变量。
+  - `AsProvisioningParameter` 方法用于将 `env` 视为基础结构中的新 `ProvisioningParameter`，或者在已存在同名参数时重用现有的 Bicep 参数。
+
+要配置 Azure 容器应用环境，请参阅[配置 Azure 容器应用环境](/zh-cn/integrations/cloud/azure/configure-container-apps/)。有关将资源发布为 Azure 容器应用作业的信息，请参阅 [Azure 容器应用作业](/zh-cn/integrations/cloud/azure/container-app-jobs/)。有关详细信息，请参阅 [Azure.Provisioning.AppContainers.ContainerApp](https://learn.microsoft.com/dotnet/api/azure.provisioning.appcontainers.containerapp) 和 `AsProvisioningParameter` API 文档。
+
+<Aside type="tip">
+如果你使用 Azure 容器应用，可能还会对 [Aspire Azure 容器注册表集成](/zh-cn/integrations/cloud/azure/azure-container-registry/azure-container-registry-get-started/)感兴趣。
+</Aside>
+
+## 另请参阅
+
+- [Azure Cosmos DB 集成](/zh-cn/integrations/cloud/azure/azure-cosmos-db/azure-cosmos-db-get-started/)
+- [Azure 服务总线集成](/zh-cn/integrations/cloud/azure/azure-service-bus/azure-service-bus-get-started/)
+- [Azure 存储 Blob 集成](/zh-cn/integrations/cloud/azure/azure-storage-blobs/azure-storage-blobs-get-started/)
+- [Azure Key Vault 集成](/zh-cn/integrations/cloud/azure/azure-key-vault/azure-key-vault-get-started/)
+- [用于 Redis 的 Azure 缓存集成](/zh-cn/integrations/cloud/azure/azure-cache-redis/azure-cache-redis-get-started/)
+- [Azure 事件中心集成](/zh-cn/integrations/cloud/azure/azure-event-hubs/azure-event-hubs-get-started/)
+- [Azure SQL 数据库集成](/zh-cn/integrations/cloud/azure/azure-sql-database/azure-sql-database-get-started/)
+- [Azure PostgreSQL 灵活服务器集成](/zh-cn/integrations/cloud/azure/azure-postgresql/azure-postgresql-get-started/)
+- [Azure OpenAI 集成](/zh-cn/integrations/cloud/azure/azure-openai/azure-openai-get-started/)
+- [Azure 应用配置集成](/zh-cn/integrations/cloud/azure/azure-app-configuration/azure-app-configuration-get-started/)
+- [本地 Azure 预配](/zh-cn/integrations/cloud/azure/local-provisioning/)
+- [自定义 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)
+- [Azure 角色分配](/zh-cn/integrations/cloud/azure/role-assignments/)
+- [Aspire 集成概述](/zh-cn/integrations/overview/)
+- [Azure 文档](https://learn.microsoft.com/azure/)

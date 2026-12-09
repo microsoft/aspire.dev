@@ -1,0 +1,202 @@
+---
+title: 使用 Entra ID 保护 Web 应用和 API
+seoTitle: 在 Aspire 中使用 Microsoft Entra ID 保护 Web 应用和 API
+description: 使用 Microsoft Entra ID 范围保护 API，让用户登录 Web 应用并代表他们调用 API，无论是在本地还是在部署到 Azure 后。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+本演练在单个 AppHost 中建模一个常见场景。API 公开一个委派范围，Web 应用使用 Microsoft Entra ID 让用户登录，并代表用户调用该 API。你先在本地运行它，然后将其部署到 Azure 容器应用。Web 应用在本地使用开发人员证书向 Entra ID 进行身份验证，在 Azure 中使用托管标识，因此不涉及客户端密码。
+
+Aspire 创建这两个注册，并将其设置传递给你的应用。有关集成概述，请参阅 [Microsoft Entra ID 集成](/zh-cn/integrations/security/microsoft-entra-id/)。
+
+## 先决条件
+
+- 具有 [📦 Aspire.Hosting.Azure.EntraId](https://www.nuget.org/packages/Aspire.Hosting.Azure.EntraId) 包的 AppHost。有关其他先决条件，请参阅 [Microsoft Entra ID 集成](/zh-cn/integrations/security/microsoft-entra-id/#先决条件)。
+- [📦 Aspire.Hosting.Azure.AppContainers](https://www.nuget.org/packages/Aspire.Hosting.Azure.AppContainers) 包，用于 Azure 容器应用环境。
+- 使用 .NET 的 Web 项目和 API 项目。AppHost 使用 `AddDotnetProject\ 添加它们，该方法来自 [Dotnet 托管集成](/zh-cn/integrations/frameworks/dotnet/dotnet-host/)。
+- 两个项目中的[服务默认值](/zh-cn/get-started/csharp-service-defaults/)。其 `MapDefaultEndpoints\ 方法映射 AppHost 探测的 `/health\ 终结点。
+- Web 和 API 项目中的 [📦 Microsoft.Identity.Web](https://www.nuget.org/packages/Microsoft.Identity.Web) 包，用于让用户登录并验证令牌。应用代码使用它的 `Microsoft.Identity.Web\ 和 `Microsoft.Identity.Web.Resource\ 命名空间。
+- 已使用你的订阅和位置配置的[本地 Azure 预配](/zh-cn/integrations/cloud/azure/local-provisioning/)。
+
+## 为 AppHost 建模
+
+API 注册公开 `access_as_user\ 范围。Web 注册声明它需要该范围，在本地运行时信任证书，在部署时信任其容器应用的托管标识。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addAzureContainerAppEnvironment("env");
+
+const apiEntra = await builder.addEntraIdApplication("apiservice-entra")
+    .withScope("access_as_user", "Access the weather API on behalf of the signed-in user");
+
+const apiService = await builder.addDotnetProject("apiservice", "../ApiService/ApiService.csproj")
+    .withReference(apiEntra)
+    .withHttpHealthCheck({ path: "/health" });
+
+const webEntra = await builder.addEntraIdApplication("webfrontend-entra")
+    .withApiPermissions(apiEntra, ["access_as_user"])
+    .runWithLocalDeveloperCertificateCredential()
+    .publishWithFederatedManagedIdentityCredential();
+
+const webFrontend = await builder.addDotnetProject("webfrontend", "../Web/Web.csproj")
+    .withExternalHttpEndpoints()
+    .withHttpHealthCheck({ path: "/health" })
+    .withReference(webEntra)
+    .withReference(apiService)
+    .waitFor(apiService);
+
+await webEntra.withRedirectUris(await webFrontend.getEndpoint("https"), {
+    callbackPaths: ["/signin-oidc", "/signout-callback-oidc"],
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureContainerAppEnvironment("env");
+
+var apiEntra = builder.AddEntraIdApplication("apiservice-entra")
+    .WithScope("access_as_user", "Access the weather API on behalf of the signed-in user");
+
+var apiService = builder.AddDotnetProject("apiservice", "../ApiService/ApiService.csproj")
+    .WithReference(apiEntra)
+    .WithHttpHealthCheck("/health");
+
+var webEntra = builder.AddEntraIdApplication("webfrontend-entra")
+    .WithApiPermissions(apiEntra, "access_as_user")
+    .RunWithLocalDeveloperCertificateCredential()
+    .PublishWithFederatedManagedIdentityCredential();
+
+var webFrontend = builder.AddDotnetProject("webfrontend", "../Web/Web.csproj")
+    .WithExternalHttpEndpoints()
+    .WithHttpHealthCheck("/health")
+    .WithReference(webEntra)
+    .WithReference(apiService)
+    .WaitFor(apiService);
+
+webEntra.WithRedirectUris(webFrontend.GetEndpoint("https"), "/signin-oidc", "/signout-callback-oidc");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+AppHost 执行以下操作：
+
+- `WithScope\ 公开 `access_as_user\ 委派范围，并为 API 注册提供默认的 `api://{clientId}\ 应用程序 ID URI。
+- `WithApiPermissions\ 在 Web 注册的 **API 权限** 中列出该范围。它不会授予同意。如需会授予同意的版本，请参阅[声明权限和同意](/zh-cn/integrations/security/microsoft-entra-id/expose-and-call-apis/#声明权限和同意)。
+- `RunWithLocalDeveloperCertificateCredential\ 在本地运行时为 Web 应用提供短期证书凭据。`PublishWithFederatedManagedIdentityCredential\ 在部署时将其替换为容器应用托管标识的联合凭据。有关详细信息，请参阅[客户端凭据](/zh-cn/integrations/security/microsoft-entra-id/client-credentials/)。
+- `WithReference(webEntra)\ 为 Web 应用提供其注册设置以及该 API 的 `DownstreamApis\ 条目。`WithReference(apiService)\ 让 Web 应用通过服务发现访问 API。
+- `WithRedirectUris\ 从 Web 应用的 HTTPS 终结点派生登录和注销回调，因此无需硬编码端口或主机名。回调路径必须与 Web 应用使用的路径匹配。有关详细信息，请参阅[重定向 URI 和登录](/zh-cn/integrations/security/microsoft-entra-id/redirect-uris-and-sign-in/)。
+
+## 保护 API
+
+API 验证 Microsoft Entra ID 为其注册颁发的持有者令牌。引用 API 注册会设置 `AzureAd__Instance\、`AzureAd__TenantId\、`AzureAd__ClientId\ 和 `AzureAd__Scopes\。`AzureAd\ 节是 Microsoft.Identity.Web 查找其设置的位置。
+
+```csharp title="ApiService/Program.cs"
+builder.AddServiceDefaults();
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddMicrosoftIdentityWebApi(builder.Configuration.GetSection("AzureAd"));
+
+builder.Services.AddControllers();
+
+var app = builder.Build();
+
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapControllers();
+app.MapDefaultEndpoints();
+
+app.Run();
+```
+
+`AzureAd__Scopes\ 保存 API 已启用范围的名称，以空格分隔。除非显式指定，`[RequiredScope]\ 特性不会读取该设置，并且在没有 `[Authorize]\ 的情况下不会强制实施任何内容：
+
+```csharp title="ApiService/Controllers/WeatherForecastController.cs"
+[ApiController]
+[Route("weatherforecast")]
+[Authorize]
+[RequiredScope(RequiredScopesConfigurationKey = "AzureAd:Scopes")]
+public class WeatherForecastController : ControllerBase
+{
+    // ...
+}
+```
+
+## 让用户登录并调用 API
+
+Web 应用使用 OpenID Connect 让用户登录，并代表已登录用户获取用于 API 的令牌。引用 Web 注册会设置 `AzureAd__*\ 设置，并设置一个值为 `api://{apiClientId}/access_as_user\ 的 `DownstreamApis__apiservice__Scopes__0\ 条目。该条目命名为 `apiservice\，是因为该资源引用了 API 注册。
+
+```csharp title="Web/Program.cs"
+builder.Services.AddAuthentication(OpenIdConnectDefaults.AuthenticationScheme)
+    .AddMicrosoftIdentityWebApp(builder.Configuration)
+    .EnableTokenAcquisitionToCallDownstreamApi()
+    .AddInMemoryTokenCaches();
+
+builder.Services.AddHttpClient<WeatherApiClient>(client => client.BaseAddress = new("https+http://apiservice"))
+    .AddMicrosoftIdentityMessageHandler(
+        builder.Configuration.GetSection("DownstreamApis:apiservice"), "DownstreamApis:apiservice");
+```
+
+`WeatherApiClient\ 是你自己的类型化 `HttpClient\ 类。`DownstreamApis\ 条目保存范围，而不是 API 的地址，因此代码使用服务发现设置基址。消息处理程序会为该条目的范围获取令牌，并将其添加到每个请求。若要通过 `IDownstreamApi\ 调用 API，请从 [📦 Microsoft.Identity.Web.DownstreamApi](https://www.nuget.org/packages/Microsoft.Identity.Web.DownstreamApi) 包调用 `AddDownstreamApis(builder.Configuration.GetSection("DownstreamApis"))\。有关应用模型的登录页面和授权，请遵循 [Microsoft.Identity.Web 文档](https://learn.microsoft.com/entra/msal/dotnet/microsoft-identity-web/)。
+
+## 在本地运行该场景
+
+1. 使用 `aspire run\ 启动 AppHost。
+1. 当仪表板提示输入 Azure 预配设置时，选择订阅、资源组和位置。你还可以设置可选的 **租户范围内的资源后缀**，以免你的注册与队友的注册冲突。有关详细信息，请参阅[使用租户范围内的后缀分隔注册](/zh-cn/integrations/security/microsoft-entra-id/lifecycle-and-permissions/#使用租户范围内后缀分隔注册)。
+1. 等待 `apiservice-entra\ 和 `webfrontend-entra\ 进入 **Running** 状态。首次运行时，Aspire 会创建这两个注册及其服务主体。资源会显示指向 Azure 门户中应用注册的链接。
+1. 打开 `webfrontend\ 终结点并登录。如果尚无人同意 `access_as_user\，Entra ID 会要求你同意该范围。
+1. 使用 Web 应用中调用 API 的页面。Web 应用使用开发人员证书兑换授权代码，并使用 `api://{apiClientId}/access_as_user\ 的令牌调用 API。
+
+在本地，Web 应用以 base64 编码的凭据形式在 `AzureAd__ClientCredentials\ 中接收开发人员证书。仅将其用于开发，如[本地开发人员证书](/zh-cn/integrations/security/microsoft-entra-id/client-credentials/#本地开发人员证书)中所述。
+
+如果 `webfrontend-entra\ 报告 `Missing subscription configuration\，则表示未配置 Azure 预配。请参阅[生命周期和权限](/zh-cn/integrations/security/microsoft-entra-id/lifecycle-and-permissions/#排查-entra-id-错误)。
+
+## 部署到 Azure 容器应用
+
+在 AppHost 目录中运行 `aspire deploy\。有关部署的详细信息，请参阅[使用 Aspire 部署](/zh-cn/deployment/deploy-with-aspire/)。
+
+部署时：
+
+- Aspire 创建或更新这两个注册，以及 Web 容器应用的用户分配托管标识。
+- `PublishWithFederatedManagedIdentityCredential\ 向 Web 注册添加一个信任 Web 容器应用托管标识的联合凭据。
+- `WithRedirectUris\ 为容器应用的完全限定域名注册 `https://{web-fqdn}/signin-oidc\ 和 `https://{web-fqdn}/signout-callback-oidc\。
+- `RunWithLocalDeveloperCertificateCredential\ 调用不执行任何操作，因为它仅适用于本地运行。
+
+每个容器应用都会收到以下设置：
+
+| 应用 | 设置 |
+|-----|----------|
+| `webfrontend\ | `AzureAd__Instance\、`AzureAd__TenantId\ 和 `AzureAd__ClientId\ |
+| `webfrontend\ | `AzureAd__ClientCredentials__0__SourceType\ 设置为 `SignedAssertionFromManagedIdentity\，以及 `AzureAd__ClientCredentials__0__ManagedIdentityClientId\ |
+| `webfrontend\ | `DownstreamApis__apiservice__Scopes__0\ 设置为 `api://{apiClientId}/access_as_user\ |
+| `apiservice\ | `AzureAd__Instance\、`AzureAd__TenantId\ 和 `AzureAd__ClientId\ |
+| `apiservice\ | `AzureAd__Scopes\ 设置为 `access_as_user\ |
+
+部署后，打开 Web 应用的地址并登录。除非你或管理员已经同意，否则 Entra ID 会请求同意。然后使用调用 API 的页面。
+
+执行部署的标识需要[生命周期和权限](/zh-cn/integrations/security/microsoft-entra-id/lifecycle-and-permissions/#必需的权限)所述的权限。删除资源组不会删除注册，因此请[单独清理它们](/zh-cn/integrations/security/microsoft-entra-id/lifecycle-and-permissions/#清理注册)。
+
+## 另请参阅
+
+- [Microsoft Entra ID 集成](/zh-cn/integrations/security/microsoft-entra-id/)
+- [公开并调用 API](/zh-cn/integrations/security/microsoft-entra-id/expose-and-call-apis/)
+- [客户端凭据](/zh-cn/integrations/security/microsoft-entra-id/client-credentials/)
+- [生命周期和权限](/zh-cn/integrations/security/microsoft-entra-id/lifecycle-and-permissions/)
+- [让用户登录的 Web 应用](https://learn.microsoft.com/entra/identity-platform/scenario-web-app-sign-user-overview)
+- [受保护的 Web API](https://learn.microsoft.com/entra/identity-platform/scenario-protected-web-api-overview)

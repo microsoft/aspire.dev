@@ -1,0 +1,211 @@
+---
+title: 使用 EF Core 连接到 Azure Cosmos DB
+description: 了解如何使用 Aspire EF Core Azure Cosmos DB 客户端集成在 C# 使用方应用中为 Azure Cosmos DB 注册 DbContext。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import cosmosDbIcon from '@assets/icons/azure-cosmosdb-icon.png';
+
+<Image
+  src={cosmosDbIcon}
+  alt="Azure Cosmos DB 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文介绍 C# 使用方应用如何使用 Entity Framework Core 连接到 Azure Cosmos DB 资源。有关 AppHost API 表面（添加 Cosmos DB 账户、数据库、容器、模拟器及更多内容），请参阅[在 AppHost 中设置 Azure Cosmos DB (EF Core)](../azure-cosmos-db-host/)。
+
+<Aside type="note">
+  EF Core 客户端集成（`Aspire.Microsoft.EntityFrameworkCore.Cosmos`）**仅限 C#**。如果你的使用方应用使用 TypeScript、Go、Python 或其他语言编写，请使用托管集成注入的 [Azure Cosmos DB 连接属性](/zh-cn/integrations/cloud/azure/azure-cosmos-db/azure-cosmos-db-connect/#连接属性)，并使用适合该语言的 SDK 进行连接。
+</Aside>
+
+## 从应用连接
+
+将 Aspire EF Core Azure Cosmos DB 客户端集成添加到你的 C# 使用方应用，以通过依赖注入注册 `DbContext`，并自动获得运行状况检查和遥测。
+
+<Tabs syncKey="cosmos-db-consuming-lang">
+<TabItem label="C#">
+
+### 安装客户端集成
+
+在客户端使用方项目中安装 [📦 Aspire.Microsoft.EntityFrameworkCore.Cosmos](https://www.nuget.org/packages/Aspire.Microsoft.EntityFrameworkCore.Cosmos) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Microsoft.EntityFrameworkCore.Cosmos" />
+
+### 添加 Cosmos DB 上下文
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddCosmosDbContext`，以注册可通过依赖注入容器使用的 `DbContext`：
+
+```csharp title="Program.cs"
+builder.AddCosmosDbContext<MyDbContext>("cosmosdb", "databaseName");
+```
+
+或者，当连接字符串中只有一个数据库时，可以从连接中推断数据库名称：
+
+```csharp title="Program.cs"
+builder.AddCosmosDbContext<MyDbContext>("cosmosdb");
+```
+
+<Aside type="tip">
+  `connectionName` 参数必须与在 AppHost 项目中添加 Cosmos DB 资源时使用的名称一致。有关详细信息，请参阅[添加 Azure Cosmos DB 资源](../azure-cosmos-db-host/#add-azure-cosmos-db-resource)。
+</Aside>
+
+通过依赖注入解析 `DbContext`：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(MyDbContext context)
+{
+    // Use context to interact with Cosmos DB...
+}
+```
+
+有关将 Entity Framework Core 与 Azure Cosmos DB 配合使用的详细信息，请参阅 [EF Core Azure Cosmos DB 提供程序文档](https://learn.microsoft.com/ef/core/providers/cosmos/?tabs=dotnet-core-cli)。
+
+### 添加多个 Cosmos DB 上下文
+
+若要注册具有不同连接名称的多个 `DbContext` 类型，请为每个上下文类型调用一次 `AddCosmosDbContext`。EF Core 客户端集成不提供键控 `DbContext` 注册，因此每个上下文按其类型注册：
+
+```csharp title="Program.cs"
+builder.AddCosmosDbContext<CatalogDbContext>(connectionName: "catalog", databaseName: "catalogdb");
+builder.AddCosmosDbContext<OrdersDbContext>(connectionName: "orders", databaseName: "ordersdb");
+```
+
+然后按类型注入每个上下文：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    CatalogDbContext catalogContext,
+    OrdersDbContext ordersContext)
+{
+    // Use contexts...
+}
+```
+
+### 连接属性
+
+Aspire 将每个 Cosmos DB 资源属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。EF Core 客户端集成会根据你传递给 `AddCosmosDbContext` 的资源名称自动读取这些变量。
+
+#### Cosmos DB 账户
+
+| 属性名称           | 环境变量                     | 说明 |
+| ------------------ | ---------------------------- | ----------- |
+| `ConnectionString` | `[RESOURCE]_CONNECTIONSTRING` | 账户终结点 URI。启用访问密钥身份验证时，还包含 `AccountKey={key};`。 |
+| `AccountKey`       | `[RESOURCE]_ACCOUNTKEY`      | 账户密钥（仅在运行模拟器或启用访问密钥身份验证时可用）。 |
+
+#### Cosmos DB 数据库
+
+继承 Cosmos DB 账户属性，另加：
+
+| 属性名称       | 环境变量                  | 说明 |
+| -------------- | ------------------------- | ----------- |
+| `DatabaseName` | `[RESOURCE]_DATABASENAME` | 数据库的名称。 |
+
+#### Cosmos DB 容器
+
+继承 Cosmos DB 数据库属性，另加：
+
+| 属性名称        | 环境变量                   | 说明 |
+| --------------- | -------------------------- | ----------- |
+| `ContainerName` | `[RESOURCE]_CONTAINERNAME` | 容器的名称。 |
+
+### 配置
+
+Aspire EF Core Azure Cosmos DB 集成提供多种配置方式。
+
+#### 使用连接字符串
+
+当使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddCosmosDbContext`：
+
+```csharp title="Program.cs"
+builder.AddCosmosDbContext<MyDbContext>("CosmosConnection");
+```
+
+连接字符串从 `ConnectionStrings` 节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "CosmosConnection": "AccountEndpoint=https://{account_name}.documents.azure.com:443/;AccountKey={account_key};"
+  }
+}
+```
+
+有关详细信息，请参阅 [ConnectionString 文档](https://learn.microsoft.com/azure/cosmos-db/nosql/how-to-dotnet-get-started#connect-with-a-connection-string)。
+
+#### 使用配置提供程序
+
+该集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:Microsoft:EntityFrameworkCore:Cosmos` 键从 _appsettings.json_（或任何其他配置源）加载 `EntityFrameworkCoreCosmosSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Microsoft": {
+      "EntityFrameworkCore": {
+        "Cosmos": {
+          "DisableTracing": true
+        }
+      }
+    }
+  }
+}
+```
+
+有关完整的 JSON 架构，请参阅 [Aspire.Microsoft.EntityFrameworkCore.Cosmos/ConfigurationSchema.json](https://github.com/microsoft/aspire/blob/main/src/Components/Aspire.Microsoft.EntityFrameworkCore.Cosmos/ConfigurationSchema.json)。
+
+#### 使用内联委托
+
+传递 `Action<EntityFrameworkCoreCosmosSettings>` 以以内联方式配置设置，例如禁用跟踪：
+
+```csharp title="Program.cs"
+builder.AddCosmosDbContext<MyDbContext>(
+    "cosmosdb",
+    settings => settings.DisableTracing = true);
+```
+
+### 客户端集成运行状况检查
+
+Aspire EF Core Azure Cosmos DB 集成目前不实现运行状况检查，但这可能会在将来的版本中更改。
+
+### 可观测性和遥测
+
+Aspire EF Core Azure Cosmos DB 集成通过 OpenTelemetry 自动配置日志记录、跟踪和指标。
+
+#### 日志记录
+
+日志类别：
+
+- `Azure-Cosmos-Operation-Request-Diagnostics`
+- `Microsoft.EntityFrameworkCore.ChangeTracking`
+- `Microsoft.EntityFrameworkCore.Database.Command`
+- `Microsoft.EntityFrameworkCore.Infrastructure`
+- `Microsoft.EntityFrameworkCore.Query`
+
+#### 跟踪
+
+跟踪活动：
+
+- `Azure.Cosmos.Operation`
+- `OpenTelemetry.Instrumentation.EntityFrameworkCore`
+
+#### 指标
+
+通过 OpenTelemetry 发出的指标：
+
+- `Microsoft.EntityFrameworkCore`
+  - `ec_Microsoft_EntityFrameworkCore_active_db_contexts`
+  - `ec_Microsoft_EntityFrameworkCore_total_queries`
+  - `ec_Microsoft_EntityFrameworkCore_queries_per_second`
+  - `ec_Microsoft_EntityFrameworkCore_total_save_changes`
+  - `ec_Microsoft_EntityFrameworkCore_save_changes_per_second`
+  - `ec_Microsoft_EntityFrameworkCore_compiled_query_cache_hit_rate`
+  - `ec_Microsoft_Entity_total_execution_strategy_operation_failures`
+  - `ec_Microsoft_E_execution_strategy_operation_failures_per_second`
+  - `ec_Microsoft_EntityFramew_total_optimistic_concurrency_failures`
+  - `ec_Microsoft_EntityF_optimistic_concurrency_failures_per_second`
+
+</TabItem>
+</Tabs>

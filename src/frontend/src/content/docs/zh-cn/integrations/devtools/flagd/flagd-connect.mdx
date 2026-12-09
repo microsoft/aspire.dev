@@ -1,0 +1,338 @@
+---
+title: 连接到 flagd
+seoTitle: 使用四种语言从 Aspire 应用连接到 flagd
+description: 了解如何从 Aspire 解决方案中的 C#、Go、Python 和 TypeScript 使用方应用连接到 flagd。
+next: false
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+import flagdIcon from '@assets/icons/flagd-icon.svg';
+import flagdLightIcon from '@assets/icons/flagd-light-icon.svg';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<ThemeImage
+  light={flagdLightIcon}
+  dark={flagdIcon}
+  alt="flagd 徽标"
+  width={100}
+  height={100}
+  zoomable={false}
+  classOverride="float-inline-left icon"
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 flagd 资源。有关 AppHost API 表面（添加 flagd 资源、文件同步、端口配置、日志级别和运行状况检查）的信息，请参阅 [flagd 托管集成](../flagd-host/)。
+
+当你从 AppHost 引用 flagd 资源时，Aspire 会将连接信息作为环境变量注入到使用方应用中。flagd 没有专用的 Aspire 客户端包，因此每个应用都直接配置稳定的 OpenFeature SDK 和 flagd 提供程序。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `flagd` 的资源的 `Uri` 属性会变为 `FLAGD_URI`。
+
+flagd 资源公开以下连接属性：
+
+| 属性名称 | 说明 |
+| ------------- | ----------- |
+| `Host`        | flagd 服务器的主机名或 IP 地址 |
+| `Port`        | flagd HTTP/gRPC 终结点的端口号 |
+| `Uri`         | 终结点 URI，格式为 `http://{Host}:{Port}` |
+
+对于名为 `flagd` 的资源，Aspire 会同时注入 `ConnectionStrings__flagd` 和各个连接属性：
+
+```
+ConnectionStrings__flagd=http://localhost:8013
+FLAGD_HOST=localhost
+FLAGD_PORT=8013
+FLAGD_URI=http://localhost:8013
+```
+
+## 从应用进行连接
+
+选择你的使用方应用所用的语言。每个示例都假设你的 AppHost 添加了名为 `flagd` 的 flagd 资源，并从使用方应用引用了该资源。
+
+<Tabs syncKey="flagd-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，请将 OpenFeature SDK 与 flagd 提供程序配合使用。在使用方项目中安装 [📦 OpenFeature.Providers.Flagd](https://www.nuget.org/packages/OpenFeature.Providers.Flagd) NuGet 包：
+
+<InstallDotNetPackage packageName="OpenFeature.Providers.Flagd" />
+
+在 _Program.cs_ 中，读取 Aspire 注入的连接字符串，并向 OpenFeature SDK 注册 flagd 提供程序：
+
+```csharp title="Program.cs"
+using OpenFeature;
+using OpenFeature.Providers.Flagd;
+
+var connectionString = builder.Configuration.GetConnectionString("flagd");
+
+await OpenFeature.Api.Instance.SetProviderAsync(
+    new FlagdProvider(new Uri(connectionString!)));
+```
+
+<Aside type="tip">
+  传递给 `GetConnectionString` 的连接名称必须与 AppHost 中的 flagd 资源名称匹配。
+  有关详细信息，请参阅
+  [添加 flagd 资源](../flagd-host/#add-flagd-resource)。
+</Aside>
+
+获取客户端并评估功能标志：
+
+```csharp title="ExampleService.cs"
+var flagClient = OpenFeature.Api.Instance.GetClient();
+
+var welcomeBanner = await flagClient.GetBooleanValueAsync(
+    "welcome-banner",
+    defaultValue: false);
+
+var backgroundColor = await flagClient.GetStringValueAsync(
+    "background-color",
+    defaultValue: "#000000");
+```
+
+### 在 C\# 中读取环境变量
+
+如果你更愿意直接从环境变量读取连接 URI，而不是通过 `IConfiguration` 读取：
+
+```csharp title="Program.cs"
+using OpenFeature;
+using OpenFeature.Providers.Flagd;
+
+var uri = Environment.GetEnvironmentVariable("FLAGD_URI");
+
+await OpenFeature.Api.Instance.SetProviderAsync(
+    new FlagdProvider(new Uri(uri!)));
+```
+
+有关详细信息，请参阅 [OpenFeature .NET SDK 文档](https://openfeature.dev/docs/reference/technologies/server/dotnet/) 和 [flagd .NET 提供程序](https://flagd.dev/providers/dotnet/)。
+
+</TabItem>
+<TabItem label="Go">
+
+安装 OpenFeature Go SDK 和 flagd 提供程序：
+
+```bash title="Terminal"
+go get github.com/open-feature/go-sdk/openfeature
+go get github.com/open-feature/go-sdk-contrib/providers/flagd/pkg
+```
+
+读取注入的环境变量，分析 URI 并配置提供程序：
+
+```go title="main.go"
+package main
+
+import (
+    "context"
+    "net/url"
+    "os"
+    "strconv"
+
+    "github.com/open-feature/go-sdk/openfeature"
+    flagd "github.com/open-feature/go-sdk-contrib/providers/flagd/pkg"
+)
+
+func main() {
+    // Read the Aspire-injected connection URI
+    uri, err := url.Parse(os.Getenv("FLAGD_URI"))
+    if err != nil {
+        panic(err)
+    }
+
+    port, _ := strconv.Atoi(uri.Port())
+
+    provider, err := flagd.NewProvider(
+        flagd.WithHost(uri.Hostname()),
+        flagd.WithPort(uint16(port)),
+    )
+    if err != nil {
+        panic(err)
+    }
+
+    openfeature.SetProvider(provider)
+
+    client := openfeature.NewClient("app")
+
+    enabled, _ := client.BooleanValue(
+        context.Background(),
+        "welcome-banner",
+        false,
+        openfeature.NewEvaluationContext("", nil),
+    )
+    _ = enabled
+}
+```
+
+有关详细信息，请参阅 [OpenFeature Go SDK](https://openfeature.dev/docs/reference/technologies/server/go/) 和 [flagd Go 提供程序](https://flagd.dev/providers/go/)。
+
+</TabItem>
+<TabItem label="Python">
+
+安装 OpenFeature SDK 和 flagd 提供程序：
+
+```bash title="Terminal"
+pip install openfeature-sdk openfeature-provider-flagd
+```
+
+读取注入的环境变量，分析 URI 并配置提供程序：
+
+```python title="app.py"
+import os
+from urllib.parse import urlparse
+from openfeature import api
+from openfeature.contrib.provider.flagd import FlagdProvider
+
+# Read the Aspire-injected connection URI
+uri = urlparse(os.getenv("FLAGD_URI"))
+
+api.set_provider(FlagdProvider(
+    host=uri.hostname,
+    port=uri.port,
+))
+
+client = api.get_client()
+
+welcome_banner = client.get_boolean_value("welcome-banner", False)
+background_color = client.get_string_value("background-color", "#000000")
+```
+
+有关详细信息，请参阅 [OpenFeature Python SDK](https://openfeature.dev/docs/reference/technologies/server/python/) 和 [flagd Python 提供程序](https://flagd.dev/providers/python/)。
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 OpenFeature Server SDK 和 flagd 提供程序：
+
+```bash title="Terminal"
+npm install @openfeature/server-sdk @openfeature/flagd-provider
+```
+
+读取注入的环境变量，分析 URI 并配置提供程序：
+
+```typescript title="index.ts"
+import { OpenFeature } from '@openfeature/server-sdk';
+import { FlagdProvider } from '@openfeature/flagd-provider';
+
+// Read the Aspire-injected connection URI
+const uri = new URL(process.env.FLAGD_URI!);
+
+OpenFeature.setProvider(
+  new FlagdProvider({
+    host: uri.hostname,
+    port: Number(uri.port),
+  })
+);
+
+const client = OpenFeature.getClient();
+
+const welcomeBanner = await client.getBooleanValue('welcome-banner', false);
+const backgroundColor = await client.getStringValue(
+  'background-color',
+  '#000000'
+);
+```
+
+有关详细信息，请参阅 [OpenFeature JavaScript SDK](https://openfeature.dev/docs/reference/technologies/server/javascript/) 和 [flagd Node.js 提供程序](https://flagd.dev/providers/js/)。
+
+</TabItem>
+</Tabs>
+
+## 使用 OFREP 提供程序
+
+作为原生提供程序的替代方案，你可以使用 [OFREP（OpenFeature 远程评估协议）](https://openfeature.dev/specification/appendix-c/) 连接到 flagd。OFREP 是一种用于远程功能标志评估的标准化 HTTP/REST 协议，因此与语言无关，非常适合[多语言](/zh-cn/get-started/glossary/#polyglot)环境。
+
+### 安装 OFREP 提供程序
+
+在使用客户端的项目中安装 [📦 OpenFeature.Providers.Ofrep](https://www.nuget.org/packages/OpenFeature.Providers.Ofrep) NuGet 包：
+
+```powershell
+dotnet add package OpenFeature.Providers.Ofrep
+```
+
+### 配置 AppHost
+
+在你的 AppHost 中，从 flagd 资源检索 OFREP 终结点，并将其作为环境变量传递给使用方项目：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var flagd = builder.AddFlagd("flagd")
+    .WithBindFileSync("./flags/");
+
+var ofrepEndpoint = flagd.GetEndpoint("ofrep");
+
+builder.AddDotnetProject("api", "../ExampleProject/ExampleProject.csproj")
+    .WaitFor(flagd)
+    .WithEnvironment("OFREP_ENDPOINT", ofrepEndpoint);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const flagd = await builder.addFlagd('flagd');
+await flagd.withBindFileSync('./flags/');
+
+const ofrepEndpoint = await flagd.ofrepEndpoint();
+
+const api = await builder.addDotnetProject(
+  'api',
+  '../ExampleProject/ExampleProject.csproj'
+);
+await api.waitFor(flagd);
+await api.withEnvironment('OFREP_ENDPOINT', ofrepEndpoint);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+### 配置客户端
+
+在使用客户端的项目的 `Program.cs` 文件中，使用依赖注入向 OFREP 提供程序注册 OpenFeature SDK：
+
+```csharp
+using OpenFeature.Providers.Ofrep;
+using OpenFeature.Providers.Ofrep.DependencyInjection;
+
+builder.Services.AddOpenFeature(featureBuilder =>
+{
+    featureBuilder.AddOfrepProvider(options =>
+    {
+        // Leave BaseUrl unset so the provider falls back to the
+        // OFREP_ENDPOINT environment variable injected by the AppHost.
+    });
+});
+```
+
+OFREP 提供程序会自动读取 `OFREP_ENDPOINT` 环境变量，以发现 flagd OFREP 终结点。然后，你可以通过注入 `IFeatureClient` 来评估功能标志：
+
+```csharp
+using OpenFeature;
+
+app.MapGet("/", async (IFeatureClient flagClient) =>
+{
+    var welcomeBanner = await flagClient.GetBooleanValueAsync(
+        "welcome-banner",
+        defaultValue: false);
+
+    var backgroundColor = await flagClient.GetStringValueAsync(
+        "background-color",
+        defaultValue: "#000000");
+
+    return Results.Ok(new { welcomeBanner, backgroundColor });
+});
+```
+
+有关 OFREP 规范的详细信息，请参阅 [OFREP 规范](https://openfeature.dev/specification/appendix-c/)。

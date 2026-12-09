@@ -1,0 +1,244 @@
+---
+title: 连接到 Meilisearch
+seoTitle: 使用 Aspire 从 .NET 应用连接到 Meilisearch
+description: "了解如何从 Aspire 解决方案中的 C#、Go、Python 和 TypeScript 使用方应用连接到 Meilisearch。"
+next: false
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Badge, TabItem, Tabs } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import meilisearchIcon from '@assets/icons/meilisearch-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<Image
+  src={meilisearchIcon}
+  alt="Meilisearch 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 Meilisearch 资源。有关 AppHost API 表面（添加 Meilisearch 资源、数据卷、绑定装载和主密钥参数）的信息，请参阅 [Meilisearch 托管集成](../meilisearch-host/)。
+
+当你在 AppHost 中引用 Meilisearch 资源时，Aspire 会将连接信息作为环境变量注入到使用方应用中。应用既可以直接读取这些环境变量（这种模式在任何语言中的工作方式都相同），也可以在 C# 中使用 Aspire Meilisearch 客户端集成，以实现自动依赖项注入和运行状况检查。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `meilisearch` 的资源的 `Uri` 属性会变成 `MEILISEARCH_URI`。
+
+Meilisearch 资源公开以下连接属性：
+
+| 属性名称 | 说明 |
+| -------- | ---- |
+| `Host`   | Meilisearch 服务器的主机名或 IP 地址 |
+| `Port`   | Meilisearch 服务器正在侦听的端口号（默认值：`7700`） |
+| `Uri`    | Meilisearch 服务器的完整基 URL，格式为 `http://{Host}:{Port}` |
+| `MasterKey` | 用于向 Meilisearch 服务器进行身份验证的主密钥 |
+
+**示例连接值：**
+
+```
+Uri: http://localhost:7700
+MasterKey: p%40ssw0rd1
+```
+
+## 从应用连接
+
+选择使用方应用所用的语言。每个示例都假定 AppHost 添加了名为 `meilisearch` 的 Meilisearch 资源，并从使用方应用引用该资源。
+
+<Tabs syncKey="meilisearch-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，推荐的方法是使用 Aspire Meilisearch 客户端集成。它通过依赖项注入注册 `MeilisearchClient` 并自动添加运行状况检查。如果你更愿意直接读取环境变量，请参阅此选项卡末尾的[读取环境变量](#在-c-中读取环境变量)部分。
+
+### 安装客户端集成
+
+在客户端使用方项目中安装 [📦 CommunityToolkit.Aspire.Meilisearch](https://nuget.org/packages/CommunityToolkit.Aspire.Meilisearch) NuGet 包：
+
+<InstallDotNetPackage packageName="CommunityToolkit.Aspire.Meilisearch" />
+
+### 添加 Meilisearch 客户端
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddMeilisearchClient` 以注册 `MeilisearchClient`：
+
+```csharp title="Program.cs"
+builder.AddMeilisearchClient(connectionName: "meilisearch");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 Meilisearch 资源名称匹配。有关详细信息，请参阅[添加 Meilisearch 资源](../meilisearch-host/#add-meilisearch-resource)。
+</Aside>
+
+通过依赖项注入解析客户端：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(MeilisearchClient client)
+{
+    // Use client...
+}
+```
+
+### 添加键控 Meilisearch 客户端
+
+若要使用不同的连接名称注册多个 `MeilisearchClient` 实例，请使用 `AddKeyedMeilisearchClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedMeilisearchClient(name: "products");
+builder.AddKeyedMeilisearchClient(name: "orders");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("products")] MeilisearchClient productsClient,
+    [FromKeyedServices("orders")] MeilisearchClient ordersClient)
+{
+    // Use clients...
+}
+```
+
+有关详细信息，请参阅 [.NET 依赖项注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+### 配置
+
+Aspire Meilisearch 客户端集成提供多种配置方式。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddMeilisearchClient`：
+
+```csharp title="Program.cs"
+builder.AddMeilisearchClient("meilisearch");
+```
+
+连接字符串从 `ConnectionStrings` 节中解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "meilisearch": "Endpoint=http://localhost:7700/;MasterKey=your-master-key"
+  }
+}
+```
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:Meilisearch:Client` 键从 _appsettings.json_（或其他任何配置源）加载设置：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Meilisearch": {
+      "Client": {
+        "Endpoint": "http://localhost:7700/",
+        "MasterKey": "your-master-key"
+      }
+    }
+  }
+}
+```
+
+### 客户端集成运行状况检查
+
+默认情况下，Aspire 客户端集成会启用运行状况检查。Meilisearch 客户端集成会添加一个运行状况检查，用于验证 Meilisearch 实例是否可访问并能响应请求。该运行状况检查会接入 `/health` HTTP 终结点，所有已注册的运行状况检查都必须通过，应用才会被视为已就绪，可以接受流量。
+
+### 在 C# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境中读取 Aspire 注入的连接属性，并使用 [📦 MeiliSearch](https://www.nuget.org/packages/MeiliSearch/) NuGet 包直接构造 `MeilisearchClient`：
+
+```csharp title="Program.cs"
+using Meilisearch;
+
+var url = Environment.GetEnvironmentVariable("MEILISEARCH_URI");
+var masterKey = Environment.GetEnvironmentVariable("MEILISEARCH_MASTERKEY");
+
+var client = new MeilisearchClient(url!, masterKey);
+
+// Use client to interact with Meilisearch...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+安装官方 [Meilisearch Go 客户端](https://github.com/meilisearch/meilisearch-go)：
+
+```bash title="Terminal"
+go get github.com/meilisearch/meilisearch-go
+```
+
+读取注入的环境变量并进行连接：
+
+```go title="main.go"
+package main
+
+import (
+    "os"
+    meilisearch "github.com/meilisearch/meilisearch-go"
+)
+
+func main() {
+    // Read the Aspire-injected connection properties
+    client := meilisearch.New(
+        os.Getenv("MEILISEARCH_URI"),
+        meilisearch.WithAPIKey(os.Getenv("MEILISEARCH_MASTERKEY")),
+    )
+
+    // Use client to interact with Meilisearch...
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装官方 [Meilisearch Python SDK](https://github.com/meilisearch/meilisearch-python)：
+
+```bash title="Terminal"
+pip install meilisearch
+```
+
+读取注入的环境变量并进行连接：
+
+```python title="app.py"
+import os
+import meilisearch
+
+# Read the Aspire-injected connection properties
+client = meilisearch.Client(
+    os.getenv("MEILISEARCH_URI"),
+    os.getenv("MEILISEARCH_MASTERKEY"),
+)
+
+# Use client to interact with Meilisearch...
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装官方 [Meilisearch JavaScript/TypeScript 客户端](https://github.com/meilisearch/meilisearch-js)：
+
+```bash title="Terminal"
+npm install meilisearch
+```
+
+读取注入的环境变量并进行连接：
+
+```typescript title="index.ts"
+import { MeiliSearch } from 'meilisearch';
+
+// Read Aspire-injected connection properties
+const client = new MeiliSearch({
+    host: process.env.MEILISEARCH_URI!,
+    apiKey: process.env.MEILISEARCH_MASTERKEY,
+});
+
+// Use client to interact with Meilisearch...
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    如果应用需要与 Aspire 默认名称不同的特定环境变量名称，可以使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 从 AppHost 传递各个连接属性。有关详细信息，请参阅 [AppHost 参考](/zh-cn/get-started/app-host/)。
+</Aside>

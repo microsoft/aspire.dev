@@ -1,0 +1,1010 @@
+---
+title: 在 AppHost 中设置 SQL Server
+seoTitle: "在 Aspire AppHost 中设置 SQL Server：托管集成"
+description: 了解如何使用 Aspire SQL Server 托管集成在 Aspire 解决方案中协调和配置 SQL Server 数据库。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import ContainerImages from '@components/ContainerImages.astro';
+import LearnMore from '@components/LearnMore.astro';
+import sqlIcon from '@assets/icons/sql-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={sqlIcon}
+  alt="SQL Server 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire SQL Server 托管集成的参考文档。它列举了 AppHost API（附 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 的示例），用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 SQL Server 实例和数据库资源建模。
+
+如果你不熟悉 SQL Server 集成，请从 [SQL Server 集成入门](/zh-cn/integrations/databases/sql-server/sql-server-get-started/)指南开始。关于使用方应用如何读取本页公开的连接信息，请参阅[连接到 SQL Server](../sql-server-connect/)。有关 SQL Server Entity Framework Core (EF Core) 客户端集成，请参阅 [SQL Server EF Core 集成入门](/zh-cn/integrations/databases/efcore/sql-server/sql-server-get-started/)。
+
+## 安装
+
+要开始构建使用 SQL Server 的 Aspire 应用，请安装 [📦 Aspire.Hosting.SqlServer](https://www.nuget.org/packages/Aspire.Hosting.SqlServer) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add sql-server
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.SqlServer@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.SqlServer" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add sql-server
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 SQL Server 托管集成包添加到你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.SqlServer": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add sql-server
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 SQL Server 托管集成包添加到你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.SqlServer": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 SQL Server 资源
+
+在 AppHost 项目中安装托管集成后，可以添加 SQL Server 资源，再添加数据库资源，如下例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sql = builder.AddSqlServer("sql")
+    .WithLifetime(ContainerLifetime.Persistent);
+
+var db = sql.AddDatabase("database");
+
+var exampleProject = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(db)
+    .WaitFor(db);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder, ContainerLifetime } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const sql = await builder.addSqlServer("sql");
+await sql.withLifetime(ContainerLifetime.Persistent);
+
+const db = await sql.addDatabase("database");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(db)
+    .waitFor(db);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+sql := builder.AddSqlServer("sql").
+	WithLifetime(aspire.ContainerLifetimePersistent)
+
+db := sql.AddDatabase("database")
+
+builder.AddGoApp("api", "./api").
+	WithReference(db).
+	WaitFor(db)
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 当 Aspire 将容器映像添加到 AppHost 时（如上一示例中使用 `mcr.microsoft.com/mssql/server` 映像所示），它会在本地计算机上创建新的 SQL Server 实例。随后使用对 `database` 资源的引用为使用方项目添加依赖项。
+
+1. 将数据库资源添加到应用模型时，如果数据库尚不存在，则会创建它。数据库的创建依赖于 AppHost 事件 API，具体来说是 `ResourceReadyEvent`。换言之，当 `sql` 资源处于_就绪_状态时，会引发该事件并创建数据库资源。
+
+1. SQL Server 资源包含默认凭据，其中 `username` 为 `sa`，`password` 使用 `CreateDefaultPasswordParameter` 方法随机生成。密码以 `sql-password` 名称存储在 AppHost 的机密存储中。
+
+1. AppHost 的引用调用会在使用方项目中配置一个以所引用数据库资源命名的连接，如上一示例中的 `database`。
+
+</Steps>
+
+<Aside type="note">
+    SQL Server 容器启动较慢，因此最好使用_持久_生存期以避免不必要的重启。有关详细信息，请参阅[容器资源生存期](/zh-cn/architecture/resource-model/#内置资源与生命周期)。
+</Aside>
+
+<Aside type="note">
+    从 AppHost 引用 SQL Server 资源时，Aspire 会向使用方项目公开若干属性，例如连接 URI、主机名和端口号。有关这些属性的完整列表以及每种语言的连接示例，请参阅[连接到 SQL Server](../sql-server-connect/)。
+</Aside>
+
+<ContainerImages package="Aspire.Hosting.SqlServer" />
+
+## 使用数据库创建脚本添加 SQL Server 资源
+
+默认情况下，当你添加 `SqlServerDatabaseResource` 时，它依赖以下 SQL 脚本创建数据库：
+
+```sql title="Default database creation script"
+IF (NOT EXISTS (SELECT 1 FROM sys.databases WHERE name = @DatabaseName))
+    CREATE DATABASE [<QUOTED_DATABASE_NAME>];
+```
+
+要提供自定义创建脚本，请在数据库资源构建器上调用 <ApiReference name="Aspire.Hosting.SqlServerBuilderExtensions.WithCreationScript" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sql = builder.AddSqlServer("sql")
+    .WithLifetime(ContainerLifetime.Persistent);
+
+var databaseName = "app-db";
+var creationScript = $$"""
+    IF DB_ID('{{databaseName}}') IS NULL
+        CREATE DATABASE [{{databaseName}}];
+    GO
+
+    USE [{{databaseName}}];
+    GO
+
+    CREATE TABLE todos (
+        id INT PRIMARY KEY IDENTITY(1,1),
+        title VARCHAR(255) NOT NULL,
+        description TEXT,
+        is_completed BIT DEFAULT 0,
+        due_date DATE,
+        created_at DATETIME DEFAULT GETDATE()
+    );
+    GO
+    """;
+
+var db = sql.AddDatabase(databaseName)
+    .WithCreationScript(creationScript);
+
+var exampleProject = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(db)
+    .WaitFor(db);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder, ContainerLifetime } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const sql = await builder.addSqlServer("sql");
+await sql.withLifetime(ContainerLifetime.Persistent);
+
+const databaseName = "app-db";
+const creationScript = `
+IF DB_ID('${databaseName}') IS NULL
+    CREATE DATABASE [${databaseName}];
+
+USE [${databaseName}];
+
+CREATE TABLE todos (
+    id INT PRIMARY KEY IDENTITY(1,1),
+    title VARCHAR(255) NOT NULL,
+    description TEXT,
+    is_completed BIT DEFAULT 0,
+    due_date DATE,
+    created_at DATETIME DEFAULT GETDATE()
+);
+`;
+
+const db = await sql.addDatabase(databaseName);
+await db.withCreationScript(creationScript);
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(db)
+    .waitFor(db);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+sql := builder.AddSqlServer("sql").
+	WithLifetime(aspire.ContainerLifetimePersistent)
+
+databaseName := "app-db"
+creationScript := `
+IF DB_ID('` + databaseName + `') IS NULL
+    CREATE DATABASE [` + databaseName + `];
+
+USE [` + databaseName + `];
+
+CREATE TABLE todos (
+    id INT PRIMARY KEY IDENTITY(1,1),
+    title VARCHAR(255) NOT NULL,
+    description TEXT,
+    is_completed BIT DEFAULT 0,
+    due_date DATE,
+    created_at DATETIME DEFAULT GETDATE()
+);
+`
+
+db := sql.AddDatabase(databaseName).
+	WithCreationScript(creationScript)
+
+builder.AddGoApp("api", "./api").
+	WithReference(db).
+	WaitFor(db)
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+上一示例创建名为 `app-db` 的数据库，其中包含单个 `todos` 表。该脚本会在 SQL Server 资源上下文中创建数据库资源时执行。
+
+<LearnMore>
+  有关创建数据库的其他方式，请参阅[创建数据库](/zh-cn/fundamentals/database-patterns/#创建数据库)。
+</LearnMore>
+
+## 使用数据卷添加 SQL Server 资源
+
+为 SQL Server 资源添加数据卷，如下例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sql = builder.AddSqlServer("sql")
+    .WithDataVolume();
+
+var db = sql.AddDatabase("database");
+
+var exampleProject = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(db)
+    .WaitFor(db);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const sql = await builder.addSqlServer("sql");
+await sql.withDataVolume();
+
+const db = await sql.addDatabase("database");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(db)
+    .waitFor(db);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+sql := builder.AddSqlServer("sql").
+	WithDataVolume()
+
+db := sql.AddDatabase("database")
+
+builder.AddGoApp("api", "./api").
+	WithReference(db).
+	WaitFor(db)
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+数据卷用于在容器生命周期之外持久保留 SQL Server 数据。数据卷会装载到 SQL Server 容器中的 `/var/opt/mssql` 路径，如果未提供 `name` 参数，则会随机生成名称。有关数据卷以及为何优先使用数据卷而不是[绑定装载](#使用数据绑定装载添加-sql-server-资源)的详细信息，请参阅 [Docker 文档：卷](https://docs.docker.com/engine/storage/volumes)。
+
+<Aside type="caution">
+密码存储在数据卷中。使用数据卷时，如果密码发生更改，在删除该卷之前将无法正常工作。
+</Aside>
+
+<LearnMore>
+  有关持久化如何影响种子数据和初始化脚本，请参阅[跨重启持久保留数据库](/zh-cn/fundamentals/database-patterns/#在重启之间保留数据库)。
+</LearnMore>
+
+## 使用数据绑定装载添加 SQL Server 资源
+
+为 SQL Server 资源添加数据绑定装载，如下例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sql = builder.AddSqlServer("sql")
+    .WithDataBindMount(source: @"C:\SqlServer\Data");
+
+var db = sql.AddDatabase("database");
+
+var exampleProject = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(db)
+    .WaitFor(db);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const sql = await builder.addSqlServer("sql");
+await sql.withDataBindMount("C:\\SqlServer\\Data");
+
+const db = await sql.addDatabase("database");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(db)
+    .waitFor(db);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+sql := builder.AddSqlServer("sql").
+	WithDataBindMount(`C:\SqlServer\Data`)
+
+db := sql.AddDatabase("database")
+
+builder.AddGoApp("api", "./api").
+	WithReference(db).
+	WaitFor(db)
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+    与[卷](https://docs.docker.com/engine/storage/volumes/)相比，数据[绑定装载](https://docs.docker.com/engine/storage/bind-mounts/)的功能有限，卷提供更好的性能、可移植性和安全性，更适合生产环境。不过，绑定装载允许直接访问和修改主机系统上的文件，非常适合需要实时更改的开发和测试。
+</Aside>
+
+数据绑定装载依赖主机文件系统来在容器重启之间持久保留 SQL Server 数据。数据绑定装载在 SQL Server 容器中会装载到主机上的 `C:\SqlServer\Data`（Windows）或 `/SqlServer/Data`（Unix）路径。有关数据绑定装载的详细信息，请参阅 [Docker 文档：绑定装载](https://docs.docker.com/engine/storage/bind-mounts)。
+
+<LearnMore>
+  有关持久化如何影响种子数据和初始化脚本，请参阅[跨重启持久保留数据库](/zh-cn/fundamentals/database-patterns/#在重启之间保留数据库)。
+</LearnMore>
+
+## 使用参数添加 SQL Server 资源
+
+如果要显式提供容器映像使用的密码，可以将其作为参数提供：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var password = builder.AddParameter("password", secret: true);
+
+var sql = builder.AddSqlServer("sql", password);
+var db = sql.AddDatabase("database");
+
+var exampleProject = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(db)
+    .WaitFor(db);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const password = await builder.addParameter("password", { secret: true });
+
+const sql = await builder.addSqlServer("sql", { password });
+const db = await sql.addDatabase("database");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(db)
+    .waitFor(db);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+password := builder.AddParameter("password", aspire.AddParameterSecret(true))
+
+sql := builder.AddSqlServer("sql", aspire.AddSqlServerPassword(password))
+db := sql.AddDatabase("database")
+
+builder.AddGoApp("api", "./api").
+	WithReference(db).
+	WaitFor(db)
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+如果未提供 `password` 参数，Aspire 会使用 `CreateDefaultPasswordParameter` 方法自动生成强密码。有关提供参数的详细信息，请参阅[外部参数](/zh-cn/get-started/resources/)。
+
+## 使用特定的 SQL Server 容器映像标记
+
+要将 SQL Server 容器固定到特定发布版本，请调用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithImageTag" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sql = builder.AddSqlServer("sql")
+    .WithImageTag("2025-RTM-ubuntu-24.04-preview");
+
+var db = sql.AddDatabase("database");
+
+var exampleProject = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(db)
+    .WaitFor(db);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const sql = await builder.addSqlServer("sql");
+await sql.withImageTag("2025-RTM-ubuntu-24.04-preview");
+
+const db = await sql.addDatabase("database");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(db)
+    .waitFor(db);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+sql := builder.AddSqlServer("sql").
+	WithImageTag("2025-RTM-ubuntu-24.04-preview")
+
+db := sql.AddDatabase("database")
+
+builder.AddGoApp("api", "./api").
+	WithReference(db).
+	WaitFor(db)
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+有关可用标记的列表，请参阅 [SQL Server 容器映像标记](https://mcr.microsoft.com/en-us/artifact/mar/mssql/server/tags)。
+
+## 传递自定义环境变量
+
+默认情况下，Aspire 使用从资源名称派生的变量名（例如 `DATABASE_URI`、`DATABASE_HOST`、`DATABASE_PORT`）注入 SQL Server 连接信息。如果使用方应用需要不同的环境变量名称集，请从 AppHost 传递单独的连接属性：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sql = builder.AddSqlServer("sql");
+var database = sql.AddDatabase("database");
+
+var app = builder.AddExecutable("my-app", "node", "app.js", ".")
+    .WithReference(database)
+    .WithEnvironment(context =>
+    {
+        context.EnvironmentVariables["SQL_HOST"] = sql.Resource.PrimaryEndpoint.Property(EndpointProperty.Host);
+        context.EnvironmentVariables["SQL_PORT"] = sql.Resource.PrimaryEndpoint.Property(EndpointProperty.Port);
+        context.EnvironmentVariables["SQL_PASSWORD"] = sql.Resource.PasswordParameter;
+        context.EnvironmentVariables["SQL_DATABASE"] = database.Resource.DatabaseName;
+    });
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const sql = await builder.addSqlServer("sql");
+const database = await sql.addDatabase("database");
+
+await builder.addNodeApp("my-app", "./app", "index.js")
+    .withReference(database)
+    .withEnvironment("SQL_HOST", await sql.host())
+    .withEnvironment("SQL_PORT", await sql.port())
+    .withEnvironment("SQL_PASSWORD", await sql.passwordParameter.get())
+    .withEnvironment("SQL_DATABASE", "database");
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+sql := builder.AddSqlServer("sql")
+database := sql.AddDatabase("database")
+endpoint := sql.GetEndpoint("tcp")
+
+builder.AddGoApp("my-app", "./app").
+	WithReference(database).
+	WithEnvironment("SQL_HOST", endpoint.Property(aspire.EndpointPropertyHost)).
+	WithEnvironment("SQL_PORT", endpoint.Property(aspire.EndpointPropertyPort)).
+	WithEnvironment("SQL_PASSWORD", sql.PasswordParameter()).
+	WithEnvironment("SQL_DATABASE", "database")
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+## 连接到现有 SQL Server 实例
+
+要引用外部管理的 SQL Server 实例，而不是以容器方式运行一个实例，请使用 <ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.AddConnectionString" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sql = builder.AddConnectionString("sql");
+
+var exampleProject = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(sql);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const sql = await builder.addConnectionString("sql");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(sql);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+sql := builder.AddConnectionString("sql")
+
+builder.AddGoApp("api", "./api").
+	WithReference(sql)
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+连接字符串从 AppHost 项目的 `ConnectionStrings` 配置节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "sql": "Server=myserver;Database=mydb;User Id=sa;Password=mypassword;"
+  }
+}
+```
+
+有关详细信息，请参阅[引用现有资源](/zh-cn/get-started/resources/)。
+
+## 连接到数据库资源
+
+AppHost 运行时，可以从外部工具访问服务器的数据库资源，例如 [SQL Server Management Studio (SSMS)](https://learn.microsoft.com/sql/ssms/download-sql-server-management-studio-ssms) 或[适用于 Visual Studio Code 的 MSSQL](https://learn.microsoft.com/sql/tools/visual-studio-code-extensions/mssql/mssql-extension-visual-studio-code)。数据库资源的连接字符串可从依赖资源的环境变量中获取，并通过 [Aspire 仪表板：资源详细信息](/zh-cn/dashboard/explore/#资源详细信息)窗格访问。该环境变量命名为 `ConnectionStrings__{name}`，其中 `{name}` 是数据库资源的名称，在本示例中为 `database`。使用连接字符串从外部工具连接到数据库资源。
+
+<Tabs>
+    <TabItem label="SQL Server Management Studio" id="ssms">
+        要从 SQL Server Management Studio 连接到数据库资源，请按以下步骤操作：
+        <Steps>
+        1. 打开 SSMS。
+        1. 在“**连接到服务器**”对话框中，选择“**其他连接参数**”选项卡。
+        1. 将连接字符串粘贴到“**其他连接参数**”字段中，然后选择“**连接**”。
+
+            ![SQL Server Management Studio：连接到服务器对话框。](../../../../../assets/integrations/sql/ssms-new-connection.png)
+
+        1. 连接成功后，可以在“**对象资源管理器**”中看到数据库资源：
+
+            ![SQL Server Management Studio：已连接到数据库。](../../../../../assets/integrations/sql/ssms-connected.png)
+
+        </Steps>
+        <LearnMore>
+            有关详细信息，请参阅 [SQL Server Management Studio：连接到服务器](https://learn.microsoft.com/sql/ssms/quickstarts/ssms-connect-query-sql-server)。
+        </LearnMore>
+    </TabItem>
+    <TabItem label="MSSQL for Visual Studio Code" id="mssql-vscode">
+        要使用适用于 Visual Studio Code 的 MSSQL 连接到数据库资源，请按以下步骤操作：
+
+        <Steps>
+        1. 打开 **SQL SERVER** 扩展。
+        1. 在 **CONNECTIONS** 下选择 **Add Connection** 选项。
+
+            ![适用于 Visual Studio Code 的 MSSQL：Connections / Add Connection 屏幕截图。](../../../../../assets/integrations/sql/mssql-vscode-add-connection.png)
+
+        1. 将 **Input type** 改为 **Connection string**，并将连接字符串粘贴到 **Connection string** 字段中。
+        1. 选择 **Connect**。
+
+            ![适用于 Visual Studio Code 的 MSSQL：连接字符串输入详细信息。](../../../../../assets/integrations/sql/mssql-vscode-connection-details.png)
+
+        1. 连接成功后，可以在活动选项卡中看到数据库资源并对其运行查询：
+
+            ![适用于 Visual Studio Code 的 MSSQL：已连接到数据库。](../../../../../assets/integrations/sql/mssql-vscode-connected.png)
+        </Steps>
+        <LearnMore>
+            有关详细信息，请参阅[适用于 Visual Studio Code 的 MSSQL](https://learn.microsoft.com/sql/tools/visual-studio-code-extensions/mssql/mssql-extension-visual-studio-code)。
+        </LearnMore>
+    </TabItem>
+</Tabs>
+
+<span id="add-sql-server-resource-with-a-repl-command"></span>
+
+## 打开交互式 REPL
+
+在 Aspire 13.6 或更高版本中，将 <ApiReference name="Aspire.Hosting.SqlServerBuilderExtensions.WithRepl" /> 添加到 SQL Server 资源，以启用可在[终端停靠区](/zh-cn/dashboard/terminals/#使用终端停靠区)中打开 `sqlcmd` 的 **REPL** 命令。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+await builder.addSqlServer('sql').withRepl();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddSqlServer("sql").WithRepl()
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddSqlServer("sql").WithRepl();
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+该命令为选择启用，并且仅在容器运行时的运行模式下可用。客户端以 `sa` 身份在容器内运行，连接到 `master` 数据库，因此无需本地 SQL 客户端。它使用配置的密码，而不会将其放入命令行参数，并信任本地服务器的自签名证书，与集成的本地开发连接字符串保持一致。
+
+该命令直接调用 `/opt/mssql-tools18/bin/sqlcmd`，与集成默认的 `2022-latest` 映像中包含的工具版本相匹配。它不会探测其他客户端，也不会调用 shell，因此使用默认映像时无需进行重写。
+
+输入 SQL 语句，然后在单独一行输入 `GO` 来执行批处理：
+
+```sql title="Execute a SQL batch"
+SELECT DB_NAME();
+GO
+```
+
+使用 `USE [db];` 后跟 `GO` 切换数据库，使用 `QUIT` 在关闭终端选项卡前退出。仅关闭选项卡可能会让客户端继续在容器内运行；停止容器会结束任何残留进程。
+
+:::caution
+该客户端以 `sa` 身份运行，可以修改或删除数据，并且在启用时可执行服务器端操作系统命令。请仅对受信任的仪表板用户启用它，包括通过隧道或远程开发会话访问仪表板的任何人。
+:::
+
+<LearnMore>
+  有关使用 REPL 创建、填充初始数据或更改数据库的示例，请参阅 [Aspire 数据库模式](/zh-cn/fundamentals/database-patterns/)。
+</LearnMore>
+
+### 选择客户端可执行文件
+
+:::note[中断性变更]
+仅包含 `/opt/mssql-tools/bin/sqlcmd` 的较旧 SQL Server 映像不再获得自动的客户端路径发现。固定到此类映像的 AppHost 必须按下文所示显式选择 `SqlServerReplCommand.Version17`。默认映像以及无参数的 `WithRepl()` 重载不受影响。
+:::
+
+固定包含 `/opt/mssql-tools/bin/sqlcmd` 的较旧映像时，请向 `WithRepl()` 传递 `options` 回调并选择版本 17 命令：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { SqlServerReplCommand } from './.aspire/modules/aspire.mjs';
+
+await builder.addSqlServer('sql')
+    .withImageTag('<your-pinned-image-tag>')
+    .withRepl({
+        configure: async options => {
+            await options.command.set(SqlServerReplCommand.Version17);
+        }
+    });
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+builder.AddSqlServer("sql")
+    .WithImageTag("<your-pinned-image-tag>")
+    .WithRepl(options => options.Command = SqlServerReplCommand.Version17);
+```
+
+</TabItem>
+</Tabs>
+
+`SqlServerReplCommand.Version17` 和 `SqlServerReplCommand.Version18` 是用于常见 `sqlcmd` 可执行文件路径的字符串常量。请根据映像中安装的客户端工具（而不是 SQL Server 版本）进行选择——设置 `Command` 不会安装工具或更改容器映像。
+
+对于将 `sqlcmd` 安装在其他位置的映像，`Command` 还接受自定义可执行文件路径：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript
+await sqlServer.withRepl({
+    configure: async options => {
+        await options.command.set('/usr/local/bin/sqlcmd');
+    }
+});
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp
+sqlServer.WithRepl(options => options.Command = "/usr/local/bin/sqlcmd");
+```
+
+</TabItem>
+</Tabs>
+
+### 运行包装脚本
+
+将 `Command` 设置为容器内的可执行脚本，以便在交互式 SQL 会话之前和之后运行工作。例如，将以下两个文件放在 AppHost 目录下的 `sql` 目录中：
+
+```dockerfile title="sql/Dockerfile"
+FROM mcr.microsoft.com/mssql/server:2022-latest
+COPY --chmod=755 sqlcmd-wrapper.sh /usr/local/bin/sqlcmd-wrapper
+```
+
+```sh title="sql/sqlcmd-wrapper.sh"
+#!/bin/sh
+
+echo "Running pre-session work"
+
+/opt/mssql-tools18/bin/sqlcmd "$@"
+status=$?
+
+echo "Running post-session work"
+
+exit "$status"
+```
+
+将回显的消息替换为要运行的工作，然后配置 Aspire 生成映像并启动包装器：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+await builder.addSqlServer('sql')
+    .withDockerfile('sql')
+    .withRepl({
+        configure: async options => {
+            await options.command.set('/usr/local/bin/sqlcmd-wrapper');
+        }
+    });
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+builder.AddSqlServer("sql")
+    .WithDockerfile("sql")
+    .WithRepl(options => options.Command = "/usr/local/bin/sqlcmd-wrapper");
+```
+
+</TabItem>
+</Tabs>
+
+包装器接收 Aspire 常规的 `sqlcmd` 参数以及 `SQLCMDPASSWORD` 环境变量。转发 `"$@"` 以保留参数边界，并且不要将密码放入参数中或将其记录到日志。上面的示例保留了 `sqlcmd` 的退出代码。
+
+使用 **LF 行尾**保存脚本并使其可执行；Dockerfile 的 `COPY --chmod=755` 设置权限，其 `#!/bin/sh` 行会在脚本运行时选择解释器。如果之后需要运行工作，请不要使用 `exec` 调用 `sqlcmd`，因为它会替换包装器进程——会话后的工作仅在 `sqlcmd` 返回时运行，因此强制停止容器可能会阻止它运行。
+
+## 连接属性
+
+有关 SQL Server 连接属性的完整参考，以及 C#、TypeScript、Python 和 Go 中使用方应用如何读取这些属性，请参阅[连接到 SQL Server](../sql-server-connect/)。
+
+## 托管集成运行状况检查
+
+SQL Server 托管集成会自动为 SQL Server 资源添加运行状况检查。运行状况检查会验证 SQL Server 实例正在运行，并且可以与其建立连接。
+
+该托管集成依赖 [📦 AspNetCore.HealthChecks.SqlServer](https://www.nuget.org/packages/AspNetCore.HealthChecks.SqlServer) NuGet 包。

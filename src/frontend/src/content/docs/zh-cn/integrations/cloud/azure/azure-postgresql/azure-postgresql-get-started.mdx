@@ -1,0 +1,92 @@
+---
+title: Azure Database for PostgreSQL 集成概述
+description: "使用 Aspire Azure Database for PostgreSQL 托管集成和客户端集成来预配灵活服务器、配置防火墙，并从 C# 和 TypeScript 应用进行连接。"
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import postgresqlIcon from '@assets/icons/azure-postgresql-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={postgresqlIcon}
+  alt="Azure Database for PostgreSQL 徽标"
+  width={80}
+  height={80}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Azure Database for PostgreSQL](https://learn.microsoft.com/azure/postgresql/)——灵活服务器是基于开源 PostgreSQL 引擎构建的全托管关系数据库服务。它以可预测的性能、内置的高可用性和动态可伸缩性承载任务关键型工作负载。Aspire Azure PostgreSQL 集成让你将 Azure PostgreSQL 灵活服务器及其数据库建模为 AppHost 中的一等资源，然后把连接信息交给任何使用方应用——无论使用何种语言。
+
+## 为什么将 Azure Database for PostgreSQL 与 Aspire 一起使用
+
+通过 Aspire 添加 Azure PostgreSQL——而不是手动管理连接字符串和凭据——可以带来：
+
+- **默认使用托管标识。** Aspire 会配置 [Microsoft Entra ID](https://learn.microsoft.com/azure/postgresql/flexible-server/concepts-azure-ad-authentication) 身份验证，因此应用配置中不会存储任何密码。
+- **轻松的本地开发。** 调用 <ApiReference name="Aspire.Hosting.AzurePostgresExtensions.RunAsContainer" />，在开发期间以自动生成的凭据运行本地 PostgreSQL 容器，而不必预配 Azure 资源。
+- **跨语言一致的连接信息。** 一旦你从使用方应用引用数据库，Aspire 就会以可预测的格式将连接属性作为环境变量注入，该格式适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **内置运行状况检查。** 托管集成会自动注册运行状况检查，以便仪表板和你的编排器能够判断服务器何时准备就绪。
+- **仪表板可观测性。** 数据库资源会与其他服务一起显示在 Aspire 仪表板中，并带有日志、状态和遥测。
+- **自动生成 Bicep。** 发布应用时，Aspire 会为灵活服务器、防火墙规则和角色分配生成 Azure Bicep，因此你无需手动编写基础设施即代码。
+- **从本地 PostgreSQL 升级的途径。** 如果你已在使用 [PostgreSQL 托管集成](/zh-cn/integrations/databases/postgres/postgres-host/)，切换到 Azure PostgreSQL 只需在 AppHost 中更改一行代码。
+
+## 各部分如何协同工作
+
+Azure PostgreSQL 集成有两部分：你在 AppHost 中用于为灵活服务器和数据库资源建模的**托管集成**，以及引用这些资源的使用方应用的**连接方式**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service server(aspire:azure-postgresql)[Azure PG Flexible Server] in apphost
+  service db(database)[postgresdb] in apphost
+
+  service client(iconoir:server-connection)[Client and env vars] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:server
+  server:R --> L:db
+  db:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，将 Azure PostgreSQL 灵活服务器和数据库建模为资源。**连接方式**位于每个使用方应用中，使用 Aspire 注入的连接信息与数据库通信。
+
+要达到这一目标需要两个步骤：在 AppHost 中为 Azure PostgreSQL 资源建模，然后从每个需要该数据库的应用连接到数据库。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Azure PostgreSQL 建模
+
+    将 Azure PostgreSQL 托管集成添加到 AppHost，然后声明一个灵活服务器、一个或多个数据库，并从需要与数据库通信的应用中引用它们。[Azure PostgreSQL 托管集成](/zh-cn/integrations/cloud/azure/azure-postgresql/azure-postgresql-host/)一文逐一介绍每项功能——添加数据库、为本地开发以容器方式运行、密码身份验证、现有服务器连接、Bicep 自定义等——并附有并排的 C# 和 TypeScript 示例。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-postgresql/azure-postgresql-host/'>
+        在 AppHost 中设置 Azure PostgreSQL
+    </LinkButton>
+
+2. ### 从使用方应用连接
+
+    当你从使用方应用引用 Azure PostgreSQL 数据库时，Aspire 会将其连接信息作为环境变量注入。有关连接属性参考以及适用于 C#、Go、Python 和 TypeScript 的各语言示例（包括完整的 C# 客户端集成），请参阅[连接到 Azure PostgreSQL](/zh-cn/integrations/cloud/azure/azure-postgresql/azure-postgresql-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-postgresql/azure-postgresql-connect/'>
+        连接到 Azure PostgreSQL
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [PostgreSQL 集成](/zh-cn/integrations/databases/postgres/postgres-get-started/)——用于纯本地容器开发的非 Azure 变体。
+- [PostgreSQL Entity Framework Core 集成](/zh-cn/integrations/databases/efcore/postgres/postgresql-get-started/)——将 EF Core 与同一个 Azure PostgreSQL 资源一起使用。

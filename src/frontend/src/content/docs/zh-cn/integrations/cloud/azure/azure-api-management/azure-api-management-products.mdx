@@ -1,0 +1,146 @@
+---
+title: API Management 产品与订阅
+description: 将 Azure API Management API 分组到产品中，配置审批和订阅限制，并从 Aspire AppHost 预配订阅。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Azure API Management (APIM) 中的产品将一个或多个 API 分组，并控制使用方如何访问它们。订阅向使用方提供调用产品中 API 的密钥。Aspire Azure API Management 托管集成将这些建模为服务的 `AzureApiManagementProductResource` 和 `AzureApiManagementSubscriptionResource` 子资源。
+
+本页假设你已按照 [Azure API Management 入门](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-get-started/#添加服务并路由工作负载)创建了 `apim` 和 `catalog` 资源。
+
+## 添加产品和订阅
+
+调用 `AddProduct` 创建产品，调用 `WithApi` 向其添加 API，并调用 `AddSubscription` 预配范围为该产品的订阅。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const catalogApi = await apim.addApi("catalog-api", catalog, "catalog");
+
+const product = await apim.addProduct("catalog-product", "Catalog", {
+    options: {
+        description: "Catalog APIs",
+        subscriptionRequired: true,
+        approvalRequired: false,
+    },
+});
+await product.withApi(catalogApi);
+await product.addSubscription("catalog-client", "Catalog client");
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var catalogApi = apim.AddApi("catalog-api", catalog, path: "catalog");
+
+apim.AddProduct("catalog-product", "Catalog", new()
+    {
+        Description = "Catalog APIs",
+        SubscriptionRequired = true,
+        ApprovalRequired = false,
+    })
+    .WithApi(catalogApi)
+    .AddSubscription("catalog-client", "Catalog client");
+```
+
+</TabItem>
+</Tabs>
+
+产品只能包含来自同一 APIM 服务的 API。Aspire 将产品成员资格预配为产品上的 API 链接，该链接引用 API 的完整资源 ID。
+
+## 产品选项
+
+`AddProduct` 方法具有以下参数：
+
+| 参数 | 必需 | 说明 |
+| --------- | -------- | ----------- |
+| `name` | 是 | Aspire 资源名称。它也是默认的物理产品名称。 |
+| `displayName` | 是 | 产品显示名称。最多 300 个字符。 |
+| `options` | 否 | 产品选项。 |
+| `productName` | 否 | APIM 中的物理产品标识符。默认为资源名称，最多 256 个字符，不能包含 `*`、`#`、`&`、`+`、`:`、`<`、`>` 或 `?`，并且在服务中唯一。 |
+
+产品选项具有以下属性：
+
+| 选项 | 默认值 | 说明 |
+| ------ | ------- | ----------- |
+| `Description` | 无 | 产品说明。最多 1,000 个字符。 |
+| `Terms` | 无 | 订阅者看到的使用条款。 |
+| `SubscriptionRequired` | `true` | 调用方是否需要订阅才能使用产品中的 API。 |
+| `ApprovalRequired` | `false` | 订阅请求是否需要管理员审批。它需要 `SubscriptionRequired`。 |
+| `SubscriptionsLimit` | 无 | 用户可以为产品创建的订阅最大数量。必须大于零，并且需要 `SubscriptionRequired`。未设置时，数量不受限制。 |
+| `State` | `Published` | `Published` 使产品对订阅者可见。`NotPublished` 会隐藏产品。 |
+
+当你将 `ApprovalRequired` 或 `SubscriptionsLimit` 与设置为 `false` 的 `SubscriptionRequired` 组合时，Aspire 会引发 `ArgumentException`。
+
+以下示例为合作伙伴创建一个产品，该产品需要审批、限制订阅，并在你发布之前保持未发布状态：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { AzureApiManagementProductState } from './.aspire/modules/aspire.mjs';
+
+await apim.addProduct("partner-product", "Partner", {
+    options: {
+        description: "APIs for partners.",
+        terms: "Use of these APIs is subject to the partner agreement.",
+        approvalRequired: true,
+        subscriptionsLimit: 5,
+        state: AzureApiManagementProductState.NotPublished,
+    },
+});
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+apim.AddProduct("partner-product", "Partner", new()
+{
+    Description = "APIs for partners.",
+    Terms = "Use of these APIs is subject to the partner agreement.",
+    ApprovalRequired = true,
+    SubscriptionsLimit = 5,
+    State = AzureApiManagementProductState.NotPublished,
+});
+```
+
+</TabItem>
+</Tabs>
+
+## 订阅选项
+
+`AddSubscription` 方法具有以下参数：
+
+| 参数 | 必需 | 说明 |
+| --------- | -------- | ----------- |
+| `name` | 是 | Aspire 资源名称。它也是默认的物理订阅名称。 |
+| `displayName` | 是 | 订阅显示名称。最多 100 个字符。 |
+| `options` | 否 | 订阅选项。 |
+| `subscriptionName` | 否 | APIM 中的物理订阅标识符。默认为资源名称，最多 256 个字符，并且在服务的所有产品中唯一。 |
+
+订阅选项具有以下属性：
+
+| 选项 | 默认值 | 说明 |
+| ------ | ------- | ----------- |
+| `AllowTracing` | `false` | 是否允许对订阅进行跟踪。 |
+| `State` | `Active` | 订阅状态：`Active`、`Suspended`、`Submitted`、`Rejected`、`Expired` 或 `Cancelled`。 |
+
+## 获取订阅密钥
+
+APIM 在部署期间为订阅生成主密钥和辅助密钥。Aspire 有意不将它们作为部署输出公开，因为它们是机密。请从 Azure 门户或通过 APIM 管理 API 检索密钥。
+
+默认情况下，调用方在 `Ocp-Apim-Subscription-Key` 请求头或 `subscription-key` 查询字符串参数中发送密钥。
+
+使用设置为 `true` 的 `subscriptionRequired`（默认值）添加的 API 会拒绝没有有效密钥的请求。API 级和产品级订阅设置是 APIM 中的独立属性。有关 APIM 如何组合它们，请参阅 [Azure API Management 中的订阅](https://learn.microsoft.com/azure/api-management/api-management-subscriptions)。
+
+## 另请参阅
+
+- [API 和操作](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-apis/)
+- [Azure API Management 入门](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-get-started/)
+- [Azure API Management 中的产品](https://learn.microsoft.com/azure/api-management/api-management-howto-add-products)

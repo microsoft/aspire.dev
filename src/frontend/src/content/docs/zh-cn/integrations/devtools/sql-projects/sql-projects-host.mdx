@@ -1,0 +1,271 @@
+---
+title: 在 AppHost 中配置 SQL 数据库项目
+seoTitle: 在 Aspire AppHost 中配置 SQL 数据库项目
+description: 参考 SQL 数据库项目 AppHost API，将 DACPAC 文件、项目输出和包架构部署到 SQL Server。
+---
+
+import { Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import InstallPackage from '@components/InstallPackage.astro';
+import LearnMore from '@components/LearnMore.astro';
+
+import sqlIcon from '@assets/icons/sql-database-projects-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<Image
+  src={sqlIcon}
+  alt="SQL 数据库项目图标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本参考介绍 Community Toolkit SQL 数据库项目托管集成。如果你是初次接触，请从 [SQL 数据库项目入门](/zh-cn/integrations/devtools/sql-projects/sql-projects-get-started/) 开始。
+
+## 安装
+
+将 [📦 CommunityToolkit.Aspire.Hosting.SqlDatabaseProjects](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.SqlDatabaseProjects) 添加到你的 AppHost：
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.SqlDatabaseProjects" />
+
+或者手动添加：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#:package CommunityToolkit.Aspire.Hosting.SqlDatabaseProjects@*
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```json title="aspire.config.json"
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.SqlDatabaseProjects": "*"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+更改 TypeScript AppHost 包配置后，请运行 `aspire restore` 以重新生成 `.aspire/modules/`。
+
+## 添加项目或 DACPAC 资源
+
+<ApiReference name="Aspire.Hosting.SqlProjectBuilderExtensions.AddSqlProject" /> 会创建一个处于等待状态的 `SqlProject` 仪表板资源。它是一个部署资源，因此没有终结点、环境变量、连接字符串或运行状况检查。它实现了标准等待支持，允许其他资源使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitForCompletion" />。
+
+在 C# AppHost 中，如果 AppHost 引用了 MSBuild SQL 项目，请使用 `AddSqlProject<TProject>`。泛型项目元数据重载会解析项目的 `SqlTargetPath` 或 `TargetPath` 输出。如果已有 DACPAC，请使用非泛型重载配合 `WithDacpac`。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var database = builder.AddSqlServer("sql")
+    .AddDatabase("catalog");
+
+builder.AddSqlProject<Projects.Database>("catalog-schema")
+    .WithReference(database);
+
+builder.AddSqlProject("imported-schema")
+    .WithDacpac("../artifacts/imported-schema.dacpac")
+    .WithReference(database);
+
+builder.Build().Run();
+```
+
+在使用 `Projects.Database` 之前，请将该 SQL 项目添加为 AppHost 项目引用：
+
+```xml title="AppHost.csproj"
+<ProjectReference Include="..\Database\Database.sqlproj" />
+```
+
+:::note
+添加 SQL 项目引用目前会产生警告 `ASPIRE004`，因为该 SQL 项目不可执行。此警告不会阻止集成解析 DACPAC。
+:::
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const sql = await builder.addSqlServer('sql');
+const database = await sql.addDatabase('catalog');
+const databaseProject = await builder.addSqlProject('catalog-schema');
+
+await databaseProject.withDacpac('../artifacts/catalog-schema.dacpac');
+await databaseProject.withReference(database);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<ApiReference name="Aspire.Hosting.SqlProjectBuilderExtensions.WithDacpac" /> 接受 `.dacpac` 文件的路径。部署时，相对 DACPAC 路径将相对于 AppHost 内容根解析。该集成不会设置工作目录。
+
+:::note
+泛型 `AddSqlProject<TProject>` 重载仅适用于 C#。它需要 `IProjectMetadata`，因此 TypeScript 改用 `addSqlProject(name)` 和 `withDacpac(path)`。
+:::
+
+## 从 NuGet 包部署 DACPAC
+
+在 C# 中，`AddSqlPackage<TPackage>` 对 NuGet 包中包含的 DACPAC 进行建模。使用 `IsAspirePackageResource` 标记该包引用，以便生成的 `Packages.*` 元数据类型可用：
+
+```xml title="AppHost.csproj"
+<PackageReference Include="ErikEJ.Dacpac.Chinook" Version="1.0.0">
+  <IsAspirePackageResource>true</IsAspirePackageResource>
+</PackageReference>
+```
+
+```csharp title="AppHost.cs"
+var packageSchema = builder.AddSqlPackage<Packages.ErikEJ_Dacpac_Chinook>("chinook")
+    .WithDacpac("tools/ErikEJ.Dacpac.Chinook.dacpac")
+    .WithReference(database);
+```
+
+包资源默认使用 `tools/<package-id>.dacpac`；`WithDacpac` 用于选择相对于包的其他路径。它还支持 `WithDacDeployOptions`、`WithConfigureDacDeployOptions`、`WithSkipWhenDeployed` 以及两个 `WithReference` 目标重载。`AddSqlPackage<TPackage>` 和这些包 API 未导出到 TypeScript，因为它们需要 `IPackageMetadata`。
+
+## 配置部署
+
+使用 DACFx 发布配置文件配合 <ApiReference name="Aspire.Hosting.SqlProjectBuilderExtensions.WithDacDeployOptions" />，或在 C# AppHost 中直接配置 `DacDeployOptions`。发布配置文件路径会按提供的形式加载，因此请使用对 AppHost 进程有效的路径。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var databaseProject = builder.AddSqlProject("catalog-schema")
+    .WithDacpac("../artifacts/catalog-schema.dacpac")
+    .WithConfigureDacDeployOptions(options =>
+    {
+        options.BlockOnPossibleDataLoss = false;
+        options.DropObjectsNotInSource = true;
+    })
+    .WithReference(database);
+
+var profileProject = builder.AddSqlProject("profile-schema")
+    .WithDacpac("../artifacts/profile-schema.dacpac")
+    .WithDacDeployOptions("../Database/Database.publish.xml")
+    .WithReference(database);
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const databaseProject = await builder.addSqlProject('catalog-schema');
+
+await databaseProject.withDacpac('../artifacts/catalog-schema.dacpac');
+await databaseProject.withDacDeployOptions('../Database/Database.publish.xml');
+await databaseProject.withReference(database);
+```
+
+</TabItem>
+</Tabs>
+
+`WithConfigureDacDeployOptions(Action<DacDeployOptions>)` 仅适用于 C#，因为回调选项未导出到 TypeScript。`WithDacDeployOptions(path)` 在两种 AppHost 语言中均可用。
+
+## 避免未更改的部署
+
+<ApiReference name="Aspire.Hosting.SqlProjectBuilderExtensions.WithSkipWhenDeployed" /> 会在目标数据库中记录 DACPAC 校验和。在后续部署中，如果校验和未更改，集成会跳过该 DACPAC。启用此选项时，它会将 `DropExtendedPropertiesNotInSource` 设置为 `false`。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var databaseProject = builder.AddSqlProject("catalog-schema")
+    .WithDacpac("../artifacts/catalog-schema.dacpac")
+    .WithSkipWhenDeployed()
+    .WithReference(database);
+
+var dacpacPath = databaseProject.Resource.DacpacPath;
+var optionsPath = databaseProject.Resource.DacDeployOptionsPath;
+var skipWhenDeployed = databaseProject.Resource.SkipWhenDeployed;
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const databaseProject = await builder.addSqlProject('catalog-schema');
+
+await databaseProject.withDacpac('../artifacts/catalog-schema.dacpac');
+await databaseProject.withSkipWhenDeployed();
+await databaseProject.withReference(database);
+
+const dacpacPath = await databaseProject.dacpacPath();
+const optionsPath = await databaseProject.dacDeployOptionsPath();
+const skipWhenDeployed = await databaseProject.skipWhenDeployed();
+```
+
+</TabItem>
+</Tabs>
+
+当避免部署未更改的架构可以缩短 AppHost 启动时间时，请将此选项与持久数据库一起使用。
+
+## 将数据库作为目标
+
+<ApiReference name="Aspire.Hosting.SqlProjectBuilderExtensions.WithReference" /> 会与目标建立父级关系，等待该目标就绪，然后部署 DACPAC。SQL Server 数据库目标会自动提供数据库名称。你也可以改为以任何连接字符串资源为目标；其连接字符串必须包含 `Database` 或 `Initial Catalog`，以便 DACFx 推断目标数据库。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var connection = builder.AddConnectionString("catalog");
+
+builder.AddSqlProject("catalog-schema")
+    .WithDacpac("../artifacts/catalog-schema.dacpac")
+    .WithReference(connection);
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const connection = await builder.addConnectionString('catalog');
+const databaseProject = await builder.addSqlProject('catalog-schema');
+
+await databaseProject.withDacpac('../artifacts/catalog-schema.dacpac');
+await databaseProject.withConnectionReference(connection);
+```
+
+</TabItem>
+</Tabs>
+
+在 TypeScript 中，SQL Server 数据库重载为 `withReference`。连接字符串重载则单独导出为 `withConnectionReference`。
+
+## 仪表板行为和资源属性
+
+当引用的目标就绪时，集成会发布 DACPAC，并将部署资源报告为 `Running`，随后报告为 `Finished`，退出代码为 `0`；失败会记录在资源日志和状态中。在项目或包资源上使用标准的 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithExplicitStart" /> 可阻止该自动部署，然后调用其突出显示的 **Deploy** 仪表板命令。该命令也会手动再次部署架构，并在资源正在启动或运行时处于禁用状态。
+
+前面的同步示例还展示了导出到 TypeScript AppHost 的 `SqlProjectResource` 属性：
+
+- `dacpacPath()` 返回由 `withDacpac` 配置的路径，或 `null`。
+- `dacDeployOptionsPath()` 返回由 `withDacDeployOptions` 配置的发布配置文件路径，或 `null`。
+- `skipWhenDeployed()` 返回是否应用了 `withSkipWhenDeployed`。
+
+`AddSqlProject(name)`、`withDacpac`、`withDacDeployOptions`、`withSkipWhenDeployed`、用于 SQL Server 数据库的 `withReference` 以及 `withConnectionReference` 都标记为 Aspire 导出，并可在生成的 TypeScript 模块中使用。C# 泛型项目/包 API 以及回调配置 API 被明确排除在 Aspire 导出之外。
+
+SQL 项目和包部署资源会从 Aspire 清单中排除。因此，发布/导出 AppHost 时不会发出可运行的 SQL 项目资源或部署命令；请在目标环境中单独安排架构部署。
+
+<LearnMore>
+  了解如何在 [SQL Server
+  托管集成](/zh-cn/integrations/databases/sql-server/sql-server-host/) 中配置目标 SQL Server 数据库。
+</LearnMore>
+
+## 另请参阅
+
+- [MSBuild.Sdk.SqlProj](https://github.com/rr-wfm/MSBuild.Sdk.SqlProj)
+- [Microsoft.Build.Sql](https://www.nuget.org/packages/Microsoft.Build.Sql)
+- [Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire)

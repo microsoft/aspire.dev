@@ -1,0 +1,61 @@
+---
+title: DuckDB 集成入门
+description: 在 Aspire 中为嵌入式 DuckDB 数据库文件建模，并使用限定作用域的 DuckDB.NET 连接来承载 .NET 分析工作负载。
+---
+
+import { Aside, Badge, Steps } from '@astrojs/starlight/components';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+[DuckDB](https://duckdb.org/) 是一个进程内分析数据库，用于对本地数据（包括 Parquet 和 CSV 文件）执行 SQL 查询。[Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire) 提供用于描述数据库文件的托管资源，以及用于注册 ADO.NET 连接的 .NET 集成。
+
+## 为什么将 DuckDB 与 Aspire 一起使用
+
+- 在 AppHost 中一次性描述数据库目录和文件名。
+- 将同一连接字符串传递给引用该资源的每个应用。
+- 为现有分析数据集配置只读连接。
+- 注册带数据库运行状况检查的限定作用域或键控 `DuckDBConnection` 服务。
+
+## 各部分如何协同工作
+
+[📦 CommunityToolkit.Aspire.Hosting.DuckDB](https://nuget.org/packages/CommunityToolkit.Aspire.Hosting.DuckDB) 包为文件资源建模。它不会启动数据库服务器或容器。使用方进程会加载 DuckDB 并打开该文件。
+
+[📦 CommunityToolkit.Aspire.DuckDB.NET.Data](https://nuget.org/packages/CommunityToolkit.Aspire.DuckDB.NET.Data) 包在 .NET 应用中注册 `DuckDB.NET.Data.DuckDBConnection`。它会读取由 AppHost 提供的连接字符串。
+
+```mermaid
+flowchart LR
+    AppHost@{ icon: "iconoir:network", form: "square", label: "AppHost file resource" } -->|Connection string| App@{ icon: "iconoir:code", form: "square", label: "Consuming process" }
+    App --> Engine@{ icon: "iconoir:cpu", form: "square", label: "Embedded DuckDB engine" }
+    Engine --> File@{ icon: "iconoir:database", form: "square", label: "Database file" }
+```
+
+<Aside type="caution">
+  资源引用传递的是文件路径，而不是文件本身。使用方进程必须能够访问该路径。请为容器化应用单独规划文件挂载。在从多个进程打开同一文件之前，请遵循 [DuckDB 并发指南](https://duckdb.org/docs/stable/connect/concurrency)。
+</Aside>
+
+## 先决条件
+
+- 完成 [Aspire 先决条件](/zh-cn/get-started/prerequisites/)。
+- 创建 AppHost 和一个使用方 .NET 应用。示例使用由 AppHost 引用的、名为 `Api` 的 ASP.NET Core 项目。
+- 选择一个可写的数据库目录，或提供现有文件以进行只读访问。
+
+DuckDB 资源本身不需要容器运行时。
+
+## 设置集成
+
+<Steps>
+
+1. 安装托管包，添加名为 `analytics` 的资源，并在使用方应用中引用它。有关 AppHost 示例和文件生命周期详细信息，请参阅 [DuckDB 托管集成](/zh-cn/integrations/databases/duckdb/duckdb-host/)。
+
+2. 在 .NET 应用中安装客户端包并注册 `AddDuckDBConnection("analytics")`。在执行 SQL 之前打开注入的连接。请参阅[使用 DuckDB 集成进行连接](/zh-cn/integrations/databases/duckdb/duckdb-connect/)。
+
+3. 运行 `aspire run` 并调用使用方应用。当第一个可写连接打开时，DuckDB 会创建新的数据库文件。
+
+</Steps>
+
+## 另请参阅
+
+- [DuckDB 文档](https://duckdb.org/docs/stable/)
+- [DuckDB.NET](https://github.com/Giorgi/DuckDB.NET)
+- [DuckDB 托管集成](/zh-cn/integrations/databases/duckdb/duckdb-host/)
+- [使用 DuckDB 集成进行连接](/zh-cn/integrations/databases/duckdb/duckdb-connect/)

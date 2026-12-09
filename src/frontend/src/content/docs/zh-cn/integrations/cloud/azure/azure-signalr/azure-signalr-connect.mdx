@@ -1,0 +1,339 @@
+---
+title: 连接到 Azure SignalR 服务
+description: 了解 Aspire 解决方案中的 C#、Go、Python 和 TypeScript 消费应用如何连接到 Azure SignalR 服务。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import signalrIcon from '@assets/icons/azure-signalr-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={signalrIcon}
+  alt="Azure SignalR 服务图标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍消费应用如何连接到已在 AppHost 中建模的 Azure SignalR 服务资源。有关 AppHost API 接口 —— 添加 SignalR 资源、服务模式、模拟器和 Bicep 自定义 —— 的详细信息，请参阅 [Azure SignalR 服务托管集成](../azure-signalr-host/)。
+
+Azure SignalR 服务充当**中心服务器**（在其中托管 `Hub` 或 `Hub<T>` 类型）与**客户端**（使用 SignalR 客户端的浏览器或移动应用）之间的代理。该架构与直接数据库连接不同：服务器从不直接接收来自客户端的连接 —— 所有流量都由 Azure SignalR 服务路由。
+
+:::note
+Aspire 在**中心服务器**层面集成，而不是在最终客户端层面集成。<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 调用会把服务终结点注入服务器端项目，使其能够连接到 Azure SignalR 服务。最终客户端（浏览器应用、移动应用）通过正常的 SignalR 客户端协商连接到中心，而不是通过 Aspire。
+:::
+
+## 连接属性
+
+当从消费应用引用 Azure SignalR 服务资源时，Aspire 会注入以下连接属性：
+
+| 属性名称 | 说明 |
+| ------------- | ----------- |
+| `Uri`         | SignalR 服务的终结点 URI。在 Azure 中格式为 `https://{host}`（通常为 `https://<resource-name>.service.signalr.net`），在本地运行时则是模拟器终结点 |
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `signalr` 的资源的 `Uri` 属性会变为 `SIGNALR_URI`。
+
+此外，Aspire 还会设置 `ConnectionStrings__signalr`（在 .NET 配置中映射为 `ConnectionStrings:signalr`），供默认模式下的 `AddNamedAzureSignalR` 扩展方法使用。
+
+**示例值：**
+
+```
+SIGNALR_URI: https://my-signalr.service.signalr.net
+ConnectionStrings__signalr: Endpoint=https://my-signalr.service.signalr.net;AuthType=azure.msitoken;...
+```
+
+在本地使用模拟器时，连接字符串会包含 `AccessKey`：
+
+```
+ConnectionStrings__signalr: Endpoint=http://localhost:8888;AccessKey=ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789;Version=1.0;
+```
+
+## 从应用连接
+
+选择消费应用所用的语言。每个示例都假设你的 AppHost 添加了名为 `signalr` 的 Azure SignalR 服务资源，并从消费应用中引用它。
+
+<Tabs syncKey="azure-signalr-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 中心服务器应用，推荐使用 `Microsoft.Azure.SignalR` 包。它直接将 Azure SignalR 服务集成到 ASP.NET Core 的 SignalR 基础设施中，并读取 Aspire 注入的配置。
+
+### 默认模式 — 中心服务器
+
+在 _Default_ 模式下，中心服务器项目按常规注册其中心，由 Azure SignalR 服务充当传输层。安装 [📦 Microsoft.Azure.SignalR](https://www.nuget.org/packages/Microsoft.Azure.SignalR) NuGet 包：
+
+<InstallDotNetPackage packageName="Microsoft.Azure.SignalR" />
+
+在 _Program.cs_ 中，将 `AddNamedAzureSignalR` 链接到 `AddSignalR` 上：
+
+```csharp title="Program.cs"
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddSignalR()
+    .AddNamedAzureSignalR("signalr");
+
+var app = builder.Build();
+
+app.MapHub<ChatHub>("/chat");
+
+app.Run();
+```
+
+`AddNamedAzureSignalR` 方法从 `ConnectionStrings:signalr` 读取连接字符串，Aspire 会将其注入为 `ConnectionStrings__signalr`。连接名称必须与 AppHost 中使用的资源名称匹配。
+
+<Aside type="note">
+  如果使用 Azure SignalR 模拟器，则不能使用 `AddNamedAzureSignalR`。模拟器要求使用无服务器模式 —— 请参阅下面的[无服务器模式](#无服务器模式)部分。
+</Aside>
+
+### 无服务器模式
+
+在 _Serverless_ 模式下，没有中心服务器。应用改为通过管理 SDK 与 Azure SignalR 服务通信。安装 [📦 Microsoft.Azure.SignalR.Management](https://www.nuget.org/packages/Microsoft.Azure.SignalR.Management) NuGet 包：
+
+<InstallDotNetPackage packageName="Microsoft.Azure.SignalR.Management" />
+
+使用 Aspire 注入的连接字符串注册 `ServiceManager`，并公开 `/negotiate` 终结点：
+
+```csharp title="Program.cs"
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddSingleton(sp =>
+{
+    return new ServiceManagerBuilder()
+        .WithOptions(options =>
+        {
+            options.ConnectionString = builder.Configuration.GetConnectionString("signalr");
+        })
+        .BuildServiceManager();
+});
+
+var app = builder.Build();
+
+app.MapPost("/negotiate", async (string? userId, ServiceManager sm, CancellationToken token) =>
+{
+    var context = await sm.CreateHubContextAsync("messages", token);
+
+    var negotiateResponse = await context.NegotiateAsync(new NegotiationOptions
+    {
+        UserId = userId
+    }, token);
+
+    return Results.Json(negotiateResponse, new JsonSerializerOptions(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+    });
+});
+
+app.Run();
+```
+
+`/negotiate` 终结点在连接的客户端与 Azure SignalR 服务之间建立连接。`ServiceHubContext` 用于广播消息并管理到客户端的连接。
+
+有关详细信息，请参阅[使用 Azure SignalR 管理 SDK](https://learn.microsoft.com/azure/azure-signalr/signalr-howto-use-management-sdk)。
+
+### 在 C# 中读取环境变量
+
+若要直接从 Aspire 注入的环境变量读取终结点 URI：
+
+```csharp title="Program.cs"
+var endpoint = Environment.GetEnvironmentVariable("SIGNALR_URI");
+// Use endpoint to configure the SignalR Service connection manually
+```
+
+</TabItem>
+<TabItem label="Go">
+
+Azure SignalR 服务没有原生的 Go 服务器 SDK，但你可以使用 [Azure SDK for Go](https://github.com/Azure/azure-sdk-for-go) 和 SignalR REST API 与之通信。
+
+:::note
+Azure SignalR 服务主要针对 .NET 中的服务器端通信而设计。Go 服务器通常通过[管理 REST API](https://learn.microsoft.com/azure/azure-signalr/rest-api) 与该服务交互，以广播消息或管理连接。
+:::
+
+安装 Azure Identity 包以进行身份验证：
+
+```bash title="Terminal"
+go get github.com/Azure/azure-sdk-for-go/sdk/azidentity
+```
+
+读取 Aspire 注入的终结点，并通过 REST API 发送消息：
+
+```go title="main.go"
+package main
+
+import (
+    "bytes"
+    "context"
+    "encoding/json"
+    "fmt"
+    "net/http"
+    "os"
+
+    "github.com/Azure/azure-sdk-for-go/sdk/azidentity"
+    "github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
+)
+
+func main() {
+    // Read the Aspire-injected endpoint URI
+    endpoint := os.Getenv("SIGNALR_URI")
+
+    // Authenticate using managed identity (matches Aspire's default provisioning)
+    cred, err := azidentity.NewDefaultAzureCredential(nil)
+    if err != nil {
+        panic(err)
+    }
+
+    ctx := context.Background()
+    token, err := cred.GetToken(ctx, policy.TokenRequestOptions{
+        Scopes: []string{"https://signalr.azure.com/.default"},
+    })
+    if err != nil {
+        panic(err)
+    }
+
+    // Broadcast a message to all clients in a hub
+    hubName := "messages"
+    url := fmt.Sprintf("%s/api/v1/hubs/%s", endpoint, hubName)
+
+    payload := map[string]interface{}{
+        "target":    "newMessage",
+        "arguments": []string{"Hello from Go"},
+    }
+    body, _ := json.Marshal(payload)
+
+    req, _ := http.NewRequest("POST", url, bytes.NewBuffer(body))
+    req.Header.Set("Authorization", "Bearer "+token.Token)
+    req.Header.Set("Content-Type", "application/json")
+
+    resp, err := http.DefaultClient.Do(req)
+    if err != nil {
+        panic(err)
+    }
+    defer resp.Body.Close()
+}
+```
+
+使用模拟器进行本地开发时，请使用带访问密钥的连接字符串格式（`SIGNALR_CONNECTIONSTRING`），而不是托管标识。有关详细信息，请参阅 [Azure SignalR 服务 REST API](https://learn.microsoft.com/azure/azure-signalr/rest-api)。
+
+</TabItem>
+<TabItem label="Python">
+
+Azure SignalR 服务没有专用的 Python 服务器 SDK。Python 应用通过[管理 REST API](https://learn.microsoft.com/azure/azure-signalr/rest-api) 与该服务交互，或使用 `azure-messaging-webpubsubservice` 包通过 Web PubSub 协议交互。
+
+:::note
+`azure-messaging-webpubsubservice` 包面向 Azure Web PubSub，后者与 Azure SignalR 服务的无服务器模式共享协议概念。具体到 Azure SignalR 服务，请使用 REST API 配合托管标识。
+:::
+
+安装 Azure Identity 包：
+
+```bash title="Terminal"
+pip install azure-identity requests
+```
+
+读取 Aspire 注入的终结点，并通过 REST API 广播：
+
+```python title="app.py"
+import os
+import requests
+from azure.identity import DefaultAzureCredential
+
+# Read the Aspire-injected endpoint URI
+endpoint = os.getenv("SIGNALR_URI")
+
+# Authenticate using managed identity (matches Aspire's default provisioning)
+credential = DefaultAzureCredential()
+token = credential.get_token("https://signalr.azure.com/.default")
+
+hub_name = "messages"
+url = f"{endpoint}/api/v1/hubs/{hub_name}"
+
+headers = {
+    "Authorization": f"Bearer {token.token}",
+    "Content-Type": "application/json",
+}
+payload = {
+    "target": "newMessage",
+    "arguments": ["Hello from Python"],
+}
+
+response = requests.post(url, json=payload, headers=headers)
+response.raise_for_status()
+```
+
+使用模拟器进行本地开发时，请使用连接字符串中的访问密钥构造授权标头，而不是使用持有者令牌。有关详细信息，请参阅 [Azure SignalR 服务 REST API](https://learn.microsoft.com/azure/azure-signalr/rest-api)。
+
+</TabItem>
+<TabItem label="TypeScript">
+
+`@microsoft/signalr` 包是官方 TypeScript/JavaScript 客户端，用于从浏览器或 Node.js 应用连接到 SignalR 中心。这是一个**客户端**库 —— 它连接到中心终结点，而不是直接连接到 Azure SignalR 服务的终结点。
+
+:::note
+最终客户端（浏览器、Node.js 应用）连接到**中心服务器的协商终结点**，后者再连接到 Azure SignalR 服务。最终客户端不直接连接 Azure SignalR 服务，也不需要 Aspire 注入的终结点。Aspire 注入的 `SIGNALR_URI` 供托管中心的**服务器**使用。
+:::
+
+安装包：
+
+```bash title="Terminal"
+npm install @microsoft/signalr
+```
+
+使用中心服务器应用的协商终结点连接到中心：
+
+```typescript title="index.ts"
+import * as signalR from '@microsoft/signalr';
+
+// Connect to the hub server's negotiate endpoint (not Azure SignalR Service directly)
+const connection = new signalR.HubConnectionBuilder()
+    .withUrl("https://your-hub-server/chat")
+    .withAutomaticReconnect()
+    .build();
+
+connection.on("newMessage", (user: string, message: string) => {
+    console.log(`${user}: ${message}`);
+});
+
+await connection.start();
+await connection.invoke("SendMessage", "user1", "Hello from TypeScript!");
+```
+
+对于需要使用管理 REST API 广播消息的 Node.js 服务器端场景，请读取 Aspire 注入的终结点：
+
+```typescript title="server.ts"
+import { DefaultAzureCredential } from '@azure/identity';
+
+// Read the Aspire-injected endpoint URI
+const endpoint = process.env.SIGNALR_URI;
+
+const credential = new DefaultAzureCredential();
+const tokenResponse = await credential.getToken("https://signalr.azure.com/.default");
+
+const hubName = "messages";
+const url = `${endpoint}/api/v1/hubs/${hubName}`;
+
+const response = await fetch(url, {
+    method: "POST",
+    headers: {
+        "Authorization": `Bearer ${tokenResponse.token}`,
+        "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+        target: "newMessage",
+        arguments: ["Hello from TypeScript"],
+    }),
+});
+```
+
+安装 Azure Identity 包：
+
+```bash title="Terminal"
+npm install @azure/identity
+```
+
+有关详细信息，请参阅 [Azure SignalR 服务 REST API](https://learn.microsoft.com/azure/azure-signalr/rest-api) 和 [`@microsoft/signalr` 包](https://www.npmjs.com/package/@microsoft/signalr)。
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+  如果你的应用期望的环境变量名称与 Aspire 默认值不同，可以从 AppHost 传入各连接属性。请参阅托管集成参考中的[自定义预配基础设施](../azure-signalr-host/#customize-provisioning-infrastructure)。
+</Aside>

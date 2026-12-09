@@ -1,0 +1,99 @@
+---
+title: ActiveMQ 集成入门
+description: 从 Aspire AppHost 运行 ActiveMQ Classic 或 Artemis，并配置本地开发所需的凭据、代理端口和 Web 控制台。
+---
+
+import { Image } from 'astro:assets';
+import { Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import activemqIcon from '@assets/icons/activemq-icon.png';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<Image
+  src={activemqIcon}
+  alt="ActiveMQ 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  style="float: left; margin-right: 1rem;"
+  data-zoom-off
+/>
+
+使用 [Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire) 中的 ActiveMQ 集成，可以将 ActiveMQ Classic 或 ActiveMQ Artemis 作为容器资源运行。这两个代理都会公开一个 TCP 终结点，你可以从应用程序资源引用它。
+
+## 先决条件
+
+- 一个 Aspire AppHost 项目
+- 与你选择的代理兼容的 ActiveMQ 客户端库
+
+## 将 ActiveMQ 添加到 AppHost
+
+在 AppHost 中安装 [📦 CommunityToolkit.Aspire.Hosting.ActiveMQ](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.ActiveMQ) 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.ActiveMQ
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.ActiveMQ
+```
+
+</TabItem>
+</Tabs>
+
+在 AppHost 中选择 ActiveMQ Classic 或 Artemis。有关凭据、Web 控制台、方案和存储选项，请参阅[在 AppHost 中设置 ActiveMQ](../activemq-host/)。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const username = await builder.addParameter('activemq-user', {
+  value: 'admin',
+  publishValueAsDefault: true,
+});
+const password = await builder.addParameter('activemq-password', {
+  value: 'admin',
+  secret: true,
+});
+
+const broker = await builder.addActiveMQ('activemq', {
+  userName: username,
+  password,
+});
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+var username = builder.AddParameter("activemq-user", "admin");
+var password = builder.AddParameter("activemq-password", secret: true);
+
+var broker = builder.AddActiveMQ("activemq", username, password);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+该包还提供用于 Artemis 映像的 `AddActiveMQArtemis` 和 `addActiveMQArtemis`。当其他资源引用该代理时，将使用 `activemq` 这样的连接名称。
+
+## 另请参阅
+
+- [在 AppHost 中设置 ActiveMQ](../activemq-host/)
+- [ActiveMQ Classic 文档](https://activemq.apache.org/components/classic/)
+- [ActiveMQ Artemis 文档](https://activemq.apache.org/components/artemis/)
+- [CommunityToolkit.Aspire.Hosting.ActiveMQ](https://github.com/CommunityToolkit/Aspire/tree/main/src/CommunityToolkit.Aspire.Hosting.ActiveMQ)

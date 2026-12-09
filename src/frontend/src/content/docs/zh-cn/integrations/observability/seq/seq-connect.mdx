@@ -1,0 +1,322 @@
+---
+title: 连接到 Seq
+seoTitle: 从 Aspire 应用连接到 Seq，用于日志搜索和仪表板
+description: 了解如何在 Aspire 解决方案中从 C#、Go、Python 和 TypeScript 使用方应用连接到 Seq。
+next: false
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import seqIcon from '@assets/icons/seq-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={seqIcon}
+  alt="Seq 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 Seq 资源。有关 AppHost API 面（添加 Seq 资源、数据卷、接受 EULA 以及终结点），请参阅 [Seq 托管集成](../seq-host/)。
+
+当你从 AppHost 引用 Seq 资源时，Aspire 会将连接信息作为环境变量注入到使用方应用中。你的应用可以直接读取这些环境变量（此模式在任何语言中用法相同），也可以在 C# 中使用 `Aspire.Seq` 客户端集成，自动导出 OpenTelemetry 日志和跟踪。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `seq` 的资源的 `Uri` 属性会变成 `SEQ_URI`。
+
+Seq 资源公开以下连接属性：
+
+| 属性名称 | 说明 |
+| ------------- | ----------- |
+| `Host`        | Seq 服务器的主机名或 IP 地址 |
+| `Port`        | Seq 服务器正在侦听的端口号 |
+| `Uri`         | 连接 URI，格式为 `http://{Host}:{Port}` |
+
+**示例连接字符串：**
+
+```
+Uri: http://localhost:5341
+```
+
+## 从应用连接
+
+选择使用方应用所用的语言。每个示例都假设 AppHost 添加了名为 `seq` 的 Seq 资源，并从使用方应用引用它。
+
+<Tabs syncKey="seq-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，推荐的方法是 `Aspire.Seq` 客户端集成。它通过依赖项注入注册 OpenTelemetry Protocol (OTLP) 导出程序，从而自动将日志和跟踪转发到 Seq。如果你更愿意直接读取环境变量，请参阅此选项卡末尾的[读取环境变量](#在-c-中读取环境变量)部分。
+
+### 安装客户端集成
+
+在客户端使用方项目中安装 [📦 Aspire.Seq](https://www.nuget.org/packages/Aspire.Seq) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Seq" />
+
+### 注册 Seq 终结点
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddSeqEndpoint`，以注册将日志和跟踪发送到 Seq 的 OTLP 导出程序：
+
+```csharp title="Program.cs"
+builder.AddSeqEndpoint(connectionName: "seq");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 Seq 资源名称匹配。有关详细信息，请参阅[添加 Seq 资源](../seq-host/#add-seq-resource)。
+</Aside>
+
+### 配置
+
+`Aspire.Seq` 客户端集成提供多种配置方式。
+
+**配置提供程序。** 该客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:Seq` 键从 _appsettings.json_（或任何其他配置源）加载 `SeqSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Seq": {
+      "DisableHealthChecks": false,
+      "ServerUrl": "http://localhost:5341"
+    }
+  }
+}
+```
+
+**命名配置。** 连接到多个 Seq 实例时，请在 `Aspire:Seq` 下使用命名键：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Seq": {
+      "seq1": {
+        "ServerUrl": "http://seq1:5341",
+        "DisableHealthChecks": true
+      },
+      "seq2": {
+        "ServerUrl": "http://seq2:5341",
+        "DisableHealthChecks": false
+      }
+    }
+  }
+}
+```
+
+然后按连接名称注册每个实例：
+
+```csharp title="Program.cs"
+builder.AddSeqEndpoint("seq1");
+builder.AddSeqEndpoint("seq2");
+```
+
+**内联委托。** 传入 `Action<SeqSettings>` 以内联方式配置设置：
+
+```csharp title="Program.cs"
+builder.AddSeqEndpoint("seq", static settings =>
+{
+    settings.DisableHealthChecks = true;
+    settings.ServerUrl = "http://localhost:5341";
+});
+```
+
+### 客户端集成运行状况检查
+
+默认情况下，Aspire 客户端集成会启用运行状况检查。当 `DisableHealthChecks` 为 `false` 时，`Aspire.Seq` 集成会添加一个运行状况检查，尝试连接到 Seq 服务器的 `/health` 终结点。该运行状况检查会接入 `/health` HTTP 终结点；在应用被视为准备好接受流量之前，所有已注册的运行状况检查都必须通过。
+
+### 可观测性和遥测
+
+由于 Seq 是遥测**接收器**，`Aspire.Seq` 集成本身不会发出跟踪活动或指标。它会配置以下日志类别：
+
+**日志记录**类别：
+
+- `Seq`
+
+### 在 C\# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以直接从环境中读取 Aspire 注入的 URI，并手动配置 OpenTelemetry OTLP 导出程序：
+
+```csharp title="Program.cs"
+using OpenTelemetry.Logs;
+using OpenTelemetry.Trace;
+
+var seqUri = Environment.GetEnvironmentVariable("SEQ_URI");
+
+builder.Logging.AddOpenTelemetry(logging =>
+{
+    logging.AddOtlpExporter(otlp => otlp.Endpoint = new Uri($"{seqUri}/ingest/otlp/v1/logs"));
+});
+
+builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing =>
+    {
+        tracing.AddOtlpExporter(otlp => otlp.Endpoint = new Uri($"{seqUri}/ingest/otlp/v1/traces"));
+    });
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用 [OpenTelemetry Go SDK](https://github.com/open-telemetry/opentelemetry-go) 和 OTLP HTTP 导出程序将日志和跟踪发送到 Seq：
+
+```bash title="Terminal"
+go get go.opentelemetry.io/otel
+go get go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp
+go get go.opentelemetry.io/otel/sdk/trace
+```
+
+读取注入的环境变量并配置导出程序：
+
+```go title="main.go"
+package main
+
+import (
+    "context"
+    "fmt"
+    "os"
+
+    "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
+    "go.opentelemetry.io/otel/sdk/trace"
+)
+
+func main() {
+    // Read the Aspire-injected Seq URI
+    seqUri := os.Getenv("SEQ_URI")
+
+    exporter, err := otlptracehttp.New(context.Background(),
+        otlptracehttp.WithEndpointURL(fmt.Sprintf("%s/ingest/otlp/v1/traces", seqUri)),
+        otlptracehttp.WithInsecure(),
+    )
+    if err != nil {
+        panic(err)
+    }
+
+    tp := trace.NewTracerProvider(trace.WithBatcher(exporter))
+    defer tp.Shutdown(context.Background())
+
+    // Use tp as your global TracerProvider...
+}
+```
+
+<Aside type="note">
+    Seq 通过 HTTP 接受 OTLP。请在 Seq URI 上使用 `/ingest/otlp/v1/traces` 和 `/ingest/otlp/v1/logs` 路径。
+</Aside>
+
+</TabItem>
+<TabItem label="Python">
+
+使用 [OpenTelemetry Python SDK](https://github.com/open-telemetry/opentelemetry-python) 和 OTLP 导出程序将遥测发送到 Seq：
+
+```bash title="Terminal"
+pip install opentelemetry-sdk opentelemetry-exporter-otlp-proto-http
+```
+
+读取注入的环境变量并配置导出程序：
+
+```python title="app.py"
+import os
+from opentelemetry import trace
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+
+# Read the Aspire-injected Seq URI
+seq_uri = os.getenv("SEQ_URI")
+
+exporter = OTLPSpanExporter(
+    endpoint=f"{seq_uri}/ingest/otlp/v1/traces",
+)
+
+provider = TracerProvider()
+provider.add_span_processor(BatchSpanProcessor(exporter))
+trace.set_tracer_provider(provider)
+
+# Use trace.get_tracer(__name__) to create spans...
+```
+
+或者，安装 `seqlog`，以通过其原生 JSON 引入终结点将结构化日志事件直接发送到 Seq：
+
+```bash title="Terminal"
+pip install seqlog
+```
+
+```python title="app.py"
+import os
+import logging
+import seqlog
+
+seq_uri = os.getenv("SEQ_URI")
+
+seqlog.log_to_seq(
+    server_url=seq_uri,
+    level=logging.INFO,
+    batch_size=10,
+    auto_flush_timeout=2,
+)
+
+logging.info("Hello from Python via Seq!")
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+使用 [OpenTelemetry JS SDK](https://github.com/open-telemetry/opentelemetry-js) 和 OTLP HTTP 导出程序将遥测发送到 Seq：
+
+```bash title="Terminal"
+npm install @opentelemetry/sdk-node @opentelemetry/exporter-trace-otlp-http @opentelemetry/exporter-logs-otlp-http
+```
+
+读取注入的环境变量并配置导出程序：
+
+```typescript title="tracing.ts"
+import { NodeSDK } from '@opentelemetry/sdk-node';
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
+import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-http';
+
+// Read the Aspire-injected Seq URI
+const seqUri = process.env.SEQ_URI!;
+
+const sdk = new NodeSDK({
+    traceExporter: new OTLPTraceExporter({
+        url: `${seqUri}/ingest/otlp/v1/traces`,
+    }),
+    logRecordProcessor: new (await import('@opentelemetry/sdk-logs')).BatchLogRecordProcessor(
+        new OTLPLogExporter({ url: `${seqUri}/ingest/otlp/v1/logs` })
+    ),
+});
+
+sdk.start();
+```
+
+或者，使用 [`seq-logging`](https://github.com/datalust/seq-logging) 包，通过其原生 HTTP API 将结构化日志事件发送到 Seq：
+
+```bash title="Terminal"
+npm install seq-logging
+```
+
+```typescript title="index.ts"
+import * as seq from 'seq-logging';
+
+// Read the Aspire-injected Seq URI
+const seqUri = process.env.SEQ_URI!;
+
+const logger = new seq.Logger({ serverUrl: seqUri });
+
+logger.emit({
+    timestamp: new Date(),
+    level: 'Information',
+    messageTemplate: 'Hello from {Language}!',
+    properties: { Language: 'TypeScript' },
+});
+
+await logger.close();
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    如果你的应用期望的环境变量名称与 Aspire 默认值不同，你可以使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 从 AppHost 传递各个连接属性。请参阅托管集成参考中的[传递自定义环境变量](../seq-host/)。
+</Aside>

@@ -1,0 +1,519 @@
+---
+title: 在 AppHost 中设置 RavenDB
+seoTitle: "在 Aspire AppHost 中设置 RavenDB：托管集成"
+description: 了解如何使用 Aspire RavenDB 托管集成在 Aspire 解决方案中编排和配置 RavenDB 数据库。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Badge, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ravendbIcon from '@assets/icons/ravendb-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<Image
+  src={ravendbIcon}
+  alt="RavenDB 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire RavenDB 托管集成的参考。它逐一列出了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 RavenDB 服务器资源和数据库资源建模的 AppHost API。
+
+如果你是 RavenDB 集成的新手，请从 [RavenDB 集成入门](/zh-cn/integrations/databases/ravendb/ravendb-get-started/)指南开始。有关消费应用如何读取此页公开的连接信息，请参阅[连接到 RavenDB](../ravendb-connect/)。
+
+## 安装
+
+Aspire RavenDB 托管集成将 RavenDB 服务器建模为 `RavenDBServerResource` 类型，将数据库建模为 `RavenDBDatabaseResource` 类型。若要开始构建使用 RavenDB 的 Aspire 应用，请安装 [📦 CommunityToolkit.Aspire.Hosting.RavenDB](https://nuget.org/packages/CommunityToolkit.Aspire.Hosting.RavenDB) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.RavenDB
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息。
+</LearnMore>
+
+或者，选择手动安装方法：
+
+```csharp title="AppHost.cs"
+#:package CommunityToolkit.Aspire.Hosting.RavenDB@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="CommunityToolkit.Aspire.Hosting.RavenDB" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.RavenDB
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息。
+</LearnMore>
+
+这会使用 RavenDB 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.RavenDB": "13.4.0"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.RavenDB
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息。
+</LearnMore>
+
+这会使用 RavenDB 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.RavenDB": "13.4.0"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 RavenDB 服务器资源和数据库资源
+
+在你的 AppHost 项目中安装托管集成后，可以添加 RavenDB 服务器资源，然后添加数据库资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var ravenServer = builder.AddRavenDB("ravenServer");
+var ravendb = ravenServer.AddDatabase("ravendb");
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(ravendb)
+    .WaitFor(ravendb);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const ravenServer = await builder.addRavenDB("ravenServer");
+const ravendb = await ravenServer.addDatabase("ravendb");
+
+const apiService = await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj");
+await apiService.withReference(ravendb);
+await apiService.waitFor(ravendb);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+ravenServer := builder.AddRavenDB("ravenServer")
+ravendb := ravenServer.AddDatabase("ravendb")
+
+builder.AddGoApp("apiservice", "./api").
+	WithReference(ravendb).
+	WaitFor(ravendb)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 当 Aspire 将容器映像添加到应用主机时（如前面使用 `docker.io/ravendb/ravendb` 映像的示例所示），它会在本地计算机上创建一个新的 RavenDB 实例。
+
+1. <ApiReference name="Aspire.Hosting.RavenDBBuilderExtensions.AddDatabase" /> 调用会在服务器上注册名为 `ravendb` 的数据库子资源。默认情况下，数据库名称与资源名称匹配。你可以将不同的数据库名称作为第二个参数传入：`ravenServer.AddDatabase("ravendb", databaseName: "mydb")`。
+
+1. AppHost 的引用调用会在消费项目中配置一个以所引用的数据库资源命名的连接，如前面示例中的 `ravendb`。
+
+</Steps>
+
+<Aside type="note">
+  根据你的使用情况，RavenDB 可能需要许可证。开发时可申请免费的
+  [开发者许可证](https://ravendb.net/license/request/dev)。生产环境请参阅
+  [可用许可证](https://ravendb.net/buy)——包括可用于商业用途的免费 Community 许可证。
+  通过 `RAVEN_License` 环境变量传入许可证，
+  或在 C# AppHost 中使用 `RavenDBServerSettings` 传入。
+</Aside>
+
+<Aside type="note">
+    当你在 AppHost 中引用 RavenDB 资源时，Aspire 会向消费项目提供多个属性，例如服务器 URI、主机名、端口和数据库名称。有关这些属性的完整列表以及各语言的连接示例，请参阅[连接到 RavenDB](../ravendb-connect/)。
+</Aside>
+
+## 添加支持自动创建的 RavenDB 数据库资源
+
+默认情况下，`AddDatabase` 会在 Aspire 模型中注册数据库，但不会在 RavenDB 中自动创建它。传递 `ensureCreated: true` 可让 Aspire 在启动时创建数据库（如果尚不存在）：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var ravenServer = builder.AddRavenDB("ravenServer");
+var ravendb = ravenServer.AddDatabase("ravendb", ensureCreated: true);
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(ravendb)
+    .WaitFor(ravendb);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const ravenServer = await builder.addRavenDB("ravenServer");
+const ravendb = await ravenServer.addDatabase("ravendb", { ensureCreated: true });
+
+const apiService = await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj");
+await apiService.withReference(ravendb);
+await apiService.waitFor(ravendb);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+ravenServer := builder.AddRavenDB("ravenServer")
+ravendb := ravenServer.AddDatabase("ravendb", aspire.AddDatabaseEnsureCreated(true))
+
+builder.AddGoApp("apiservice", "./api").
+	WithReference(ravendb).
+	WaitFor(ravendb)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加带数据卷的 RavenDB 服务器资源
+
+向 RavenDB 服务器资源添加数据卷，以便在其容器生命周期之外持久保存数据：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var ravenServer = builder.AddRavenDB("ravenServer")
+    .WithDataVolume();
+
+var ravendb = ravenServer.AddDatabase("ravendb");
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(ravendb)
+    .WaitFor(ravendb);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const ravenServer = await builder.addRavenDB("ravenServer");
+await ravenServer.withDataVolume();
+
+const ravendb = await ravenServer.addDatabase("ravendb");
+
+const apiService = await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj");
+await apiService.withReference(ravendb);
+await apiService.waitFor(ravendb);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+ravenServer := builder.AddRavenDB("ravenServer").
+	WithDataVolume()
+
+ravendb := ravenServer.AddDatabase("ravendb")
+
+builder.AddGoApp("apiservice", "./api").
+	WithReference(ravendb).
+	WaitFor(ravendb)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+数据卷装载在 RavenDB 容器中的 `/var/lib/ravendb/data` 路径。如果未提供 `name` 参数，则会随机生成名称。有关数据卷的详细信息，以及为何优先使用数据卷而不是[绑定挂载](#添加带数据绑定挂载的-ravendb-服务器资源)的说明，请参阅 [Docker 文档：卷](https://docs.docker.com/engine/storage/volumes)。
+
+## 添加带数据绑定挂载的 RavenDB 服务器资源
+
+向 RavenDB 服务器资源添加数据绑定挂载，作为命名卷的替代方案：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var ravenServer = builder.AddRavenDB("ravenServer")
+    .WithDataBindMount(source: @"C:\RavenDb\Data");
+
+var ravendb = ravenServer.AddDatabase("ravendb");
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(ravendb)
+    .WaitFor(ravendb);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const ravenServer = await builder.addRavenDB("ravenServer");
+await ravenServer.withDataBindMount("C:\\RavenDb\\Data");
+
+const ravendb = await ravenServer.addDatabase("ravendb");
+
+const apiService = await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj");
+await apiService.withReference(ravendb);
+await apiService.waitFor(ravendb);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+ravenServer := builder.AddRavenDB("ravenServer").
+	WithDataBindMount(`C:\RavenDb\Data`)
+
+ravendb := ravenServer.AddDatabase("ravendb")
+
+builder.AddGoApp("apiservice", "./api").
+	WithReference(ravendb).
+	WaitFor(ravendb)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+数据绑定挂载依赖主机的文件系统在容器重启后持久保存 RavenDB 数据。绑定挂载将主机路径 `C:\RavenDb\Data`（在 Windows 上，或等效的 Unix 路径）映射到 RavenDB 容器内的 `/var/lib/ravendb/data` 目录。有关数据绑定挂载的详细信息，请参阅 [Docker 文档：绑定挂载](https://docs.docker.com/engine/storage/bind-mounts)。
+
+<Aside type="note">
+    与[卷](https://docs.docker.com/engine/storage/volumes/)相比，数据[绑定挂载](https://docs.docker.com/engine/storage/bind-mounts/)的功能有限；卷提供更好的性能、可移植性和安全性，更适合生产环境。不过，绑定挂载允许直接访问和修改主机系统上的文件，非常适合需要实时更改的开发和测试。
+</Aside>
+
+## 添加带日志卷的 RavenDB 服务器资源
+
+为 RavenDB 日志目录添加命名卷：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var ravenServer = builder.AddRavenDB("ravenServer")
+    .WithDataVolume()
+    .WithLogVolume();
+
+var ravendb = ravenServer.AddDatabase("ravendb");
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(ravendb)
+    .WaitFor(ravendb);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const ravenServer = await builder.addRavenDB("ravenServer");
+await ravenServer.withDataVolume();
+await ravenServer.withLogVolume();
+
+const ravendb = await ravenServer.addDatabase("ravendb");
+
+const apiService = await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj");
+await apiService.withReference(ravendb);
+await apiService.waitFor(ravendb);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+ravenServer := builder.AddRavenDB("ravenServer").
+	WithDataVolume().
+	WithLogVolume()
+
+ravendb := ravenServer.AddDatabase("ravendb")
+
+builder.AddGoApp("apiservice", "./api").
+	WithReference(ravendb).
+	WaitFor(ravendb)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+日志卷装载在 RavenDB 容器中的 `/var/log/ravendb/logs` 路径。你还可以使用 `WithLogBindMount(source: @"C:\RavenDb\Logs")` 为日志绑定挂载主机目录。
+
+## 添加受保护的 RavenDB 服务器资源
+
+若要使用预先配置的 `settings.json` 文件或自签名证书创建受保护的 RavenDB 实例，请使用 `RavenDBServerSettings.Secured` 或 `RavenDBServerSettings.SecuredWithLetsEncrypt`：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var serverSettings = RavenDBServerSettings.SecuredWithLetsEncrypt(
+    domainUrl: "https://mycontainer.development.run",
+    certificatePath: "/etc/ravendb/security/cluster.server.certificate.mycontainer.pfx");
+
+var ravenServer = builder.AddRavenDB("ravenSecuredServer", serverSettings)
+    .WithBindMount("C:/RavenDB/Server/Security", "/etc/ravendb/security", isReadOnly: false);
+
+var ravendb = ravenServer.AddDatabase("ravendbSecured");
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(ravendb)
+    .WaitFor(ravendb);
+
+builder.Build().Run();
+```
+
+<Aside type="caution">
+  请确保通过将主机证书目录绑定挂载到 `/etc/ravendb/security`，使容器能够访问证书路径。
+</Aside>
+
+<Aside type="note">
+  `AddRavenDB` 的基于 `RavenDBServerSettings` 的重载仅在 C# AppHost 中可用。它包含证书和许可配置，与非 C# 的 TypeScript AppHost 不兼容。
+</Aside>
+
+## 连接属性
+
+有关 RavenDB 连接属性的完整参考——以及 C#、TypeScript、Python 和 Go 消费应用如何读取这些属性——请参阅[连接到 RavenDB](../ravendb-connect/)。
+
+## 托管集成运行状况检查
+
+RavenDB 托管集成会自动为服务器资源和每个数据库资源添加运行状况检查，验证实例正在运行且可访问。该托管集成依赖于 [📦 AspNetCore.HealthChecks.RavenDB](https://www.nuget.org/packages/AspNetCore.HealthChecks.RavenDB) NuGet 包。

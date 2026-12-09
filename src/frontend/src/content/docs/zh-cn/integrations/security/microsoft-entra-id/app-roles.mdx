@@ -1,0 +1,241 @@
+---
+title: Entra ID 的应用程序角色
+seoTitle: 在 Aspire 中声明并分配 Microsoft Entra ID 应用角色
+description: 在 AppHost 中的 API 注册上声明 Microsoft Entra ID 应用程序角色，并在部署期间将其分配给托管标识。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+应用程序角色会出现在 Microsoft Entra ID 为 API 颁发的令牌的 `roles` 声明中，因此 API 可以区分持有 `Orders.Read` 的调用方和不持有该角色的调用方。应用程序角色与委托的作用域、同意以及 Azure 基于角色的访问控制 (RBAC) 角色是分开的。有关基于作用域的模型，请参阅[公开并调用 API](/zh-cn/integrations/security/microsoft-entra-id/expose-and-call-apis/)。
+
+Aspire 会在其创建的注册上声明角色，并且可以在发布时将角色分配给托管标识。它不会将角色分配给用户、组或应用程序，包括 AppHost 中的客户端注册。
+
+## 声明应用程序角色
+
+使用 `WithAppRole` 在 Aspire 创建的注册上声明角色。声明角色并不会将其分配给任何人。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const entraApi = await builder.addEntraIdApplication("entra-api")
+    .withAppRole("User", "User", "Can use the API.")
+    .withAppRole("Admin", "Administrator", "Can administer the API.", {
+        allowedMemberTypes: ["User", "Application"],
+    });
+
+const apiService = await builder.addDotnetProject("apiservice", "../Api/Api.csproj");
+await apiService.withReference(entraApi);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var entraApi = builder.AddEntraIdApplication("entra-api")
+    .WithAppRole(new EntraIdAppRole("User", "User", "Can use the API."))
+    .WithAppRole(new EntraIdAppRole("Admin", "Administrator", "Can administer the API.",
+        ["User", "Application"]));
+
+builder.AddDotnetProject("apiservice", "../Api/Api.csproj")
+    .WithReference(entraApi);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+在 TypeScript 中，可以将角色的值传递给 `withAppRole`，并在选项对象中传递可选设置。在 C# 中，可以创建 `EntraIdAppRole` 并将其传递给 `WithAppRole`。
+
+| 设置 | 说明 |
+|---------|-------------|
+| `value` | `roles` 声明中的值，例如 `Admin`。该值在应用程序中必须唯一。 |
+| `displayName` | Microsoft Entra 管理中心显示的名称。 |
+| `description` | 分配和同意体验中显示的文本。 |
+| `allowedMemberTypes` | 传递给 [Microsoft Graph](https://learn.microsoft.com/graph/api/resources/approle)，例如 `User` 或 `Application`。包含 `Application` 可让托管标识持有该角色。默认值为 `User`。 |
+| `id` | 可选。省略时，ID 会从资源名称和角色值派生，因此更改其中任一值都会创建不同的角色。 |
+| `isEnabled` | 角色是否可以被分配。默认值为 `true`。 |
+
+角色值最多可以包含 120 个字符，不能以句点开头，并且只能包含 ASCII 字母、数字以及 [Microsoft Graph 允许](https://learn.microsoft.com/graph/api/resources/approle)的标点符号。调用运行时，Aspire 会拒绝空格和引号。同一注册上的两个角色不能共享同一个 ID。
+
+### 了解部署如何更新角色
+
+每次部署都会用 AppHost 声明的角色替换注册的角色。请包含要保留的每个角色，包括在 AppHost 外部添加的角色。遗漏已启用的角色会导致部署失败，并出现 `CannotDeleteOrUpdateEnabledEntitlement`；而遗漏已禁用的角色则会删除该角色。如果 AppHost 未声明任何角色，Aspire 不会更改注册的角色。
+
+### 停用角色
+
+停用角色需要两个步骤。
+
+1. 删除该角色的 `PublishWithAppRoleAssignment` 调用，将 `isEnabled` 设置为 `false`，并保留角色声明。然后部署。
+2. 从 AppHost 中删除该角色并再次部署，同时保持其他角色仍处于声明状态。
+
+已禁用的角色不能分配给任何新对象。Microsoft Entra ID 会[继续在现有分配的令牌中颁发该角色](https://learn.microsoft.com/entra/identity-platform/howto-add-app-roles-in-apps#app-roles-ui)，因此禁用并不等于撤销访问权限。请单独删除现有分配。
+
+从 AppHost 中删除最后一个已声明的角色并不会从注册中删除该角色。请将其保留为已声明状态并将 `isEnabled` 设置为 `false`，或者在 Microsoft Entra 管理中心中删除它。
+
+## 将角色分配给托管标识
+
+`PublishWithAppRoleAssignment` 会在 Aspire 创建的 API 注册上向用户分配的托管标识授予应用程序角色。随后调用方直接以其托管标识身份进行身份验证，因此无需自己的注册，也无需联合凭据。
+
+该角色必须已声明、已启用并允许 `Application` 成员。在调用 `PublishWithAppRoleAssignment` 之前，请使用 `WithAppRole` 声明该角色。Aspire 仅在发布时创建分配，在本地运行时不会创建。
+
+可以传递托管标识或使用它的应用。传递应用时，Aspire 会使用其附加的标识。如果应用没有附加标识，受支持的 Azure 部署环境会创建一个。在 C# 中，不同的重载分别接受标识或应用。在 TypeScript 中，一个方法可以接受两者之一。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addAzureContainerAppEnvironment("env");
+
+const callerIdentity = await builder.addAzureUserAssignedIdentity("caller-identity");
+
+const worker = await builder.addDotnetProject("worker", "../Worker/Worker.csproj");
+await worker.withAzureUserAssignedIdentity(callerIdentity);
+// The caller requests a token for the API's application ID URI.
+await worker.withEnvironment("ORDERS_API_SCOPE", "api://orders/.default");
+
+const entraApi = await builder.addEntraIdApplication("entra-api")
+    .withApplicationIdUri({ applicationIdUri: "api://orders" })
+    .withAllowWebApiToBeAuthorizedByACL()
+    .withAppRole("Orders.Read", "Read orders", "Read orders.", {
+        allowedMemberTypes: ["Application"],
+    })
+    .publishWithAppRoleAssignment(callerIdentity, ["Orders.Read"]);
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withReference(entraApi);
+
+// Alternatively, pass the app instead of the identity:
+// await entraApi.publishWithAppRoleAssignment(worker, ["Orders.Read"]);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureContainerAppEnvironment("env");
+
+var callerIdentity = builder.AddAzureUserAssignedIdentity("caller-identity");
+
+var worker = builder.AddDotnetProject("worker", "../Worker/Worker.csproj")
+    .WithAzureUserAssignedIdentity(callerIdentity)
+    // The caller requests a token for the API's application ID URI.
+    .WithEnvironment("ORDERS_API_SCOPE", "api://orders/.default");
+
+var entraApi = builder.AddEntraIdApplication("entra-api")
+    .WithApplicationIdUri("api://orders")
+    .WithAllowWebApiToBeAuthorizedByACL()
+    .WithAppRole(new EntraIdAppRole("Orders.Read", "Read orders", "Read orders.", ["Application"]))
+    .PublishWithAppRoleAssignment(callerIdentity, "Orders.Read");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(entraApi);
+
+// Alternatively, pass the app instead of the identity:
+// entraApi.PublishWithAppRoleAssignment(worker, "Orders.Read");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+默认的应用程序 ID URI 为 `api://{clientId}`，而客户端 ID 只在部署创建注册之后才存在。此示例设置显式 URI，以便在部署之前就能知道调用方的作用域。有关设置 URI 的其他方式，请参阅[设置应用程序 ID URI](/zh-cn/integrations/security/microsoft-entra-id/expose-and-call-apis/#设置应用程序-id-uri)。
+
+### 配置调用方和 API
+
+两侧的配置方式不同。
+
+- 从 API 应用（而不是调用方）引用 API 的注册。注册的设置用于标识 API，因此 API 使用这些设置验证令牌。
+- 在 API 的注册上调用 `WithAllowWebApiToBeAuthorizedByACL`。它会阻止 Microsoft.Identity.Web 要求令牌中包含 `roles` 或 `scp` 声明，因此没有角色的令牌会进入你的授权策略，而不是在身份验证期间被拒绝。
+- 将 API 的 URL 和应用程序 ID URI 作为单独的设置提供给调用方。调用方会为应用程序 ID URI 后跟 `/.default` 请求令牌。
+
+在 Azure 容器应用中，调用方会以 `AZURE_CLIENT_ID` 形式接收其标识的客户端 ID：
+
+```csharp title="Worker/Program.cs"
+using Azure.Core;
+using Azure.Identity;
+
+var builder = Host.CreateApplicationBuilder(args);
+
+var credential = new ManagedIdentityCredential(
+    ManagedIdentityId.FromUserAssignedClientId(builder.Configuration["AZURE_CLIENT_ID"]!));
+
+AccessToken token = await credential.GetTokenAsync(
+    new TokenRequestContext([builder.Configuration["ORDERS_API_SCOPE"]!]));
+
+// Send token.Token to the API as a bearer token.
+```
+
+API 使用 Microsoft.Identity.Web 验证令牌，并在受保护的路由上要求已分配的角色。没有该分配的标识可以获取令牌，但令牌中不包含 `roles` 声明，因此授权策略会以 403 响应拒绝请求。仅靠身份验证并不能授予访问权限。
+
+```csharp title="Api/Program.cs"
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.Identity.Web;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddMicrosoftIdentityWebApi(builder.Configuration.GetSection("AzureAd"));
+
+builder.Services.Configure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
+{
+    options.MapInboundClaims = false;
+    options.TokenValidationParameters.RoleClaimType = "roles";
+});
+
+builder.Services.AddAuthorization(options =>
+    options.AddPolicy("orders", policy => policy.RequireAuthenticatedUser().RequireRole("Orders.Read")));
+
+var app = builder.Build();
+
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapGet("/orders", () => "orders").RequireAuthorization("orders");
+
+app.Run();
+```
+
+### 向部署者授予必需的权限
+
+分配角色是一项 Microsoft Graph 操作，Azure 订阅角色（如所有者或参与者）并不涵盖该操作。执行部署的标识需要[必需的权限](/zh-cn/integrations/security/microsoft-entra-id/lifecycle-and-permissions/#必需的权限)中列出的 Microsoft Graph 权限和目录角色，而调用方不需要其中任何权限。
+
+:::caution
+删除分配调用、更改其目标或排除调用方并不会撤销现有的授权。请通过 Microsoft Graph 或 Microsoft Entra 管理中心显式删除授权。现有令牌在过期之前一直有效，并且托管标识令牌缓存可能会延迟调用方观察到更改的时间。
+:::
+
+## 限制
+
+对于[现有注册](/zh-cn/integrations/security/microsoft-entra-id/existing-registrations/)，`WithAppRole` 和 `PublishWithAppRoleAssignment` 会抛出异常。请在 Microsoft Entra 管理中心中为这些注册声明角色并创建分配。
+
+## 另请参阅
+
+- [公开并调用 API](/zh-cn/integrations/security/microsoft-entra-id/expose-and-call-apis/)
+- [保护 Web 应用和 API](/zh-cn/integrations/security/microsoft-entra-id/secure-web-and-api/)
+- [现有注册](/zh-cn/integrations/security/microsoft-entra-id/existing-registrations/)
+- [向应用程序添加应用角色](https://learn.microsoft.com/entra/identity-platform/howto-add-app-roles-in-apps)
+- [向应用程序角色授予托管标识访问权限](https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/how-to-assign-app-role-managed-identity)

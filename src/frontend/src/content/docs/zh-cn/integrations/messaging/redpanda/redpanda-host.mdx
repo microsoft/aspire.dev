@@ -1,0 +1,148 @@
+---
+title: 使用 Aspire 集成设置 Redpanda
+description: 在 Aspire 中配置 Redpanda 的 Kafka 终结点、CPU 和内存限制、持久数据，以及可选的 Redpanda Console 或 Kafka UI 资源。
+---
+
+import { Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+使用 Redpanda 托管集成在 Aspire AppHost 中为与 Kafka 兼容的代理建模。有关简介，请参阅 [Redpanda 集成入门](../redpanda-get-started/)。
+
+## 安装
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.RedPanda" />
+
+## 添加 Redpanda 代理
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const redpanda = await builder.addRedPanda('redpanda');
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(redpanda);
+await api.waitFor(redpanda);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+var redpanda = builder.AddRedPanda("redpanda");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(redpanda)
+    .WaitFor(redpanda);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+该资源为主机连接公开 `kafka` 终结点，并为容器到容器的流量公开 `internal` 终结点。它还公开 Schema Registry 和 Admin API。除非使用 `port` 参数固定端口，否则 Aspire 会为 Kafka 终结点分配主机端口。
+
+## 配置资源
+
+Redpanda 默认使用一个 CPU 和 `1G` 内存。使用 C# 选项回调更改这些值：
+
+```csharp title="AppHost.cs"
+var redpanda = builder.AddRedPanda("redpanda", options =>
+{
+    options.CpuCount = 2;
+    options.Memory = "2G";
+});
+```
+
+在 TypeScript 中使用 `addRedPanda('redpanda', { port: 9092 })` 设置代理的主机端口。TypeScript API 不公开资源大小调整回调。
+
+使用数据卷或绑定装载在容器重启之间持久保存代理状态：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const redpanda = await builder.addRedPanda('redpanda');
+await redpanda.withDataVolume();
+// Or use a host directory:
+// await redpanda.withDataBindMount('./redpanda-data');
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var redpanda = builder.AddRedPanda("redpanda")
+    .WithDataVolume();
+// Or use a host directory:
+// var redpanda = builder.AddRedPanda("redpanda")
+//     .WithDataBindMount("./redpanda-data");
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Web 控制台
+
+使用 Redpanda Console 或 Kafka UI。该集成会将每个 UI 连接到代理及其 Schema Registry。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const redpanda = await builder.addRedPanda('redpanda');
+await redpanda.withConsole({
+  configureContainer: async (console) => {
+    await console.withHostPort({ port: 8080 });
+  },
+});
+
+// Or use Kafka UI:
+const redpandaWithKafkaUi = await builder.addRedPanda('redpanda-ui');
+await redpandaWithKafkaUi.withKafkaUI();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var redpanda = builder.AddRedPanda("redpanda")
+    .WithConsole(console => console.WithHostPort(8080));
+
+// Or use Kafka UI:
+var redpandaWithKafkaUi = builder.AddRedPanda("redpanda-ui")
+    .WithKafkaUI(kafkaUi => kafkaUi.WithHostPort(9000));
+```
+
+</TabItem>
+</Tabs>
+
+TypeScript 的 `withHostPort` 导出面向 Redpanda Console。C# 还支持特定于 Kafka UI 的 `WithHostPort` 重载；TypeScript API 可以启动 Kafka UI，但无法固定其主机端口。
+
+## AppHost API
+
+| 方法                                    | 用途                                                                            |
+| ----------------------------------------- | ---------------------------------------------------------------------------------- |
+| `AddRedPanda` / `addRedPanda`             | 添加代理，可选择指定其 Kafka 主机端口。                           |
+| `WithDataVolume` / `withDataVolume`       | 在卷中持久保存代理状态。                                                  |
+| `WithDataBindMount` / `withDataBindMount` | 在主机目录中持久保存代理状态。                                          |
+| `WithConsole` / `withConsole`             | 添加 Redpanda Console。                                                              |
+| `WithKafkaUI` / `withKafkaUI`             | 添加 Kafka UI 容器。                                                        |
+| `WithHostPort` / `withHostPort`           | 设置 Redpanda Console 的主机端口。C# 还支持设置 Kafka UI 的主机端口。 |
+
+## 另请参阅
+
+- [Redpanda 集成入门](../redpanda-get-started/)
+- [连接到 Apache Kafka](/zh-cn/integrations/messaging/apache-kafka/apache-kafka-connect/)
+- [Redpanda 文档](https://docs.redpanda.com/)
+- [CommunityToolkit.Aspire.Hosting.RedPanda 源代码和测试](https://github.com/CommunityToolkit/Aspire/tree/main/src/CommunityToolkit.Aspire.Hosting.RedPanda)

@@ -1,0 +1,97 @@
+---
+title: Redis 输出缓存入门
+description: 了解为何使用 Aspire Redis 输出缓存集成，以及它如何融入你的 Aspire AppHost。
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import redisIcon from '@assets/icons/redis-icon.png';
+
+<Image
+  src={redisIcon}
+  alt="Redis 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Redis®](#registered-trademark) 输出缓存集成是 [Redis 托管集成](/zh-cn/integrations/caching/redis/redis-get-started/) 之上采用 `[OutputCache]` 风格的层。它使用 `Aspire.StackExchange.Redis.OutputCaching` 包注册一个由 [Redis](https://redis.io/) 支持的 [ASP.NET Core 输出缓存](https://learn.microsoft.com/aspnet/core/performance/caching/output) 存储，因此你的控制器和最小 API 终结点可以使用 `[OutputCache]` 或 `services.AddOutputCache()`，而无需手动配置连接。
+
+## 为什么在 Aspire 中使用 Redis 输出缓存
+
+通过 Aspire 添加 Redis 输出缓存可为你带来：
+
+- **可直接替换的 `IOutputCacheStore` 实现。** 一次 `AddRedisOutputCache` 调用即可将默认的内存存储替换为可跨应用副本工作的 Redis 存储。
+- **自动注册。** Aspire 根据 AppHost 引用自动配置 Redis 连接——无需手动管理连接字符串。
+- **支持 `[OutputCache]` 特性。** 可与标准的 `[OutputCache(Duration = 60)]` 特性、`CacheOutput()` 扩展方法和 `services.AddOutputCache()` 配合使用——无需特殊 API。
+- **内置运行状况检查。** 客户端集成会注册运行状况检查，验证 Redis 实例可访问且命令就绪。
+- **OpenTelemetry 遥测。** 通过 OpenTelemetry 自动配置日志记录、分布式跟踪和指标。
+
+## 各部分如何协同工作
+
+Redis 输出缓存集成包含两个方面：你在 AppHost 中用来为 Redis 资源建模的**托管集成**，以及使用方 ASP.NET Core 应用用来注册输出缓存存储的**客户端集成**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[ASP NET Core app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service redis(logos:redis)[Redis server] in apphost
+
+  service client(iconoir:server-connection)[StackExchange Redis output cache client] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:redis
+  redis:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，将 Redis 服务器建模为资源。**客户端集成**位于你的 ASP.NET Core 项目中，使用 Aspire 注入的连接信息注册 `IOutputCacheStore`。
+
+完成这一过程需要两个步骤：先在 AppHost 中为 Redis 资源建模，然后从每个需要输出缓存的应用连接到它。
+
+<Steps>
+
+1. ### 在 AppHost 中设置 Redis
+
+    将 Redis 托管集成添加到 AppHost，然后声明一个 Redis 资源，并从需要它的应用中引用该资源。有关安装步骤和基本资源声明，请参阅[在 AppHost 中设置 Redis 输出缓存](/zh-cn/integrations/caching/redis-output/redis-output-host/)。有关完整的 AppHost API 面——数据卷、持久化、参数、Redis Insights 等——请参阅主要的 [Redis 托管集成](/zh-cn/integrations/caching/redis/redis-host/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/caching/redis-output/redis-output-host/'>
+        在 AppHost 中设置 Redis 输出缓存
+    </LinkButton>
+
+2. ### 从 ASP.NET Core 应用连接
+
+    当你从使用方项目引用 Redis 资源时，Aspire 会将其连接信息作为环境变量注入。有关连接属性参考、`AddRedisOutputCache` 注册、配置模式、运行状况检查、遥测以及使用 `[OutputCache]` 的示例，请参阅[连接到 Redis 输出缓存](/zh-cn/integrations/caching/redis-output/redis-output-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/caching/redis-output/redis-output-connect/'>
+        连接到 Redis 输出缓存
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Redis 集成](/zh-cn/integrations/caching/redis/redis-get-started/)——此集成所基于的底层托管集成和客户端集成。
+- [Redis 分布式缓存](/zh-cn/integrations/caching/redis-distributed/redis-distributed-get-started/)——由同一 Redis 资源支持的 `IDistributedCache` 变体。
+- [Redis 托管扩展](/zh-cn/integrations/caching/redis-extensions/)——用于 Redis 托管集成的社区工具包扩展。
+
+:::tip[注册商标]{icon="information"}
+
+<span id="registered-trademark"></span>
+Redis 是 Redis Ltd. 的注册商标。其中的所有权利均归 Redis Ltd.
+所有。Microsoft 的任何使用仅用于引用目的，并不表示 Redis 与
+Microsoft 之间存在任何赞助、认可或关联关系。
+
+:::

@@ -1,0 +1,179 @@
+---
+title: Entra ID 生命周期和权限
+seoTitle: Aspire 中的 Microsoft Entra ID 生命周期和权限
+description: 了解 Aspire 如何创建、重新部署和清理 Microsoft Entra ID 注册，每个功能需要哪些权限，以及已知限制。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Microsoft Entra ID 注册位于租户目录中，而不是 Azure 资源组中。这会影响你需要的权限、部署如何更新注册，以及删除 Azure 资源后残留的内容。本文仅适用于 Aspire 创建的注册，因为 Aspire 从不会更改[现有注册](/zh-cn/integrations/security/microsoft-entra-id/existing-registrations/)。
+
+## 必需的权限
+
+预配 Azure 资源的标识同时也会创建注册。更改租户更多部分的功能需要更多特权。
+
+| 功能 | 部署标识需要什么 |
+|---------|-----------------------------------|
+| 创建注册和服务主体 | 部署到资源组的权限，以及在订阅的租户中创建应用程序注册和服务主体的权限。租户策略可以限制创建。 |
+| `WithOwners`、`WithApplicationOwners`、`WithServicePrincipalOwners` | `Application.ReadWrite.All`，或可管理所有者的目录角色。 |
+| `RunWithLocalDeveloperCertificateCredential` | 委托访问所需的 `Application.ReadWrite.All`。应用程序标识可以对其拥有的注册使用 `Application.ReadWrite.OwnedBy`。 |
+| `WithAdminConsent`（用于委托权限） | 目录角色（例如特权角色管理员、云应用程序管理员或应用程序管理员），或 `DelegatedPermissionGrant.ReadWrite.All` Graph 权限。 |
+| `WithAdminConsent`（用于 Microsoft Graph 应用程序权限） | 特权角色管理员或自定义角色；以应用程序身份部署时，需 `AppRoleAssignment.ReadWrite.All` Graph 权限。 |
+| `PublishWithAppRoleAssignment` | 经管理员同意的 `AppRoleAssignment.ReadWrite.All` 和 `Application.Read.All`。委托部署还需要受支持的目录角色。仅有 Azure 订阅所有者或参与者角色是不够的。 |
+
+当 `WithCertificateFromKeyVault` 引用 AppHost 中的 Key Vault 资源时，Aspire 还会在该保管库上分配 **Key Vault Certificate User** 角色。你的开发人员标识在运行时会获得该角色，引用应用在发布时会获得该角色。该角色适用于整个保管库。有关详细信息，请参阅[证书访问的角色分配](/zh-cn/integrations/security/microsoft-entra-id/client-credentials/#证书访问的角色分配)。
+
+Aspire 绝不会授予超出部署标识被允许授予范围的权限。但是，特权标识会应用 AppHost 声明的任何内容。从 CI 部署时，请使用仅具有所用功能所需权限的专用标识，并将 AppHost 中对同意、所有者和应用角色分配的更改视为特权更改进行审查。
+
+你的应用不需要这些 Graph 权限。在没有同意调用的情况下，`WithApiPermissions` 只列出权限，因此除创建注册外不需要任何额外权限。
+
+若要避免这些要求，请引用[现有注册](/zh-cn/integrations/security/microsoft-entra-id/existing-registrations/)，它不需要任何 Azure 或 Microsoft Graph 访问权限。
+
+## 创建和更新注册
+
+Aspire 在两种情况下预配注册。
+
+- 运行 AppHost 时，Aspire 会在首次启动时创建注册，并在未更改的重启中复用部署状态。请先使用你的订阅和位置配置[本地 Azure 预配](/zh-cn/integrations/cloud/azure/local-provisioning/)，并登录 Azure CLI。
+- 发布或部署时，注册是所生成部署的一部分，例如使用 `aspire deploy` 时。
+
+注册始终创建在订阅的租户中，该租户不一定是你的账户的主租户。
+
+每个注册都有一个显示名称和一个目录范围的 `uniqueName`。两者的默认值均为传递给 `AddEntraIdApplication` 的资源名称，后跟可选的租户范围内后缀。具有相同租户、资源名称和后缀的部署会更新同一注册，无论资源组为何。
+
+每次部署都会将注册的应用程序角色、作用域和预授权客户端替换为 AppHost 声明的相应内容。关于这会移除哪些内容，请参阅[了解部署如何更新角色](/zh-cn/integrations/security/microsoft-entra-id/app-roles/#了解部署如何更新角色)和[停用作用域并了解部署会移除哪些内容](/zh-cn/integrations/security/microsoft-entra-id/expose-and-call-apis/#停用作用域并了解部署会删除哪些内容)。
+
+### 使用租户范围内后缀分隔注册
+
+不同的资源组无法隔离同一租户中的注册。如果两个开发人员或两个 AppHost 使用相同的名称和后缀，它们会更新同一注册并覆盖彼此的设置。请使用租户范围内后缀将它们分隔开。使用后缀 `dev-a` 时，资源 `entra-web` 会创建 `entra-web-dev-a`。Aspire 资源名称以及应用接收的环境变量名称保持不变。
+
+- 运行 AppHost 时，在 Azure 预配对话框的 **租户范围内资源后缀** 字段中输入后缀，或设置 `Azure:TenantResourceSuffix` 配置键。可在仪表板中使用 **更改 Azure 上下文** 更改或清除该后缀。
+- 当未配置 `Azure:TenantResourceSuffix` 时，交互式 `aspire deploy` 会提示输入后缀。设置该键（即使为空字符串）可跳过提示。非交互式部署除非配置，否则不使用后缀。
+- 已发布的 Azure 模板公开一个 `tenantResourceSuffix` 参数，其默认值为空字符串，因此不会嵌入你的本地后缀。
+
+若要为已发布模板中的某个注册设置后缀，请使用 `WithParameter`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const entraApi = await builder.addEntraIdApplication("entra-api")
+    .withParameter("tenantResourceSuffix", { value: "production" });
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var entraApi = builder.AddEntraIdApplication("entra-api")
+    .WithParameter("tenantResourceSuffix", "production");
+```
+
+</TabItem>
+</Tabs>
+
+更改名称或后缀会指向一个不同的注册，并保留之前的应用程序和服务主体。若要继续使用具有不同 `uniqueName` 的注册，请通过 `AddExistingEntraIdApplication` 引用它，或[清理它](/zh-cn/integrations/security/microsoft-entra-id/lifecycle-and-permissions/#清理注册)。
+
+开发和生成请使用单独的注册，尤其是在使用[本地开发人员证书](/zh-cn/integrations/security/microsoft-entra-id/client-credentials/#本地开发人员证书)时。
+
+### 设置显式所有者
+
+默认情况下，Aspire 不分配所有者，因此会应用 Microsoft Entra 的默认所有权行为。若要选择启用，请以字面量或参数形式传递用户或服务主体的目录对象 ID。`WithOwners` 会同时设置应用程序和服务主体的所有者。使用 `WithApplicationOwners` 和 `WithServicePrincipalOwners` 可分别设置它们。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const ownerId = await builder.addParameter("entra-owner-id");
+
+const entraWeb = await builder.addEntraIdApplication("entra-web")
+    .withOwners(ownerId);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var ownerId = builder.AddParameter("entra-owner-id");
+
+var entraWeb = builder.AddEntraIdApplication("entra-web")
+    .WithOwners(ownerId);
+```
+
+</TabItem>
+</Tabs>
+
+Aspire 会添加所有者，但从不移除所有者。请谨慎授予所有权，因为所有者可以管理注册。对于[现有注册](/zh-cn/integrations/security/microsoft-entra-id/existing-registrations/)，`WithOwners` 会抛出异常。
+
+## 了解部署会留下什么
+
+从 AppHost 中移除调用并不总是会移除它在租户中创建的内容。
+
+| 配置 | 从 AppHost 中移除后 |
+|---------------|--------------------------------------|
+| 来自 `WithAdminConsent` 的委托同意 | 当该客户端和 API 不再有调用时保留。从剩余的调用中移除一个作用域会撤销该作用域。 |
+| 应用程序权限同意 | 保留。请在 Microsoft Entra 管理中心移除应用角色分配。 |
+| `PublishWithAppRoleAssignment` | 保留。请在 Microsoft Entra 管理中心或使用 Microsoft Graph 移除分配。 |
+| `WithPreAuthorizedApplication` | 当你移除最后一个调用且注册仍声明 API 时撤销。当注册不再声明 API 时保留。 |
+| 作用域和应用程序 ID URI | 当注册不再声明 API 时保留。 |
+| 所有者 | 保留。 |
+| 本地开发人员证书 | 发布不会撤销先前运行注册的密钥。 |
+
+移除操作绝不会撤销已颁发的令牌。令牌在过期之前一直有效。
+
+### 撤销剩余内容
+
+若要移除 Aspire 不再管理的访问权限，请使用 [Microsoft Entra 管理中心](https://entra.microsoft.com)或 Microsoft Graph。使用 Azure CLI 时，请使用客户端的应用程序 ID 列出委托授予。对于应用角色分配，请使用接收该分配的服务主体的对象 ID。对于 `PublishWithAppRoleAssignment`，请使用调用方托管标识的主体 ID，而不是 API 的 `servicePrincipalId` 部署输出。对于客户端的应用程序权限，请使用客户端的服务主体 ID。
+
+```bash title="Terminal"
+# List and delete delegated permission grants of a client.
+az ad app permission list-grants --id <client-app-id>
+az rest --method DELETE --url "https://graph.microsoft.com/v1.0/oauth2PermissionGrants/<grant-id>"
+
+# List and delete app role assignments for the principal you are cleaning up.
+az rest --method GET --url "https://graph.microsoft.com/v1.0/servicePrincipals/<principal-object-id>/appRoleAssignments"
+az rest --method DELETE --url "https://graph.microsoft.com/v1.0/servicePrincipals/<principal-object-id>/appRoleAssignments/<assignment-id>"
+
+# List and delete certificate credentials, such as a local developer certificate.
+az ad app credential list --id <app-id> --cert
+az ad app credential delete --id <app-id> --key-id <key-id> --cert
+```
+
+运行这些命令的标识需要具备与授予访问权限的标识相同类型的特权。
+
+## 清理注册
+
+删除资源组或停止 AppHost 时，注册不会被删除。**删除 Azure 资源**会删除资源组，然后列出仍保留的注册和服务主体及其对象 ID 和租户 ID，以便你在 [Microsoft Entra 管理中心](https://entra.microsoft.com)或使用 Microsoft Graph 自行删除它们。
+
+若要在以后查找注册，请使用 `objectId`、`servicePrincipalId` 和 `uniqueName` 部署输出。仅删除属于你的应用程序的注册和服务主体。
+
+已删除的应用程序会保持软删除状态 30 天。在使用相同 `uniqueName` 重新部署之前，请还原或永久删除该应用程序。
+
+## 排查 Entra ID 错误
+
+| 错误 | 可能的原因 |
+|-------|--------------|
+| 注册上的 `Missing subscription configuration` | 未配置 Azure 预配。设置订阅、资源组和位置，或切换到现有注册。 |
+| 创建失败并出现权限被拒绝 | 检查 Azure 部署权限以及在租户中创建注册的权限。有关同意和角色分配，请参阅[必需的权限](/zh-cn/integrations/security/microsoft-entra-id/lifecycle-and-permissions/#必需的权限)。 |
+| 由于 `uniqueName` 已存在而导致创建失败 | 还原或永久删除软删除的应用程序，或选择其他名称或后缀。 |
+| 服务主体上的 `Authorization_RequestDenied`、联合凭据上的 `Request_ResourceNotFound` 或新应用程序上的 `InvalidIdentifierUri` | Microsoft Graph 有时还找不到新创建的应用程序。请再次部署。如果错误持续存在，请将其视为真正的权限问题。 |
+| `CannotDeleteOrUpdateEnabledEntitlement` | 部署遗漏了一个已启用的应用程序角色。请保持声明该角色，并在两次部署中将其停用。Microsoft Graph 也会拒绝移除已启用的作用域。 |
+| `AADSTS50011` | 重定向 URI 不匹配。将注册上的 URI 与你打开的应用的回调进行比较。 |
+| `AADSTS700054`，或 `response_type 'id_token' is not enabled` | 调用 `WithIdTokenIssuance`，或在现有注册的 **身份验证** 设置中启用 **ID 令牌（用于隐式和混合流）**。 |
+| `AADSTS700213` | 该注册没有与托管标识匹配的联合凭据。检查颁发者、主题和受众。 |
+| `AADSTS28000` | 令牌请求混合了多个 API 的作用域。请分别请求每个 API 的作用域。 |
+| **需要管理员批准** | 租户限制用户同意。请管理员批准登录，或使用 `WithAdminConsent` 及其所需特权。 |
+
+## 已知限制
+
+- Aspire 不会向用户、组或应用程序分配应用程序角色。这包括向客户端授予 AppHost 中 API 通过 `WithAppRole` 声明的应用角色。
+- Aspire 无法删除最后一个应用程序角色。请保持声明该角色并将 `isEnabled` 设置为 `false`，或在 Microsoft Entra 管理中心删除它。
+- 除本地开发人员证书外，Aspire 不会创建、存储或轮换客户端机密或证书。
+- Aspire 从不会修改[现有注册](/zh-cn/integrations/security/microsoft-entra-id/existing-registrations/)。
+- 该集成不会在应用中安装身份验证中间件或保护路由。
+
+## 另请参阅
+
+- [Microsoft Entra ID 集成](/zh-cn/integrations/security/microsoft-entra-id/)
+- [Azure 本地预配](/zh-cn/integrations/cloud/azure/local-provisioning/)
+- [现有注册](/zh-cn/integrations/security/microsoft-entra-id/existing-registrations/)
+- [保护 Web 应用和 API](/zh-cn/integrations/security/microsoft-entra-id/secure-web-and-api/)

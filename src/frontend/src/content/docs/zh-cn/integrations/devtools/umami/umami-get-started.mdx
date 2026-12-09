@@ -1,0 +1,97 @@
+---
+title: Umami 集成入门
+description: 在 Aspire AppHost 中将 Umami 自承载 Web 分析服务及其 PostgreSQL 数据库作为资源运行。
+prev: false
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+
+<Badge text="⭐ 社区工具包" variant="tip" size="large" />
+
+[Umami](https://umami.is/) 是一个自承载的 Web 分析平台。Aspire 社区工具包集成将 Umami 容器添加到你的 AppHost，并将其配置为使用 Aspire PostgreSQL 数据库。
+
+## 为什么将 Umami 与 Aspire 一起使用
+
+该托管集成：
+
+- 将 Umami 及其 PostgreSQL 数据库建模为 AppHost 资源。
+- 配置 Umami 的数据库 URL，并在启动 Umami 之前等待数据库就绪。
+- 当你未提供 Umami 机密参数时，为其创建一个机密参数。
+- 为 Umami 添加 HTTP 运行状况检查。
+
+## 集成如何协同工作
+
+托管包将 Umami 与 PostgreSQL 一起运行。从 Aspire 仪表板打开 Umami 的 HTTP 终结点即可使用其 Web 界面。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+
+  service hosting(iconoir:puzzle)[Umami integration] in apphost
+  service umami(iconoir:database-stats)[Umami] in apphost
+  service postgres(logos:postgresql)[PostgreSQL] in apphost
+
+  hosting:R --> L:umami
+  postgres:R --> L:umami
+```
+
+## 先决条件
+
+- 安装 [Aspire CLI](/zh-cn/get-started/install-cli/) 并创建 AppHost。
+- 安装并运行 Docker，Aspire 使用它启动 Umami 和 PostgreSQL 容器。
+- 将 Umami 托管包添加到 AppHost。
+
+## 在 AppHost 中运行 Umami
+
+添加 PostgreSQL 数据库并将 Umami 配置为使用它：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const database = await postgres.addDatabase('umami-db');
+
+const umami = await builder.addUmami('umami');
+await umami.withPostgreSQL(database);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres");
+var database = postgres.AddDatabase("umami-db");
+
+var umami = builder.AddUmami("umami")
+    .WithPostgreSQL(database);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+该集成使用 `umamisoftware/umami:3.4` 容器映像创建一个 Umami 资源。Aspire 在仪表板中公开其 HTTP 终结点。有关包安装、资源选项和运行状况检查行为，请参阅[在 AppHost 中设置 Umami](/zh-cn/integrations/devtools/umami/umami-host/)。
+
+<Aside type="note">
+  该托管集成不提供使用方应用客户端包。在配置你的网站
+  向此实例发送分析数据时，请使用 Umami 的
+  HTTP 终结点。
+</Aside>
+
+## 另请参阅
+
+- [在 AppHost 中设置 Umami](/zh-cn/integrations/devtools/umami/umami-host/)
+- [Umami 文档](https://umami.is/docs)
+- [Aspire 社区工具包](https://github.com/CommunityToolkit/Aspire)

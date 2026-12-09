@@ -1,0 +1,67 @@
+---
+title: RustFS 集成入门
+description: 在 Aspire AppHost 中运行 RustFS 对象存储，预配存储桶，并通过其 S3 兼容终结点连接应用程序。
+---
+
+import { Badge, Steps } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+[RustFS](https://rustfs.com/) 是一个 S3 兼容的对象存储服务器。Community Toolkit 集成将 RustFS 作为 AppHost 容器运行，公开其 S3 和控制台终结点，并可在服务器就绪时预配存储桶。
+
+## 为什么将 RustFS 与 Aspire 一起使用
+
+- 将存储添加为命名资源，并从其他 AppHost 资源中引用它。
+- 预配一个或多个存储桶，而无需单独的 `mc` 容器。
+- 将对象持久化到 Docker 卷或主机绑定挂载中。
+- 在 Aspire 仪表板中查看存储服务和每个存储桶资源。
+
+## 先决条件
+
+- [Aspire CLI](/zh-cn/get-started/install-cli/) 以及其他 [Aspire 先决条件](/zh-cn/get-started/prerequisites/)。
+- 用于运行 RustFS 容器的 Docker。
+- 每个使用方应用中的 S3 兼容客户端。Toolkit 包提供的是托管 API，而不是客户端库。
+
+## 该集成如何协同工作
+
+托管包启动 RustFS 容器并公开 S3 终结点和 Web 控制台。当 AppHost 引用该资源时，Aspire 会向依赖应用提供终结点和凭据。该集成还可以在 S3 终结点就绪后创建存储桶。
+
+```mermaid
+architecture-beta
+  group apphost(iconoir:network)[AppHost]
+  group rustfs(iconoir:box)[RustFS container]
+  service hosting(iconoir:puzzle)[RustFS hosting integration] in apphost
+  service resource(iconoir:cloud)[RustFS resource] in apphost
+  service s3(api)[S3-compatible API] in rustfs
+  service console(iconoir:app-window)[Web console] in rustfs
+  service app(iconoir:code)[Application]
+  hosting:R --> L:resource
+  resource:R --> L:s3
+  resource:R --> L:console
+  app:L --> R:s3
+```
+
+## 开始使用 RustFS
+
+<Steps>
+
+1. 在 AppHost 中安装托管包。
+
+   <InstallPackage
+     packageName="CommunityToolkit.Aspire.Hosting.RustFs"
+     shortName="rustfs"
+   />
+
+2. 添加 RustFS 资源，以及（可选）一个或多个存储桶。有关终结点、凭据、持久化和存储桶配置，请参阅[在 AppHost 中托管 RustFS](/zh-cn/integrations/databases/rustfs/rustfs-host/)。
+
+3. 从使用方项目中引用 RustFS 资源或存储桶资源。有关连接属性及 S3 客户端示例，请参阅[连接到 RustFS](/zh-cn/integrations/databases/rustfs/rustfs-connect/)。
+
+</Steps>
+
+## 另请参阅
+
+- [在 AppHost 中托管 RustFS](/zh-cn/integrations/databases/rustfs/rustfs-host/)
+- [连接到 RustFS](/zh-cn/integrations/databases/rustfs/rustfs-connect/)
+- [RustFS 文档](https://docs.rustfs.com/)
+- [📦 CommunityToolkit.Aspire.Hosting.RustFs](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.RustFs)

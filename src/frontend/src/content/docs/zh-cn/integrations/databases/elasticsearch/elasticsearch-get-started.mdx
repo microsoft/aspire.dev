@@ -1,0 +1,82 @@
+---
+title: Elasticsearch 集成入门
+description: 了解 Aspire Elasticsearch 集成如何预配 Elasticsearch 资源，并为搜索和分析工作负载配置 .NET 客户端。
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import elasticIcon from '@assets/icons/elastic-icon.png';
+
+<Image
+  src={elasticIcon}
+  alt="Elasticsearch 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Elasticsearch](https://www.elastic.co/elasticsearch/) 是一个分布式、RESTful 的搜索和分析引擎、可扩展数据存储和向量数据库，能够应对越来越多的用例。Aspire Elasticsearch 集成让你把 Elasticsearch 实例建模为 AppHost 中的一等资源，然后把连接信息交给任何使用方应用——无论使用何种语言。
+
+## 为什么将 Elasticsearch 与 Aspire 一起使用
+
+通过 Aspire 添加 Elasticsearch——而不是手动连接容器和连接字符串——可以带来：
+
+- **零配置本地开发。** Aspire 从 [`docker.io/library/elasticsearch`](https://hub.docker.com/_/elasticsearch) 容器映像运行 Elasticsearch，并自动为你生成凭据。
+- **跨语言一致的连接信息。** 一旦你从使用方应用引用 Elasticsearch 资源，Aspire 就会以可预测的格式将连接 URI 作为环境变量注入，该格式适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **内置运行状况检查。** 托管集成会自动注册运行状况检查，以便仪表板和你的编排器能够判断 Elasticsearch 何时就绪。
+- **仪表板可观测性。** Elasticsearch 资源会与其他服务一起显示在 Aspire 仪表板中，并带有日志、状态和遥测。
+- **一等 C# 客户端集成。** C# 应用可以使用 `Aspire.Elastic.Clients.Elasticsearch` 包实现依赖注入、运行状况检查和 OpenTelemetry，所有这些都通过同一资源名称配置。
+
+## 各部分如何协同工作
+
+Elasticsearch 集成有两部分：你在 AppHost 中用于为 Elasticsearch 资源建模的**托管集成**，以及引用该资源的使用方应用的**连接方式**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service elastic(logos:elasticsearch)[Elasticsearch instance] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:elastic
+  elastic:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于 AppHost 项目中，将 Elasticsearch 实例建模为资源。**客户端集成**位于每个使用方应用中，使用 Aspire 注入的连接信息与 Elasticsearch 通信。
+
+要达到这一目标需要两个步骤：在 AppHost 中为 Elasticsearch 资源建模，然后从每个需要它的应用连接到该资源。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Elasticsearch 建模
+
+   将 Elasticsearch 托管集成添加到 AppHost，然后声明 Elasticsearch 资源，并从需要与之通信的应用中引用它。[Elasticsearch 托管集成](/zh-cn/integrations/databases/elasticsearch/elasticsearch-host/)一文介绍了所有功能——数据卷、数据绑定挂载、密码参数等——并配有 C# 示例。
+
+   <LinkButton
+       variant='secondary'
+       iconPlacement='end'
+       icon='right-arrow'
+       href='/zh-cn/integrations/databases/elasticsearch/elasticsearch-host/'>
+       在 AppHost 中设置 Elasticsearch
+   </LinkButton>
+
+2. ### 从使用方应用连接
+
+   当你从使用方应用引用 Elasticsearch 资源时，Aspire 会将其连接信息作为环境变量注入。有关连接属性参考以及适用于 C#、Go、Python 和 TypeScript 的各语言示例（包括完整的 C# 客户端集成），请参阅[连接到 Elasticsearch](/zh-cn/integrations/databases/elasticsearch/elasticsearch-connect/)。
+
+   <LinkButton
+       variant='secondary'
+       iconPlacement='end'
+       icon='right-arrow'
+       href='/zh-cn/integrations/databases/elasticsearch/elasticsearch-connect/'>
+       连接到 Elasticsearch
+   </LinkButton>
+
+</Steps>

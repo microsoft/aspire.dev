@@ -1,0 +1,330 @@
+---
+title: AppHost 中的 RustFS 集成
+description: 配置 RustFS 容器、S3 和控制台端口、数据持久化、签名区域以及自动预配存储桶。
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+RustFS 托管包运行 `rustfs/rustfs:1.0.0` 容器。有关概述，请参阅 [RustFS 集成入门](/zh-cn/integrations/databases/rustfs/rustfs-get-started/)。
+
+## 安装
+
+在 AppHost 中安装该包：
+
+<InstallPackage
+  packageName="CommunityToolkit.Aspire.Hosting.RustFs"
+  shortName="rustfs"
+/>
+
+## 添加 RustFS 资源
+
+`AddRustFs` 添加与 S3 兼容的对象存储和控制台终结点。当你未提供自己的密钥时，它会创建访问密钥和机密密钥参数。除非你在 `AddRustFs` 中选择端口，否则 Aspire 会分配主机端口。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const rustfs = await builder.addRustFs('rustfs');
+await rustfs.withDataVolume();
+
+const api = await builder.addNodeApp('api', './api', 'index.js');
+await api.withReference(rustfs);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var rustfs = builder.AddRustFs("rustfs")
+    .WithDataVolume();
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(rustfs);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+该资源在容器端口 `9000` 上公开 S3 API，在容器端口 `9001` 上公开控制台。主机端口默认由 Aspire 分配。`AddRustFs` 上的 `port` 和 `consolePort` 可让你选择固定的主机端口。
+
+## 配置凭据和端口
+
+当你需要显式凭据时，将 AppHost 参数资源传递给 `AddRustFs`。保持 `port` 和 `consolePort` 未设置可使用动态分配的主机端口：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const accessKey = await builder.addParameter('rustfs-access-key', {
+  secret: true,
+});
+const secretKey = await builder.addParameter('rustfs-secret-key', {
+  secret: true,
+});
+const rustfs = await builder.addRustFs('rustfs', {
+  accessKey,
+  secretKey,
+  port: 9000,
+  consolePort: 9001,
+});
+await rustfs.withDataVolume();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var accessKey = builder.AddParameter("rustfs-access-key", secret: true);
+var secretKey = builder.AddParameter("rustfs-secret-key", secret: true);
+
+var rustfs = builder.AddRustFs(
+        "rustfs",
+        accessKey: accessKey,
+        secretKey: secretKey,
+        port: 9000,
+        consolePort: 9001)
+    .WithDataVolume();
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+如果省略其中任一参数，该集成会为该密钥生成密码参数。如果其他进程可能已在侦听某个固定主机端口，请不要使用该端口。
+
+<Aside type="note">
+  使用生成的凭据进行本地开发，或从所选机密提供程序提供机密
+  参数。连接字符串包含依赖应用所需的
+  这两个值。
+</Aside>
+
+## 持久化数据
+
+使用 `WithDataVolume` 将 RustFS 数据保留在容器生命周期之外。除非你提供名称，否则 Aspire 会创建命名 Docker 卷：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const rustfs = await builder.addRustFs('rustfs');
+await rustfs.withDataVolume('rustfs-data');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var rustfs = builder.AddRustFs("rustfs")
+    .WithDataVolume("rustfs-data");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+当你需要在开发期间直接访问文件时，使用 `WithDataBindMount` 将主机目录装载到 `/data`：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const rustfs = await builder.addRustFs('rustfs');
+await rustfs.withDataBindMount('./data/rustfs');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var rustfs = builder.AddRustFs("rustfs")
+    .WithDataBindMount("./data/rustfs");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+卷可以持久保存数据，而无需将其与主机目录路径耦合。绑定装载使主机目录可直接由容器访问。
+
+## 预配存储桶
+
+调用 `AddBucket` 为一个存储桶注册子资源。Aspire 会等待 RustFS 父资源就绪，然后发出经过签名的 S3 `PUT` 请求来创建存储桶。已存在的存储桶会被视为就绪。该子资源会显示在仪表板中，并公开其自己的连接字符串（包含 `Bucket` 属性）。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const rustfs = await builder.addRustFs('rustfs');
+await rustfs.withDataVolume();
+const images = await rustfs.addBucket('images');
+const documents = await rustfs.addBucket('documents');
+
+const api = await builder.addNodeApp('api', './api', 'index.js');
+await api.withReference(images);
+await api.withReference(documents);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var rustfs = builder.AddRustFs("rustfs")
+    .WithDataVolume();
+var images = rustfs.AddBucket("images");
+var documents = rustfs.AddBucket("documents");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(images)
+    .WithReference(documents);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+使用列表重载可添加多个存储桶，同时保留父构建器以便进行进一步配置。此重载的 TypeScript 方法名为 `addBuckets`：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const rustfs = await builder.addRustFs('rustfs');
+await rustfs.addBuckets(['images', 'documents', 'audit-log']);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var rustfs = builder.AddRustFs("rustfs")
+    .AddBucket(["images", "documents", "audit-log"]);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+## 配置签名区域
+
+存储桶预配使用 AWS Signature Version 4，默认签名区域为 `us-east-1`。当你的 RustFS 设置期望使用其他区域时，请调用 `WithSigningRegion`：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const rustfs = await builder.addRustFs('rustfs');
+await rustfs.withSigningRegion('ap-northeast-1');
+await rustfs.addBucket('images');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var rustfs = builder.AddRustFs("rustfs")
+    .WithSigningRegion("ap-northeast-1")
+    .AddBucket("images");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+## 托管集成运行状况检查
+
+该集成针对主 S3 终结点上的 `/health` 配置 HTTP 运行状况检查，并期望返回 HTTP `200`。存储桶预配会等待 RustFS 资源的就绪事件，然后才发出其签名请求。如果预配失败，子存储桶资源会在仪表板中报告错误。
+
+## 连接属性
+
+引用 RustFS 资源可将包含 `Endpoint`、`AccessKey` 和 `SecretKey` 的连接字符串传递给依赖应用。该值的格式为 `Endpoint=http://{host}:{port};AccessKey={key};SecretKey={secret}`。存储桶资源会添加 `Bucket={bucketName}`。该资源还公开 `Host`、`Port`、`AccessKey`、`SecretKey` 和 `Uri` 属性。控制台终结点在仪表板中可见，但不属于 S3 连接字符串的一部分。
+
+有关 S3 客户端配置，请参阅[连接到 RustFS](/zh-cn/integrations/databases/rustfs/rustfs-connect/)。
+
+## 导出的 AppHost API
+
+- `AddRustFs(name, accessKey, secretKey, port, consolePort)` 添加容器及其两个终结点。
+- `WithDataVolume(name)` 在 `/data` 处装载 Docker 卷。
+- `WithDataBindMount(source)` 在 `/data` 处绑定主机目录。
+- `WithSigningRegion(region)` 设置创建存储桶时使用的 SigV4 区域。
+- `AddBucket(bucketName)` 添加一个子存储桶资源；TypeScript 方法为 `addBucket`。
+- `AddBucket(bucketNames)` 添加多个子资源；TypeScript 方法为 `addBuckets`。
+
+## 另请参阅
+
+- [RustFS 集成入门](/zh-cn/integrations/databases/rustfs/rustfs-get-started/)
+- [连接到 RustFS](/zh-cn/integrations/databases/rustfs/rustfs-connect/)
+- [📦 CommunityToolkit.Aspire.Hosting.RustFs](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.RustFs)

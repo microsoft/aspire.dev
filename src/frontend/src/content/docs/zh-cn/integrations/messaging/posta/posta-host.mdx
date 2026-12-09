@@ -1,0 +1,152 @@
+---
+title: 使用 Aspire 集成设置 Posta
+description: 配置 Posta 与 PostgreSQL 和 Redis，保护机密，持久保留附件，并启用其可选的入站 SMTP 和 SMTP 中继终结点。
+---
+
+import { Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+使用 Posta 托管集成运行电子邮件传递平台及其所需的 PostgreSQL 和 Redis 资源。有关首次演练，请参阅 [Posta 集成入门](../posta-get-started/)。
+
+## 安装
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.Posta" />
+
+## 添加 Posta 资源
+
+Posta 需要 PostgreSQL 数据库资源和 Redis 资源。该集成会配置对这两个资源的引用，并在启动期间等待它们。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const postgres = await builder.addPostgres('postgres');
+const database = await postgres.addDatabase('posta-db', 'posta');
+const redis = await builder.addRedis('redis');
+
+const posta = await builder.addPostaWithReferences('posta', database, redis);
+await posta.withDataVolume();
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(posta);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+var postgres = builder.AddPostgres("postgres");
+var database = postgres.AddDatabase("posta-db", "posta");
+var redis = builder.AddRedis("redis");
+
+var posta = builder.AddPosta("posta", database, redis)
+    .WithDataVolume();
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(posta);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+命名卷装载到 `/data`，并在容器生命周期之外持久保留基于文件系统的附件。如果需要从主机目录访问这些文件，请使用 `WithDataBindMount`。
+
+## 配置 Posta
+
+使用 `PostaOptions` 回调进行类型化字面量配置，例如 URL 和功能标志。将机密作为 Aspire 参数传递，而不是将其嵌入 AppHost 源代码中：
+
+```csharp title="AppHost.cs"
+var encryptionKey = builder.AddParameter("posta-encryption-key", secret: true);
+var smtpPassword = builder.AddParameter("posta-smtp-password", secret: true);
+
+var posta = builder.AddPosta("posta", database, redis, options =>
+{
+    options.Environment = "production";
+    options.WebUrl = "https://mail.example.com";
+    options.ApiUrl = "https://mail.example.com";
+    options.MetricsEnabled = true;
+    options.EncryptionKey = encryptionKey;
+    options.SystemSmtpHost = "smtp.example.com";
+    options.SystemSmtpPort = 587;
+    options.SystemSmtpPassword = smtpPassword;
+    options.SystemSmtpFrom = "notifications@example.com";
+    options.SystemSmtpEncryption = "starttls";
+});
+```
+
+对于生产部署，请配置 `EncryptionKey`，并在容器重启和升级期间保持其稳定。Posta 使用此密钥加密存储的 SMTP 密码。
+
+当值来自配置或发布时参数时，请使用基于参数的分组方法。这些选项接受 Aspire 参数资源，包括机密值：
+
+```csharp title="AppHost.cs"
+var smtpHost = builder.AddParameterFromConfiguration("posta-smtp-host", "Posta:Smtp:Host");
+var smtpPassword = builder.AddParameterFromConfiguration(
+    "posta-smtp-password",
+    "Posta:Smtp:Password",
+    secret: true);
+
+var posta = builder.AddPosta("posta", database, redis)
+    .WithSystemSmtp(options =>
+    {
+        options.Host = smtpHost;
+        options.Port = builder.AddParameterFromConfiguration("posta-smtp-port", "Posta:Smtp:Port");
+        options.Password = smtpPassword;
+    });
+```
+
+TypeScript AppHost 导出当前包括 Posta 创建、数据库和 Redis 引用以及数据装载。上面显示的分组配置 API 是为 C# AppHost 导出的。
+
+## 配置 SMTP 终结点
+
+Posta 的 SMTP 方法具有不同的角色：
+
+| 方法 | 用途 | 终结点 |
+| ----------------- | ----------------------------------------------------------------- | -------------------------------------------- |
+| `WithSystemSmtp` | 为 Posta 自己的通知配置外部 SMTP 服务器。 | 不公开任何侦听器。 |
+| `WithInboundSmtp` | 启用接收由 Posta 管理的域的电子邮件。 | `smtp`，默认目标端口为 `2525`。 |
+| `WithSmtpRelay` | 启用从应用程序进行经过身份验证的 SMTP 提交。 | `smtp-relay`，默认目标端口为 `2526`。 |
+
+当应用程序需要 SMTP 提交而不是 HTTP API 时，请启用 SMTP 中继：
+
+```csharp title="AppHost.cs"
+var relayEnabled = builder.AddParameter("posta-relay-enabled", "true");
+
+var posta = builder.AddPosta("posta", database, redis)
+    .WithSmtpRelay(options => options.Enabled = relayEnabled);
+```
+
+启用入站 STARTTLS 时，请将证书和密钥装载到容器中，并在 `WithInboundSmtp` 中设置它们的容器路径。SMTP 终结点的主机端口是可选的。如果通过选项配置目标端口，请使其与终结点的 `targetPort` 保持一致。
+
+## AppHost API
+
+托管包包含以下方法组：
+
+| 方法 | 用途 |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `AddPosta` | 添加 Posta，并包含 PostgreSQL 和 Redis 引用、可选的 JWT 机密、初始管理员密码和电子邮件，以及可选的 HTTP 主机端口。 |
+| `WithReference` | 配置 Posta 资源的 PostgreSQL 或 Redis 连接。 |
+| `WithDataVolume`、`WithDataBindMount` | 持久保留基于文件系统的附件。 |
+| `WithSystemSmtp` | 配置用于 Posta 通知的外部 SMTP 服务器。 |
+| `WithInboundSmtp` | 配置 Posta 的传入 SMTP 终结点。 |
+| `WithSmtpRelay` | 配置经过身份验证的 SMTP 中继终结点。 |
+| `WithS3BlobStorage` | 配置与 S3 兼容的附件存储。 |
+| `WithGoogleOAuth` | 配置 Google OAuth 登录。 |
+| `WithEmailVerification` | 配置电子邮件验证。 |
+
+## 另请参阅
+
+- [Posta 集成入门](../posta-get-started/)
+- [连接到 Posta](../posta-connect/)
+- [Posta 配置文档](https://docs.goposta.dev/docs/getting-started/configuration/)
+- [CommunityToolkit.Aspire.Hosting.Posta 源代码和测试](https://github.com/CommunityToolkit/Aspire/tree/main/src/CommunityToolkit.Aspire.Hosting.Posta)

@@ -1,0 +1,496 @@
+---
+title: 在 AppHost 中设置 Apache Kafka
+description: 了解如何使用 Aspire Apache Kafka 托管集成在 Aspire 解决方案中协调和配置 Kafka 资源。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import ContainerImages from '@components/ContainerImages.astro';
+import LearnMore from '@components/LearnMore.astro';
+import kafkaIcon from '@assets/icons/apache-kafka-icon.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={kafkaIcon}
+  alt="Apache Kafka 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Apache Kafka 托管集成的参考。它列举了在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Kafka 资源建模所用的 AppHost API，并提供了 `AppHost.cs` 和 `apphost.mts` 两种示例。
+
+如果不熟悉 Apache Kafka 集成，请从 [Apache Kafka 集成入门](/zh-cn/integrations/messaging/apache-kafka/apache-kafka-get-started/)指南开始。有关使用方应用如何读取本页公开的连接信息，请参阅[连接到 Apache Kafka](../apache-kafka-connect/)。
+
+## 安装
+
+若要开始构建使用 Apache Kafka 的 Aspire 应用，请安装 [📦 Aspire.Hosting.Kafka](https://www.nuget.org/packages/Aspire.Hosting.Kafka) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add kafka
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Kafka@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Kafka" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add kafka
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会使用 Kafka 托管集成包更新 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Kafka": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add kafka
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会使用 Kafka 托管集成包更新 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Kafka": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Kafka 服务器资源
+
+在 AppHost 项目中安装托管集成后，可以如以下示例所示添加 Kafka 服务器资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var kafka = builder.AddKafka("kafka");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(kafka);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const kafka = await builder.addKafka("kafka");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(kafka);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+kafka := builder.AddKafka("kafka")
+
+builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(kafka)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 当 Aspire 向 AppHost 添加容器映像时（如前面使用 `confluentinc/confluent-local` 映像的示例所示），它会在本地计算机上创建新的 Kafka 服务器实例。
+
+1. AppHost 引用调用会在使用方项目中配置连接，其名称与所引用的 Kafka 资源相同，例如前面示例中的 `kafka`。
+
+</Steps>
+
+<Aside type="note">
+    从 AppHost 引用 Kafka 资源时，Aspire 会向使用方项目提供若干属性，例如 bootstrap 服务器的主机和端口。有关这些属性的完整列表以及各语言的连接示例，请参阅[连接到 Apache Kafka](../apache-kafka-connect/)。
+</Aside>
+
+<ContainerImages package="Aspire.Hosting.Kafka" only="Kafka" />
+
+## 添加 Kafka UI
+
+将 [Kafka UI](https://hub.docker.com/r/kafbat/kafka-ui) 子资源添加到 Kafka 服务器资源，以便在开发期间获得用于监视和管理 Kafka 集群的 Web 界面：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var kafka = builder.AddKafka("kafka")
+    .WithKafkaUI();
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(kafka);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const kafka = await builder.addKafka("kafka");
+await kafka.withKafkaUI();
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(kafka);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+kafka := builder.AddKafka("kafka").
+	WithKafkaUI()
+
+builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(kafka)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+Kafka UI 是一个免费的开源 Web UI，用于监视和管理 Apache Kafka 集群。它会自动链接到 Kafka 服务器，并在 Aspire 仪表板中显示为单独的资源。
+
+<ContainerImages package="Aspire.Hosting.Kafka" only="Kafka UI" />
+
+## 更改 Kafka UI 主机端口
+
+若要更改 Kafka UI 侦听的主机端口，请链式调用 <ApiReference name="Aspire.Hosting.KafkaBuilderExtensions.WithHostPort" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var kafka = builder.AddKafka("kafka")
+    .WithKafkaUI(kafkaUI => kafkaUI.WithHostPort(9100));
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(kafka);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const kafka = await builder.addKafka("kafka");
+await kafka.withKafkaUI({
+    configureContainer: async (kafkaUI) => {
+        await kafkaUI.withHostPort({ port: 9100 });
+    },
+});
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(kafka);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+kafka := builder.AddKafka("kafka").
+	WithKafkaUI(aspire.KafkaUIConfigureContainer(func(kafkaUI aspire.KafkaUIContainerResource) {
+		kafkaUI.WithHostPort(aspire.IntPtr(9100))
+	}))
+
+builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(kafka)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+## 添加带数据卷的 Kafka 资源
+
+将数据卷添加到 Kafka 服务器资源，以在其容器的生命周期之外保留数据：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var kafka = builder.AddKafka("kafka")
+    .WithDataVolume(isReadOnly: false);
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(kafka);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const kafka = await builder.addKafka("kafka");
+await kafka.withDataVolume({ isReadOnly: false });
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(kafka);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+kafka := builder.AddKafka("kafka").
+	WithDataVolume(aspire.DataVolumeIsReadOnly(false))
+
+builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(kafka)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+数据卷用于在容器的生命周期之外保留 Kafka 代理数据。有关数据卷的详细信息，以及为何首选数据卷而不是[绑定挂载](#添加带数据绑定挂载的-kafka-资源)的说明，请参阅 [Docker 文档：卷](https://docs.docker.com/engine/storage/volumes)。
+
+## 添加带数据绑定挂载的 Kafka 资源
+
+如以下示例所示，将数据绑定挂载添加到 Kafka 服务器资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var kafka = builder.AddKafka("kafka")
+    .WithDataBindMount(
+        source: "/Kafka/Data",
+        isReadOnly: false);
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(kafka);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const kafka = await builder.addKafka("kafka");
+await kafka.withDataBindMount("/Kafka/Data", { isReadOnly: false });
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(kafka);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+kafka := builder.AddKafka("kafka").
+	WithDataBindMount("/Kafka/Data", aspire.DataBindMountIsReadOnly(false))
+
+builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(kafka)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+    数据[绑定挂载](https://docs.docker.com/engine/storage/bind-mounts/)的功能相比[卷](https://docs.docker.com/engine/storage/volumes/)有限；卷提供更好的性能、可移植性和安全性，因此更适合生产环境。不过，绑定挂载允许直接访问和修改主机系统上的文件，非常适合需要实时更改的开发和测试。
+</Aside>
+
+## 使用更大的 Kafka 集群
+
+Aspire Kafka 集成会从 `confluentinc/confluent-local` 映像部署容器，该映像提供一个以 KRaft 模式运行的简单 Apache Kafka 集群，无需进一步配置。它非常适合本地开发和测试，但此映像仅用于本地实验，Confluent 不支持在生产环境中使用。
+
+若要在非开发环境中使用完整的代理拓扑，请通过连接字符串切换到外部管理的 Kafka 集群：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var kafka = builder.ExecutionContext.IsRunMode
+    ? builder.AddKafka("kafka").WithKafkaUI()
+    : builder.AddConnectionString("kafka");
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Use a local container for development; use an external connection string otherwise.
+// The TypeScript AppHost doesn't expose an execution-context check; use an environment
+// variable or configuration to select between the two at startup.
+const kafka = await builder.addKafka("kafka");
+await kafka.withKafkaUI();
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(kafka);
+
+// After adding all resources, run the app...
+```
+
+<Aside type="note">
+    TypeScript AppHost 目前不公开与 `ExecutionContext.IsRunMode` 等效的功能。若要有条件地从 TypeScript AppHost 连接到现有代理，请改用带参数的 [`builder.addConnectionString(...)`](/zh-cn/get-started/app-host/)，并在使用方应用中引用该连接字符串。
+</Aside>
+</TabItem>
+</Tabs>
+
+## 传递自定义环境变量
+
+默认情况下，Aspire 使用派生自资源名称的变量名（例如 `KAFKA_HOST`、`KAFKA_PORT`）注入 Kafka 连接信息。如果使用方应用需要不同的环境变量名称集，请从 AppHost 传递各个连接属性：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var kafka = builder.AddKafka("kafka");
+
+var app = builder.AddExecutable("my-app", "node", "app.js", ".")
+    .WithReference(kafka)
+    .WithEnvironment(context =>
+    {
+        context.EnvironmentVariables["BOOTSTRAP_SERVERS_HOST"] = kafka.Resource.PrimaryEndpoint.Property(EndpointProperty.Host);
+        context.EnvironmentVariables["BOOTSTRAP_SERVERS_PORT"] = kafka.Resource.PrimaryEndpoint.Property(EndpointProperty.Port);
+    });
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const kafka = await builder.addKafka("kafka");
+const kafkaHost = await kafka.host();
+const kafkaPort = await kafka.port();
+
+await builder.addNodeApp("my-app", "./app", "index.js")
+    .withReference(kafka)
+    .withEnvironment("BOOTSTRAP_SERVERS_HOST", kafkaHost)
+    .withEnvironment("BOOTSTRAP_SERVERS_PORT", kafkaPort);
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+kafka := builder.AddKafka("kafka")
+kafkaHost := kafka.Host()
+kafkaPort := kafka.Port()
+
+builder.AddNodeApp("my-app", "./app", "index.js").
+	WithReference(kafka).
+	WithEnvironment("BOOTSTRAP_SERVERS_HOST", kafkaHost).
+	WithEnvironment("BOOTSTRAP_SERVERS_PORT", kafkaPort)
+```
+</TabItem>
+</Tabs>
+
+## 连接到现有的 Kafka 实例
+
+若要引用外部管理的 Kafka 实例而不是启动本地容器：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var kafka = builder.AddConnectionString("kafka");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(kafka);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const kafka = await builder.addConnectionString("kafka");
+
+const exampleProject = await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj");
+await exampleProject.withReference(kafka);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+kafka := builder.AddConnectionString("kafka")
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj").
+	WithReference(kafka)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+## 连接属性
+
+有关 Kafka 连接属性的完整参考，以及 C#、TypeScript、Python 和 Go 中的使用方应用如何读取这些属性，请参阅[连接到 Apache Kafka](../apache-kafka-connect/)。
+
+## 托管集成运行状况检查
+
+Kafka 托管集成会自动为 Kafka 服务器资源添加运行状况检查。该运行状况检查会验证具有指定连接名称的 Kafka 生产者能否连接到 Kafka 服务器并持久保留主题。

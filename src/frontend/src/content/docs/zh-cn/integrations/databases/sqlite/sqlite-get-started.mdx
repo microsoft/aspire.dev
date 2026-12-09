@@ -1,0 +1,86 @@
+---
+title: SQLite 集成入门
+seoTitle: 在 .NET 中开始使用 Aspire SQLite 集成
+description: 了解 Aspire SQLite 集成如何注册由文件支持的 SQLite 数据库资源，并只需一次 AppHost 调用即可配置你的 .NET 客户端。
+---
+
+import { Image } from 'astro:assets';
+import { Badge, LinkButton, Steps } from '@astrojs/starlight/components';
+import sqliteIcon from '@assets/icons/sqlite-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ 社区工具包" variant="tip" size="large" />
+
+<Image
+  src={sqliteIcon}
+  alt="SQLite 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[SQLite](https://www.sqlite.org/) 是一种轻量、无服务器、自包含的 SQL 数据库引擎。它将整个数据库作为单个文件存储在磁盘上——无需运行或配置单独的服务器进程。Aspire SQLite 集成（来自 [Aspire 社区工具包](https://github.com/CommunityToolkit/Aspire)）让你能在 AppHost 中将 SQLite 数据库建模为一等资源，然后把文件路径形式的连接信息交给任何消费应用——无论使用哪种语言。
+
+## 为什么将 SQLite 与 Aspire 一起使用
+
+通过 Aspire 添加 SQLite——而不是硬编码文件路径和连接字符串——为你带来以下好处：
+
+- **非常适合本地开发、单元测试和桌面应用。** 无需启动容器，也无需配置服务器——SQLite 直接从磁盘上的单个文件在进程内运行。
+- **跨语言一致的连接信息。** 一旦从消费应用中引用 SQLite 资源，Aspire 就会以可预测的格式将数据库文件路径作为环境变量注入，该格式适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **可选的基于浏览器的 UI。** <ApiReference name="Aspire.Hosting.SqliteResourceBuilderExtensions.WithSqliteWeb" /> 方法会在数据库旁边添加一个轻量级 [`sqlite-web`](https://github.com/coleifer/sqlite-web) 容器，以便你在开发期间检查和查询数据库。
+- **一流的 C# 客户端集成。** C# 应用可以使用 `CommunityToolkit.Aspire.Microsoft.Data.Sqlite` 包实现依赖注入、运行状况检查和 OpenTelemetry，所有这些都从同一资源名称配置。
+
+## 各部分如何协同工作
+
+SQLite 集成包含两个方面：你在 AppHost 中用于为数据库资源建模的**托管集成**，以及供引用该资源的消费应用使用的**连接方案**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service db(logos:sqlite)[SQLite file] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:db
+  db:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于 AppHost 项目中，把 SQLite 数据库文件建模为资源。由于 SQLite 是嵌入式的基于文件的数据库，因此没有要启动的容器——Aspire 只是跟踪数据库文件路径，并将其作为环境变量注入消费应用。
+
+实现这一目标需要两步：在 AppHost 中为 SQLite 资源建模，然后从每个需要它的应用连接到数据库。
+
+<Steps>
+
+1. ### 在 AppHost 中为 SQLite 建模
+
+    将 SQLite 托管集成添加到 AppHost，然后声明一个 SQLite 数据库资源，并从需要使用该数据库的应用中引用它。[SQLite 托管集成](/zh-cn/integrations/databases/sqlite/sqlite-host/)一文介绍了每项功能——自定义数据库文件路径、SQLiteWeb UI 等。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/databases/sqlite/sqlite-host/'>
+        在 AppHost 中设置 SQLite
+    </LinkButton>
+
+2. ### 从消费应用进行连接
+
+    当你从消费应用引用 SQLite 资源时，Aspire 会将其数据库文件路径作为环境变量注入。有关连接属性参考以及 C#、Go、Python 和 TypeScript 的分语言示例（包括完整的 C# 客户端集成），请参阅[连接到 SQLite](/zh-cn/integrations/databases/sqlite/sqlite-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/databases/sqlite/sqlite-connect/'>
+        连接到 SQLite
+    </LinkButton>
+
+</Steps>

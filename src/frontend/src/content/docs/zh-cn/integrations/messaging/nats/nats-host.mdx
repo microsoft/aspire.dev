@@ -1,0 +1,432 @@
+---
+title: 在 AppHost 中设置 NATS
+seoTitle: "在 Aspire AppHost 中设置 NATS：托管集成"
+description: 了解如何使用 Aspire NATS 托管集成在 Aspire 解决方案中编排和配置 NATS 资源。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import ContainerImages from '@components/ContainerImages.astro';
+import LearnMore from '@components/LearnMore.astro';
+import natsIcon from '@assets/icons/nats-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={natsIcon}
+  alt="NATS 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire NATS 托管集成的参考。它列举了用于在 `AppHost`(/zh-cn/get-started/app-host/) 项目中为 NATS 资源建模的 AppHost API——并提供了 `AppHost.cs` 和 `apphost.mts` 两种示例。
+
+如果你是 NATS 集成的新手，请从 [NATS 集成入门](/zh-cn/integrations/messaging/nats/nats-get-started/)指南开始。有关使用方应用如何读取本页公开的连接信息，请参阅[连接到 NATS](../nats-connect/)。
+
+## 安装
+
+若要开始构建使用 NATS 的 Aspire 应用，请安装 [📦 Aspire.Hosting.Nats](https://www.nuget.org/packages/Aspire.Hosting.Nats) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add nats
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Nats@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Nats" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add nats
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 NATS 托管集成包更新到你的 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Nats": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add nats
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 NATS 托管集成包更新到你的 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Nats": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 NATS 资源
+
+在 AppHost 项目中安装托管集成后，即可添加 NATS 资源，如下面的示例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var nats = builder.AddNats("nats");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(nats);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const nats = await builder.addNats("nats");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(nats);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+nats := builder.AddNats("nats")
+
+builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(nats)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 当 Aspire 向 AppHost 添加容器映像时（如前面的示例中使用 `docker.io/library/nats` 映像所示），它会在本地计算机上创建一个新的 NATS 实例。
+
+1. NATS 资源默认配置有随机生成的密码。若要设置显式凭据，请参阅[添加带参数的 NATS 资源](#添加带参数的-nats-资源)。
+
+1. AppHost 引用调用会在使用方项目中配置一个以所引用的 NATS 资源命名的连接，例如前面示例中的 `nats`。
+
+</Steps>
+
+<Aside type="note">
+    当你从 AppHost 引用 NATS 资源时，Aspire 会向使用方项目公开多个属性，例如连接 URI、主机名、端口号和凭据。有关这些属性的完整列表以及按语言划分的连接示例，请参阅[连接到 NATS](../nats-connect/)。
+</Aside>
+
+<ContainerImages package="Aspire.Hosting.Nats" />
+
+## 添加带 JetStream 的 NATS 资源
+
+[JetStream](https://docs.nats.io/nats-concepts/jetstream) 是 NATS 内置的持久化引擎，提供至少一次送达、重放和流保留。若要在 NATS 资源上启用 JetStream，请使用 <ApiReference name="Aspire.Hosting.NatsBuilderExtensions.WithJetStream" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var nats = builder.AddNats("nats")
+    .WithJetStream();
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(nats);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const nats = await builder.addNats("nats");
+await nats.withJetStream();
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(nats);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+nats := builder.AddNats("nats").
+	WithJetStream()
+
+builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(nats)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+## 添加带数据卷的 NATS 资源
+
+向 NATS 资源添加数据卷，以跨容器重启持久保存消息和 JetStream 状态：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var nats = builder.AddNats("nats")
+    .WithJetStream()
+    .WithDataVolume(isReadOnly: false);
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(nats);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const nats = await builder.addNats("nats");
+await nats.withJetStream();
+await nats.withDataVolume({ isReadOnly: false });
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(nats);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+nats := builder.AddNats("nats").
+	WithJetStream().
+	WithDataVolume(aspire.DataVolumeIsReadOnly(false))
+
+builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(nats)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+数据卷用于在其容器生命周期之外持久保存 NATS 数据。数据卷挂载在 NATS 容器的 `/data` 处；如果未提供 `name` 参数，则会随机生成名称。有关数据卷的详细信息，以及为何首选数据卷而不是[绑定装载](#添加带数据绑定装载的-nats-资源)的说明，请参阅 [Docker 文档：卷](https://docs.docker.com/engine/storage/volumes)。
+
+## 添加带数据绑定装载的 NATS 资源
+
+向 NATS 资源添加数据绑定装载，如下面的示例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var nats = builder.AddNats("nats")
+    .WithJetStream()
+    .WithDataBindMount(
+        source: @"C:\Nats\Data",
+        isReadOnly: false);
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(nats);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const nats = await builder.addNats("nats");
+await nats.withJetStream();
+await nats.withDataBindMount("/Nats/Data", { isReadOnly: false });
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(nats);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+nats := builder.AddNats("nats").
+	WithJetStream().
+	WithDataBindMount("/Nats/Data", aspire.DataBindMountIsReadOnly(false))
+
+builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(nats)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+    与[卷](https://docs.docker.com/engine/storage/volumes/)相比，数据[绑定装载](https://docs.docker.com/engine/storage/bind-mounts/)的功能有限；卷提供更好的性能、可移植性和安全性，因此更适合生产环境。但是，绑定装载允许直接访问和修改主机系统上的文件，非常适合需要实时更改的开发和测试。
+</Aside>
+
+数据绑定装载依赖主机的文件系统，以便在容器重启后仍保留 NATS 数据。在 NATS 容器中，数据绑定装载会挂载到主机上的 `C:\Nats\Data` 路径（Windows；Unix 上为 `/Nats/Data`）。有关数据绑定装载的详细信息，请参阅 [Docker 文档：绑定装载](https://docs.docker.com/engine/storage/bind-mounts)。
+
+## 添加带参数的 NATS 资源
+
+如果要显式提供 NATS 容器使用的端口和凭据，可以将它们作为参数传递：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var userName = builder.AddParameter("natsUser");
+var password = builder.AddParameter("natsPass", secret: true);
+
+var nats = builder.AddNats("nats", userName: userName, password: password);
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(nats);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const userName = await builder.addParameter("natsUser");
+const password = await builder.addParameter("natsPass", { secret: true });
+
+const nats = await builder.addNats("nats", { userName, password });
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(nats);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+userName := builder.AddParameter("natsUser")
+password := builder.AddParameter("natsPass", aspire.AddParameterSecret(true))
+
+nats := builder.AddNats("nats", aspire.AddNatsUserName(userName),
+	aspire.AddNatsPassword(password))
+
+builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(nats)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+未提供 `userName` 或 `password` 参数时，Aspire 会使用 `CreateDefaultPasswordParameter` 方法自动生成强凭据。
+
+## 传递自定义环境变量
+
+默认情况下，Aspire 使用从资源名称派生的变量名称注入 NATS 连接信息（例如 `NATS_URI`、`NATS_HOST`、`NATS_PORT`）。如果你的使用方应用需要一组不同的环境变量名称，请从 AppHost 传递各个连接属性：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var nats = builder.AddNats("nats");
+
+var app = builder.AddExecutable("my-app", "node", "app.js", ".")
+    .WithReference(nats)
+    .WithEnvironment(context =>
+    {
+        context.EnvironmentVariables["NATS_HOST"] = nats.Resource.PrimaryEndpoint.Property(EndpointProperty.Host);
+        context.EnvironmentVariables["NATS_PORT"] = nats.Resource.PrimaryEndpoint.Property(EndpointProperty.Port);
+        context.EnvironmentVariables["NATS_USER"] = nats.Resource.UserNameParameter;
+        context.EnvironmentVariables["NATS_PASSWORD"] = nats.Resource.PasswordParameter;
+    });
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder, EndpointProperty } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const nats = await builder.addNats("nats");
+const natsEndpoint = await nats.primaryEndpoint();
+const natsHost = await natsEndpoint.property(EndpointProperty.Host);
+const natsPort = await natsEndpoint.property(EndpointProperty.Port);
+
+await builder.addNodeApp("my-app", "./app", "index.js")
+    .withReference(nats)
+    .withEnvironment("NATS_HOST", natsHost)
+    .withEnvironment("NATS_PORT", natsPort)
+    .withEnvironment("NATS_USER", nats.userNameParameter)
+    .withEnvironment("NATS_PASSWORD", nats.passwordParameter);
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+nats := builder.AddNats("nats")
+
+builder.AddNodeApp("my-app", "./app", "index.js").
+	WithReference(nats).
+	WithEnvironment("NATS_HOST", nats.Host()).
+	WithEnvironment("NATS_PORT", nats.Port()).
+	WithEnvironment("NATS_USER", nats.UserNameReference()).
+	WithEnvironment("NATS_PASSWORD", nats.PasswordParameter())
+```
+</TabItem>
+</Tabs>
+
+## 连接属性
+
+有关 NATS 连接属性的完整参考，以及 C#、TypeScript、Python 和 Go 中的使用方应用如何读取这些属性，请参阅[连接到 NATS](../nats-connect/)。
+
+## 托管集成运行状况检查
+
+NATS 托管集成会自动为 NATS 资源添加运行状况检查。该运行状况检查会验证 NATS 实例正在运行，并且可以与其建立连接。
+
+托管集成依赖 [📦 AspNetCore.HealthChecks.Nats](https://www.nuget.org/packages/AspNetCore.HealthChecks.Nats) NuGet 包。

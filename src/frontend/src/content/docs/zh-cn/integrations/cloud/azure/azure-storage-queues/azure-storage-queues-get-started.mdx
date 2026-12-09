@@ -1,0 +1,92 @@
+---
+title: Azure 队列存储集成入门
+description: 了解为什么使用 Aspire Azure 队列存储集成，以及它们如何在你的 Aspire AppHost 中协同工作。
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import queueIcon from '@assets/icons/azure-storagequeue-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={queueIcon}
+  alt="Azure 队列存储徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Azure 队列存储](https://learn.microsoft.com/azure/storage/queues/)是一种云服务，用于存储应用通过 HTTP 或 HTTPS 发送和接收的大量消息。Aspire Azure 队列存储集成让你能在 AppHost 中将 Azure 存储账户及其队列建模为一等资源，然后把连接信息交给任何消费应用——无论使用哪种语言。
+
+## 为什么将 Azure 队列存储与 Aspire 一起使用
+
+通过 Aspire 添加 Azure 队列存储——而不是手动连接终结点和连接字符串——为你带来以下好处：
+
+- **使用 Azurite 进行本地开发。** Aspire 在本地运行 [Azurite](https://learn.microsoft.com/azure/storage/common/storage-use-azurite) 仿真器，因此你无需 Azure 订阅即可针对真实的队列 API 进行开发和测试。
+- **跨语言一致的连接信息。** 一旦从消费应用中引用队列资源，Aspire 就会以可预测的格式将连接属性作为环境变量注入，该格式适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **内置运行状况检查。** 托管集成会自动注册运行状况检查，因此仪表板和编排器可以判断队列服务何时准备就绪。
+- **仪表板可观测性。** 队列资源会与其他服务一起显示在 Aspire 仪表板中，并带有日志、状态和遥测信息。
+- **一流的 C# 客户端集成。** C# 应用可以使用 `Aspire.Azure.Storage.Queues` 包实现依赖注入、运行状况检查和 OpenTelemetry，所有这些都从同一资源名称配置。
+- **通往 Azure 的升级路径。** 在 AppHost 中移除 <ApiReference name="Aspire.Hosting.AzureStorageExtensions.RunAsEmulator" />，即可从本地 Azurite 仿真器切换到真实的 Azure 存储账户。
+
+## 各部分如何协同工作
+
+Azure 队列存储集成包含两个方面：你在 AppHost 中用于为存储账户和队列资源建模的**托管集成**，以及供引用这些资源的消费应用使用的**连接方案**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service storage(aspire:azure-storage)[Azure Storage] in apphost
+  service queue(aspire:azure-storage-queues)[Queue resource] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:storage
+  storage:R --> L:queue
+  queue:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于 AppHost 项目中，为 Azure 存储账户和队列资源建模。**客户端集成**位于每个消费应用中，使用 Aspire 注入的连接信息发送和接收消息。
+
+实现这一目标需要两步：在 AppHost 中为队列资源建模，然后从每个需要它的应用连接到该资源。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Azure 队列存储建模
+
+    将 Azure 队列存储托管集成添加到 AppHost，然后声明一个 Azure 存储账户，向其添加队列资源，并从需要发送或接收消息的应用中引用它。[Azure 队列存储托管集成](/zh-cn/integrations/cloud/azure/azure-storage-queues/azure-storage-queues-host/)一文介绍了每项功能——Azurite 仿真器配置、自定义端口、数据卷、持久生存期、连接到现有账户等——并配有并排的 C# 和 TypeScript 示例。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-storage-queues/azure-storage-queues-host/'>
+        在 AppHost 中设置 Azure 队列存储
+    </LinkButton>
+
+2. ### 从消费应用进行连接
+
+    当你从消费应用引用 Azure 队列存储资源时，Aspire 会将其连接信息作为环境变量注入。有关连接属性参考以及 C#、Go、Python 和 TypeScript 的分语言示例（包括完整的 C# 客户端集成），请参阅[连接到 Azure 队列存储](/zh-cn/integrations/cloud/azure/azure-storage-queues/azure-storage-queues-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-storage-queues/azure-storage-queues-connect/'>
+        连接到 Azure 队列存储
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Azure 队列存储文档](https://learn.microsoft.com/azure/storage/queues/)
+- [Azure Blob 存储集成](/zh-cn/integrations/cloud/azure/azure-storage-blobs/azure-storage-blobs-get-started/)
+- [Azure 表存储集成](/zh-cn/integrations/cloud/azure/azure-storage-tables/azure-storage-tables-get-started/)

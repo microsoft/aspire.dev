@@ -1,0 +1,88 @@
+---
+title: Azure 密钥保管库集成入门
+description: 了解 Aspire Azure 密钥保管库集成如何预配 Azure 密钥保管库资源，并将 .NET 机密客户端接入你的 AppHost 项目。
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import keyVaultIcon from '@assets/icons/azure-keyvault-icon.png';
+
+<Image
+  src={keyVaultIcon}
+  alt="Azure 密钥保管库徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Azure 密钥保管库](https://learn.microsoft.com/azure/key-vault/general/overview) 帮助保护云应用程序和服务使用的加密密钥和机密。Aspire Azure 密钥保管库集成让你将密钥保管库资源建模为 AppHost 中的一等资源，然后把保管库 URI 和机密引用交给任何消费应用——无论使用哪种语言。
+
+## 为什么将 Azure 密钥保管库与 Aspire 一起使用
+
+通过 Aspire 添加 Azure 密钥保管库——而不是手动配置保管库 URI 和凭据——为你带来以下好处：
+
+- **跨语言一致的连接信息。** 一旦从消费应用中引用密钥保管库，Aspire 就会以可预测的格式将保管库 URI 作为环境变量注入，该格式适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **为你管理基于角色的访问。** Aspire 会自动创建你的服务访问保管库所需的 Azure RBAC 角色分配，并允许你自定义它们。
+- **AppHost 中的机密引用。** 你可以直接从 AppHost 引用密钥保管库中的机密，以便将机密值传递给其他资源，而无需以纯文本形式存储它们。
+- **仪表板可观测性。** 密钥保管库资源会与其他服务一起显示在 Aspire 仪表板中，并包含状态。
+- **一流的 C# 客户端集成。** C# 应用可以使用 `Aspire.Azure.Security.KeyVault` 包实现依赖注入、运行状况检查和 OpenTelemetry，所有这些都从同一资源名称配置。
+- **内置 Azure 预配。** Aspire 会生成在 Azure 中预配密钥保管库所需的 Bicep，并配置正确的 SKU 和 RBAC 设置。
+
+## 各部分如何协同工作
+
+Azure 密钥保管库集成包含两个方面：一个**托管集成**，用于在 AppHost 中为密钥保管库资源建模；以及一个供引用该资源的消费应用使用的**连接方案**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service kv(aspire:azure-key-vault)[Azure Key Vault] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:kv
+  kv:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，将密钥保管库建模为资源。**客户端集成**位于每个消费应用中，使用 Aspire 注入的保管库 URI 与 Azure 密钥保管库通信。
+
+实现这一目标需要两步：在 AppHost 中为密钥保管库资源建模，然后从每个需要它的应用连接到它。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Azure 密钥保管库建模
+
+    将 Azure 密钥保管库托管集成添加到 AppHost，然后声明一个密钥保管库资源，并从需要访问机密的应用中引用它。[Azure 密钥保管库托管集成](/zh-cn/integrations/cloud/azure/azure-key-vault/azure-key-vault-host/)一文介绍了每项功能——连接到现有保管库、角色分配、机密引用和基础结构自定义——并提供了 C# 与 TypeScript 的并排示例。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-key-vault/azure-key-vault-host/'>
+        在 AppHost 中设置 Azure 密钥保管库
+    </LinkButton>
+
+2. ### 从消费应用进行连接
+
+    当你从消费应用引用 Azure 密钥保管库资源时，Aspire 会以环境变量的形式注入保管库 URI。有关连接属性参考以及 C#、Go、Python 和 TypeScript 的分语言示例（包括完整的 C# 客户端集成），请参阅[连接到 Azure 密钥保管库](/zh-cn/integrations/cloud/azure/azure-key-vault/azure-key-vault-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-key-vault/azure-key-vault-connect/'>
+        连接到 Azure 密钥保管库
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Azure 密钥保管库文档](https://learn.microsoft.com/azure/key-vault/)
+- [本地 Azure 预配](/zh-cn/integrations/cloud/azure/local-provisioning/)

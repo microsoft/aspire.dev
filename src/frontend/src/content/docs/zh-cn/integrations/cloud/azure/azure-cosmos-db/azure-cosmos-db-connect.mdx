@@ -1,0 +1,382 @@
+---
+title: 连接到 Azure Cosmos DB
+seoTitle: 使用 Aspire 从 .NET 应用连接到 Azure Cosmos DB
+description: 了解如何在 Aspire 解决方案中从 C#、Go、Python 和 TypeScript 消费应用连接到 Azure Cosmos DB。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import cosmosDbIcon from '@assets/icons/azure-cosmosdb-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={cosmosDbIcon}
+  alt="Azure Cosmos DB 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍消费应用如何连接到已在 AppHost 中建模的 Azure Cosmos DB 资源。有关 AppHost API 接口——添加 Cosmos DB 帐户、数据库、容器、模拟器等——的详细信息，请参阅 [Azure Cosmos DB 托管集成](../azure-cosmos-db-host/)。
+
+当你在 AppHost 中引用 Azure Cosmos DB 资源时，Aspire 会将连接信息作为环境变量注入消费应用。你的应用可以直接读取这些环境变量（这种模式在任何语言中的工作方式都相同），也可以在 C# 中使用 Aspire Azure Cosmos DB 客户端集成，以便自动获得依赖注入、运行状况检查和遥测。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `cosmos-db` 的资源的 `ConnectionString` 属性会变为 `COSMOS-DB_CONNECTIONSTRING`。
+
+### Cosmos DB 帐户
+
+Cosmos DB 帐户资源公开以下连接属性：
+
+| 属性名称      | 说明 |
+| ------------------ | ----------- |
+| `ConnectionString` | 帐户终结点 URI，格式为 `AccountEndpoint=https://{account}.documents.azure.com:443/`。启用访问密钥身份验证时，还会包含 `AccountKey={key};`。 |
+| `AccountKey`       | 帐户密钥（仅在运行模拟器或通过 <ApiReference name="Aspire.Hosting.AzureCosmosExtensions.WithAccessKeyAuthentication" /> 启用访问密钥身份验证时可用）。 |
+
+**示例（Entra ID/基于角色的访问）：**
+
+```
+ConnectionString: AccountEndpoint=https://mycosmosaccount.documents.azure.com:443/
+```
+
+**示例（模拟器或访问密钥身份验证）：**
+
+```
+ConnectionString: AccountEndpoint=https://localhost:8081/;AccountKey=C2y6yDjf5/R+ob0N8A7Cgv30VRDJIWEHLM+4QDU5DE2nQ9nDuVTqobD4b8mGGyPMbIZnqyMsEcaGQy67XIw/Jw==
+AccountKey: C2y6yDjf5/R+ob0N8A7Cgv30VRDJIWEHLM+4QDU5DE2nQ9nDuVTqobD4b8mGGyPMbIZnqyMsEcaGQy67XIw/Jw==
+```
+
+### Cosmos DB 数据库
+
+Cosmos DB 数据库资源继承其父 Cosmos DB 帐户的所有属性，并新增：
+
+| 属性名称  | 说明 |
+| -------------- | ----------- |
+| `DatabaseName` | 数据库的名称 |
+
+**示例：**
+
+```
+ConnectionString: AccountEndpoint=https://mycosmosaccount.documents.azure.com:443/
+DatabaseName: mydb
+```
+
+### Cosmos DB 容器
+
+Cosmos DB 容器资源继承其父 Cosmos DB 数据库的所有属性，并新增：
+
+| 属性名称   | 说明 |
+| --------------- | ----------- |
+| `ContainerName` | 容器的名称 |
+
+**示例：**
+
+```
+ConnectionString: AccountEndpoint=https://mycosmosaccount.documents.azure.com:443/
+DatabaseName: mydb
+ContainerName: mycontainer
+```
+
+<Aside type="note">
+  Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `cosmosdb` 的资源的 `DatabaseName` 属性会变为 `COSMOSDB_DATABASENAME`。
+</Aside>
+
+## 从应用连接
+
+选择你的消费应用所用的语言。每个示例都假设你的 AppHost 添加了名为 `cosmosdb` 的 Cosmos DB 数据库资源，并从消费应用中引用了它。
+
+<Tabs syncKey="azure-cosmos-db-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，建议的方法是使用 Aspire Azure Cosmos DB 客户端集成。它通过依赖注入注册 [`CosmosClient`](https://learn.microsoft.com/dotnet/api/microsoft.azure.cosmos.cosmosclient)，并自动添加运行状况检查和遥测。如果你更愿意直接读取环境变量，请参阅本选项卡末尾的[读取环境变量](#在-c-中读取环境变量)部分。
+
+### 安装客户端集成
+
+在客户端消费项目中安装 [📦 Aspire.Microsoft.Azure.Cosmos](https://www.nuget.org/packages/Aspire.Microsoft.Azure.Cosmos) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Microsoft.Azure.Cosmos" />
+
+### 添加 Cosmos DB 客户端
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddAzureCosmosClient` 以注册 `CosmosClient`：
+
+```csharp title="Program.cs"
+builder.AddAzureCosmosClient(connectionName: "cosmosdb");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 Azure Cosmos DB 资源名称匹配。有关详细信息，请参阅[添加 Azure Cosmos DB 资源](../azure-cosmos-db-host/#add-azure-cosmos-db-resource)。
+</Aside>
+
+通过依赖注入解析 `CosmosClient`：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(CosmosClient cosmosClient)
+{
+    // Use cosmosClient...
+}
+```
+
+### 添加命名 Cosmos DB 客户端
+
+若要使用不同的连接名称注册多个 `CosmosClient` 实例，请使用 `AddKeyedAzureCosmosClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedAzureCosmosClient(name: "catalog");
+builder.AddKeyedAzureCosmosClient(name: "orders");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("catalog")] CosmosClient catalogClient,
+    [FromKeyedServices("orders")] CosmosClient ordersClient)
+{
+    // Use clients...
+}
+```
+
+### 配置
+
+Aspire Azure Cosmos DB 客户端集成提供多种配置方式。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddAzureCosmosClient`：
+
+```csharp title="Program.cs"
+builder.AddAzureCosmosClient("cosmosdb");
+```
+
+连接字符串从 `ConnectionStrings` 节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "cosmosdb": "AccountEndpoint=https://{account}.documents.azure.com:443/;AccountKey={key};"
+  }
+}
+```
+
+有关详细信息，请参阅 [ConnectionString 文档](https://learn.microsoft.com/azure/cosmos-db/nosql/how-to-dotnet-get-started#connect-with-a-connection-string)。
+
+**配置提供程序。** 该客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:Microsoft:Azure:Cosmos` 键从 _appsettings.json_（或任何其他配置源）加载 `MicrosoftAzureCosmosSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Microsoft": {
+      "Azure": {
+        "Cosmos": {
+          "DisableTracing": false
+        }
+      }
+    }
+  }
+}
+```
+
+有关完整的 Azure Cosmos DB 客户端集成 JSON 架构，请参阅 [Aspire.Microsoft.Azure.Cosmos/ConfigurationSchema.json](https://github.com/microsoft/aspire/blob/main/src/Components/Aspire.Microsoft.Azure.Cosmos/ConfigurationSchema.json)。
+
+**内联委托。** 传递 `Action<MicrosoftAzureCosmosSettings>` 以内联方式配置设置，例如禁用跟踪：
+
+```csharp title="Program.cs"
+builder.AddAzureCosmosClient(
+    "cosmosdb",
+    static settings => settings.DisableTracing = true);
+```
+
+若要配置 `CosmosClientOptions`，请传递回调。在 Aspire 17.0 及更高版本中，回调接收 `IServiceProvider` 和选项：
+
+```csharp title="Program.cs"
+builder.AddAzureCosmosClient(
+    "cosmosdb",
+    configureClientOptions: static (services, options) =>
+    {
+        options.ApplicationName = "myapp";
+    });
+```
+
+在较早版本中，回调只接收选项：
+
+```csharp title="Program.cs"
+builder.AddAzureCosmosClient(
+    "cosmosdb",
+    configureClientOptions: static options =>
+    {
+        options.ApplicationName = "myapp";
+    });
+```
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。Azure Cosmos DB 客户端集成会添加一个运行状况检查，用于验证帐户是否可访问。该运行状况检查会连接到 `/health` HTTP 终结点，在应用被视为已准备好接受流量之前，所有已注册的运行状况检查都必须通过。
+
+### 可观测性和遥测
+
+Aspire Azure Cosmos DB 客户端集成通过 OpenTelemetry 自动配置日志记录、跟踪和指标。
+
+**日志记录**类别：
+
+- `Azure-Cosmos-Operation-Request-Diagnostics`
+
+**跟踪**活动：
+
+- `Azure.Cosmos.Operation`
+
+**指标**通过 OpenTelemetry 发出。上述任何遥测功能都可以通过上面的配置选项禁用。
+
+### Entity Framework Core 变体
+
+如果你更喜欢 Entity Framework Core 而不是直接使用 `CosmosClient`，请安装 [📦 Aspire.Microsoft.EntityFrameworkCore.Cosmos](https://www.nuget.org/packages/Aspire.Microsoft.EntityFrameworkCore.Cosmos) 包并改为调用 `AddCosmosDbContext`。有关完整的 EF Core 参考，请参阅 [Entity Framework Core——Azure Cosmos DB 集成](/zh-cn/integrations/databases/efcore/azure-cosmos-db/azure-cosmos-db-get-started/)。
+
+### 在 C\# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境中读取 Aspire 注入的连接字符串，并直接构造 `CosmosClient`：
+
+```csharp title="Program.cs"
+using Microsoft.Azure.Cosmos;
+
+var connectionString = Environment.GetEnvironmentVariable("COSMOSDB_CONNECTIONSTRING");
+
+var cosmosClient = new CosmosClient(connectionString);
+
+// Use cosmosClient to interact with Azure Cosmos DB...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用 [Azure Cosmos DB SDK for Go](https://pkg.go.dev/github.com/Azure/azure-sdk-for-go/sdk/data/azcosmos)：
+
+```bash title="Terminal"
+go get github.com/Azure/azure-sdk-for-go/sdk/data/azcosmos
+```
+
+读取注入的环境变量并连接：
+
+```go title="main.go"
+package main
+
+import (
+    "os"
+    "github.com/Azure/azure-sdk-for-go/sdk/data/azcosmos"
+)
+
+func main() {
+    // Read Aspire-injected connection properties
+    connectionString := os.Getenv("COSMOSDB_CONNECTIONSTRING")
+    accountKey := os.Getenv("COSMOSDB_ACCOUNTKEY")
+
+    cred, err := azcosmos.NewKeyCredential(accountKey)
+    if err != nil {
+        panic(err)
+    }
+
+    // Extract endpoint from the connection string or use the env var directly
+    client, err := azcosmos.NewClientFromConnectionString(connectionString, nil)
+    if err != nil {
+        panic(err)
+    }
+
+    _ = client
+    // Use client to interact with Azure Cosmos DB...
+}
+```
+
+<Aside type="note">
+    使用 Microsoft Entra ID 身份验证（基于角色的访问，默认方式）时，不会注入 `COSMOSDB_ACCOUNTKEY` 环境变量。请改用 [`azidentity`](https://pkg.go.dev/github.com/Azure/azure-sdk-for-go/sdk/azidentity) 包和带有 `TokenCredential` 的 `azcosmos.NewClient`。
+</Aside>
+
+</TabItem>
+<TabItem label="Python">
+
+安装 [azure-cosmos](https://pypi.org/project/azure-cosmos/) 包：
+
+```bash title="Terminal"
+pip install azure-cosmos
+```
+
+读取注入的环境变量并连接：
+
+```python title="app.py"
+import os
+from azure.cosmos import CosmosClient
+
+# Read Aspire-injected connection string
+connection_string = os.getenv("COSMOSDB_CONNECTIONSTRING")
+database_name = os.getenv("COSMOSDB_DATABASENAME")
+
+client = CosmosClient.from_connection_string(connection_string)
+database = client.get_database_client(database_name)
+
+# Use database to interact with Azure Cosmos DB...
+```
+
+<Aside type="note">
+    使用 Microsoft Entra ID 身份验证（基于角色的访问，默认方式）时，连接字符串不包含帐户密钥。请改用 [`azure-identity`](https://pypi.org/project/azure-identity/) 包，并将 `DefaultAzureCredential` 传递给 `CosmosClient`：
+
+    ```python title="app.py (Entra ID)"
+    import os
+    from azure.cosmos import CosmosClient
+    from azure.identity import DefaultAzureCredential
+
+    endpoint = os.getenv("COSMOSDB_CONNECTIONSTRING")  # Contains AccountEndpoint=... only
+    # Strip the "AccountEndpoint=" prefix if present
+    if endpoint and endpoint.startswith("AccountEndpoint="):
+        endpoint = endpoint.split("AccountEndpoint=")[1].rstrip(";")
+
+    client = CosmosClient(url=endpoint, credential=DefaultAzureCredential())
+    ```
+</Aside>
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 [`@azure/cosmos`](https://www.npmjs.com/package/@azure/cosmos) 包：
+
+```bash title="Terminal"
+npm install @azure/cosmos
+```
+
+读取注入的环境变量并连接：
+
+```typescript title="index.ts"
+import { CosmosClient } from '@azure/cosmos';
+
+// Read Aspire-injected connection string
+const connectionString = process.env.COSMOSDB_CONNECTIONSTRING!;
+const databaseName = process.env.COSMOSDB_DATABASENAME;
+
+const client = new CosmosClient(connectionString);
+
+const database = client.database(databaseName!);
+// Use database to interact with Azure Cosmos DB...
+```
+
+<Aside type="note">
+    使用 Microsoft Entra ID 身份验证（基于角色的访问，默认方式）时，连接字符串仅包含终结点，不包含帐户密钥。请使用 [`@azure/identity`](https://www.npmjs.com/package/@azure/identity) 包，并传入 `DefaultAzureCredential`：
+
+    ```typescript title="index.ts (Entra ID)"
+    import { CosmosClient } from '@azure/cosmos';
+    import { DefaultAzureCredential } from '@azure/identity';
+
+    // Extract the endpoint from the connection string
+    const cs = process.env.COSMOSDB_CONNECTIONSTRING!;
+    const endpoint = cs.replace('AccountEndpoint=', '').replace(/;$/, '');
+
+    const client = new CosmosClient({
+        endpoint,
+        aadCredentials: new DefaultAzureCredential(),
+    });
+    ```
+</Aside>
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    如果你的应用需要与 Aspire 默认值不同的特定环境变量名称，可以使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 从 AppHost 传递单个连接属性。请参阅 Azure 集成参考中的[自定义资源](/zh-cn/integrations/cloud/azure/customize-resources/)。
+</Aside>

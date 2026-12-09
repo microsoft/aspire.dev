@@ -1,0 +1,139 @@
+---
+title: 在 AppHost 中设置 Umami
+description: 使用 Aspire Community Toolkit Umami 托管集成在 AppHost 中运行 Umami 并搭配 PostgreSQL 数据库。
+---
+
+import { Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+本文介绍 Umami 的 Aspire Community Toolkit 托管集成。使用其 AppHost API 运行 Umami 容器并配置其 PostgreSQL 后端。
+
+如果你刚接触该集成，请从 [Umami 集成入门](/zh-cn/integrations/devtools/umami/umami-get-started/)开始。
+
+## 安装
+
+在 AppHost 中安装 [📦 CommunityToolkit.Aspire.Hosting.Umami](https://nuget.org/packages/CommunityToolkit.Aspire.Hosting.Umami) 包：
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.Umami" />
+
+## 添加 Umami 资源
+
+添加 PostgreSQL 数据库，然后将其传递给 `WithPostgreSQL` 以配置 Umami 的存储后端：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const database = await postgres.addDatabase('umami-db');
+
+const umami = await builder.addUmami('umami');
+await umami.withPostgreSQL(database);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres");
+var database = postgres.AddDatabase("umami-db");
+
+var umami = builder.AddUmami("umami")
+    .WithPostgreSQL(database);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+`AddUmami` 接受资源名称、可选的机密参数和可选的主机端口。如果省略机密，该集成会为 Umami 创建机密参数。如果省略端口，Aspire 会分配 HTTP 终结点的宿主端口。
+
+Umami 容器侦听端口 `3000`。该集成使用 `umamisoftware/umami:3.4` 映像，并根据机密参数配置其 `APP_SECRET` 环境变量。
+
+## 配置 PostgreSQL 后端
+
+将 PostgreSQL 数据库资源传递给 `WithPostgreSQL`。该集成会等待该数据库，并使用 PostgreSQL 资源的用户名、密码、主机、端口和数据库名称设置 Umami 的 `DATABASE_URL`。Umami 需要数据库后端；此集成的 README 将 PostgreSQL 标识为受支持的后端。
+
+## 使用自定义机密和端口
+
+当你需要提供 Umami 的 `APP_SECRET` 或保留特定主机端口时，请将机密参数和主机端口传递给 `AddUmami`：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const umamiSecret = await builder.addParameter('umami-secret', {
+  secret: true,
+});
+const postgres = await builder.addPostgres('postgres');
+const database = await postgres.addDatabase('umami-db');
+
+const umami = await builder.addUmami('umami', {
+  secret: umamiSecret,
+  port: 31300,
+});
+await umami.withPostgreSQL(database);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var umamiSecret = builder.AddParameter("umami-secret", secret: true);
+var postgres = builder.AddPostgres("postgres");
+var database = postgres.AddDatabase("umami-db");
+
+var umami = builder.AddUmami("umami", secret: umamiSecret, port: 31300)
+    .WithPostgreSQL(database);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+`port` 参数设置 Umami HTTP 终结点的主机端口。容器的目标端口仍为 `3000`。
+
+## 托管集成运行状况检查
+
+该集成配置一个 HTTP 运行状况检查，请求 Umami 的 `/api/heartbeat` 终结点。终结点成功响应后，Aspire 会将资源报告为运行正常。
+
+## AppHost API
+
+该集成导出以下 AppHost API：
+
+- <ApiReference name="Aspire.Hosting.UmamiBuilderExtensions.AddUmami" /> 添加
+  Umami 资源。其可选的 `secret` 参数提供 `APP_SECRET` 参数，其可选的
+  `port` 参数设置主机端口。
+- <ApiReference name="Aspire.Hosting.UmamiBuilderExtensions.WithPostgreSQL" />
+  将提供的 PostgreSQL 数据库资源配置为 Umami 的存储后端。
+- `UmamiResource.PrimaryEndpoint` 公开资源的 HTTP 终结点。
+- `UmamiResource.SecretParameter` 公开用于 `APP_SECRET` 的参数。
+
+## 另请参阅
+
+- [Umami 集成入门](/zh-cn/integrations/devtools/umami/umami-get-started/)
+- [Umami 文档](https://umami.is/docs)
+- [Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire)

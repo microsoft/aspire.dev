@@ -1,0 +1,288 @@
+---
+title: 连接到 NATS
+seoTitle: "从 Aspire 应用连接到 NATS（C#、Python、TypeScript）"
+description: 了解如何在 Aspire 解决方案中从 C#、Go、Python 和 TypeScript 使用方应用连接到 NATS。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import natsIcon from '@assets/icons/nats-icon.png';
+
+<Image
+  src={natsIcon}
+  alt="NATS 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 NATS 资源。有关 AppHost API 接口 — 添加 NATS 资源、JetStream、数据卷、参数等 — 请参阅 [NATS 托管集成](../nats-host/)。
+
+当你从 AppHost 引用 NATS 资源时，Aspire 会将连接信息以环境变量的形式注入使用方应用。你的应用可以直接读取这些环境变量 — 这种模式在任何语言中的工作方式都相同 — 或者在 C# 中使用 Aspire NATS 客户端集成，以实现自动依赖注入、运行状况检查和遥测。
+
+## 连接属性
+
+Aspire 将每个属性作为名为 `[RESOURCE]_[PROPERTY]` 的环境变量公开。例如，名为 `nats` 的资源的 `Uri` 属性会变为 `NATS_URI`。
+
+NATS 资源公开以下连接属性：
+
+| 属性名称 | 说明 |
+| ------------- | ----------- |
+| `Host`        | NATS 服务器的主机名或 IP 地址 |
+| `Port`        | NATS 服务器正在侦听的端口号 |
+| `Username`    | 用于身份验证的用户名 |
+| `Password`    | 用于身份验证的密码 |
+| `Uri`         | 连接 URI，格式为 `nats://{Username}:{Password}@{Host}:{Port}` |
+
+**连接字符串示例：**
+
+```
+Uri: nats://admin:p%40ssw0rd1@localhost:4222
+```
+
+## 从应用连接
+
+选择使用方应用所用的语言。每个示例都假设你的 AppHost 添加了名为 `nats` 的 NATS 资源，并在使用方应用中引用它。
+
+<Tabs syncKey="nats-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，推荐的方法是使用 Aspire NATS 客户端集成。它通过依赖注入注册 [`INatsConnection`](https://nats-io.github.io/nats.net.v2/api/NATS.Client.Core.INatsConnection.html)，并自动添加运行状况检查和遥测。如果你更愿意直接读取环境变量，请参阅此选项卡末尾的[读取环境变量](#在-c-中读取环境变量)部分。
+
+### 安装客户端集成
+
+在客户端使用方项目中安装 [📦 Aspire.NATS.Net](https://www.nuget.org/packages/Aspire.NATS.Net) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.NATS.Net" />
+
+### 添加 NATS 客户端
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddNatsClient` 以注册 `INatsConnection`：
+
+```csharp title="Program.cs"
+builder.AddNatsClient(connectionName: "nats");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 NATS 资源名称匹配。有关详细信息，请参阅[添加 NATS 资源](../nats-host/#add-nats-resource)。
+</Aside>
+
+通过依赖注入解析连接：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(INatsConnection connection)
+{
+    // Use connection...
+}
+```
+
+### 添加键控 NATS 客户端
+
+若要注册多个具有不同连接名称的 `INatsConnection` 实例，请使用 `AddKeyedNatsClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedNatsClient(name: "products");
+builder.AddKeyedNatsClient(name: "orders");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("products")] INatsConnection productsConnection,
+    [FromKeyedServices("orders")] INatsConnection ordersConnection)
+{
+    // Use connections...
+}
+```
+
+有关详细信息，请参阅 [.NET 依赖注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+### 配置
+
+Aspire NATS 客户端集成提供多种方式来提供配置。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddNatsClient`：
+
+```csharp title="Program.cs"
+builder.AddNatsClient("nats");
+```
+
+连接字符串将从 `ConnectionStrings` 节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "nats": "nats://localhost:4222"
+  }
+}
+```
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:Nats:Client` 键从 _appsettings.json_（或任何其他配置源）加载 `NatsClientSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Nats": {
+      "Client": {
+        "ConnectionString": "nats://localhost:4222",
+        "DisableHealthChecks": false,
+        "DisableTracing": false
+      }
+    }
+  }
+}
+```
+
+有关完整的 NATS 客户端集成 JSON 架构，请参阅 [Aspire.NATS.Net/ConfigurationSchema.json](https://github.com/microsoft/aspire/blob/v9.0.0/src/Components/Aspire.NATS.Net/ConfigurationSchema.json)。
+
+**内联委托。** 传递 `Action<NatsClientSettings>` 以内联配置设置，例如禁用运行状况检查：
+
+```csharp title="Program.cs"
+builder.AddNatsClient(
+    "nats",
+    static settings => settings.DisableHealthChecks = true);
+```
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。NATS 客户端集成会添加一个运行状况检查，用于验证 NATS 实例是否可访问以及是否可以执行命令。该运行状况检查集成到 `/health` HTTP 终结点，所有已注册的运行状况检查都必须通过，应用才会被视为已准备好接受流量。
+
+### 可观测性和遥测
+
+Aspire NATS 客户端集成通过 OpenTelemetry 自动配置跟踪。
+
+**跟踪**活动：
+
+- `NATS` — 由 `NatsConnection` 发出
+- `NATS.Net` — 由 NATS .NET 客户端库发出
+
+有关跟踪活动的详细信息，请参阅 [NATS .NET 客户端库：OpenTelemetry 支持](https://nats-io.github.io/nats.net.v2/documentation/observability/opentelemetry.html)。
+
+可以通过上述配置选项禁用任何这些遥测功能。
+
+### 在 C\# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境中读取 Aspire 注入的连接 URI，并将其直接传递给 [📦 NATS.Net](https://www.nuget.org/packages/NATS.Net/) NuGet 包：
+
+```csharp title="Program.cs"
+using NATS.Client.Core;
+
+var connectionUri = Environment.GetEnvironmentVariable("NATS_URI");
+
+await using var connection = new NatsConnection(
+    NatsOpts.Default with { Url = connectionUri! });
+
+await connection.ConnectAsync();
+// Use connection...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用官方 [`nats.go`](https://github.com/nats-io/nats.go) 客户端：
+
+```bash title="Terminal"
+go get github.com/nats-io/nats.go
+```
+
+读取注入的环境变量并连接：
+
+```go title="main.go"
+package main
+
+import (
+    "os"
+    "github.com/nats-io/nats.go"
+)
+
+func main() {
+    // Read the Aspire-injected connection URI
+    natsURI := os.Getenv("NATS_URI")
+
+    nc, err := nats.Connect(natsURI)
+    if err != nil {
+        panic(err)
+    }
+    defer nc.Close()
+
+    // Use nc to publish and subscribe...
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装 [`nats-py`](https://github.com/nats-io/nats.py)，这是官方 Python NATS 客户端：
+
+```bash title="Terminal"
+pip install nats-py
+```
+
+读取注入的环境变量并连接：
+
+```python title="app.py"
+import asyncio
+import os
+import nats
+
+async def main():
+    # Read the Aspire-injected connection URI
+    nats_uri = os.getenv("NATS_URI")
+
+    nc = await nats.connect(nats_uri)
+    # Use nc to publish and subscribe...
+    await nc.close()
+
+asyncio.run(main())
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 [`nats`](https://www.npmjs.com/package/nats) 包（`@nats-io/nats-core`）：
+
+```bash title="Terminal"
+npm install nats
+```
+
+读取注入的环境变量并连接：
+
+```typescript title="index.ts"
+import { connect } from 'nats';
+
+// Read the Aspire-injected connection URI
+const nc = await connect({
+    servers: process.env.NATS_URI,
+});
+
+// Use nc to publish and subscribe...
+await nc.drain();
+```
+
+或使用各个连接属性：
+
+```typescript title="Connect with properties"
+import { connect } from 'nats';
+
+const nc = await connect({
+    servers: `${process.env.NATS_HOST}:${process.env.NATS_PORT}`,
+    user: process.env.NATS_USERNAME,
+    pass: process.env.NATS_PASSWORD,
+});
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    如果你的应用需要与 Aspire 默认值不同的特定环境变量名称，可以从 AppHost 传递各个连接属性。请参阅托管集成参考中的[传递自定义环境变量](../nats-host/#pass-custom-environment-variables)。
+</Aside>
+
+## 另请参阅
+
+- [NATS 文档](https://docs.nats.io/)
+- [NATS .NET 客户端](https://github.com/nats-io/nats.net.v2)
+- [Aspire 集成概述](/zh-cn/integrations/overview/)

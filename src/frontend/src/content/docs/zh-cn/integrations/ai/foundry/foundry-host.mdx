@@ -1,0 +1,1404 @@
+---
+title: 在 AppHost 中设置 Microsoft Foundry
+description: 了解如何使用 Aspire Foundry 托管集成在 Aspire 解决方案中编排和配置 Foundry 资源。
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ThemeAwareImage from '@components/ThemeImage.astro';
+import { Image } from 'astro:assets';
+import aiFoundryIcon from '@assets/icons/foundry-icon.png';
+import agentSendMessage from '@assets/integrations/ai/foundry/agent-send-message.png';
+import agentSendMessageLight from '@assets/integrations/ai/foundry/agent-send-message-light.png';
+import agentResponsesResult from '@assets/integrations/ai/foundry/agent-responses-result.png';
+import agentResponsesResultLight from '@assets/integrations/ai/foundry/agent-responses-result-light.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={aiFoundryIcon}
+  alt="Microsoft Foundry 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Foundry 托管集成的参考文档。其中列举了 AppHost API — 附带 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 的示例 — 你可以用它们在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Foundry 账户、模型部署、Foundry 项目、托管代理和提示代理建模。
+
+如果你是 Foundry 集成的新手，请从 [Microsoft Foundry 集成入门](/zh-cn/integrations/ai/foundry/foundry-get-started/)指南开始。关于使用方应用如何读取本页公开的连接信息，请参阅[连接到 Microsoft Foundry](../foundry-connect/)。
+
+## 安装
+
+若要开始构建使用 Foundry 的 Aspire 应用，请安装 [📦 Aspire.Hosting.Foundry](https://www.nuget.org/packages/Aspire.Hosting.Foundry) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add foundry
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Foundry@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Foundry" Version="*" />
+```
+
+<Aside type="note">
+  此集成以前以 `Aspire.Hosting.Azure.AIFoundry` 包的形式发布。从 Aspire 13.1 或更早版本升级时，请将该包替换为 `Aspire.Hosting.Foundry`，并将 `AddAzureAIFoundry(...)` 重命名为 <ApiReference name="Aspire.Hosting.FoundryExtensions.AddFoundry" />。资源和模型类型已从 `Aspire.Hosting.Azure` 移到 `Aspire.Hosting.Foundry`；如需直接引用类型，请添加 `using Aspire.Hosting.Foundry;`，只有在代码不再使用该命名空间中的其他类型时才移除 `using Aspire.Hosting.Azure;`。扩展方法仍保留在 `Aspire.Hosting` 中。请将 `AIFoundryModel` 等重命名后的类型更新为 `FoundryModel`。
+
+</Aside>
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add foundry
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+
+</LearnMore>
+
+这会将 Foundry 托管集成包添加到你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Foundry": "%ASPIRE_VERSION_PREVIEW%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add foundry
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+
+</LearnMore>
+
+这会将 Foundry 托管集成包添加到你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Foundry": "%ASPIRE_VERSION_PREVIEW%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+有关使用 Foundry 托管集成的介绍，请参阅 [Microsoft Foundry 集成入门](/zh-cn/integrations/ai/foundry/foundry-get-started/)。
+
+## 添加 Foundry 资源
+
+若要将 Foundry 资源添加到 AppHost 项目，请调用 `AddFoundry` 方法并提供名称：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var foundry = builder.AddFoundry("foundry");
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(foundry);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const foundry = await builder.addFoundry('foundry');
+
+await builder
+  .addDotnetProject('api', '../ExampleProject/ExampleProject.csproj')
+  .withReference(foundry);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+foundry := builder.AddFoundry("foundry")
+
+api := builder.AddGoApp("api", "./api").
+	WithReference(foundry)
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+上面的代码将名为 `foundry` 的 Foundry 资源添加到 AppHost 项目。<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 方法会将连接信息传递给 `ExampleProject` 项目。
+
+<Aside type="caution">
+  调用 `AddFoundry` 时，它会隐式调用 <ApiReference name="Aspire.Hosting.AzureProvisionerExtensions.AddAzureProvisioning" />——这会添加在应用启动期间动态生成 Azure 资源的支持。应用必须配置相应的订阅和位置。有关详细信息，请参阅[本地预配：配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)。
+
+</Aside>
+
+## 添加 Foundry 部署资源
+
+若要添加 Foundry 部署资源，请使用生成的 `FoundryModel` 条目之一调用 <ApiReference name="Aspire.Hosting.FoundryExtensions.AddDeployment" /> 方法：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var foundry = builder.AddFoundry("foundry");
+
+var chat = foundry.AddDeployment("chat", FoundryModel.OpenAI.Gpt5Mini);
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(chat)
+    .WaitFor(chat);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const foundry = await builder.addFoundry('foundry');
+
+const chat = await foundry.addDeployment('chat', {
+  name: 'gpt-5-mini',
+  version: '2025-06-01',
+  format: 'OpenAI',
+});
+
+await builder
+  .addDotnetProject('api', '../ExampleProject/ExampleProject.csproj')
+  .withReference(chat)
+  .waitFor(chat);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+foundry := builder.AddFoundry("foundry")
+
+chat := foundry.AddDeployment("chat", &aspire.FoundryModel{
+	Name:    "gpt-5-mini",
+	Version: "2025-06-01",
+	Format:  "OpenAI",
+})
+
+api := builder.AddGoApp("api", "./api").
+	WithReference(chat).
+	WaitFor(chat)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+上面的代码：
+
+- 添加名为 `foundry` 的 Foundry 资源。
+- 使用生成的 `FoundryModel.OpenAI.Gpt5Mini` 描述符添加名为 `chat` 的 Foundry 部署资源。
+
+如果你需要其他生成的模型描述符，请使用相应的嵌套类型。`FoundryModel` 类按提供程序系列组织模型：`FoundryModel.Microsoft`、`FoundryModel.OpenAI`、`FoundryModel.Cohere`、`FoundryModel.MistralAI`、`FoundryModel.Nvidia` 等。例如，若要使用 `FoundryModel.Microsoft.Phi4Reasoning`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var foundry = builder.AddFoundry("foundry");
+
+var chat = foundry.AddDeployment("chat", FoundryModel.Microsoft.Phi4Reasoning);
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(chat)
+    .WaitFor(chat);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const foundry = await builder.addFoundry('foundry');
+
+const chat = await foundry.addDeployment('chat', {
+  name: 'Phi-4-reasoning',
+  version: '1',
+  format: 'Microsoft',
+});
+
+await builder
+  .addDotnetProject('api', '../ExampleProject/ExampleProject.csproj')
+  .withReference(chat)
+  .waitFor(chat);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+foundry := builder.AddFoundry("foundry")
+
+chat := foundry.AddDeployment("chat", &aspire.FoundryModel{
+	Name:    "Phi-4-reasoning",
+	Version: "1",
+	Format:  "Microsoft",
+})
+
+api := builder.AddGoApp("api", "./api").
+	WithReference(chat).
+	WaitFor(chat)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 配置部署属性
+
+你可以使用 <ApiReference name="Aspire.Hosting.FoundryExtensions.WithProperties" /> 方法自定义部署属性：
+
+```csharp
+var chat = foundry.AddDeployment("chat", FoundryModel.OpenAI.Gpt5Mini)
+    .WithProperties(deployment =>
+    {
+        deployment.SkuName = "Standard";
+        deployment.SkuCapacity = 10;
+    });
+```
+
+上面的代码将该部署的 SKU 名称设置为 `Standard`，容量设置为 `10`。
+
+## 添加 Foundry 项目
+
+使用 <ApiReference name="Aspire.Hosting.AzureCognitiveServicesProjectExtensions.AddProject" /> 方法为代理、项目范围的连接和相关 Azure 资源创建 Foundry 项目：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var foundry = builder.AddFoundry("foundry");
+var project = foundry.AddProject("my-project");
+
+var chat = project.AddModelDeployment("chat", FoundryModel.OpenAI.Gpt5Mini);
+
+builder.AddDotnetProject("api", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(project)
+    .WithReference(chat)
+    .WaitFor(chat);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const foundry = await builder.addFoundry('foundry');
+const project = await foundry.addProject('my-project');
+
+const chat = await project.addModelDeployment('chat', {
+  name: 'gpt-5-mini',
+  version: '2025-06-01',
+  format: 'OpenAI',
+});
+
+await builder
+  .addDotnetProject('api', '../ExampleProject/ExampleProject.csproj')
+  .withReference(project)
+  .withReference(chat)
+  .waitFor(chat);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+foundry := builder.AddFoundry("foundry")
+project := foundry.AddProject("my-project")
+
+chat := project.AddModelDeployment("chat", &aspire.FoundryModel{
+	Name:    "gpt-5-mini",
+	Version: "2025-06-01",
+	Format:  "OpenAI",
+})
+
+api := builder.AddGoApp("api", "./api").
+	WithReference(project).
+	WithReference(chat).
+	WaitFor(chat)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+上面的代码创建一个 Foundry 项目，并通过 <ApiReference name="Aspire.Hosting.AzureCognitiveServicesProjectExtensions.AddModelDeployment" /> 添加一个部署。调用 `WithReference(project)` 时，Aspire 会将标准连接字符串以及特定于项目的连接属性（例如项目终结点和 Application Insights 连接字符串）注入使用方资源。
+
+### 配置 Foundry 项目
+
+你可以自定义与 Foundry 项目关联的 Azure 资源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var foundry = builder.AddFoundry("foundry");
+var appInsights = builder.AddAzureApplicationInsights("appinsights");
+var keyVault = builder.AddAzureKeyVault("keyvault");
+var registry = builder.AddAzureContainerRegistry("agents");
+
+var project = foundry.AddProject("my-project")
+    .WithAppInsights(appInsights)
+    .WithKeyVault(keyVault)
+    .WithContainerRegistry(registry);
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const foundry = await builder.addFoundry('foundry');
+const appInsights = await builder.addAzureApplicationInsights('appinsights');
+const keyVault = await builder.addAzureKeyVault('keyvault');
+const registry = await builder.addAzureContainerRegistry('agents');
+
+await foundry
+  .addProject('my-project')
+  .withAppInsights(appInsights)
+  .withKeyVault(keyVault)
+  .withContainerRegistry(registry);
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+foundry := builder.AddFoundry("foundry")
+appInsights := builder.AddAzureApplicationInsights("appinsights")
+keyVault := builder.AddAzureKeyVault("keyvault")
+registry := builder.AddAzureContainerRegistry("agents")
+
+project := foundry.AddProject("my-project").
+	WithAppInsights(appInsights).
+	WithKeyVault(keyVault).
+	WithContainerRegistry(registry)
+
+```
+
+</TabItem>
+</Tabs>
+
+`AddProject` 仅在发布模式下（部署到 Azure 时）为托管代理创建默认 Azure 容器注册表。在本地运行模式下，不会创建默认注册表。若要将项目指向特定注册表，请使用 <ApiReference name="Aspire.Hosting.ContainerRegistryResourceBuilderExtensions.WithContainerRegistry" />。
+
+## 添加 Toolbox
+
+[Toolbox](https://learn.microsoft.com/azure/foundry/agents/how-to/tools/toolbox) 是一种 Foundry 数据平面资源，它将可复用的工具打包在单个 MCP 终结点之后。Toolbox 没有 ARM 或 Bicep 表示形式 — Aspire 直接通过 Foundry 数据平面 API 对其进行管理。在 Foundry 项目上使用 <ApiReference name="Aspire.Hosting.FoundryToolboxBuilderExtensions.AddToolbox" /> 声明一个 Toolbox：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+import { FoundryToolboxMcpGlobalApprovalMode } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const foundry = await builder.addFoundry('foundry');
+const project = await foundry.addProject('project');
+const search = await builder.addAzureSearch('search');
+
+const toolbox = await project.addToolbox('field-tools');
+await toolbox.withDescription('Tools for field technicians.');
+await toolbox.withWebSearchTool({
+  name: 'web-search',
+  description: 'Search the public web.',
+});
+await toolbox.withMcpTool('inventory', 'https://inventory.example.com/mcp', {
+  serverDescription: 'Inventory MCP server.',
+  approvalPolicy: {
+    global: FoundryToolboxMcpGlobalApprovalMode.Always,
+  },
+});
+await toolbox.withAISearchTool('knowledge-base', search, 'docs');
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(toolbox);
+await api.waitFor(toolbox);
+
+await builder.build().run();
+```
+
+</TabItem>
+
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Foundry;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var foundry = builder.AddFoundry("foundry");
+var project = foundry.AddProject("project");
+var search = builder.AddAzureSearch("search");
+
+var toolbox = project.AddToolbox("field-tools")
+    .WithDescription("Tools for field technicians.")
+    .WithWebSearchTool("web-search", "Search the public web.")
+    .WithMcpTool(
+        "inventory",
+        "https://inventory.example.com/mcp",
+        new FoundryToolboxMcpToolOptions
+        {
+            ServerDescription = "Inventory MCP server.",
+            ApprovalPolicy = new()
+            {
+                Global = FoundryToolboxMcpGlobalApprovalMode.Always
+            }
+        })
+    .WithAISearchTool("knowledge-base", search, "docs");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(toolbox)
+    .WaitFor(toolbox);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+foundry := builder.AddFoundry("foundry")
+project := foundry.AddProject("project")
+search := builder.AddAzureSearch("search")
+approvalMode := aspire.FoundryToolboxMcpGlobalApprovalModeAlways
+
+toolbox := project.AddToolbox("field-tools").
+	WithDescription("Tools for field technicians.").
+	WithWebSearchTool(aspire.WebSearchToolName("web-search"),
+		aspire.WebSearchToolDescription("Search the public web.")).
+	WithMcpTool("inventory", "https://inventory.example.com/mcp", aspire.McpToolOptions(&aspire.FoundryToolboxMcpToolOptions{
+		ServerDescription: aspire.StringPtr("Inventory MCP server."),
+		ApprovalPolicy: &aspire.FoundryToolboxMcpApprovalPolicy{
+			Global: &approvalMode,
+		},
+	})).
+	WithAISearchTool("knowledge-base", search, "docs")
+
+api := builder.AddGoApp("api", "./api").
+	WithReference(toolbox).
+	WaitFor(toolbox)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+参数详细信息：
+
+运行 `aspire run` 或 `aspire deploy` 的标识需要在项目上具有 **Foundry User** 角色，才能管理 Toolbox 版本。引用 Toolbox 的已部署计算资源会自动在项目上获得此角色。名为 `docs` 的搜索索引必须已存在并包含数据：<ApiReference name="Aspire.Hosting.AzureSearchExtensions.AddAzureSearch" /> 和 <ApiReference name="Aspire.Hosting.FoundryToolboxBuilderExtensions.WithAISearchTool" /> 都不会创建或填充它。Toolbox 的可用性取决于 Foundry 服务预览版及其支持的区域。
+
+| API | 参数 | 说明 |
+| --- | --- | --- |
+| `AddToolbox(...)` | `name` | Aspire 资源名称，同时也是 Toolbox 名称。 |
+| <ApiReference name="Aspire.Hosting.FoundryToolboxBuilderExtensions.WithDescription" /> | `description` | 随每个 Toolbox 版本一起保存的说明。 |
+| <ApiReference name="Aspire.Hosting.FoundryToolboxBuilderExtensions.WithWebSearchTool" /> | `name`、`description` | 向 Toolbox 添加 Web 搜索工具定义。 |
+| <ApiReference name="Aspire.Hosting.FoundryToolboxBuilderExtensions.WithMcpTool" /> | `name`、`endpoint`、`options` | 添加 MCP 工具定义。`endpoint` 接受字符串 URI、`EndpointReference` 或用于组合 URL 的 `ReferenceExpression`。`options` 配置 MCP 服务器标签、说明和审批策略。 |
+| `WithAISearchTool(...)` | `name`、`search`、`indexName`、`description` | 添加由 `AddAzureSearch` 资源和现有搜索索引支持的 Azure AI 搜索工具。 |
+
+<Aside type="caution">
+MCP 终结点必须能够通过 HTTPS 从 Foundry 数据平面访问。无法访问 localhost 和环回地址，因此本地测试请使用开发隧道。不支持 URI 凭据、内联标头以及使用连接进行身份验证的 MCP 服务器。
+</Aside>
+
+<Aside type="note">
+MCP 审批策略只是发现元数据。当客户端调用 `tools/call` 时，Toolbox 服务不会强制执行审批 — 使用方应用负责检查返回的策略，并在调用工具前获取审批。
+</Aside>
+
+当配置匹配时，Aspire 会重用当前默认的 Toolbox 版本。否则，它会创建并提升一个新的不可变版本，并使用确定性的配置指纹来检测更改。默认使用方终结点始终提供已提升的版本；仅当使用方必须固定到特定的不可变版本时，才设置 Toolbox 资源的 `Version`。
+
+所有权元数据提供尽力而为的协调，而不是原子租约。该服务不公开 ETag 或条件更新操作。Aspire 在提升前检查所有权和当前默认值，并在之后验证结果；如果存在冲突的并发更改，则失败而不会覆盖。
+
+### 使用现有 Toolbox
+
+使用现有资源方法可以验证远程 Toolbox，而无需解析已建模的工具、创建版本或更改默认值：
+
+| 方法 | `aspire run` | `aspire deploy` |
+| --- | --- | --- |
+| <ApiReference name="Aspire.Hosting.FoundryToolboxBuilderExtensions.RunAsExisting" /> | 验证现有 | 协调托管 |
+| <ApiReference name="Aspire.Hosting.FoundryToolboxBuilderExtensions.PublishAsExisting" /> | 协调托管 | 验证现有 |
+| <ApiReference name="Aspire.Hosting.FoundryToolboxBuilderExtensions.AsExisting" /> | 验证现有 | 验证现有 |
+
+这些方法适用于 Toolbox 资源本身。现有模式会验证远程 Toolbox（以及指定的固定版本），而不会解析本地工具或提升版本。有关使用方的终结点、身份验证范围和必需的请求头，请参阅 [Toolbox 连接属性](../foundry-connect/#foundry-toolbox-resource)。
+
+## 向 Foundry 添加托管代理
+
+使用 <ApiReference name="Aspire.Hosting.HostedAgentResourceBuilderExtensions.AsHostedAgent" /> 将可执行应用或容器化应用配置为 Foundry 项目中的托管代理：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var foundry = builder.AddFoundry("foundry");
+var project = foundry.AddProject("my-project");
+var chat = project.AddModelDeployment("chat", FoundryModel.OpenAI.Gpt5Mini);
+
+builder.AddPythonApp("agent-python", "..\\agent", "main:app")
+    .WithReference(project)
+    .WithReference(chat)
+    .AsHostedAgent(project);
+
+builder.AddDotnetProject("agent-dotnet", "../Agent/Agent.csproj")
+    .WithHttpEndpoint(targetPort: 9000)
+    .WithReference(project)
+    .WithReference(chat)
+    .AsHostedAgent(project);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const foundry = await builder.addFoundry('foundry');
+const project = await foundry.addProject('my-project');
+const chat = await project.addModelDeployment('chat', {
+  name: 'gpt-5-mini',
+  version: '2025-06-01',
+  format: 'OpenAI',
+});
+
+await builder
+  .addPythonApp('agent-python', '../agent', 'main:app')
+  .withReference(project)
+  .withReference(chat)
+  .asHostedAgent(project);
+
+await builder
+  .addDotnetProject('agent-dotnet', '../Agent/Agent.csproj')
+  .withHttpEndpoint({ targetPort: 9000 })
+  .withReference(project)
+  .withReference(chat)
+  .asHostedAgent(project);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+foundry := builder.AddFoundry("foundry")
+project := foundry.AddProject("my-project")
+chat := project.AddModelDeployment("chat", &aspire.FoundryModel{
+	Name:    "gpt-5-mini",
+	Version: "2025-06-01",
+	Format:  "OpenAI",
+})
+
+agentPython := builder.AddPythonApp("agent-python", "../agent", "main:app").
+	WithReference(project).
+	WithReference(chat)
+agentPython.AsHostedAgent(project)
+
+agentDotnet := builder.AddDotnetProject("agent-dotnet", "../Agent/Agent.csproj").
+	WithHttpEndpoint(aspire.HttpEndpointTargetPort(9000)).
+	WithReference(project).
+	WithReference(chat)
+agentDotnet.AsHostedAgent(project)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+在运行模式下，`AsHostedAgent(...)` 会为代理配置本地 `http` 终结点。Aspire 首先检查该资源是否已有名为 `http` 的终结点。如果该终结点具有目标端口，Aspire 会保留它。如果不存在现有的 `http` 目标端口，Aspire 将默认使用 `8088`。
+
+Aspire 还会将所选端口注入为 `DEFAULT_AD_PORT`，以便托管代理应用可以绑定到正确的端口：
+
+```csharp
+var port = Environment.GetEnvironmentVariable("DEFAULT_AD_PORT") ?? "8088";
+builder.WebHost.UseUrls($"http://+:{port}");
+```
+
+如果你的托管代理侦听其他端口，请在调用 `AsHostedAgent(...)` 之前声明终结点：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp
+var dotnetWeatherAgent = builder.AddDotnetProject("weather-agent-dotnet", "../WeatherAgent.Dotnet/WeatherAgent.Dotnet.csproj")
+    .WithHttpEndpoint(targetPort: 9000)
+    .WithReference(project).WaitFor(project)
+    .WithReference(chat).WaitFor(chat);
+
+dotnetWeatherAgent.AsHostedAgent(project);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript
+const dotnetWeatherAgent = await builder
+  .addDotnetProject(
+    'weather-agent-dotnet',
+    '../WeatherAgent.Dotnet/WeatherAgent.Dotnet.csproj'
+  )
+  .withHttpEndpoint({ targetPort: 9000 })
+  .withReference(project)
+  .waitFor(project)
+  .withReference(chat)
+  .waitFor(chat);
+
+await dotnetWeatherAgent.asHostedAgent(project);
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go
+dotnetWeatherAgent := builder.AddDotnetProject("weather-agent-dotnet", "../WeatherAgent.Dotnet/WeatherAgent.Dotnet.csproj").
+	WithHttpEndpoint(aspire.HttpEndpointTargetPort(9000)).
+	WithReference(project).
+	WaitFor(project).
+	WithReference(chat).
+	WaitFor(chat)
+
+dotnetWeatherAgent.AsHostedAgent(project)
+```
+
+</TabItem>
+</Tabs>
+
+在运行模式下，Aspire 还会在所选协议路径上打开代理的仪表板 URL，默认将该路径设为 `/responses`，添加用于向所选路径发送消息的仪表板命令，并为代理检测启用 OpenTelemetry 环境变量。
+
+对于 .NET 托管代理，请添加 Service Defaults 项目引用，并在托管代理应用中调用 `builder.AddServiceDefaults()`，以便日志、指标、跟踪、HTTP 检测和 OTLP 导出流入 Aspire 仪表板。然后，在支持 Microsoft Agent Framework (MAF) 代理的 Foundry Responses 聊天客户端上启用遥测。
+
+在发布模式下，Aspire 会创建一个 `AzureHostedAgentResource`，并将容器发布到与项目关联的注册表。
+
+对于 C# AppHost，无参数的 `AsHostedAgent()` 重载会重用应用模型中现有的 Foundry 项目，或自动创建一个。TypeScript AppHost 需显式传入项目资源。
+
+### 选择托管代理协议
+
+`AsHostedAgent` 默认使用 Responses 协议版本 `2.0.0`。如果你的托管代理实现了其他协议或协议版本，请使用 C# 的 `AsHostedAgent(project, protocol, version)` 重载或 polyglot/TypeScript 的 `asHostedAgentWithProtocol` 导出。例如，某些 Microsoft Agent Framework (MAF) 代理使用 Invocations 协议：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp
+builder.AddPythonApp("agent-python", "../agent", "main:app")
+    .WithReference(project)
+    .WithReference(chat)
+    .AsHostedAgent(project, HostedAgentProtocol.Invocations, "1.0.0");
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript
+await builder
+  .addPythonApp('agent-python', '../agent', 'main:app')
+  .withReference(project)
+  .withReference(chat)
+  .asHostedAgentWithProtocol(project, HostedAgentProtocol.Invocations, '1.0.0');
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go
+builder.AddPythonApp("agent-python", "../agent", "main:app").
+	WithReference(project).
+	WithReference(chat).
+	AsHostedAgentWithProtocol(project, aspire.HostedAgentProtocolInvocations, "1.0.0")
+```
+
+</TabItem>
+</Tabs>
+
+默认的 `asHostedAgent` 入口点和显式的 `asHostedAgentWithProtocol` 入口点都会导出到 polyglot AppHost，因此调用 `asHostedAgent(project, options?)` 的现有 AppHost 可以继续按 Responses `2.0.0` 默认值保持不变地工作。仅当需要默认值以外的协议或版本时，才使用 `asHostedAgentWithProtocol`。
+
+### 添加并发布提示代理
+
+对于仅提示场景，请在 Foundry 项目上使用 <ApiReference name="Aspire.Hosting.PromptAgentBuilderExtensions.AddPromptAgent" />：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var foundry = builder.AddFoundry("foundry");
+var project = foundry.AddProject("my-project");
+var chat = project.AddModelDeployment("chat", FoundryModel.OpenAI.Gpt5Mini);
+
+var webSearch = project.AddWebSearchTool("web-search");
+
+var webResearcher = project.AddPromptAgent(chat, name: "web-researcher",
+    instructions: """
+        You are the Web Researcher. Use web search for current information,
+        cite sources, summarize tradeoffs, and keep answers concise and practical.
+        """)
+    .WithTool(webSearch);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const foundry = await builder.addFoundry('foundry');
+const project = await foundry.addProject('my-project');
+const chat = await project.addModelDeployment('chat', 'gpt-5-mini', {
+  modelVersion: '2025-06-01',
+  format: 'OpenAI',
+});
+
+const webSearch = await project.addWebSearchTool('web-search');
+
+await project
+  .addPromptAgent(
+    'web-researcher',
+    chat,
+    {
+      instructions: `
+    You are the Web Researcher. Use web search for current information,
+    cite sources, summarize tradeoffs, and keep answers concise and practical.
+  `,
+    }
+  )
+  .withTool(webSearch);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+foundry := builder.AddFoundry("foundry")
+project := foundry.AddProject("my-project")
+chat := project.AddModelDeployment("chat", "gpt-5-mini", aspire.AddModelDeploymentModelVersion("2025-06-01"),
+	aspire.AddModelDeploymentFormat("OpenAI"))
+
+webSearch := project.AddWebSearchTool("web-search")
+
+project.AddPromptAgent("web-researcher", chat, aspire.AddPromptAgentInstructions(`
+You are the Web Researcher. Use web search for current information,
+cite sources, summarize tradeoffs, and keep answers concise and practical.
+`)).
+	WithTool(webSearch)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+参数详细信息：
+
+| API | 参数 | 说明 |
+| --- | --- | --- |
+| `AddPromptAgent(...)` | `model` | 提示代理使用的 Foundry 模型部署资源，例如来自 `project.AddModelDeployment(...)` 的 `chat`。 |
+| `AddPromptAgent(...)` | `name` | Aspire 资源名称和 Foundry 代理名称。它还决定生成的环境变量前缀，例如 `web-researcher` 会变成 `WEB_RESEARCHER`。 |
+| `AddPromptAgent(...)` | `instructions` | 提示代理的可选系统指令。使用它定义行为、工具使用指导和响应风格。 |
+| <ApiReference name="Aspire.Hosting.PromptAgentBuilderExtensions.WithTool" /> | `tool` | 在同一 Foundry 项目上创建的 Foundry 工具资源，例如 <ApiReference name="Aspire.Hosting.PromptAgentBuilderExtensions.AddWebSearchTool" />、<ApiReference name="Aspire.Hosting.PromptAgentBuilderExtensions.AddCodeInterpreterTool" /> 或 <ApiReference name="Aspire.Hosting.PromptAgentBuilderExtensions.AddAISearchTool" />。 |
+
+即使是在本地开发期间，提示代理也会部署到 Foundry。本地应用通过注入的项目终结点和代理名称调用云端预配的代理。
+
+## 从 Aspire 仪表板调用代理
+
+Aspire 还让你可以方便地从仪表板试用已声明的代理。提示代理通过 `AddPromptAgent(...)` 获得 **Send Message** 命令。使用 `AsHostedAgent(...)` 配置的托管代理会获得一个突出显示的 **Send Message** 命令，该命令会向所选协议路径发送请求，默认情况下为本地 `/responses` 终结点。
+
+下面的截图使用带有确定性示例响应的本地演示固定装置，以说明仪表板的命令对话框。它们并不展示真实的 Foundry 调用。
+
+<ThemeAwareImage
+  dark={agentSendMessage}
+  light={agentSendMessageLight}
+  alt="用于本地代理演示固定装置的 Aspire 仪表板 Send Message 对话框。"
+/>
+
+<ThemeAwareImage
+  dark={agentResponsesResult}
+  light={agentResponsesResultLight}
+  alt="Aspire 仪表板显示来自本地 web-researcher 演示的确定性 Markdown 响应。"
+/>
+
+## 连接到现有 Foundry 服务
+
+你可能有一个想要连接的现有 Foundry 服务。可以链式调用以注明你的 `FoundryResource` 是现有资源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var existingFoundryName = builder.AddParameter("existingFoundryName");
+var existingFoundryResourceGroup = builder.AddParameter("existingFoundryResourceGroup");
+
+var foundry = builder.AddFoundry("foundry")
+    .AsExisting(existingFoundryName, existingFoundryResourceGroup);
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(foundry);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const existingFoundryName = await builder.addParameter('existingFoundryName');
+const existingFoundryResourceGroup = await builder.addParameter(
+  'existingFoundryResourceGroup'
+);
+
+const foundry = await builder
+  .addFoundry('foundry')
+  .asExisting(existingFoundryName, existingFoundryResourceGroup);
+
+await builder
+  .addDotnetProject('api', '../ExampleProject/ExampleProject.csproj')
+  .withReference(foundry);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+existingFoundryName := builder.AddParameter("existingFoundryName")
+existingFoundryResourceGroup := builder.AddParameter("existingFoundryResourceGroup")
+
+foundry := builder.AddFoundry("foundry").
+	AsExisting(existingFoundryName, aspire.AsExistingResourceGroup(existingFoundryResourceGroup))
+
+api := builder.AddGoApp("api", "./api").
+	WithReference(foundry)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="caution">
+  当你调用 `RunAsExisting`、`PublishAsExisting` 或 `AsExisting` 方法处理 Azure 订阅中已存在的资源时，必须向 AppHost 添加某些配置值，以确保 Aspire 能够找到它们。必要的配置值包括 **SubscriptionId**、**AllowResourceGroupCreation**、**ResourceGroup** 和 **Location**。如果不设置它们，Aspire 仪表板中会出现 “Missing configuration” 错误。有关如何设置这些值的详细信息，请参阅[使用现有 Azure 资源](/zh-cn/integrations/cloud/azure/overview/#使用现有-azure-资源)。
+
+</Aside>
+
+## 使用 Foundry Local 进行开发
+
+Aspire 支持使用 Foundry Local 进行本地开发。将以下内容添加到你的 AppHost 项目：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var foundry = builder.AddFoundry("foundry")
+    .RunAsFoundryLocal();
+
+var chat = foundry.AddDeployment("chat", FoundryModel.Local.Phi4);
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(chat)
+    .WaitFor(chat);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const foundry = await builder.addFoundry('foundry').runAsFoundryLocal();
+
+const chat = await foundry.addDeployment('chat', {
+  name: 'Phi-4',
+  version: '1',
+  format: 'Microsoft',
+});
+
+await builder
+  .addDotnetProject('api', '../ExampleProject/ExampleProject.csproj')
+  .withReference(chat)
+  .waitFor(chat);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+foundry := builder.AddFoundry("foundry").
+	RunAsFoundryLocal()
+
+chat := foundry.AddDeployment("chat", &aspire.FoundryModel{
+	Name:    "Phi-4",
+	Version: "1",
+	Format:  "Microsoft",
+})
+
+api := builder.AddGoApp("api", "./api").
+	WithReference(chat).
+	WaitFor(chat)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+AppHost 启动时，Aspire 会使用 `foundry` CLI 自动启动 Foundry Local 服务（同时支持旧的 `foundry service` 和当前的 `foundry server` 命令代次）。然后它会发现服务终结点，在下载新模型之前加载任何缓存的模型，并在 AppHost 关闭或释放时停止该服务。你无需手动预先启动 Foundry Local。
+
+这要求已安装 `foundry` CLI 并在 `PATH` 中可用。有关安装说明，请参阅 [Foundry Local 入门](https://learn.microsoft.com/azure/ai-foundry/foundry-local/get-started)。
+
+<ApiReference name="Aspire.Hosting.FoundryExtensions.RunAsFoundryLocal" /> 方法配置资源以使用本地服务。它会在本地下载并加载指定的模型，为本地服务提供运行状况检查，并通过 `foundry` CLI 全面管理 Foundry Local 的生命周期（包括启动和停止）。
+
+<Aside type="caution">
+  当父 Foundry 资源使用 `RunAsFoundryLocal()` 时，不支持 Foundry 项目。本地模拟器场景请使用账户级部署。
+
+</Aside>
+
+### 连接到远程 Foundry Local 服务
+
+用于 Linux 的 Windows 子系统 (WSL2) 和 Linux AppHost 无法直接管理 Foundry Local 生命周期，因为 `foundry` CLI 面向 Windows 或 macOS。若要从这些主机之一连接到已在其他位置（例如在 Windows 主机上）运行的 Foundry Local 服务，请将服务的可访问终结点传递给 `RunAsFoundryLocal`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var foundry = builder.AddFoundry("foundry")
+                     .RunAsFoundryLocal("http://windows-host:5273");
+
+var chat = foundry.AddDeployment("chat", FoundryModel.Local.Phi4Mini)
+                  .WithProperties(deployment =>
+                  {
+                      deployment.LocalModelId = "Phi-4-mini-instruct-generic-gpu:5";
+                  });
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const foundry = await builder.addFoundry('foundry')
+    .runAsFoundryLocal({ endpoint: 'http://windows-host:5273' });
+
+const chat = await foundry
+    .addDeployment('chat', 'Phi-3.5-mini-instruct', { modelVersion: '1', format: 'Microsoft' })
+    .withProperties(async (deployment) => {
+        await deployment.localModelId.set('Phi-3.5-mini-instruct-generic-gpu:1');
+    });
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+foundry := builder.AddFoundry("foundry").
+	RunAsFoundryLocal(aspire.RunAsFoundryLocalEndpoint("http://windows-host:5273"))
+
+chat := foundry.AddDeployment("chat", "Phi-3.5-mini-instruct", aspire.AddDeploymentModelVersion("1"),
+	aspire.AddDeploymentFormat("Microsoft")).
+	SetLocalModelId(aspire.StringPtr("Phi-3.5-mini-instruct-generic-gpu:1"))
+```
+
+</TabItem>
+</Tabs>
+
+当你传入终结点时，Aspire 会将服务视为非托管：它会观察远程服务的运行状况和已加载的模型，但不会在该主机上启动、停止、下载或加载模型。模型必须已在远程服务上下载并加载。
+
+终结点必须可从 AppHost 和每个使用方资源访问。如果部署的模型名称是别名，而不是远程服务期望的确切标识符，请将 `LocalModelId`（C#）或 `localModelId`（TypeScript）设置为远程服务报告的模型标识符。
+
+## 向资源分配角色
+
+你可以向需要访问 Foundry 服务的资源分配特定角色。使用 `WithRoleAssignments` 方法：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var foundry = builder.AddFoundry("chat");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+  .WithRoleAssignments(foundry, CognitiveServicesBuiltInRole.CognitiveServicesUser)
+  .WithReference(foundry);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder, FoundryRole } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const foundry = await builder.addFoundry('chat');
+
+await builder
+  .addDotnetProject('api', '../Api/Api.csproj')
+  .withFoundryRoleAssignments(foundry, [FoundryRole.CognitiveServicesUser])
+  .withReference(foundry);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+foundry := builder.AddFoundry("chat")
+
+api := builder.AddGoApp("api", "./api").
+	WithFoundryRoleAssignments(foundry, []aspire.FoundryRole{aspire.FoundryRoleCognitiveServicesUser}).
+	WithReference(foundry)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+上面的代码将 `CognitiveServicesUser` 角色分配给 `api` 项目，授予其访问 Microsoft Foundry 资源所需的权限。
+
+## 预配生成的 Bicep
+
+如果你是 [Bicep](https://learn.microsoft.com/azure/azure-resource-manager/bicep/overview) 的新手，它是一种用于定义 Azure 资源的域特定语言。使用 Aspire 时，你无需手写 Bicep，预配 API 会为你生成 Bicep。发布应用时，生成的 Bicep 会使用标准默认值预配 Foundry 资源。
+
+```bicep title="Generated Bicep — ai-foundry.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+resource ai_foundry 'Microsoft.CognitiveServices/accounts@2024-10-01' = {
+  name: take('aifoundry-${uniqueString(resourceGroup().id)}', 64)
+  location: location
+  identity: {
+    type: 'SystemAssigned'
+  }
+  kind: 'AIServices'
+  properties: {
+    customSubDomainName: toLower(take(concat('ai-foundry', uniqueString(resourceGroup().id)), 24))
+    publicNetworkAccess: 'Enabled'
+    disableLocalAuth: true
+  }
+  sku: {
+    name: 'S0'
+  }
+  tags: {
+    'aspire-resource-name': 'ai-foundry'
+  }
+}
+
+resource chat 'Microsoft.CognitiveServices/accounts/deployments@2024-10-01' = {
+  name: 'Phi-4'
+  properties: {
+    model: {
+      format: 'Microsoft'
+      name: 'Phi-4'
+      version: '1'
+    }
+  }
+  sku: {
+    name: 'GlobalStandard'
+    capacity: 1
+  }
+  parent: ai_foundry
+}
+
+output aiFoundryApiEndpoint string = ai_foundry.properties.endpoints['AI Foundry API']
+
+output endpoint string = ai_foundry.properties.endpoint
+
+output name string = ai_foundry.name
+```
+
+前面的 Bicep 是一个模块，用于预配配置为 AI 服务的 Azure 认知服务资源。此外，还会在单独的模块中为 Azure 资源创建角色分配：
+
+```bicep title="Generated Bicep — ai-foundry-roles.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+param ai_foundry_outputs_name string
+
+param principalType string
+
+param principalId string
+
+resource ai_foundry 'Microsoft.CognitiveServices/accounts@2024-10-01' existing = {
+  name: ai_foundry_outputs_name
+}
+
+resource ai_foundry_CognitiveServicesUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(ai_foundry.id, principalId, subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'a97b65f3-24c7-4388-baec-2e87135dc908'))
+  properties: {
+    principalId: principalId
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'a97b65f3-24c7-4388-baec-2e87135dc908')
+    principalType: principalType
+  }
+  scope: ai_foundry
+}
+
+resource ai_foundry_CognitiveServicesOpenAIUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(ai_foundry.id, principalId, subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd'))
+  properties: {
+    principalId: principalId
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd')
+    principalType: principalType
+  }
+  scope: ai_foundry
+}
+```
+
+生成的 Bicep 是一个起点，并会受到 C# 中预配基础结构更改的影响。对 Bicep 文件的直接自定义将被覆盖，因此请通过 C# 预配 API 进行更改，以确保它们反映在生成的文件中。
+
+### 自定义预配基础结构
+
+所有 Aspire Azure 资源都是 `AzureProvisioningResource` 类型的子类。通过使用 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> API 提供配置 Azure 资源的 Fluent API，可以自定义生成的 Bicep：
+
+```csharp title="AppHost.cs"
+builder.AddFoundry("foundry")
+  .ConfigureInfrastructure(infra =>
+  {
+      var resources = infra.GetProvisionableResources();
+      var account = resources.OfType<CognitiveServicesAccount>().Single();
+
+      account.Sku = new CognitiveServicesSku
+      {
+          Tier = CognitiveServicesSkuTier.Enterprise,
+          Name = "E0"
+      };
+      account.Tags.Add("ExampleKey", "Example value");
+  });
+```
+
+<Aside type="note">
+  TypeScript AppHost 可以在集成公开时使用精选的预配帮助程序 API。本示例通过 `ConfigureInfrastructure` 直接自定义 Azure.Provisioning 对象，除非集成将该场景包装到 [polyglot](/zh-cn/get-started/glossary/#polyglot) 友好的帮助程序中，否则该功能目前仅限 C#。
+
+</Aside>
+
+上面的代码：
+
+- 链接调用 `ConfigureInfrastructure` API：
+  - `infra` 参数是 `AzureResourceInfrastructure` 类型的实例。
+  - 通过调用 `GetProvisionableResources` 方法检索可预配的资源。
+  - 检索单个 `CognitiveServicesAccount` 资源。
+  - `Sku` 属性被赋值为 `CognitiveServicesSku` 的新实例，其名称为 `E0`，层级为 `Enterprise`。
+  - 向认知服务资源添加一个键为 `ExampleKey`、值为 `Example value` 的标记。
+
+## 另请参阅
+
+- [Microsoft Foundry 集成入门](/zh-cn/integrations/ai/foundry/foundry-get-started/)
+- [连接到 Microsoft Foundry](../foundry-connect/)
+- [Azure AI Inference 集成（旧版）](/zh-cn/integrations/cloud/azure/azure-ai-inference/azure-ai-inference-get-started/)
+- [Microsoft Foundry 文档](https://learn.microsoft.com/azure/ai-foundry/)

@@ -1,0 +1,207 @@
+---
+title: 将 Aspire 应用连接到 LavinMQ
+description: 在 C#、TypeScript、Python 和 Go 应用中使用 LavinMQ 连接属性，并配合与 RabbitMQ 兼容的 AMQP 0-9-1 客户端。
+next: false
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import lavinmqIcon from '@assets/icons/lavinmq-icon.png';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<Image
+  src={lavinmqIcon}
+  alt="LavinMQ 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍消费应用如何连接到 LavinMQ 资源。有关代理端口、存储、管理和运行状况检查，请参阅[在 Aspire AppHost 中设置 LavinMQ](../lavinmq-host/)。
+
+LavinMQ 实现了 AMQP 0-9-1，并与 RabbitMQ 在协议层面兼容。不存在特定于 LavinMQ 的 Community Toolkit 客户端包；请使用与 RabbitMQ 兼容的客户端。
+
+## 连接属性
+
+Aspire 将每个属性作为名为 `[RESOURCE]_[PROPERTY]\ 的环境变量公开。名为 `lavinmq\ 的资源提供：
+
+| 属性   | 环境变量 | 描述                                   |
+| ---------- | -------------------- | --------------------------------------------- |
+| `Host\     | `LAVINMQ_HOST\       | 代理主机名或 IP 地址                 |
+| `Port\     | `LAVINMQ_PORT\       | AMQP 终结点端口                            |
+| `Username\ | `LAVINMQ_USERNAME\   | 用户名；默认为 `guest\                 |
+| `Password\ | `LAVINMQ_PASSWORD\   | 密码；默认为 `guest\                 |
+| `Uri\      | `LAVINMQ_URI\        | `amqp://{Username}:{Password}@{Host}:{Port}/\ |
+
+与 Aspire RabbitMQ 资源不同，LavinMQ 资源不公开 `VirtualHost\ 属性。其 URI 使用 `/\。
+
+对于外部代理，请改为在 AppHost 中为连接字符串建模，而不是添加 LavinMQ 容器：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var lavinmq = builder.AddConnectionString("lavinmq");
+
+builder.AddDotnetProject("worker", "../Worker/Worker.csproj")
+    .WithReference(lavinmq);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const lavinmq = await builder.addConnectionString('lavinmq');
+
+await builder
+  .addNodeApp('worker', './worker', 'index.js')
+  .withReference(lavinmq);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+C# 配置读取 `ConnectionStrings:lavinmq\；使用环境变量的使用者读取 `ConnectionStrings__lavinmq\。对于外部连接字符串资源，不会注入各个 LavinMQ 属性。
+
+## 从应用连接
+
+<Tabs syncKey="lavinmq-consuming-lang">
+<TabItem label="C#">
+
+由于 LavinMQ 与 RabbitMQ 在协议层面兼容，C# 应用可以使用 Aspire RabbitMQ 客户端集成。请安装：
+
+<InstallDotNetPackage packageName="Aspire.RabbitMQ.Client" />
+
+使用 LavinMQ 资源名称注册客户端：
+
+```csharp title="Program.cs"
+builder.AddRabbitMQClient(connectionName: "lavinmq");
+```
+
+然后通过依赖关系注入解析 `RabbitMQ.Client.IConnection\。
+
+若要在 RabbitMQ .NET 客户端中直接使用该 URI：
+
+```csharp title="Program.cs"
+using RabbitMQ.Client;
+
+var uri = Environment.GetEnvironmentVariable("LAVINMQ_URI")
+    ?? throw new InvalidOperationException("LAVINMQ_URI is not set.");
+
+var factory = new ConnectionFactory { Uri = new Uri(uri) };
+using var connection = await factory.CreateConnectionAsync();
+using var channel = await connection.CreateChannelAsync();
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 `amqplib\ 及其 TypeScript 声明：
+
+```bash title="Terminal"
+npm install amqplib
+npm install --save-dev @types/amqplib
+```
+
+```typescript title="index.ts"
+import amqp from 'amqplib';
+
+const uri = process.env.LAVINMQ_URI;
+if (!uri) {
+  throw new Error('LAVINMQ_URI is not set.');
+}
+
+const connection = await amqp.connect(uri);
+const channel = await connection.createChannel();
+
+// Publish or consume messages with channel.
+
+await channel.close();
+await connection.close();
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装 `pika\：
+
+```bash title="Terminal"
+pip install pika
+```
+
+```python title="app.py"
+import os
+
+import pika
+
+parameters = pika.URLParameters(os.environ["LAVINMQ_URI"])
+connection = pika.BlockingConnection(parameters)
+channel = connection.channel()
+
+# Publish or consume messages with channel.
+
+connection.close()
+```
+
+</TabItem>
+<TabItem label="Go">
+
+安装官方 RabbitMQ AMQP 0-9-1 Go 客户端：
+
+```bash title="Terminal"
+go get github.com/rabbitmq/amqp091-go
+```
+
+```go title="main.go"
+package main
+
+import (
+    "os"
+
+    amqp "github.com/rabbitmq/amqp091-go"
+)
+
+func main() {
+    connection, err := amqp.Dial(os.Getenv("LAVINMQ_URI"))
+    if err != nil {
+        panic(err)
+    }
+    defer connection.Close()
+
+    channel, err := connection.Channel()
+    if err != nil {
+        panic(err)
+    }
+    defer channel.Close()
+
+    // Publish or consume messages with channel.
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 运行状况检查和遥测
+
+`Aspire.RabbitMQ.Client\ 为 C# 应用添加连接运行状况检查和 RabbitMQ 客户端跟踪。其他语言的客户端提供各自的日志记录、恢复和检测选项。
+
+## 另请参阅
+
+- [RabbitMQ 客户端集成](/zh-cn/integrations/messaging/rabbitmq/rabbitmq-connect/)
+- [LavinMQ 文档](https://lavinmq.com/documentation)
+- [AMQP 0-9-1 模型](https://www.rabbitmq.com/tutorials/amqp-concepts/)
+- [在 Aspire AppHost 中设置 LavinMQ](../lavinmq-host/)

@@ -1,0 +1,366 @@
+---
+title: 连接到 Azure Cache for Redis
+description: 了解如何在 Aspire 解决方案中从 C#、Go、Python 和 TypeScript 使用方应用连接到 Azure Cache for Redis。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import cacheRedisIcon from '@assets/icons/azure-cacheredis-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={cacheRedisIcon}
+  alt="Azure Cache for Redis 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 Azure Cache for Redis 资源。有关 AppHost API 表面（添加托管 Redis 资源、作为本地容器运行、Entra ID 与访问密钥身份验证的对比等）的信息，请参阅 [Azure Cache for Redis 托管集成](../azure-cache-redis-host/)。
+
+当从 AppHost 引用 Azure Cache for Redis 资源时，Aspire 会以环境变量的形式将连接信息注入到使用方应用。你的应用可以直接读取这些环境变量（该模式在任何语言中的工作方式都相同），或者在 C# 中使用 Aspire Redis 客户端集成，以自动获得依赖项注入、运行状况检查和遥测。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `cache` 的资源的 `Uri` 属性会变成 `CACHE_URI`。
+
+Azure 托管 Redis 资源公开以下连接属性：
+
+| 属性名称 | 描述 |
+| ------------- | ----------- |
+| `Host`        | Azure Cache for Redis 终结点的主机名 |
+| `Port`        | 端口号。连接到 Azure 时使用 Azure Cache for Redis 的默认 TLS 端口；通过 <ApiReference name="Aspire.Hosting.AzureManagedRedisExtensions.RunAsContainer" /> 在本地运行时，使用配置的容器端口 |
+| `Password`    | 访问密钥。使用 Entra ID 身份验证时为空；使用 <ApiReference name="Aspire.Hosting.AzureManagedRedisExtensions.WithAccessKeyAuthentication" /> 或作为本地容器运行时会被填充 |
+| `Uri`         | 连接 URI。在 Azure 模式下：`redis://{Host}`；作为本地容器运行时：`redis://[:{Password}@]{Host}:{Port}` |
+
+**示例连接字符串：**
+
+```
+Uri (Azure mode, Entra ID):    redis://myredis.redis.cache.windows.net
+Uri (local container mode):    redis://:p%40ssw0rd1@localhost:6379
+```
+
+## 从应用进行连接
+
+请选择使用方应用所使用的语言。每个示例都假设你的 AppHost 添加了名为 `cache` 的 Azure 托管 Redis 资源，并从使用方应用引用了它。
+
+<Tabs syncKey="azure-cache-redis-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，建议使用 Aspire Redis 客户端集成。它通过依赖项注入注册 [`IConnectionMultiplexer`](https://stackexchange.github.io/StackExchange.Redis/Basics.html)，并自动添加运行状况检查和遥测。如果你更愿意直接读取环境变量，请参阅此选项卡末尾的[在 C# 中读取环境变量](#在-c-中读取环境变量)部分。
+
+### 安装客户端集成
+
+在客户端使用方项目中安装 [📦 Aspire.StackExchange.Redis](https://www.nuget.org/packages/Aspire.StackExchange.Redis) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.StackExchange.Redis" />
+
+### 添加 Redis 客户端
+
+在 _Program.cs_ 中，在 `IHostApplicationBuilder` 上调用 `AddRedisClient` 以注册 `IConnectionMultiplexer`：
+
+```csharp title="Program.cs"
+builder.AddRedisClient(connectionName: "cache");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 Azure 托管 Redis 资源名称匹配。有关详细信息，请参阅[添加 Azure 托管 Redis 资源](../azure-cache-redis-host/#add-azure-managed-redis-resource)。
+</Aside>
+
+通过依赖项注入解析连接多路复用器：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(IConnectionMultiplexer connectionMux)
+{
+    // Use connection multiplexer...
+}
+```
+
+### 添加键控 Redis 客户端
+
+若要使用不同的连接名称注册多个 `IConnectionMultiplexer` 实例，请使用 `AddKeyedRedisClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedRedisClient(name: "primary-cache");
+builder.AddKeyedRedisClient(name: "secondary-cache");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("primary-cache")] IConnectionMultiplexer primaryMux,
+    [FromKeyedServices("secondary-cache")] IConnectionMultiplexer secondaryMux)
+{
+    // Use connections...
+}
+```
+
+有关键控服务的详细信息，请参阅 [.NET 依赖项注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+### Azure Entra ID 身份验证
+
+若要在 C# 中为 Azure Cache for Redis 启用 Microsoft Entra ID（托管标识）身份验证，请安装 [📦 Aspire.Microsoft.Azure.StackExchangeRedis](https://www.nuget.org/packages/Aspire.Microsoft.Azure.StackExchangeRedis) NuGet 包，并使用 `AddRedisClientBuilder` API 搭配 `WithAzureAuthentication`：
+
+```csharp title="Program.cs"
+builder.AddRedisClientBuilder("cache")
+    .WithAzureAuthentication();
+```
+
+这会配置 Redis 客户端，使其在 Azure 中运行时使用应用的托管标识获取访问令牌，而无需在连接字符串中存储密码。
+
+### 配置
+
+Aspire Redis 客户端集成提供多种配置方式。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddRedisClient`：
+
+```csharp title="Program.cs"
+builder.AddRedisClient("cache");
+```
+
+连接字符串从 `ConnectionStrings` 节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "cache": "myredis.redis.cache.windows.net:6380,ssl=True,password=..."
+  }
+}
+```
+
+有关详细信息，请参阅 [Stack Exchange Redis 配置](https://stackexchange.github.io/StackExchange.Redis/Configuration.html#basic-configuration-strings)。
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:StackExchange:Redis` 键从 _appsettings.json_（或任何其他配置源）加载 `StackExchangeRedisSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "StackExchange": {
+      "Redis": {
+        "ConnectionString": "myredis.redis.cache.windows.net:6380,ssl=True",
+        "DisableHealthChecks": false,
+        "DisableTracing": false
+      }
+    }
+  }
+}
+```
+
+**内联委托。** 传递 `Action<StackExchangeRedisSettings>` 以以内联方式配置设置，例如禁用跟踪：
+
+```csharp title="Program.cs"
+builder.AddRedisClient(
+    "cache",
+    static settings => settings.DisableTracing = true);
+```
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。Redis 客户端集成会添加一项运行状况检查，用于验证 Redis 实例是否可访问以及是否可以执行命令。该运行状况检查会连接到 `/health` HTTP 终结点：所有已注册的运行状况检查都必须通过，应用才会被视为已准备好接受流量。
+
+### 可观测性和遥测
+
+Aspire Redis 客户端集成通过 OpenTelemetry 自动配置日志记录、跟踪和指标。
+
+**日志记录**类别：
+
+- `Aspire.StackExchange.Redis`
+
+**跟踪**活动：
+
+- `OpenTelemetry.Instrumentation.StackExchangeRedis`
+
+**指标**通过 OpenTelemetry 发出。这些遥测功能中的任何一项都可以通过上述配置选项禁用。
+
+### 分布式缓存和输出缓存
+
+Azure Cache for Redis 也可与 Aspire 分布式缓存和输出缓存客户端集成配合使用，因为它们构建在同一个 Redis 客户端之上。请安装各自的包并遵循相应的指南：
+
+- [Aspire.StackExchange.Redis.DistributedCaching](https://www.nuget.org/packages/Aspire.StackExchange.Redis.DistributedCaching) — 请参阅[开始使用 Redis 分布式缓存](/zh-cn/integrations/caching/redis-distributed/redis-distributed-get-started/)。
+- [Aspire.StackExchange.Redis.OutputCaching](https://www.nuget.org/packages/Aspire.StackExchange.Redis.OutputCaching) — 请参阅[开始使用 Redis 输出缓存](/zh-cn/integrations/caching/redis-output/redis-output-get-started/)。
+
+### 在 C# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境读取 Aspire 注入的连接属性，并直接配置 [📦 StackExchange.Redis](https://www.nuget.org/packages/StackExchange.Redis/)：
+
+```csharp title="Program.cs"
+using StackExchange.Redis;
+
+var connectionString = Environment.GetEnvironmentVariable("CACHE_URI");
+var mux = await ConnectionMultiplexer.ConnectAsync(connectionString!);
+
+var db = mux.GetDatabase();
+// Use db to interact with Azure Cache for Redis...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用 [`go-redis`](https://github.com/redis/go-redis)，这是 RESP 协议维护最活跃的 Go 客户端：
+
+```bash title="Terminal"
+go get github.com/redis/go-redis/v9
+```
+
+读取注入的环境变量并进行连接。Azure Cache for Redis 需要 TLS，因此请相应地配置客户端：
+
+```go title="main.go"
+package main
+
+import (
+    "context"
+    "crypto/tls"
+    "os"
+    "strconv"
+    "github.com/redis/go-redis/v9"
+)
+
+func main() {
+    // Read Aspire-injected connection properties
+    host := os.Getenv("CACHE_HOST")
+    port := os.Getenv("CACHE_PORT")
+    password := os.Getenv("CACHE_PASSWORD")
+
+    portNum, _ := strconv.Atoi(port)
+
+    rdb := redis.NewClient(&redis.Options{
+        Addr:      host + ":" + port,
+        Password:  password,
+        DB:        0,
+        TLSConfig: &tls.Config{ServerName: host},
+    })
+    defer rdb.Close()
+
+    _ = rdb.Ping(context.Background()).Err()
+
+    // Use rdb to interact with Azure Cache for Redis...
+    _ = portNum
+}
+```
+
+通过 `RunAsContainer` 作为本地容器运行时，你可以改用更简单的基于 URI 的连接：
+
+```go title="main.go (local container)"
+package main
+
+import (
+    "context"
+    "os"
+    "github.com/redis/go-redis/v9"
+)
+
+func main() {
+    // Read the Aspire-injected connection URI
+    opt, err := redis.ParseURL(os.Getenv("CACHE_URI"))
+    if err != nil {
+        panic(err)
+    }
+
+    rdb := redis.NewClient(opt)
+    defer rdb.Close()
+
+    _ = rdb.Ping(context.Background()).Err()
+}
+```
+
+<Aside type="note">
+使用 Entra ID 身份验证（Azure 模式下的默认设置）时，不会注入密码。若要从 Go 使用托管标识进行身份验证，请使用 [Azure SDK for Go](https://github.com/Azure/azure-sdk-for-go) 获取令牌，并将其作为密码传递给 Redis 客户端。
+</Aside>
+
+</TabItem>
+<TabItem label="Python">
+
+安装 [`redis-py`](https://github.com/redis/redis-py)，这是用于 RESP 服务器的官方 Python 客户端：
+
+```bash title="Terminal"
+pip install redis
+```
+
+读取注入的环境变量并进行连接。Azure Cache for Redis 需要 TLS：
+
+```python title="app.py"
+import os
+import redis
+
+# Read Aspire-injected connection properties
+host = os.getenv("CACHE_HOST")
+port = int(os.getenv("CACHE_PORT", "6380"))
+password = os.getenv("CACHE_PASSWORD")  # empty when using Entra ID
+
+# Connect with TLS enabled for Azure
+client = redis.Redis(
+    host=host,
+    port=port,
+    password=password or None,
+    ssl=True,
+    ssl_cert_reqs=None,
+)
+
+client.ping()
+# Use client to interact with Azure Cache for Redis...
+```
+
+通过 `RunAsContainer` 作为本地容器运行时，你可以改用更简单的基于 URI 的连接：
+
+```python title="app.py (local container)"
+import os
+import redis
+
+# Read the Aspire-injected connection URI
+client = redis.from_url(os.getenv("CACHE_URI"))
+
+client.ping()
+# Use client to interact with Redis...
+```
+
+<Aside type="note">
+使用 Entra ID 身份验证（Azure 模式下的默认设置）时，`CACHE_PASSWORD` 为空。若要从 Python 使用托管标识进行身份验证，请使用 [azure-identity](https://pypi.org/project/azure-identity/) 包获取令牌，并将其作为密码传递给 Redis 客户端。
+</Aside>
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 [`ioredis`](https://github.com/redis/ioredis)，这是 Node.js 中最流行的 RESP 客户端：
+
+```bash title="Terminal"
+npm install ioredis
+```
+
+读取注入的环境变量并进行连接。Azure Cache for Redis 需要 TLS：
+
+```typescript title="index.ts"
+import Redis from 'ioredis';
+
+// Read Aspire-injected connection properties
+const client = new Redis({
+    host: process.env.CACHE_HOST,
+    port: Number(process.env.CACHE_PORT ?? 6380),
+    password: process.env.CACHE_PASSWORD || undefined,
+    tls: { servername: process.env.CACHE_HOST },
+});
+
+await client.ping();
+// Use client to interact with Azure Cache for Redis...
+```
+
+通过 `RunAsContainer` 作为本地容器运行时，你可以改用更简单的基于 URI 的连接：
+
+```typescript title="Connect with URI (local container)"
+import Redis from 'ioredis';
+
+const client = new Redis(process.env.CACHE_URI!);
+```
+
+<Aside type="note">
+使用 Entra ID 身份验证（Azure 模式下的默认设置）时，`CACHE_PASSWORD` 为空。若要从 TypeScript 使用托管标识进行身份验证，请使用 [`@azure/identity`](https://www.npmjs.com/package/@azure/identity) 包获取令牌，并将其作为密码传递给 Redis 客户端。
+</Aside>
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    如果你的应用期望的环境变量名称不同于 Aspire 默认名称，可以从 AppHost 传递各个连接属性。有关自定义环境变量注入的指导，请参阅[使用现有 Azure 资源](/zh-cn/integrations/cloud/azure/overview/#使用现有-azure-资源)。
+</Aside>

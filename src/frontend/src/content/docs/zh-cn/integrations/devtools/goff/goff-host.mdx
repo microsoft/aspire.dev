@@ -1,0 +1,330 @@
+---
+title: 在 AppHost 中设置 GO Feature Flag
+description: 了解如何使用 Aspire GO Feature Flag 托管集成在 Aspire 解决方案中编排和配置 GO Feature Flag 中继代理资源。
+---
+
+import { Image } from 'astro:assets';
+import { Badge, Steps, TabItem, Tabs } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import goffIcon from '@assets/icons/go-feature-flag.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<Image
+  src={goffIcon}
+  alt="GO Feature Flag 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire GO Feature Flag 托管集成的参考。它列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 GO Feature Flag 中继代理资源建模的 AppHost API。
+
+如果你刚接触 GO Feature Flag 集成，请从 [GO Feature Flag 集成入门](/zh-cn/integrations/devtools/goff/goff-get-started/) 指南开始。有关使用方应用如何读取本页公开的连接信息，请参阅[连接到 GO Feature Flag](../goff-connect/)。
+
+## 安装
+
+若要开始构建使用 GO Feature Flag 的 Aspire 应用，请安装 [📦 CommunityToolkit.Aspire.Hosting.GoFeatureFlag](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.GoFeatureFlag) NuGet 包：
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.GoFeatureFlag
+```
+
+<LearnMore>
+  在命令参考中详细了解
+  [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 命令的用法。
+</LearnMore>
+
+或者，选择手动安装方法：
+
+```csharp title="AppHost.cs"
+#:package CommunityToolkit.Aspire.Hosting.GoFeatureFlag@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="CommunityToolkit.Aspire.Hosting.GoFeatureFlag" Version="*" />
+```
+
+## 添加 goff 资源
+
+在 AppHost 项目中安装托管集成后，可以添加 GO Feature Flag 中继代理资源，如以下示例所示：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var goff = builder.AddGoFeatureFlag("goff")
+    .WithGoffBindMount("./goff");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(goff);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const goff = await builder.addGoFeatureFlag('goff');
+await goff.withGoffBindMount('./goff');
+
+const api = await builder.addDotnetProject(
+  'apiservice',
+  '../ExampleProject/ExampleProject.csproj'
+);
+await api.withReference(goff);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 当 Aspire 将容器映像添加到 AppHost 时（如前面的示例中使用 `docker.io/gofeatureflag/go-feature-flag` 映像所示），它会在本地计算机上创建新的 GO Feature Flag 中继代理实例。
+
+1. <ApiReference name="Aspire.Hosting.GoFeatureFlagBuilderExtensions.WithGoffBindMount" /> 调用会将本地文件夹装载到容器内的 `/goff` 路径，中继代理从该路径读取其标志和代理配置文件。
+
+1. <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 调用会在使用方项目中配置一个连接，其名称与所引用的资源相同（前面的示例中为 `goff`）。
+
+</Steps>
+
+:::note
+当你从 AppHost 引用 GO Feature Flag 资源时，Aspire 会向使用方项目提供若干属性，例如中继代理 URI、主机名和端口。有关这些属性的完整列表和各语言连接示例，请参阅[连接到 GO Feature Flag](../goff-connect/)。
+:::
+
+## 添加带配置路径的 goff 资源
+
+要将中继代理指向容器内的特定配置文件，请将 `pathToConfigFile` 参数传递给 <ApiReference name="Aspire.Hosting.GoFeatureFlagBuilderExtensions.AddGoFeatureFlag" />：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var goff = builder.AddGoFeatureFlag("goff", pathToConfigFile: "/goff/goff-proxy.yaml")
+    .WithGoffBindMount("./goff");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(goff);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const goff = await builder.addGoFeatureFlag('goff', {
+  pathToConfigFile: '/goff/goff-proxy.yaml',
+});
+await goff.withGoffBindMount('./goff');
+
+const api = await builder.addDotnetProject(
+  'apiservice',
+  '../ExampleProject/ExampleProject.csproj'
+);
+await api.withReference(goff);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+`pathToConfigFile` 参数设置传递给中继代理入口点的 `--config` 参数。如果省略此参数，中继代理会在其工作目录中查找默认配置文件。
+
+## 添加带数据卷的 goff 资源
+
+要在容器重启之间持久保存中继代理数据（例如缓存的标志评估结果），请添加命名数据卷：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var goff = builder.AddGoFeatureFlag("goff")
+    .WithGoffBindMount("./goff")
+    .WithDataVolume();
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(goff);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const goff = await builder.addGoFeatureFlag('goff');
+await goff.withGoffBindMount('./goff');
+await goff.withDataVolume();
+
+const api = await builder.addDotnetProject(
+  'apiservice',
+  '../ExampleProject/ExampleProject.csproj'
+);
+await api.withReference(goff);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+数据卷装载在容器中的 `/goff_data` 路径。如果未提供 `name` 参数，则会自动生成名称。有关数据卷的详细信息，请参阅 [Docker 文档：卷](https://docs.docker.com/engine/storage/volumes)。
+
+## 标志配置格式
+
+中继代理从配置文件读取功能标志定义。GO Feature Flag 支持 `YAML`、`JSON` 和 `TOML` 格式。下面是一个最小示例，帮助你入门：
+
+```yaml title="goff/flags.yaml"
+display-banner:
+  variations:
+    enabled: true
+    disabled: false
+  defaultRule:
+    variation: enabled
+```
+
+有关完整语法，请参阅[使用 GO Feature Flag 创建标志](https://gofeatureflag.org/docs/configure_flag/create-flags)。
+
+## 中继代理配置
+
+除了标志定义文件之外，中继代理还需要一个配置文件，用于指示它从何处加载标志。在同一个绑定装载的文件夹中创建 `goff-proxy.yaml` 文件：
+
+```yaml title="goff/goff-proxy.yaml"
+retrievers:
+  - kind: file
+    path: /goff/flags.yaml
+```
+
+这会指示中继代理从 `/goff` 文件夹（即绑定装载的本地文件夹）中的 `flags.yaml` 文件加载标志。有关所有中继代理配置选项，请参阅 [GO Feature Flag 中继代理文档](https://gofeatureflag.org/docs/relay-proxy/configure-relay-proxy)。
+
+## 配置日志记录
+
+要配置 GO Feature Flag 容器资源的日志级别，请调用 <ApiReference name="Aspire.Hosting.GoFeatureFlagBuilderExtensions.WithLogLevel" />：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var goff = builder.AddGoFeatureFlag("goff")
+    .WithGoffBindMount("./goff")
+    .WithLogLevel(Microsoft.Extensions.Logging.LogLevel.Debug);
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(goff);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import {
+  createBuilder,
+  GoFeatureFlagLogLevel,
+} from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const goff = await builder.addGoFeatureFlag('goff');
+await goff.withGoffBindMount('./goff');
+await goff.withLogLevel(GoFeatureFlagLogLevel.Debug);
+
+const api = await builder.addDotnetProject(
+  'apiservice',
+  '../ExampleProject/ExampleProject.csproj'
+);
+await api.withReference(goff);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+`WithLogLevel` 方法会在容器上设置 `LOGLEVEL` 环境变量。支持的日志级别为 `Debug`、`Information`、`Warning` 和 `Error`。
+
+## 自定义端口
+
+要为中继代理 HTTP 终结点使用特定的主机端口，请将 `port` 参数传递给 `AddGoFeatureFlag`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var goff = builder.AddGoFeatureFlag(name: "goff", port: 11031)
+    .WithGoffBindMount("./goff");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(goff);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const goff = await builder.addGoFeatureFlag('goff', { port: 11031 });
+await goff.withGoffBindMount('./goff');
+
+const api = await builder.addDotnetProject(
+  'apiservice',
+  '../ExampleProject/ExampleProject.csproj'
+);
+await api.withReference(goff);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+`port` 参数指定绑定到中继代理内部端口的主机端口。如果未提供，Aspire 会分配随机端口。
+
+## 连接属性
+
+有关 GO Feature Flag 连接属性的完整参考，以及 C#、TypeScript、Python 和 Go 中的使用方应用如何读取这些属性，请参阅[连接到 GO Feature Flag](../goff-connect/)。
+
+## 托管集成运行状况检查
+
+GO Feature Flag 托管集成会自动为中继代理资源添加运行状况检查。该运行状况检查通过调用中继代理的 `/health` 终结点来验证中继代理正在运行且可访问。

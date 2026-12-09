@@ -1,0 +1,490 @@
+---
+title: 在 AppHost 中设置 SurrealDB
+seoTitle: "在 Aspire AppHost 中设置 SurrealDB：托管集成"
+description: 了解如何使用 Aspire SurrealDB 托管集成，在 Aspire 解决方案中协调和配置 SurrealDB 资源。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Badge, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+import LearnMore from '@components/LearnMore.astro';
+import surrealdbIcon from '@assets/icons/surrealdb-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ 社区工具包" variant="tip" size="large" />
+
+<Image
+  src={surrealdbIcon}
+  alt="SurrealDB 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire SurrealDB 托管集成的参考文档。它列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中把 SurrealDB 服务器、命名空间和数据库建模为资源的 AppHost API。
+
+如果你刚接触 SurrealDB 集成，请先阅读 [SurrealDB 集成入门](/zh-cn/integrations/databases/surrealdb/surrealdb-get-started/) 指南。有关使用方应用如何读取此页公开的连接信息，请参阅 [连接到 SurrealDB](../surrealdb-connect/)。
+
+## 安装
+
+要开始构建使用 SurrealDB 的 Aspire 应用，请安装 [📦 CommunityToolkit.Aspire.Hosting.SurrealDb](https://nuget.org/packages/CommunityToolkit.Aspire.Hosting.SurrealDb) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.SurrealDb" />
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package CommunityToolkit.Aspire.Hosting.SurrealDb@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="CommunityToolkit.Aspire.Hosting.SurrealDb" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.SurrealDb
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 SurrealDB 托管集成包添加到你的 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.SurrealDb": "*"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.SurrealDb
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 SurrealDB 托管集成包添加到你的 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.SurrealDb": "*"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 SurrealDB 资源
+
+在 AppHost 项目中安装托管集成后，即可添加 SurrealDB 服务器、命名空间和数据库资源，如以下示例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var db = builder.AddSurrealServer("surreal")
+                .AddNamespace("ns")
+                .AddDatabase("db");
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+       .WithReference(db)
+       .WaitFor(db);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const surreal = await builder.addSurrealServer("surreal");
+const ns = await surreal.addNamespace("ns");
+const db = await ns.addDatabase("db");
+
+const exampleProject = await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj");
+await exampleProject.withReference(db);
+await exampleProject.waitFor(db);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+surreal := builder.AddSurrealServer("surreal")
+ns := surreal.AddNamespace("ns")
+db := ns.AddDatabase("db")
+
+builder.AddGoApp("apiservice", "./api").
+	WithReference(db).
+	WaitFor(db)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 当 Aspire 向 AppHost 添加容器映像时（如前面的示例所示，使用 `docker.io/surrealdb/surrealdb` 映像），它会在本地计算机上创建一个新的 SurrealDB 实例。
+
+1. SurrealDB 资源包含默认凭据：`username` 为 `root`，以及使用 `CreateDefaultPasswordParameter` 方法生成的随机 `password`。AppHost 运行时，密码会存储在 AppHost 的机密存储中，键为 `surreal-password`。
+
+1. 链式调用 `.AddNamespace("ns")` 声明一个 SurrealDB 命名空间资源，链式调用 `.AddDatabase("db")` 声明该命名空间内的数据库。
+
+1. AppHost 的引用调用会在使用方项目中配置一个以所引用数据库资源命名的连接，例如前面示例中的 `db`。
+
+</Steps>
+
+<Aside type="note">
+    当你在 AppHost 中引用 SurrealDB 资源时，Aspire 会向使用方项目提供若干属性，例如连接字符串、主机名和端口号。有关这些属性的完整列表以及各语言的连接示例，请参阅 [连接到 SurrealDB](../surrealdb-connect/)。
+</Aside>
+
+## 添加 Surrealist
+
+要将 [Surrealist](https://hub.docker.com/r/surrealdb/surrealist) 添加到 SurrealDB 服务器资源，请调用 <ApiReference name="Aspire.Hosting.SurrealDbBuilderExtensions.WithSurrealist" /> 方法：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var surreal = builder.AddSurrealServer("surreal")
+                     .WithSurrealist();
+
+var db = surreal
+           .AddNamespace("ns")
+           .AddDatabase("db");
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+       .WithReference(db)
+       .WaitFor(db);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+let surreal = await builder.addSurrealServer("surreal");
+surreal = await surreal.withSurrealist();
+
+const ns = await surreal.addNamespace("ns");
+const db = await ns.addDatabase("db");
+
+const exampleProject = await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj");
+await exampleProject.withReference(db);
+await exampleProject.waitFor(db);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+surreal := builder.AddSurrealServer("surreal").
+	WithSurrealist()
+
+ns := surreal.AddNamespace("ns")
+db := ns.AddDatabase("db")
+
+builder.AddGoApp("apiservice", "./api").
+	WithReference(db).
+	WaitFor(db)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+Surrealist 是一个基于 Web 的用户界面，用于以可视化方式与你的 SurrealDB 数据库交互。它让你可以连接到任何 SurrealDB 实例、执行查询、浏览表并设计架构。
+
+## 添加带数据绑定装载的 SurrealDB 资源
+
+要为 SurrealDB 资源添加数据绑定装载，请调用 <ApiReference name="Aspire.Hosting.SurrealDbBuilderExtensions.WithDataBindMount" /> 方法：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var db = builder.AddSurrealServer("surreal")
+                .WithDataBindMount("./data/surreal/data")
+                .AddNamespace("ns")
+                .AddDatabase("db");
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+       .WithReference(db)
+       .WaitFor(db);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+let surreal = await builder.addSurrealServer("surreal");
+surreal = await surreal.withDataBindMount("./data/surreal/data");
+
+const ns = await surreal.addNamespace("ns");
+const db = await ns.addDatabase("db");
+
+const exampleProject = await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj");
+await exampleProject.withReference(db);
+await exampleProject.waitFor(db);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+surreal := builder.AddSurrealServer("surreal").
+	WithDataBindMount("./data/surreal/data")
+
+ns := surreal.AddNamespace("ns")
+db := ns.AddDatabase("db")
+
+builder.AddGoApp("apiservice", "./api").
+	WithReference(db).
+	WaitFor(db)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+数据绑定装载依赖主机的文件系统，在容器重启之间保留 SurrealDB 数据。装载路径 `./data/surreal/data` 相对于 AppHost 项目目录解析。有关数据绑定装载的详细信息，请参阅 [Docker 文档：绑定装载](https://docs.docker.com/engine/storage/bind-mounts)。
+
+## 添加带参数的 SurrealDB 资源
+
+如果希望显式提供容器映像使用的密码，可以将其作为参数提供：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var password = builder.AddParameter("password", secret: true);
+
+var db = builder.AddSurrealServer("surreal", password: password)
+                .AddNamespace("ns")
+                .AddDatabase("db");
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+       .WithReference(db)
+       .WaitFor(db);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const password = await builder.addParameter("password", { secret: true });
+
+const surreal = await builder.addSurrealServer("surreal", { password });
+const ns = await surreal.addNamespace("ns");
+const db = await ns.addDatabase("db");
+
+const exampleProject = await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj");
+await exampleProject.withReference(db);
+await exampleProject.waitFor(db);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+password := builder.AddParameter("password", aspire.AddParameterSecret(true))
+
+surreal := builder.AddSurrealServer("surreal", aspire.AddSurrealServerPassword(password))
+ns := surreal.AddNamespace("ns")
+db := ns.AddDatabase("db")
+
+builder.AddGoApp("apiservice", "./api").
+	WithReference(db).
+	WaitFor(db)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+有关提供参数的详细信息，请参阅 [外部参数](/zh-cn/get-started/resources/)。
+
+## 配置日志记录
+
+要配置 SurrealDB 容器的日志级别，请调用 <ApiReference name="Aspire.Hosting.SurrealDbBuilderExtensions.WithLogLevel" /> 方法：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var surreal = builder.AddSurrealServer("surreal")
+                     .WithLogLevel(Microsoft.Extensions.Logging.LogLevel.Debug);
+
+var db = surreal
+           .AddNamespace("ns")
+           .AddDatabase("db");
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+       .WithReference(db)
+       .WaitFor(db);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+let surreal = await builder.addSurrealServer("surreal");
+surreal = await surreal.withLogLevel("Debug");
+
+const ns = await surreal.addNamespace("ns");
+const db = await ns.addDatabase("db");
+
+const exampleProject = await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj");
+await exampleProject.withReference(db);
+await exampleProject.waitFor(db);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+surreal := builder.AddSurrealServer("surreal").
+	WithLogLevel("Debug")
+
+ns := surreal.AddNamespace("ns")
+db := ns.AddDatabase("db")
+
+builder.AddGoApp("apiservice", "./api").
+	WithReference(db).
+	WaitFor(db)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+`WithLogLevel` 方法在 SurrealDB 容器中启用详细日志记录，这在开发和调试期间很有用。非 C# 的 TypeScript 和 Go AppHost 以字符串形式接受日志级别（例如 `"Trace"`、`"Debug"`、`"Information"`、`"Warning"`、`"Error"`、`"Critical"` 或 `"None"`）。
+
+## 运行状况检查
+
+SurrealDB 托管集成会自动为 SurrealDB 命名空间和数据库资源添加运行状况检查。该运行状况检查同时使用 `/health` 终结点和一个简单的原始查询，以验证 SurrealDB 正在运行且可以建立连接。该运行状况检查已接入 `/health` HTTP 终结点：所有已注册的运行状况检查都必须通过，应用才会被视为已准备好接受流量。

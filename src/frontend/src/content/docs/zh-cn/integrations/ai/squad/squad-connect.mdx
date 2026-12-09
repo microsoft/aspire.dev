@@ -1,0 +1,128 @@
+---
+title: 连接到 Squad 团队
+description: 读取 Aspire 注入的 Squad 连接字符串，并在使用方 .NET 服务中注册键控 Squad 代理。
+---
+
+import { Aside, Badge } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+Squad 托管集成会向 AppHost 添加一个逻辑资源。从项目中通过 `WithReference` 引用该资源，以将其连接字符串传递给使用方服务。在使用方服务中安装单独的 `Squad.Agents.AI` 包，以便基于所引用的团队创建代理。
+
+有关 AppHost 设置，请参阅[在 AppHost 中设置 Squad](/zh-cn/integrations/ai/squad/squad-host/)。
+
+## 连接字符串
+
+该资源按以下格式提供连接字符串：
+
+```text
+squad://resource/{name}?teamRoot={escaped-path}&agents={escaped-roster}&protocol=maf-1.0
+```
+
+该集成会对资源名称、团队根目录和逗号分隔的名册进行 URI 转义。`protocol` 当前为 `maf-1.0`。
+
+| 属性       | 描述                                                                                                       |
+| ---------- | ---------------------------------------------------------------------------------------------------------- |
+| `name`     | `AddSquad` 中的 Squad 资源名称。它也是使用方服务中的连接字符串名称。                                       |
+| `teamRoot` | 包含 `.squad/` 的已转义工作区路径。                                                                        |
+| `agents`   | 已转义、以逗号分隔的已发现代理名称列表。                                                                   |
+| `protocol` | 协议标识符，当前为 `maf-1.0`。                                                                              |
+
+## 添加 Squad 代理
+
+在使用方 .NET 项目中安装代理客户端包：
+
+<InstallDotNetPackage packageName="Squad.Agents.AI" />
+
+在 AppHost 中从使用方项目引用 Squad 资源。在服务中，使用与 AppHost 资源名称相同的键注册键控代理：
+
+```csharp title="Program.cs"
+using Microsoft.Extensions.DependencyInjection;
+using Squad.Agents.AI;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddKeyedSquadAgent("research-squad", options =>
+{
+    options.AgentName = "research-squad";
+});
+
+var app = builder.Build();
+
+app.MapPost("/ask", async (
+    [FromKeyedServices("research-squad")] SquadAgent agent,
+    string prompt,
+    CancellationToken cancellationToken) =>
+{
+    var session = await agent.CreateSessionAsync(cancellationToken);
+    var response = await agent.RunAsync(
+        prompt,
+        session,
+        cancellationToken: cancellationToken);
+
+    return Results.Ok(new { response = response.Text });
+});
+
+app.Run();
+```
+
+`AddKeyedSquadAgent` 使用键 `research-squad` 注册代理。客户端会读取 `ConnectionStrings:research-squad` 下由 Aspire 注入的连接字符串。如果你注册多个团队，请为每个资源名称注册单独的键控代理。
+
+<Aside type="note">
+  键和连接字符串名称必须与 AppHost 中的 Squad 资源名称匹配。
+  有关键控依赖项注入的详细信息，请参阅
+  [.NET 依赖项注入中的键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+</Aside>
+
+## 配置
+
+### 连接字符串
+
+使用 `WithReference(squad)` 时，Aspire 会将连接字符串注入使用方应用的配置中。应用程序可以通过 `IConfiguration.GetConnectionString("research-squad")` 读取它。当你使用匹配的键注册 `Squad.Agents.AI` 时，它也可以读取该配置项。
+
+### 配置提供程序
+
+对于 AppHost 之外的本地开发，配置提供程序可以在常规的 `ConnectionStrings` 键下提供连接描述符：
+
+```json title="appsettings.Development.json"
+{
+  "ConnectionStrings": {
+    "research-squad": "squad://resource/research-squad?teamRoot=%2Fworkspace%2Fresearch-squad&agents=ralph%2Cscribe&protocol=maf-1.0"
+  }
+}
+```
+
+请将示例工作区路径和名册替换为你的团队的值。在 Aspire 下运行时，优先使用 `WithReference`，以便由 AppHost 提供当前的资源元数据。
+
+### 内联选项
+
+将客户端选项传递给注册委托。例如，在注册键控客户端时设置代理名称：
+
+```csharp title="Program.cs"
+builder.Services.AddKeyedSquadAgent("research-squad", options =>
+{
+    options.AgentName = "research-squad";
+});
+```
+
+## 可观测性和遥测
+
+`Squad.Agents.AI` 客户端会在 `SquadAgentDiagnostics.ActivitySourceName` 下发出代理跟踪。将该源添加到服务的 OpenTelemetry 跟踪配置中，以在 Aspire 遥测中包含代理跨度：
+
+```csharp title="Program.cs"
+using OpenTelemetry.Trace;
+using Squad.Agents.AI;
+
+builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing =>
+        tracing.AddSource(SquadAgentDiagnostics.ActivitySourceName));
+```
+
+托管集成本身不会添加服务运行状况检查，也不会运行代理进程。有关 AppHost、使用方以及子代理事件的可选结构化日志的完整示例，请参阅[完整的 Squad 示例](https://github.com/CommunityToolkit/Aspire/tree/main/examples/squad)。
+
+## 另请参阅
+
+- [在 AppHost 中设置 Squad](/zh-cn/integrations/ai/squad/squad-host/)
+- [Squad 集成源代码和可运行示例](https://github.com/CommunityToolkit/Aspire/tree/main/examples/squad)
+- [Squad.Agents.AI](https://www.nuget.org/packages/Squad.Agents.AI)

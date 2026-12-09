@@ -1,0 +1,392 @@
+---
+title: 连接到 Azure AI Inference
+seoTitle: 使用 Aspire 从 .NET 应用连接到 Azure AI Inference
+description: 了解如何在 Aspire 解决方案中从 C#、Go、Python 和 TypeScript 消费应用连接到 Azure AI Inference。
+next: false
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import aiFoundryIcon from '@assets/icons/foundry-icon.png';
+
+<Image
+  src={aiFoundryIcon}
+  alt="Azure AI Inference 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+<Badge text="🧪 预览" variant="note" size="large" />
+
+本页介绍消费应用如何连接到已在 AppHost 中注册为连接字符串的 Azure AI Inference 终结点。有关注册连接的说明，请参阅 [Azure AI Inference 集成入门](../azure-ai-inference-get-started/)。
+
+当你在 AppHost 中引用 Azure AI Inference 连接时，Aspire 会将连接字符串以环境变量的形式注入消费应用。应用可以直接读取该环境变量 —— 此模式适用于任何语言。
+
+:::note[升级到 Aspire 17？]
+`Aspire.Azure.AI.Inference` 客户端集成已停用，因此本页的 C# 指南仅适用于以前发布的版本。对于 C# 应用，请使用 `Aspire.Azure.AI.Extensions.OpenAI`。请参阅[从 Aspire.Azure.AI.Inference 或 Aspire.Azure.AI.OpenAI 迁移](/zh-cn/integrations/ai/foundry/foundry-connect/#从-aspireazureaiinference-或-aspireazureaiopenai-迁移)。
+:::
+
+## 连接字符串
+
+Aspire 会将完整的连接字符串注入消费应用：
+
+- **.NET 应用：** 可通过 `IConfiguration` 在键 `ConnectionStrings:{resourcename}` 下获取
+- **所有其他应用：** 可通过环境变量 `ConnectionStrings__{resourcename}` 获取（注意双下划线）
+
+**连接字符串格式：**
+
+```
+Endpoint=https://{endpoint}/;Key={apikey};DeploymentId={deploymentName}
+```
+
+| 组件 | 描述 |
+| --------- | ----------- |
+| `Endpoint` | Azure AI Inference 服务终结点 URL |
+| `Key` | 用于身份验证的 API 密钥 |
+| `DeploymentId` | 模型部署名称 |
+
+**示例：**
+
+```
+Endpoint=https://myresource.services.ai.azure.com/models;Key=abc123;DeploymentId=gpt-4o-mini
+```
+
+## 从应用连接
+
+请选择消费应用所使用的语言。每个示例都假定你的 AppHost 注册了名为 `ai-foundry` 的连接字符串，并在消费应用中引用它。
+
+<Tabs syncKey="azure-ai-inference-consuming-lang">
+<TabItem label="C#">
+
+对于仍使用以前发布版本的 C# 应用，Aspire Azure AI Inference 客户端集成会通过依赖注入注册 `ChatCompletionsClient`，并自动添加运行状况检查和遥测。此包已停用；请参阅本页顶部的说明。如果你更愿意直接读取连接字符串，请参阅此选项卡末尾的[读取连接字符串](#在-c-中读取连接字符串)部分。
+
+### 安装客户端集成
+
+在客户端消费项目中安装 [📦 Aspire.Azure.AI.Inference](https://www.nuget.org/packages/Aspire.Azure.AI.Inference) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Azure.AI.Inference" />
+
+### 添加聊天补全客户端
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddAzureChatCompletionsClient`，以注册 `ChatCompletionsClient`：
+
+```csharp title="Program.cs"
+builder.AddAzureChatCompletionsClient(connectionName: "ai-foundry");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中使用的连接字符串名称一致。有关详细信息，请参阅 [Azure AI Inference 集成入门](../azure-ai-inference-get-started/)。
+</Aside>
+
+通过依赖注入解析客户端：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(ChatCompletionsClient client)
+{
+    // Use client...
+}
+```
+
+### 注册 IChatClient
+
+链接调用 `AddChatClient`，以同时注册来自 `Microsoft.Extensions.AI` 的 `IChatClient`：
+
+```csharp title="Program.cs"
+builder.AddAzureChatCompletionsClient(connectionName: "ai-foundry")
+    .AddChatClient("gpt-4o-mini");
+```
+
+通过依赖注入解析 `IChatClient`：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(IChatClient chatClient)
+{
+    public async Task<string> GetResponseAsync(string userMessage)
+    {
+        var response = await chatClient.CompleteAsync(userMessage);
+        return response.Message.Text ?? string.Empty;
+    }
+}
+```
+
+### 添加嵌入客户端
+
+调用 `AddAzureEmbeddingsClient` 以注册 `EmbeddingsClient`：
+
+```csharp title="Program.cs"
+builder.AddAzureEmbeddingsClient(connectionName: "ai-foundry");
+```
+
+### 添加键控客户端
+
+若要使用不同的连接名称注册多个客户端，请使用键控变体：
+
+```csharp title="Program.cs"
+builder.AddKeyedAzureChatCompletionsClient(name: "chat");
+builder.AddKeyedAzureChatCompletionsClient(name: "code");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("chat")] ChatCompletionsClient chatClient,
+    [FromKeyedServices("code")] ChatCompletionsClient codeClient)
+{
+    // Use clients...
+}
+```
+
+有关详细信息，请参阅 [.NET 中的键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+### 配置
+
+Aspire Azure AI Inference 客户端集成提供多种配置方式。
+
+**连接字符串。** 当你将连接名称传递给 `AddAzureChatCompletionsClient` 时，该集成会自动从 `ConnectionStrings` 配置节读取连接字符串：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "ai-foundry": "Endpoint=https://{endpoint}/;Key={apikey};DeploymentId={deploymentName}"
+  }
+}
+```
+
+**配置提供程序。** 该集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:Azure:AI:Inference` 键从配置中加载 `ChatCompletionsClientSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Azure": {
+      "AI": {
+        "Inference": {
+          "DisableTracing": false,
+          "EnableSensitiveTelemetryData": false
+        }
+      }
+    }
+  }
+}
+```
+
+**内联委托。** 传递 `Action<ChatCompletionsClientSettings>` 以内联方式配置设置：
+
+```csharp title="Program.cs"
+builder.AddAzureChatCompletionsClient(
+    connectionName: "ai-foundry",
+    configureSettings: static settings => settings.DisableTracing = true);
+```
+
+### 客户端集成运行状况检查
+
+Azure AI Inference 客户端集成参与 Aspire 运行状况检查。该集成会接入 `/health` HTTP 终结点，所有已注册的运行状况检查都必须通过，应用才会被视为已准备好接受流量。
+
+聊天补全和嵌入检查会使用 `GetModelInfoAsync` 执行模型信息请求，该请求会调用终结点的 `/info` 路由。因此，一个可访问但未实现此路由的终结点，即使在推理请求正常工作时，也可能无法通过运行状况检查。
+
+对于不支持模型信息的终结点，请显式禁用此集成的运行状况检查，并选择适合应用程序的就绪探针：
+
+```csharp title="Program.cs"
+builder.AddAzureChatCompletionsClient(
+    connectionName: "ai-foundry",
+    configureSettings: settings => settings.DisableHealthChecks = true);
+```
+
+此行为属于 `Aspire.Azure.AI.Inference`；它不会为单独的 Azure OpenAI 集成添加运行状况检查支持。
+
+### 可观测性和遥测
+
+Aspire Azure AI Inference 客户端集成会通过 OpenTelemetry 自动配置日志记录、跟踪和指标。
+
+**日志记录**类别：
+
+- `Azure.Core`
+- `Azure.Identity`
+
+**跟踪**活动：
+
+- `Experimental.Microsoft.Extensions.AI`
+
+<Aside type="note">
+默认情况下，仅在使用 `Microsoft.Extensions.AI` 中的 `IChatClient` 接口时才会记录遥测。原始 `ChatCompletionsClient` 调用不会自动生成遥测。
+</Aside>
+
+### 在 C\# 中读取连接字符串
+
+如果你不想使用 Aspire 客户端集成，请安装 [📦 Azure.AI.Inference](https://www.nuget.org/packages/Azure.AI.Inference/) NuGet 包，并直接从 `IConfiguration` 读取连接字符串：
+
+```csharp title="Program.cs"
+using Azure;
+using Azure.AI.Inference;
+
+var connectionString = builder.Configuration.GetConnectionString("ai-foundry")!;
+var parts = connectionString.Split(';')
+    .Select(p => p.Split('=', 2))
+    .Where(p => p.Length == 2)
+    .ToDictionary(p => p[0].Trim(), p => p[1].Trim());
+
+var endpoint = new Uri(parts["Endpoint"]);
+var apiKey = parts["Key"];
+var deploymentId = parts["DeploymentId"];
+
+var client = new ChatCompletionsClient(endpoint, new AzureKeyCredential(apiKey));
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用 Go 标准库直接调用 Azure AI Inference REST API。读取并解析 Aspire 注入的连接字符串：
+
+```go title="main.go"
+package main
+
+import (
+    "bytes"
+    "encoding/json"
+    "fmt"
+    "io"
+    "net/http"
+    "os"
+    "strings"
+)
+
+// parseConnStr parses a semicolon-delimited key=value connection string.
+func parseConnStr(connStr string) map[string]string {
+    parts := make(map[string]string)
+    for _, part := range strings.Split(connStr, ";") {
+        if idx := strings.IndexByte(part, '='); idx > 0 {
+            parts[strings.TrimSpace(part[:idx])] = strings.TrimSpace(part[idx+1:])
+        }
+    }
+    return parts
+}
+
+func main() {
+    // Read the Aspire-injected connection string
+    connStr := os.Getenv("ConnectionStrings__ai-foundry")
+    parts := parseConnStr(connStr)
+
+    endpoint := strings.TrimRight(parts["Endpoint"], "/")
+    apiKey := parts["Key"]
+    deploymentID := parts["DeploymentId"]
+
+    // Build the request URL for chat completions
+    url := fmt.Sprintf("%s/%s/chat/completions?api-version=2024-05-01-preview",
+        endpoint, deploymentID)
+
+    body, _ := json.Marshal(map[string]any{
+        "messages": []map[string]string{
+            {"role": "user", "content": "Hello!"},
+        },
+    })
+
+    req, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+    req.Header.Set("Content-Type", "application/json")
+    req.Header.Set("api-key", apiKey)
+
+    resp, err := http.DefaultClient.Do(req)
+    if err != nil {
+        panic(err)
+    }
+    defer resp.Body.Close()
+
+    result, _ := io.ReadAll(resp.Body)
+    fmt.Println(string(result))
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装[适用于 Python 的 Azure AI Inference SDK](https://pypi.org/project/azure-ai-inference/)：
+
+```bash title="Terminal"
+pip install azure-ai-inference
+```
+
+读取 Aspire 注入的连接字符串并连接：
+
+```python title="app.py"
+import os
+from azure.ai.inference import ChatCompletionsClient
+from azure.core.credentials import AzureKeyCredential
+
+# Read and parse the Aspire-injected connection string
+conn_str = os.environ.get("ConnectionStrings__ai-foundry", "")
+parts = dict(
+    part.split("=", 1)
+    for part in conn_str.split(";")
+    if "=" in part
+)
+
+endpoint = parts["Endpoint"]
+api_key = parts["Key"]
+deployment_id = parts["DeploymentId"]
+
+client = ChatCompletionsClient(
+    endpoint=endpoint,
+    credential=AzureKeyCredential(api_key),
+)
+
+response = client.complete(
+    model=deployment_id,
+    messages=[{"role": "user", "content": "Hello!"}],
+)
+
+print(response.choices[0].message.content)
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装[适用于 JavaScript 的 Azure AI Inference SDK](https://www.npmjs.com/package/@azure-rest/ai-inference)：
+
+```bash title="Terminal"
+npm install @azure-rest/ai-inference
+```
+
+读取 Aspire 注入的连接字符串并连接：
+
+```typescript title="index.ts"
+import ModelClient, { isUnexpected } from '@azure-rest/ai-inference';
+import { AzureKeyCredential } from '@azure/core-auth';
+
+// Read and parse the Aspire-injected connection string
+const connStr = process.env["ConnectionStrings__ai-foundry"] ?? "";
+const parts = Object.fromEntries(
+    connStr.split(";")
+        .filter(p => p.includes("="))
+        .map(p => p.split("=", 2) as [string, string])
+);
+
+const endpoint = parts["Endpoint"];
+const apiKey = parts["Key"];
+const deploymentId = parts["DeploymentId"];
+
+const client = ModelClient(endpoint, new AzureKeyCredential(apiKey));
+
+const response = await client.path("/chat/completions").post({
+    body: {
+        model: deploymentId,
+        messages: [{ role: "user", content: "Hello!" }],
+    },
+});
+
+if (isUnexpected(response)) {
+    throw new Error(response.body.error?.message);
+}
+
+console.log(response.body.choices[0].message.content);
+```
+
+</TabItem>
+</Tabs>
+
+## 另请参阅
+
+- [Azure AI Inference 集成入门](/zh-cn/integrations/cloud/azure/azure-ai-inference/azure-ai-inference-get-started/)
+- [Azure AI Inference 文档](https://learn.microsoft.com/azure/ai-services/openai/inference-api/)
+- [NuGet 上的 Aspire.Azure.AI.Inference](https://www.nuget.org/packages/Aspire.Azure.AI.Inference)

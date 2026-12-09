@@ -1,0 +1,293 @@
+---
+title: 使用 Zitadel 集成进行连接
+description: 将 Zitadel 颁发机构终结点从 Aspire 传递给消费方应用，检查 OIDC 发现，并配置 ASP.NET Core 身份验证。
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+应用程序通过其身份终结点使用 OpenID Connect 或 OAuth 2.0 连接到 Zitadel。Community Toolkit 包在 AppHost 中配置服务器；请在每个消费方应用中单独配置身份验证。首先[使用 PostgreSQL 托管 Zitadel](/zh-cn/integrations/security/zitadel/zitadel-host/)，然后将其颁发机构 URL 传递给消费方。
+
+## 连接约定
+
+`ZitadelResource` 是带终结点的容器资源。它**不**实现 `IResourceWithConnectionString`、不提供 `ConnectionStringExpression`，也不导出 Zitadel 连接属性字典。
+
+| 资源成员或设置 | 含义 |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| 名为 `http` 的终结点 | 服务器终结点，容器目标端口为 `8080`。其 URL 方案可通过证书配置变为 HTTPS。 |
+| `AdminUsernameParameter` | C# 资源 API 中的初始管理员用户名参数。 |
+| `AdminPasswordParameter` | C# 资源 API 中的初始管理员密码参数。 |
+| `ZITADEL_EXTERNALDOMAIN` | 服务器端外部主机名，除非被重写，否则从终结点目标主机派生。 |
+| `ZITADEL_EXTERNALPORT` | 服务器端外部端口，在可用时由终结点提供。 |
+
+引用 Zitadel 不会注入 `ConnectionStrings__zitadel`。请使用其命名终结点显式填充应用程序配置。管理员参数属于服务器初始化；不要将它们作为 OIDC 凭据传递给应用程序。
+
+<Aside type="note">
+  此托管包中不存在 Zitadel 客户端注册或键控客户端 API。应用程序端的身份验证、运行状况检查和遥测由你选择的客户端库负责。
+</Aside>
+
+## 将终结点传递给消费方应用
+
+以下示例假定存在位于 `../Web/Web.csproj` 的 ASP.NET Core 项目。运行前，请添加[托管页面](/zh-cn/integrations/security/zitadel/zitadel-host/)中所述的托管包。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const zitadel = await builder.addZitadel('zitadel', { port: 8080 });
+await zitadel.withDatabase(postgres);
+
+const web = await builder.addDotnetProject('web', '../Web/Web.csproj');
+await web.withReference(zitadel);
+await web.withEnvironment(
+  'Zitadel__Authority',
+  await zitadel.getEndpoint('http')
+);
+await web.waitFor(zitadel);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres");
+var zitadel = builder.AddZitadel("zitadel", port: 8080)
+    .WithDatabase(postgres);
+
+builder.AddDotnetProject("web", "../Web/Web.csproj")
+    .WithReference(zitadel)
+    .WithEnvironment("Zitadel__Authority", zitadel.GetEndpoint("http"))
+    .WaitFor(zitadel);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+`WithReference` 提供 Aspire 的终结点服务发现配置。显式环境变量赋值提供 `Zitadel__Authority`；该名称是本页使用的应用程序约定，而不是集成导出的属性。.NET 的环境配置提供程序会将其读取为 `Zitadel:Authority`。
+
+在选择终结点和声明引用时，请使用相同的资源名称 `zitadel`。与连接字符串集成不同，应用程序不会将该资源名称用作客户端注册键。其他语言可以读取相同的显式环境变量。
+
+### 匹配外部主机名
+
+使用主机名与 Zitadel 配置的外部域匹配的颁发机构 URL。浏览器和应用程序都必须能够访问它。如果反向代理或容器网络要求使用不同的地址，请同时配置公共路由和外部域，而不是用内部主机名替换颁发机构。
+
+仪表板和 OIDC 发现的上游测试会显式设置 HTTP `Host` 标头，使其与资源终结点主机匹配。即使 `/healthz` 成功，主机不匹配也可能产生 `404`。
+
+<Aside type="caution">
+  请保持 HTTPS 证书验证启用。在需要时，在每个客户端环境中信任开发证书。更改 `RequireHttpsMetadata` 并不能修复证书信任问题，使用不安全的证书验证回调也不能替代配置信任。
+</Aside>
+
+## 检查 OpenID Connect 发现
+
+Zitadel 公开 `/.well-known/openid-configuration`。这些示例读取显式颁发机构环境变量并输出所公布的颁发者。它们是连接诊断工具，而不是身份验证实现或令牌验证器。
+
+运行时请将 `Zitadel__Authority` 设置为实际可访问的终结点 URL。JavaScript 示例要求使用内置 `fetch` 的 Node.js 版本；Python 和 Go 示例使用标准库。
+
+<Tabs syncKey='zitadel-consumer-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="Program.cs"
+using System.Net.Http;
+using System.Text.Json;
+
+var authority = Environment.GetEnvironmentVariable("Zitadel__Authority")
+    ?? throw new InvalidOperationException("Set Zitadel__Authority.");
+
+using var client = new HttpClient();
+var json = await client.GetStringAsync(
+    $"{authority.TrimEnd('/')}/.well-known/openid-configuration");
+using var discovery = JsonDocument.Parse(json);
+
+Console.WriteLine(discovery.RootElement.GetProperty("issuer").GetString());
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript / JavaScript'>
+
+```javascript title="discovery.mjs"
+const authority = process.env.Zitadel__Authority;
+if (!authority) {
+  throw new Error('Set Zitadel__Authority.');
+}
+
+const response = await fetch(
+  `${authority.replace(/\/$/, '')}/.well-known/openid-configuration`
+);
+if (!response.ok) {
+  throw new Error(`Discovery failed: ${response.status}`);
+}
+
+const discovery = await response.json();
+console.log(discovery.issuer);
+```
+
+</TabItem>
+<TabItem id='python' label='Python'>
+
+```python title="discovery.py"
+import json
+import os
+from urllib.request import urlopen
+
+authority = os.environ["Zitadel__Authority"].rstrip("/")
+with urlopen(f"{authority}/.well-known/openid-configuration", timeout=30) as response:
+    discovery = json.load(response)
+
+print(discovery["issuer"])
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="main.go"
+package main
+
+import (
+    "encoding/json"
+    "fmt"
+    "log"
+    "net/http"
+    "os"
+    "strings"
+    "time"
+)
+
+func main() {
+    authority := strings.TrimRight(os.Getenv("Zitadel__Authority"), "/")
+    if authority == "" {
+        log.Fatal("Set Zitadel__Authority.")
+    }
+
+    client := &http.Client{Timeout: 30 * time.Second}
+    response, err := client.Get(authority + "/.well-known/openid-configuration")
+    if err != nil {
+        log.Fatal(err)
+    }
+    defer response.Body.Close()
+    if response.StatusCode != http.StatusOK {
+        log.Fatalf("Discovery failed: %s", response.Status)
+    }
+
+    var discovery struct {
+        Issuer string `json:"issuer"`
+    }
+    if err := json.NewDecoder(response.Body).Decode(&discovery); err != nil {
+        log.Fatal(err)
+    }
+    fmt.Println(discovery.Issuer)
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 ASP.NET Core OpenID Connect 客户端
+
+在配置 Web 应用之前，请在 Zitadel 中创建 OIDC 应用程序注册。对于下面的机密 Web 客户端示例，请选择授权代码流和客户端机密身份验证。注册 Web 应用的确切登录回调 URL（例如 `https://localhost:7243/signin-oidc`），并使用 Web 应用的实际主机和端口。
+
+必需的客户端设置包括：
+
+- `Authority`：用于发现的 Zitadel URL。
+- `ClientId`：来自 OIDC 应用程序注册的标识符。
+- `ClientSecret`：该注册的机密，需安全存储。
+
+在消费方 Web 项目中安装 [📦 Microsoft.AspNetCore.Authentication.OpenIdConnect](https://nuget.org/packages/Microsoft.AspNetCore.Authentication.OpenIdConnect)。请选择与项目目标框架兼容的包版本。
+
+<InstallDotNetPackage packageName="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
+
+### 配置提供程序和内联选项
+
+使用应用程序的 `Zitadel` 配置节来提供非机密设置：
+
+```json title="appsettings.json"
+{
+  "Zitadel": {
+    "Authority": "https://localhost:8080",
+    "ClientId": "<ZITADEL_CLIENT_ID>"
+  }
+}
+```
+
+将示例颁发机构替换为实际终结点 URL，并将客户端 ID 替换为已注册的值。通过 Aspire 启动时，AppHost 环境变量赋值会替代 `Zitadel:Authority`。在开发期间，请将 `Zitadel:ClientSecret` 存储到 Web 项目的用户机密中，或存储到安全的生产配置提供程序中。不要将其放入 `appsettings.json`。
+
+为本地会话配置 Cookie，并为身份验证质询配置 OpenID Connect：
+
+```csharp title="Program.cs"
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+
+var builder = WebApplication.CreateBuilder(args);
+var settings = builder.Configuration.GetSection("Zitadel");
+
+builder.Services.AddAuthentication(options =>
+{
+    options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+    options.DefaultChallengeScheme = OpenIdConnectDefaults.AuthenticationScheme;
+})
+    .AddCookie()
+    .AddOpenIdConnect(options =>
+    {
+        options.Authority = settings["Authority"]
+            ?? throw new InvalidOperationException("Configure Zitadel:Authority.");
+        options.ClientId = settings["ClientId"]
+            ?? throw new InvalidOperationException("Configure Zitadel:ClientId.");
+        options.ClientSecret = settings["ClientSecret"]
+            ?? throw new InvalidOperationException("Configure Zitadel:ClientSecret.");
+        options.ResponseType = "code";
+        options.UsePkce = true;
+        options.MapInboundClaims = false;
+        options.TokenValidationParameters.NameClaimType = "name";
+    });
+builder.Services.AddAuthorization();
+
+var app = builder.Build();
+
+app.UseHttpsRedirection();
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapGet("/", () => "Open /account to sign in.");
+app.MapGet("/account", (ClaimsPrincipal user) => new
+{
+    Name = user.Identity?.Name
+}).RequireAuthorization();
+
+app.Run();
+```
+
+内联委托配置标准 ASP.NET Core 处理程序。`Zitadel` 节是由此示例选择的；它不是 Community Toolkit 设置类，也不是 `Aspire:Zitadel` 配置约定。有关其他选项和注销配置，请参阅[配置 OpenID Connect Web 身份验证](https://learn.microsoft.com/aspnet/core/security/authentication/configure-oidc-web-authentication)。
+
+对于有意仅使用 HTTP 的本地服务器，OIDC 处理程序的 HTTPS 元数据要求需要使用仅限开发的替代设置。首选配置 Aspire 证书并使用 HTTPS。切勿在生产环境中禁用 HTTPS 元数据要求。
+
+### 多个身份验证提供程序
+
+ASP.NET Core 使用命名身份验证方案，而不是键控 Zitadel 客户端。如果应用程序需要多个身份提供程序，请注册其他命名 OIDC 方案。此托管包不提供 `AddZitadelClient` 或 `AddKeyedZitadelClient` 方法。
+
+## 客户端运行状况检查和可观测性
+
+该托管包不会向消费方应用添加客户端运行状况检查、日志记录提供程序、OpenTelemetry 跟踪或指标。其 `/healthz` 检查报告服务器运行状况，不会验证应用程序的凭据、回调 URL 或对用户进行身份验证的能力。
+
+对于登录失败，请使用身份验证库的诊断功能。ASP.NET Core 身份验证处理程序通过 `Microsoft.Extensions.Logging` 记录日志；请单独配置应用程序日志记录和[服务默认值](/zh-cn/get-started/csharp-service-defaults/)。不要记录客户端机密或令牌。容器日志和资源运行状况仍可在 Aspire 仪表板中查看。
+
+## 另请参阅
+
+- [Zitadel 托管集成](/zh-cn/integrations/security/zitadel/zitadel-host/)
+- [Zitadel 文档和集成指南](https://zitadel.com/docs)
+- [在 Zitadel 中使用 OpenID Connect 对用户进行身份验证](https://zitadel.com/docs/guides/integrate/login/oidc)
+- [ASP.NET Core OpenID Connect 身份验证](https://learn.microsoft.com/aspnet/core/security/authentication/configure-oidc-web-authentication)
+- [Zitadel 终结点集成测试](https://github.com/CommunityToolkit/Aspire/blob/main/tests/CommunityToolkit.Aspire.Hosting.Zitadel.Tests/AppHostTests.cs)

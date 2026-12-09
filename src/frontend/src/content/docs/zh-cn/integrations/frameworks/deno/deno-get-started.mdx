@@ -1,0 +1,98 @@
+---
+title: Deno 与 Aspire 入门
+category: quickstart
+description: 使用 Aspire 运行 Deno 应用程序，将其建模为 AppHost 资源，并配置其本地开发环境。
+---
+
+import {
+  Badge,
+  LinkButton,
+  TabItem,
+  Tabs,
+} from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+import denoIcon from '@assets/icons/deno-icon.png';
+import denoLightIcon from '@assets/icons/deno-light-icon.png';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<ThemeImage
+  light={denoLightIcon}
+  dark={denoIcon}
+  alt="Deno 徽标"
+  width={100}
+  height={100}
+  zoomable={false}
+  classOverride="float-inline-left icon"
+/>
+
+[Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire) 的 Deno 托管集成会将 Deno 脚本和任务添加到你的 [AppHost](/zh-cn/get-started/app-host/)。Aspire 会在本地启动 Deno 进程，在仪表板中显示它，并让你将其连接到分布式应用程序的其余部分。
+
+## 集成的工作原理
+
+该集成是一个托管集成：在 AppHost 中安装它，然后使用 <ApiReference name="Aspire.Hosting.DenoAppHostingExtensions.AddDenoApp" /> 资源或 <ApiReference name="Aspire.Hosting.DenoAppHostingExtensions.AddDenoTask" /> 资源为每个应用程序建模。该资源会运行本地 `deno` 命令。你可以在 AppHost 中配置其工作目录、权限、参数、终结点、环境变量和运行状况检查。
+
+`AddDenoApp` 使用 `deno run` 运行脚本；`AddDenoTask` 使用 `deno task` 运行 `deno.json` 或 `deno.jsonc` 中的任务。这两种资源类型都参与服务发现，并且可以被其他资源引用。
+
+## 先决条件
+
+- 安装 [Deno](https://docs.deno.com/runtime/getting_started/installation/) 并确保 `deno` 在 `PATH` 上可用。
+- 安装 [Aspire CLI](/zh-cn/get-started/install-cli/) 并满足 [Aspire 先决条件](/zh-cn/get-started/prerequisites/)。
+- 在 C# 或 TypeScript 中创建 AppHost。
+
+## 添加 Deno 资源
+
+将 `CommunityToolkit.Aspire.Hosting.Deno` 添加到你的 AppHost。然后添加 Deno 任务或脚本资源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var app = builder.AddDenoTask(
+    name: "web",
+    workingDirectory: "../web",
+    taskName: "dev")
+    .WithHttpEndpoint(env: "PORT")
+    .WithHttpHealthCheck("/");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const app = await builder
+  .addDenoTask('web', '../web', 'dev')
+  .withHttpEndpoint({ env: 'PORT' })
+  .withHttpHealthCheck({ path: '/' });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+让 Deno 应用程序监听终结点环境变量。例如，当应用程序读取 `PORT` 时，授予 `--allow-env` 权限。
+
+<LinkButton
+  variant="secondary"
+  iconPlacement="end"
+  icon="right-arrow"
+  href="/zh-cn/integrations/frameworks/deno/deno-host/"
+>
+  在 AppHost 中设置 Deno 应用
+</LinkButton>
+
+## 另请参阅
+
+- [Deno 文档](https://docs.deno.com/)
+- [Deno AppHost API 参考](/zh-cn/integrations/frameworks/deno/deno-host/)
+- [Aspire 集成概述](/zh-cn/integrations/overview/)

@@ -1,0 +1,564 @@
+---
+title: 在 AppHost 中设置 Rust 应用
+seoTitle: '在 Aspire AppHost 中设置 Rust 应用：托管集成'
+description: 了解如何使用 Aspire Rust 托管集成在 AppHost 中运行 Cargo 应用、配置 Cargo 选项、调试 Rust 应用，并将它们发布为容器映像。
+---
+
+import { Image } from 'astro:assets';
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+import LearnMore from '@components/LearnMore.astro';
+import rustIcon from '@assets/icons/rust-icon.png';
+
+<Image
+  src={rustIcon}
+  alt="Rust 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Rust 托管集成的参考。它逐一列出用于在 [AppHost](/zh-cn/get-started/app-host/) 中为 Rust 应用建模的 AppHost API（同时提供 `apphost.mts` 和 `AppHost.cs` 示例）：包括 Aspire 通过 `cargo run` 运行的 Cargo 包，用于选择特性、二进制目标、示例、工作区成员、配置文件和目标三元组的 Cargo 选项，以及 Aspire 传递给你的程序的参数。本文还介绍了 Aspire 如何为 Rust 应用配置证书信任、如何调试这些应用，以及发布时如何将它们构建为容器映像。
+
+如果你是初次接触 Rust 集成，请从 [Rust 集成入门](/zh-cn/integrations/frameworks/rust/rust-get-started/) 开始。如需了解其他资源如何调用你的 Rust 应用，以及你的 Rust 应用如何读取 Aspire 注入的配置并向仪表板发送遥测，请参阅 [连接到 Rust 应用](/zh-cn/integrations/frameworks/rust/rust-connect/)。如果你要从 Community Toolkit 包迁移，请参阅[从 Community Toolkit 迁移](#从-community-toolkit-迁移)。
+
+:::note[先决条件]
+AppHost 在你计算机上运行的每个 Rust 应用都需要 Rust 工具链，并且 `PATH` 中要有 Cargo 1.71 或更高版本。请使用 [rustup](https://www.rust-lang.org/tools/install) 安装。如果 Aspire 找不到 `cargo`，它会在日志中记录一条包含安装说明链接的警告。要在 VS Code 中调试 Rust 应用，请在 Windows 上安装 [C/C++](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools) 扩展，或在 Linux 和 macOS 上安装 [CodeLLDB](https://marketplace.visualstudio.com/items?itemName=vadimcn.vscode-lldb) 扩展。
+:::
+
+## 安装
+
+要开始在 AppHost 中为 Rust 应用建模，请安装 [📦 Aspire.Hosting.Rust](https://www.nuget.org/packages/Aspire.Hosting.Rust) NuGet 包：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```bash title="Terminal"
+aspire add rust
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会使用 Rust 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Rust": "%ASPIRE_VERSION_PREVIEW%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```bash title="Terminal"
+aspire add rust
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Rust@%ASPIRE_VERSION_PREVIEW%
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Rust" Version="%ASPIRE_VERSION_PREVIEW%" />
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Rust 应用
+
+使用 <ApiReference name="Aspire.Hosting.RustHostingExtensions.AddRustApp" /> 添加 Rust 应用。应用目录相对于 AppHost 目录解析。它既是 Cargo 的工作目录，也是发布时应用容器映像的构建上下文。Cargo 会从该目录开始搜索来找到应用的 `Cargo.toml`，与你在终端中运行 `cargo` 时相同。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addRustApp('api', '../api');
+await api.withHttpEndpoint({ env: 'PORT' });
+await api.withHttpHealthCheck({ path: '/health' });
+
+const frontend = await builder.addNodeApp('frontend', '../frontend', 'server.js');
+await frontend.withReference(api);
+await frontend.waitFor(api);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddRustApp("api", "../api")
+    .WithHttpEndpoint(env: "PORT")
+    .WithHttpHealthCheck("/health");
+
+builder.AddNodeApp("frontend", "../frontend", "server.js")
+    .WithReference(api)
+    .WaitFor(api);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+在前面的示例中，<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpEndpoint" /> 会向 `api` 应用添加 HTTP 终结点，并通过 `PORT` 环境变量将其端口传递给该应用；<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpHealthCheck" /> 使 Aspire 轮询应用的 `/health` 终结点。`frontend` 应用使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 接收 `api` 应用的 URL，并使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitFor" /> 仅在 `api` 运行正常后才启动。
+
+当 Rust 应用启动时，Aspire 会：
+
+- 在应用目录中运行 `cargo run`，并带上你配置的 Cargo 选项和程序参数。Cargo 会先构建应用再运行它，构建输出会出现在仪表板中应用的控制台日志里。
+- 本地运行时保留 Cargo 的默认值：使用 `dev` 配置文件构建，并生成 Cargo 可以更新的 `Cargo.lock` 文件。发布时使用不同的默认值，如[发布 Rust 应用](#发布-rust-应用)中所述。
+- 设置标准的 OpenTelemetry 环境变量，这些变量指向仪表板。仅当应用使用适用于 Rust 的 OpenTelemetry SDK 时，它才会发送遥测。有关详细信息，请参阅[向仪表板发送遥测](/zh-cn/integrations/frameworks/rust/rust-connect/#向仪表板发送遥测)。
+- 将应用配置为信任开发证书，如[配置证书信任](#配置证书信任)中所述。
+
+`AddRustApp` 不会添加终结点，因为 Rust 程序不会自行从环境读取端口。请使用 `WithHttpEndpoint` 添加终结点，通过其 `env` 参数指定承载端口的环境变量，并让应用侦听该端口。请侦听所有接口而不是 `127.0.0.1`，这样应用在发布后于容器中运行时也仍然可访问。例如，使用 [axum](https://docs.rs/axum)：
+
+```rust title="src/main.rs"
+use std::net::SocketAddr;
+
+use axum::{routing::get, Router};
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let port = std::env::var("PORT")
+        .ok()
+        .and_then(|value| value.parse::<u16>().ok())
+        .unwrap_or(8080);
+
+    let app = Router::new().route("/health", get(|| async { "healthy" }));
+
+    let listener = tokio::net::TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], port))).await?;
+    axum::serve(listener, app).await?;
+
+    Ok(())
+}
+```
+
+## 配置 Cargo 和程序参数
+
+Cargo 使用 `--` 将自己的选项与它运行的程序参数分开，因此 Aspire 分别配置这两类参数。对 Cargo 使用 `WithCargo*` 方法，对你的程序使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithArgs" />。Aspire 会添加 `--` 分隔符。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addRustApp('api', '../api');
+await api.withCargoFeatures(['postgres', 'metrics']);
+await api.withCargoArgs(['--no-default-features']);
+await api.withArgs(['--log-format', 'json']);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddRustApp("api", "../api")
+    .WithCargoFeatures("postgres", "metrics")
+    .WithCargoArgs("--no-default-features")
+    .WithArgs("--log-format", "json");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+运行 AppHost 时，前面的示例使用以下命令启动应用：
+
+```bash title="Command"
+cargo run --features postgres,metrics --no-default-features -- --log-format json
+```
+
+以下每个方法都会添加一个 Cargo 选项。Aspire 按表格中的顺序放置这些选项，位于你通过 <ApiReference name="Aspire.Hosting.RustHostingExtensions.WithCargoArgs" parameterTypes={['Aspire.Hosting.ApplicationModel.IResourceBuilder<T>', 'string[]']} /> 添加的参数之前：
+
+| 方法 | Cargo 选项 | 说明 |
+| ---------------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| <ApiReference name="Aspire.Hosting.RustHostingExtensions.WithCargoFeatures" /> | `--features` | 启用特性。重复调用会按调用顺序添加特性。 |
+| <ApiReference name="Aspire.Hosting.RustHostingExtensions.WithCargoBinTarget" /> | `--bin` | 选择包的一个二进制目标。 |
+| <ApiReference name="Aspire.Hosting.RustHostingExtensions.WithCargoExample" /> | `--example` | 运行示例而不是二进制文件。 |
+| <ApiReference name="Aspire.Hosting.RustHostingExtensions.WithCargoPackage" /> | `--package` | 选择工作区成员。 |
+| <ApiReference name="Aspire.Hosting.RustHostingExtensions.WithCargoManifestPath" /> | `--manifest-path` | 使用 Cargo 从应用目录找到的 `Cargo.toml` 文件之外的清单文件构建，例如工作区成员的清单。发布时，该路径必须相对于应用目录且位于其中。 |
+| <ApiReference name="Aspire.Hosting.RustHostingExtensions.WithCargoTarget" /> | `--target` | 为目标三元组构建，例如 `x86_64-unknown-linux-musl`。 |
+| <ApiReference name="Aspire.Hosting.RustHostingExtensions.WithCargoLocked" /> | `--locked` | 构建失败而不是更新 `Cargo.lock`。传递 `false` 可关闭发布默认值。 |
+| <ApiReference name="Aspire.Hosting.RustHostingExtensions.WithCargoProfile" /> | `--profile` | 使用命名配置文件构建。它优先于 <ApiReference name="Aspire.Hosting.RustHostingExtensions.WithCargoReleaseBuild" />，因为 Cargo 会拒绝同时使用 `--profile` 和 `--release`。 |
+| <ApiReference name="Aspire.Hosting.RustHostingExtensions.WithCargoReleaseBuild" /> | `--release` | 使用 `release` 配置文件构建。传递 `false` 可关闭发布默认值。 |
+
+Aspire 将 `WithCargoArgs` 的值原样传递给 Cargo，不做任何解释。调试和发布仅根据上表中的方法确定 Cargo 会生成哪个二进制文件，因此请使用这些方法选择包、二进制文件、示例、清单、配置文件和目标三元组，而不是使用 `WithCargoArgs`。在 C# 中，[`WithCargoArgs` 的另一个重载](/zh-cn/reference/api/csharp/aspire.hosting.rust/rusthostingextensions/methods/#withcargoargs-iresourcebuilder-t-action-rustcargoargscallbackcontext)接受一个回调，在应用启动时计算 Cargo 参数。
+
+### 选择要运行的二进制文件
+
+一个 Cargo 包可以包含多个二进制文件和示例，一个 Cargo 工作区可以包含多个包。Aspire 使用 `cargo metadata` 读取布局，以找到应用运行的二进制文件，即调试器启动、发布的映像复制的那个文件。它按以下顺序选择：
+
+1. 使用 `WithCargoExample` 选择的示例。
+1. 使用 `WithCargoBinTarget` 选择的二进制文件。
+1. 包的 `default-run` 二进制文件（当其 `Cargo.toml` 文件设置了该值时）。
+1. 包中唯一的二进制文件。
+
+当包具有多个二进制文件且没有 `default-run` 设置时，请使用 `WithCargoBinTarget` 选择一个。当应用目录是一个工作区，且其默认成员包含多个带二进制文件的包时，请使用 `WithCargoPackage` 选择包。仅包含库的成员不计入其中，因此应用 crate 与库 crate 并存时无需额外配置。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const worker = await builder.addRustApp('worker', '../services');
+await worker.withCargoPackage('jobs');
+await worker.withCargoBinTarget('worker');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddRustApp("worker", "../services")
+    .WithCargoPackage("jobs")
+    .WithCargoBinTarget("worker");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+## 设置环境变量
+
+使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 在 Rust 应用上设置环境变量，例如 `RUST_LOG`（`env_logger` crate 和 `tracing-subscriber` crate 的 `EnvFilter` 会读取它）和 `RUST_BACKTRACE`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addRustApp('api', '../api');
+await api.withEnvironment('RUST_LOG', 'info');
+await api.withEnvironment('RUST_BACKTRACE', '1');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddRustApp("api", "../api")
+    .WithEnvironment("RUST_LOG", "info")
+    .WithEnvironment("RUST_BACKTRACE", "1");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+Cargo 在同一环境中运行，因此以这种方式设置的 `RUSTFLAGS` 和 `CARGO_*` 等构建设置既适用于构建，也适用于程序。当 VS Code 调试应用时，Aspire 使用相同的环境构建它。
+
+## 配置证书信任
+
+Aspire 使用默认的 [Append](/zh-cn/app-host/certificate-configuration/#append-模式) 信任范围将 Rust 应用配置为信任开发证书。它会将 `SSL_CERT_DIR` 环境变量设置为包含开发证书的目录。OpenSSL（`native-tls` crate 在 Linux 上使用它）会读取该变量，`rustls-native-certs` crate 也会读取它；tonic 等客户端会通过 `tls-native-roots` 特性使用该 crate 来加载其受信任证书。设置 `SSL_CERT_DIR` 或 `SSL_CERT_FILE` 后，`rustls-native-certs` 只会从这些位置加载证书，而不会从操作系统的证书存储加载。
+
+在 Linux 上，Aspire 还会将系统的证书目录（或 AppHost 自身的 `SSL_CERT_DIR` 中的目录）添加到该变量，因此这些客户端同时信任开发证书和公共证书颁发机构。在 Windows 和 macOS 上，除非 AppHost 的环境设置了 `SSL_CERT_DIR`，否则该变量只包含 Aspire 的证书目录，因此使用 `rustls-native-certs` 的客户端会信任开发证书，但会拒绝来自公共证书颁发机构的证书。如果 Rust 应用还要调用公共 HTTPS 终结点，请使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithCertificateTrustScope" /> 将其[信任范围](/zh-cn/app-host/certificate-configuration/#证书信任范围)设置为 [System](/zh-cn/app-host/certificate-configuration/#system-模式)。随后 Aspire 还会将 `SSL_CERT_FILE` 设置为一个包含系统根证书和开发证书的捆绑包：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder, CertificateTrustScope } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addRustApp('api', '../api');
+await api.withCertificateTrustScope(CertificateTrustScope.System);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddRustApp("api", "../api")
+    .WithCertificateTrustScope(CertificateTrustScope.System);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+使用操作系统证书存储的客户端（例如 Windows 和 macOS 上的 `native-tls`）会忽略这些变量，并仅在开发证书[在你的计算机上受信任](/zh-cn/app-host/certificate-configuration/#信任开发证书)时才信任它。使用 `webpki-roots` crate 内置证书的客户端永远不会信任开发证书。
+
+<LearnMore>
+  有关详细信息，请参阅[证书信任配置](/zh-cn/app-host/certificate-configuration/#证书信任配置)。
+</LearnMore>
+
+## 调试 Rust 应用
+
+要调试 Rust 应用，请使用 [Aspire VS Code 扩展](/zh-cn/get-started/aspire-vscode-extension/)的标准调试流程。使用 `AddRustApp` 添加的每个应用都启用了调试。
+
+当调试器启动 Rust 应用时，VS Code 首先使用 `cargo build` 构建它，采用 `cargo run` 会使用的 Cargo 选项和该应用的环境变量。然后它在原生调试器下启动构建生成的二进制文件，并带上你通过 `WithArgs` 添加的参数和该应用的环境变量。Aspire 使用 `cargo metadata` 找到该二进制文件，如[选择要运行的二进制文件](#选择要运行的二进制文件)中所述，因此被调试的二进制文件与 `cargo run` 会运行的、以及发布的映像中包含的是同一个。
+
+调试器取决于你的平台：
+
+| 平台 | 调试器 | VS Code 扩展 |
+| --------------- | --------------------------------------- | ----------------------------------------------------------------------------------- |
+| Windows | Visual Studio 调试器（`cppvsdbg`） | [C/C++](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools) |
+| Linux 和 macOS | LLDB | [CodeLLDB](https://marketplace.visualstudio.com/items?itemName=vadimcn.vscode-lldb) |
+
+在 Windows 上，如果未安装 C/C++ 扩展但安装了 CodeLLDB，则 VS Code 会使用 CodeLLDB。面向 Windows GNU 工具链（例如 `x86_64-pc-windows-gnu`）的应用生成的调试信息无法被 Visual Studio 调试器读取，因此它们需要 CodeLLDB。
+
+当你为目标三元组构建时，请使用 `WithCargoTarget` 或在应用上设置的 `CARGO_BUILD_TARGET` 环境变量来选择它，以便 Aspire 在目标目录下找到二进制文件。`.cargo/config.toml` 文件中的 `[build] target` 设置不会被考虑。
+
+### 允许在 macOS 上调试
+
+在 macOS 上，只有当 macOS 开发人员工具安全策略允许时，CodeLLDB 才能调试 Rust 进程。此策略与 iOS 设备的开发者模式设置无关。要检查该策略，请运行：
+
+```bash title="Terminal"
+/usr/sbin/DevToolsSecurity -status
+```
+
+如果命令报告 `Developer mode is currently disabled`，请启用它：
+
+```bash title="Terminal"
+sudo /usr/sbin/DevToolsSecurity -enable
+```
+
+macOS 会提示你以管理员身份进行认证。再次运行 `/usr/sbin/DevToolsSecurity -status` 以确认开发者模式已启用。启用开发者模式仅解决此先决条件，并不会解决所有调试器故障。
+
+## 发布 Rust 应用
+
+当你运行 `aspire publish` 或 `aspire deploy` 时，Aspire 会将每个 Rust 应用打包为容器映像。如果应用目录包含 `Dockerfile`，Aspire 会原样使用它。否则，Aspire 会生成一个多阶段 Dockerfile，它会：
+
+- 使用 `cargo build` 和应用的 Cargo 选项在映像内构建应用，因此应用永远不会在你的计算机上编译。Aspire 仍会在你的计算机上运行 `cargo metadata` 以找到应用的二进制文件，因此发布也需要 Cargo。如果应用通过 `rust-toolchain.toml` 文件固定了工具链，rustup 会在构建阶段安装它。BuildKit 缓存挂载可在多次构建之间保留 Cargo 的注册表和构建的目标目录。
+- 添加 `--release`，除非你向 `WithCargoReleaseBuild` 传递 `false` 或使用 `WithCargoProfile` 选择了配置文件。当应用目录包含 `Cargo.lock` 文件时，它还会添加 `--locked`（除非你向 `WithCargoLocked` 传递 `false`），因此映像只会构建你已提交的依赖项版本。
+- 以非特权 `app` 用户在 Alpine 映像上运行该二进制文件，并将位于 `/app/<binary name>` 的二进制文件作为容器的入口点。
+- 从构建上下文中排除 `target` 目录、`.git`、`.env` 文件以及构建不需要的其他文件，除非应用目录有自己的 `.dockerignore` 文件。
+
+应用目录就是构建上下文，因此构建所需的一切都必须位于其中，包括你使用 `WithCargoManifestPath` 选择的清单。如果 Cargo 的 `--config` 参数看似包含凭据（例如注册表令牌），则发布将失败，因为生成的 Dockerfile 会将其存储在映像中。要使用专用注册表凭据构建，请编写一个通过 BuildKit secret 挂载传递这些凭据的 `Dockerfile`。
+
+<LearnMore>
+  有关发布的详细信息，请参阅 [Aspire 部署](/zh-cn/deployment/)。
+</LearnMore>
+
+### 发布工作区成员
+
+如果一个 crate 从其工作区继承设置（例如 `version.workspace = true`），或者按路径依赖同级 crate，则构建上下文中需要整个工作区。请将工作区根目录用作应用目录，并使用 `WithCargoPackage` 选择该 crate：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addRustApp('api', '../services');
+await api.withCargoPackage('api');
+await api.withHttpEndpoint({ env: 'PORT' });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddRustApp("api", "../services")
+    .WithCargoPackage("api")
+    .WithHttpEndpoint(env: "PORT");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+### 自定义基础映像
+
+生成的 Dockerfile 基于 `docker.io/library/rust:1.97-alpine3.24` 构建，并在 `docker.io/library/alpine:3.24` 上运行。两个映像都使用 musl。要使用其他映像（例如你自己的注册表中的镜像，或用于其他目标的映像），请在单次调用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithDockerfileBaseImage" /> 中同时设置两者，因为每次调用都会替换之前的调用所设置的映像：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addRustApp('api', '../api');
+await api.withDockerfileBaseImage({
+  buildImage: 'myregistry.azurecr.io/rust-armv7-build:1.97',
+  runtimeImage: 'myregistry.azurecr.io/armv7-runtime:latest',
+});
+
+if (await builder.executionContext.isPublishMode()) {
+  await api.withCargoTarget('armv7-unknown-linux-gnueabihf');
+}
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddRustApp("api", "../api")
+    .WithDockerfileBaseImage(
+        buildImage: "myregistry.azurecr.io/rust-armv7-build:1.97",
+        runtimeImage: "myregistry.azurecr.io/armv7-runtime:latest");
+
+if (builder.ExecutionContext.IsPublishMode)
+{
+    api.WithCargoTarget("armv7-unknown-linux-gnueabihf");
+}
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+`WithDockerfileBaseImage` 只影响发布的映像，而 `WithCargoTarget` 在运行 AppHost 时也会生效。此时 Cargo 会在你的计算机上为所选目标构建应用并运行结果，这只有在你的计算机能够为该目标构建并运行其二进制文件时才可行。因此，前面的示例仅在发布模式下选择目标。
+
+当你使用 `WithCargoTarget` 选择目标三元组时，生成的 Dockerfile 会通过 `rustup target add` 安装该目标的标准库，并为匹配的平台构建映像：`x86_64` 目标对应 `linux/amd64`，`aarch64` 目标对应 `linux/arm64`，32 位 x86 目标对应 `linux/386`，32 位 ARM 目标对应 `linux/arm`。默认映像仅支持 `x86_64` 和 `aarch64` musl 目标：
+
+- 32 位 musl 目标（例如 `armv7-unknown-linux-musleabihf`）需要自定义构建映像，但可以保留默认运行时映像。
+- 其他 ABI 的目标（例如 `gnu` 目标）既需要自定义构建映像，也需要自定义运行时映像。
+- 非 Linux 目标，或面向其他体系结构的 Linux 目标，需要手动编写 `Dockerfile`。
+
+Aspire 不会安装链接器或其他交叉编译工具，因此自定义构建映像必须已支持该目标。请确保目标、构建映像和运行时映像彼此兼容。
+
+### 包含其他资源中的文件
+
+生成的 Dockerfile 可以将其他资源生成的文件（例如前端的构建输出）复制到 Rust 应用的映像中。请在 Rust 应用上调用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.PublishWithContainerFiles" />，并传入源资源和目标路径。相对目标路径会相对于映像的 `/app` 工作目录解析，因此以下示例将 `frontend` 应用的构建输出放入 `/app/static`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addRustApp('api', '../api');
+await api.withHttpEndpoint({ env: 'PORT' });
+await api.withExternalHttpEndpoints();
+
+const frontend = await builder.addViteApp('frontend', '../frontend');
+await frontend.withReference(api);
+await frontend.waitFor(api);
+
+await api.publishWithContainerFiles(frontend, './static');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddRustApp("api", "../api")
+    .WithHttpEndpoint(env: "PORT")
+    .WithExternalHttpEndpoints();
+
+var frontend = builder.AddViteApp("frontend", "../frontend")
+    .WithReference(api)
+    .WaitFor(api);
+
+api.PublishWithContainerFiles(frontend, "./static");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+Aspire 会先构建源资源，再构建 Rust 应用的映像。复制这些文件并不会让应用提供它们，因此需要由应用来提供（例如使用 `tower-http` crate 的 `ServeDir` 服务，并将其指向 `static` 目录）。Aspire 只会将这些文件添加到它生成的 Dockerfile 中，因此应用目录中手动编写的 `Dockerfile` 不会收到这些文件。
+
+<LearnMore>
+  有关详细信息，请参阅[发布时注入文件](/zh-cn/app-host/container-files/#在发布时注入文件)和[部署 JavaScript 应用](/zh-cn/deployment/javascript-apps/)。
+</LearnMore>
+
+## 连接属性
+
+有关 Rust 应用接收的环境变量，以及其他应用如何发现 Rust 应用的终结点，请参阅[连接到 Rust 应用](/zh-cn/integrations/frameworks/rust/rust-connect/)。
+
+## 托管集成运行状况检查
+
+Rust 托管集成不会向 Rust 资源添加运行状况检查。当你的应用公开运行状况终结点时，请使用 `WithHttpHealthCheck` 添加检查，如[添加 Rust 应用](#添加-rust-应用)中所示。如果没有运行状况检查，Aspire 会在 `cargo run` 进程启动后立即将 Rust 应用视为就绪（此时 Cargo 尚未完成应用构建，应用也尚未开始侦听），因此等待它的资源可能会过早启动。
+
+<span id="deprecated-c-compatibility-apis"></span>
+
+## 从 Community Toolkit 迁移
+
+对于 Aspire 13.6 及更高版本，`Aspire.Hosting.Rust` 取代 [📦 CommunityToolkit.Aspire.Hosting.Rust](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.Rust) 用于 Cargo 应用。要迁移 AppHost：
+
+1. 从 AppHost 的包引用、`#:package` 指令或 `aspire.config.json` 中移除 `CommunityToolkit.Aspire.Hosting.Rust`，除非你使用 Bacon，如[仅限工具包的 Bacon 支持](#仅限工具包的-bacon-支持)中所述。
+1. 添加 `Aspire.Hosting.Rust`，如[安装](#安装)中所述。
+1. 使用下表中的替代项更新你的 AppHost 代码。该表使用 C# 名称；TypeScript AppHost 使用相同名称的 camelCase 形式。
+1. 检查你的 Rust 应用的发布方式。Community Toolkit 集成要求应用目录中存在 `Dockerfile`。第一方集成在存在该 `Dockerfile` 时会使用它，否则会生成一个。
+
+| Community Toolkit API | 第一方替代项 |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AddRustApp` 的 `workingDirectory` 参数 | `appDirectory` 参数。 |
+| `AddRustApp` 的 `args` 参数中的 Cargo 选项 | `WithCargoFeatures`、`WithCargoBinTarget`、`WithCargoReleaseBuild` 和其他 `WithCargo*` 方法；对于没有对应方法的选项，使用 `WithCargoArgs`。 |
+| `args` 参数中 `--` 之后的程序参数 | `WithArgs`，无需 `--` 分隔符（由 Aspire 添加）。 |
+| `RustAppExecutableResource` | `RustAppResource`。 |
+| `AddBaconApp` | 没有第一方替代项。请参阅[仅限工具包的 Bacon 支持](#仅限工具包的-bacon-支持)。 |
+
+### 仅限工具包的 Bacon 支持
+
+`AddBaconApp` 使用 [Bacon](https://dystroy.org/bacon/) 运行应用，Bacon 是一个 Rust 后台代码检查器，会在源代码更改时重新构建并重新运行应用。它仍是 Community Toolkit API，第一方集成没有对应的替代项。要继续使用它，请将 `CommunityToolkit.Aspire.Hosting.Rust` 与 `Aspire.Hosting.Rust` 并存，并安装 Bacon。在该 AppHost 中，请使用 `AddRustApp` 的第一方形式添加 Cargo 应用（提供名称和 `appDirectory`，并通过 `WithCargo*` 方法设置 Cargo 选项），而不是使用工具包的 `workingDirectory` 和 `args` 参数。Bacon 应用保留工具包的行为，包括发布时要求手动编写 `Dockerfile`。
+
+## 另请参阅
+
+- [Rust 集成入门](/zh-cn/integrations/frameworks/rust/rust-get-started/)
+- [连接到 Rust 应用](/zh-cn/integrations/frameworks/rust/rust-connect/)
+- [📦 Aspire.Hosting.Rust](https://www.nuget.org/packages/Aspire.Hosting.Rust)
+- [The Cargo Book](https://doc.rust-lang.org/cargo/)
+- [Aspire Rust playground](https://github.com/microsoft/aspire/tree/main/playground/rust)

@@ -1,0 +1,1075 @@
+---
+title: 在 AppHost 中设置 MongoDB
+seoTitle: "在 Aspire AppHost 中设置 MongoDB：托管集成"
+description: 了解如何使用 Aspire MongoDB 托管集成在 Aspire 解决方案中编排和配置 MongoDB 数据库。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import ContainerImages from '@components/ContainerImages.astro';
+import LearnMore from '@components/LearnMore.astro';
+import mongodbIcon from '@assets/icons/mongodb-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={mongodbIcon}
+  alt="MongoDB 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire MongoDB 托管集成的参考文档。它列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 MongoDB 服务器资源和数据库资源建模的 AppHost API，并提供了 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 的示例。
+
+如果你是 MongoDB 集成的新手，请先阅读[开始使用 MongoDB 集成](/zh-cn/integrations/databases/mongodb/mongodb-get-started/)指南。关于使用方应用如何读取本页公开的连接信息，请参阅[连接到 MongoDB](../mongodb-connect/)。
+
+## 安装
+
+要开始构建使用 MongoDB 的 Aspire 应用，请安装 [📦 Aspire.Hosting.MongoDB](https://www.nuget.org/packages/Aspire.Hosting.MongoDB) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add mongodb
+```
+
+<LearnMore>
+  有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息，请参阅命令参考。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.MongoDB@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.MongoDB" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add mongodb
+```
+
+<LearnMore>
+  有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息，请参阅命令参考。
+</LearnMore>
+
+这会使用 MongoDB 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.MongoDB": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add mongodb
+```
+
+<LearnMore>
+  有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息，请参阅命令参考。
+</LearnMore>
+
+这会使用 MongoDB 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.MongoDB": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 MongoDB 服务器资源
+
+在你的 AppHost 项目中安装托管集成后，可以添加 MongoDB 服务器资源，然后添加数据库资源，如下面的示例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mongo = builder.AddMongoDB("mongo")
+                   .WithLifetime(ContainerLifetime.Persistent);
+
+var mongodb = mongo.AddDatabase("mongodb");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(mongodb)
+    .WaitFor(mongodb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mongo = await builder.addMongoDB("mongo");
+await mongo.withLifetime("Persistent");
+
+const mongodb = await mongo.addDatabase("mongodb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(mongodb)
+    .waitFor(mongodb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+mongo := builder.AddMongoDB("mongo").
+	WithLifetime(aspire.ContainerLifetimePersistent)
+
+mongodb := mongo.AddDatabase("mongodb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(mongodb).
+	WaitFor(mongodb)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+当 Aspire 向 AppHost 添加容器映像时（如前面的示例中使用 `docker.io/library/mongo` 映像所示），它会在本地计算机上创建一个新的 MongoDB 服务器。对 MongoDB 资源构建器（`mongo` 变量）的引用用于添加数据库。该数据库命名为 `mongodb`，随后在使用方项目中被引用。
+
+MongoDB 服务器资源包含默认凭据：
+
+- `MONGO_INITDB_ROOT_USERNAME`：值为 `admin`
+- `MONGO_INITDB_ROOT_PASSWORD`：随机生成的密码，存储在 AppHost 的机密存储中，名称为 `Parameters:mongo-password`
+
+<Aside type="note">
+MongoDB 容器启动可能较慢，因此最好使用持久生存期以避免不必要的重启。有关详细信息，请参阅[容器资源生存期](/zh-cn/architecture/resource-model/#内置资源与生命周期)。
+</Aside>
+
+<Aside type="tip">
+如果你希望改为连接到现有的 MongoDB 服务器，请调用 <ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.AddConnectionString" />。有关详细信息，请参阅[引用现有资源](/zh-cn/get-started/resources/)。
+</Aside>
+
+<Aside type="note">
+当你从 AppHost 引用 MongoDB 资源时，Aspire 会向使用方项目提供若干属性，例如连接 URI、主机名和端口号。有关这些属性的完整列表以及各语言的连接示例，请参阅[连接到 MongoDB](../mongodb-connect/)。
+</Aside>
+
+<ContainerImages package="Aspire.Hosting.MongoDB" only="MongoDB" />
+
+## 自动 TLS 以及从早期版本迁移
+
+从 **Aspire 13.6** 开始，MongoDB 在本地运行期间会参与 Aspire 的共享证书配置。这适用于普通的 <ApiReference name="Aspire.Hosting.MongoDBBuilderExtensions.AddMongoDB" /> 资源，**而不仅仅是副本集**。当证书已配置且可用时（在默认设置下通常是 ASP.NET Core 开发人员证书），Aspire 会以 `--tlsMode requireTLS` 启动 MongoDB，并在其生成的连接字符串中添加 `tls=true`。如果没有可用的已配置证书，独立服务器将使用明文。
+
+以前在不使用 TLS 的情况下连接的现有客户端在升级后可能会停止工作。请使用 **Aspire 生成的完整连接字符串**（例如名为 `mongodb` 的数据库资源的 `MONGODB_URI` 环境变量），而不要根据 `Host` 和 `Port` 重新构建 URI。生成的 URI 会保留 TLS 和其他连接选项，但客户端仍需要验证服务器证书。
+
+### 证书信任与主机名验证
+
+成功的 TLS 连接需要同时满足以下两项：
+
+- **证书信任**：客户端信任服务器证书或签发该证书的证书颁发机构。
+- **主机名验证**：用于连接的主机名与服务器证书中的某个名称匹配。
+
+直接在主机上运行的客户端可以使用开发人员证书通过生成的 `localhost` 终结点进行连接，前提是客户端运行时信任该证书。在容器中运行的客户端通常通过其资源名称（例如 `mongo`）访问 MongoDB。默认开发人员证书不涵盖该名称，因此仅信任证书并不能解决主机名不匹配的问题。
+
+对于容器到容器的 TLS，请配置一个使用者可选名称（SAN）涵盖实际连接主机名的服务器证书，并将客户端配置为信任其颁发机构。C# AppHost 可以通过 `WithHttpsCertificate` 提供自定义证书；此 API 在 TypeScript AppHost 中不可用。或者，在主机上直接运行使用方应用并使用受信任的 localhost 证书，或者为独立服务器或简单的单成员服务器显式选择下面的本地开发退出选项。不要将禁用证书验证或主机名验证作为通用的迁移解决方案。
+
+<LearnMore>
+  有关开发人员证书信任和自定义服务器证书的信息，请参阅
+  [证书配置](/zh-cn/app-host/certificate-configuration/)。
+</LearnMore>
+
+### 针对单个本地 MongoDB 服务器选择退出
+
+如果你需要为本地开发使用明文连接，请在 MongoDB 资源上选择退出，而不是更改整个 AppHost 的证书默认值：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mongo = await builder.addMongoDB("mongo");
+await mongo.withoutHttpsCertificate();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddMongoDB("mongo").
+	WithoutHttpsCertificate()
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+#pragma warning disable ASPIRECERTIFICATES001
+var mongo = builder.AddMongoDB("mongo")
+    .WithoutHttpsCertificate();
+#pragma warning restore ASPIRECERTIFICATES001
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+证书 API 是实验性的，在 C# 中会报告 [ASPIRECERTIFICATES001](/zh-cn/diagnostics/aspirecertificates001/)。当服务器使用[简单的单成员副本集配置](#使用单成员副本集启用事务和变更流)时，此退出选项同样有效：在同一服务器上配置 <ApiReference name="Aspire.Hosting.MongoDBBuilderExtensions.WithReplicaSet" />。该路径不需要 TLS。
+
+:::caution
+此退出选项会禁用传输加密。请仅将其作为明确的本地开发选择使用，而不要将其作为生产安全配置。不要将其应用于高级 `AddMongoDBReplicaSet(...).WithMember(...)` 配置的成员，该配置需要 TLS。
+:::
+
+### 同时允许明文客户端和 TLS 客户端
+
+要在保留服务器证书配置的同时接受明文和 TLS 连接，请选择 `PreferTls`：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder, MongoDBTlsMode } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mongo = await builder.addMongoDB("mongo");
+await mongo.withTlsMode({ mode: MongoDBTlsMode.PreferTls });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+mode := aspire.MongoDBTlsModePreferTls
+builder.AddMongoDB("mongo").
+	WithTlsMode(aspire.TlsModeMode(mode))
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+#pragma warning disable ASPIREMONGODB001
+var mongo = builder.AddMongoDB("mongo")
+    .WithTlsMode(MongoDBTlsMode.PreferTls);
+#pragma warning restore ASPIREMONGODB001
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+此实验性 API 控制服务器在 **TLS 处于活动状态时** 如何接受连接；它不会在没有证书的情况下启用 TLS。生成的连接字符串仍包含 `tls=true`，因此使用它的使用方仍需要证书信任和匹配的主机名。`PreferTls` 并不等同于禁用 TLS，并且允许明文客户端会使这些连接保持未加密状态。
+
+### 全局默认值与副本集限制
+
+在 **AppHost 的环境** 中设置 `ASPIRE_DEVELOPER_CERTIFICATE_DEFAULT_HTTPS_TERMINATION=false`，以全局禁用环境中的开发人员证书服务器默认值。这会影响其他资源以及 MongoDB。当只有 MongoDB 需要不同行为时，优先使用资源级退出选项。全局开关不会移除显式证书配置。
+
+| MongoDB 配置 | 本地 TLS 行为 |
+| --------------------- | ------------------ |
+| 独立 `AddMongoDB` / `addMongoDB` | 当证书已配置且可用时使用自动 TLS；支持资源级退出选项。 |
+| 服务器上的简单 `WithReplicaSet` / `withReplicaSet` | 保留服务器的自动 TLS 行为；支持相同的退出选项，且不需要 TLS 或拆分视角发现。 |
+| 高级 `AddMongoDBReplicaSet(...).WithMember(...)` | 显式配置开发人员证书，除非某个成员已具有证书配置。需要 TLS 和服务器名称指示（SNI）才能进行拆分视角发现；不要使用无 TLS 的变通方案。 |
+
+高级路径用于本地多成员实验。禁用环境默认值不会禁用其显式证书配置，并且如果某个成员没有 TLS，初始化会失败。其证书要求并不是在应用程序客户端中禁用验证的理由。
+
+### 运行与发布
+
+自动开发人员证书配置适用于 **本地运行模式**。已发布的 MongoDB 容器不会自动获得相同的证书配置；请为你的部署单独配置生产传输安全。两条副本集路径、密钥文件配置以及显式 MongoDB TLS 配置 API（例如 <ApiReference name="Aspire.Hosting.MongoDBBuilderExtensions.WithTlsMode" />）都会拒绝发布模式，因为尚未实现其部署支持。
+
+## 使用参数添加 MongoDB 服务器资源
+
+如果你希望显式提供容器映像使用的用户名和密码，可以将这些凭据作为参数提供：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var username = builder.AddParameter("username");
+var password = builder.AddParameter("password", secret: true);
+
+var mongo = builder.AddMongoDB("mongo", userName: username, password: password);
+var mongodb = mongo.AddDatabase("mongodb");
+
+var myService = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(mongodb)
+    .WaitFor(mongodb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const userName = await builder.addParameter("username");
+const password = await builder.addParameter("password", { secret: true });
+
+const mongo = await builder.addMongoDB("mongo", { userName, password });
+const mongodb = await mongo.addDatabase("mongodb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(mongodb)
+    .waitFor(mongodb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+userName := builder.AddParameter("username")
+password := builder.AddParameter("password", aspire.AddParameterSecret(true))
+
+mongo := builder.AddMongoDB("mongo", aspire.AddMongoDBUserName(userName),
+	aspire.AddMongoDBPassword(password))
+mongodb := mongo.AddDatabase("mongodb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(mongodb).
+	WaitFor(mongodb)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+用户名和密码参数通常以用户机密的形式提供：
+
+```json title="secrets.json"
+{
+  "Parameters": {
+    "username": "admin",
+    "password": "your-secure-password"
+  }
+}
+```
+
+你还可以指定端口：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var mongo = builder.AddMongoDB("mongo", port: 27017);
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+const mongo = await builder.addMongoDB("mongo", { port: 27017 });
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+mongo := builder.AddMongoDB("mongo", aspire.AddMongoDBPort(27017))
+```
+</TabItem>
+</Tabs>
+
+有关详细信息，请参阅[外部参数](/zh-cn/get-started/resources/)。
+
+## 使用数据卷添加 MongoDB 服务器资源
+
+要向 MongoDB 服务器资源添加数据卷，请调用 <ApiReference name="Aspire.Hosting.MongoDBBuilderExtensions.WithDataVolume" /> 方法：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mongo = builder.AddMongoDB("mongo")
+                   .WithDataVolume()
+                   .WithLifetime(ContainerLifetime.Persistent);
+
+var mongodb = mongo.AddDatabase("mongodb");
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(mongodb)
+    .WaitFor(mongodb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mongo = await builder.addMongoDB("mongo");
+await mongo.withDataVolume();
+await mongo.withLifetime("Persistent");
+
+const mongodb = await mongo.addDatabase("mongodb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(mongodb)
+    .waitFor(mongodb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+mongo := builder.AddMongoDB("mongo").
+	WithDataVolume().
+	WithLifetime(aspire.ContainerLifetimePersistent)
+
+mongodb := mongo.AddDatabase("mongodb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(mongodb).
+	WaitFor(mongodb)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+数据卷用于在其容器生命周期之外持久保存 MongoDB 服务器数据。数据卷挂载在 MongoDB 服务器容器中的 `/data/db` 路径，如果未提供 `name` 参数，则随机生成名称。有关数据卷的详细信息以及为什么优先使用数据卷而不是[绑定挂载](#使用数据绑定挂载添加-mongodb-服务器资源)，请参阅 [Docker 文档：卷](https://docs.docker.com/engine/storage/volumes)。
+
+<Aside type="caution">
+密码存储在数据卷中。使用数据卷时，如果密码发生更改，则在删除该卷之前将无法正常工作。
+</Aside>
+
+<Aside type="danger">
+某些数据库集成（包括 MongoDB 集成）在部署到 Azure 容器应用 (ACA) 后无法成功使用数据卷。这是因为 ACA 使用服务器消息块 (SMB) 将容器连接到数据卷，而某些系统无法使用此连接。在 Aspire 仪表板中，受此问题影响的数据库会显示 **正在激活** 或 **激活失败** 状态，但永远不会列为 **正在运行**。
+
+可以通过部署到 Kubernetes 群集（例如 Azure Kubernetes 服务 (AKS)）来解决此问题。有关详细信息，请参阅[部署你的首个 Aspire 应用](/zh-cn/get-started/deploy-first-app/)。
+</Aside>
+
+<LearnMore>
+  有关持久化如何影响种子数据和初始化脚本的信息，请参阅[在重启之间持久保存数据库](/zh-cn/fundamentals/database-patterns/#在重启之间保留数据库)。
+</LearnMore>
+
+## 使用数据绑定挂载添加 MongoDB 服务器资源
+
+要向 MongoDB 服务器资源添加数据绑定挂载，请调用 <ApiReference name="Aspire.Hosting.MongoDBBuilderExtensions.WithDataBindMount" /> 方法：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mongo = builder.AddMongoDB("mongo")
+                   .WithDataBindMount(source: @"C:\MongoDB\Data")
+                   .WithLifetime(ContainerLifetime.Persistent);
+
+var mongodb = mongo.AddDatabase("mongodb");
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(mongodb)
+    .WaitFor(mongodb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mongo = await builder.addMongoDB("mongo");
+await mongo.withDataBindMount("./mongodb-data");
+await mongo.withLifetime("Persistent");
+
+const mongodb = await mongo.addDatabase("mongodb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(mongodb)
+    .waitFor(mongodb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+mongo := builder.AddMongoDB("mongo").
+	WithDataBindMount("./mongodb-data").
+	WithLifetime(aspire.ContainerLifetimePersistent)
+
+mongodb := mongo.AddDatabase("mongodb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(mongodb).
+	WaitFor(mongodb)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+<Aside>
+与[卷](https://docs.docker.com/engine/storage/volumes/)相比，数据[绑定挂载](https://docs.docker.com/engine/storage/bind-mounts/)的功能有限，卷提供更好的性能、可移植性和安全性，更适合生产环境。但是，绑定挂载允许直接访问和修改主机系统上的文件，非常适合需要实时更改的开发和测试。
+
+数据绑定挂载依赖主机的文件系统在容器重启之间持久保存 MongoDB 服务器数据。数据绑定挂载在 MongoDB 服务器容器中挂载到主机上的 `C:\MongoDB\Data`（在 Unix 上为 `/MongoDB/Data`）路径。有关数据绑定挂载的详细信息，请参阅 [Docker 文档：绑定挂载](https://docs.docker.com/engine/storage/bind-mounts)。
+</Aside>
+
+<LearnMore>
+  有关持久化如何影响种子数据和初始化脚本的信息，请参阅[在重启之间持久保存数据库](/zh-cn/fundamentals/database-patterns/#在重启之间保留数据库)。
+</LearnMore>
+
+## 使用初始化文件添加 MongoDB 服务器资源
+
+使用初始化文件为 MongoDB 服务器填充数据，或在启动时运行脚本。在 C# AppHost 中调用 `WithInitFiles(...)`，或在 TypeScript AppHost 中调用 `withInitFiles(...)`，将指定目录中的文件复制到容器的初始化文件夹中。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mongo = builder.AddMongoDB("mongo")
+                   .WithInitFiles("./mongodb-init")
+                   .WithLifetime(ContainerLifetime.Persistent);
+
+var mongodb = mongo.AddDatabase("mongodb");
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(mongodb)
+    .WaitFor(mongodb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mongo = await builder.addMongoDB("mongo");
+await mongo.withInitFiles("./mongodb-init");
+await mongo.withLifetime("Persistent");
+
+const mongodb = await mongo.addDatabase("mongodb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(mongodb)
+    .waitFor(mongodb);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+mongo := builder.AddMongoDB("mongo").
+	WithInitFiles("./mongodb-init").
+	WithLifetime(aspire.ContainerLifetimePersistent)
+
+mongodb := mongo.AddDatabase("mongodb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(mongodb).
+	WaitFor(mongodb)
+
+// After adding all resources, run the app...
+```
+</TabItem></Tabs>
+
+容器首次启动时，MongoDB 会执行初始化文件夹中的任何 JavaScript 或 shell 脚本。这对于预先填充集合或创建索引非常有用。
+
+<LearnMore>
+  有关填充数据库的其他方法，请参阅[使用示例数据填充数据库](/zh-cn/fundamentals/database-patterns/#使用示例数据填充数据库)。
+</LearnMore>
+
+## 使用单成员副本集启用事务和变更流
+
+MongoDB 事务和变更流需要副本集模式，即使对于单个服务器也是如此。直接在 `MongoDBServerResource` 上调用 `WithReplicaSet`（C#）或 `withReplicaSet`（TypeScript），即可配置 **并初始化** 单成员副本集，而无需创建单独的逻辑副本集资源，也无需配置拆分视角 TLS。继续照常使用 <ApiReference name="Aspire.Hosting.MongoDBBuilderExtensions.AddDatabase" />、<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 和 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitFor" /> —— 初始化在资源生命周期中运行，就绪状态会同时等待初始化完成和主节点选举完成，因此使用方在 `WaitFor` 完成后即可立即使用事务和变更流。
+
+<Aside type="caution">
+`WithReplicaSet` 和其他副本集 API 是实验性的，并标记为 `ASPIREMONGODB001`。使用这些 API 时，C# AppHost 必须显式抑制此诊断，并且这些 API 在将来的版本中可能会更改。
+</Aside>
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+#pragma warning disable ASPIREMONGODB001 // Replica set APIs are experimental.
+var mongo = builder.AddMongoDB("mongo").WithReplicaSet();
+#pragma warning restore ASPIREMONGODB001
+
+var mongodb = mongo.AddDatabase("mongodb");
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(mongodb)
+    .WaitFor(mongodb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mongo = await builder.addMongoDB("mongo");
+await mongo.withReplicaSet();
+
+const mongodb = await mongo.addDatabase("mongodb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(mongodb)
+    .waitFor(mongodb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+mongo := builder.AddMongoDB("mongo").WithReplicaSet()
+
+mongodb := mongo.AddDatabase("mongodb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(mongodb).
+	WaitFor(mongodb)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+当独立服务器已足够时，请省略 `WithReplicaSet` / `withReplicaSet`。两种配置都使用 [Aspire 13.6 中引入的自动 TLS 行为](#自动-tls-以及从早期版本迁移)；简单的单成员路径不需要 TLS，并支持相同的本地开发退出选项。
+
+副本集名称是可选的，默认为服务器的 Aspire 资源名称。传递显式名称以覆盖它：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREMONGODB001
+var mongo = builder.AddMongoDB("mongo").WithReplicaSet("app-rs");
+#pragma warning restore ASPIREMONGODB001
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+const mongo = await builder.addMongoDB("mongo").withReplicaSet({ name: "app-rs" });
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+mongo := builder.AddMongoDB("mongo").
+	WithReplicaSet(aspire.ReplicaSetName("app-rs"))
+```
+</TabItem>
+</Tabs>
+
+使用相同配置的重复调用不会执行任何操作，但名称冲突会引发异常。使用方使用服务器的普通终结点，并设置 `directConnection=true` 和驱动程序的默认主节点读取首选项 —— 无需拓扑发现、拆分视角地址或固定主机端口。
+
+当同时启用身份验证和复制时，MongoDB 需要一个密钥文件，即使只有一个成员也是如此。如果未配置密钥文件，`WithReplicaSet` 会自动生成一个机密密钥文件。要提供你自己的密钥文件内容，请在调用 `WithReplicaSet` **之前**，使用机密参数配置 <ApiReference name="Aspire.Hosting.MongoDBBuilderExtensions.WithKeyFile" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var keyfile = builder.AddParameter("mongo-keyfile", secret: true);
+
+#pragma warning disable ASPIREMONGODB001
+var mongo = builder.AddMongoDB("mongo")
+    .WithKeyFile(keyfile.Resource)
+    .WithReplicaSet();
+#pragma warning restore ASPIREMONGODB001
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+const keyfile = await builder.addParameter("mongo-keyfile", { secret: true });
+
+const mongo = await builder.addMongoDB("mongo")
+    .withKeyFile(keyfile)
+    .withReplicaSet();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+keyfile := builder.AddParameter("mongo-keyfile", aspire.AddParameterSecret(true))
+
+mongo := builder.AddMongoDB("mongo").
+	WithKeyFile(keyfile).
+	WithReplicaSet()
+```
+</TabItem>
+</Tabs>
+
+该参数提供密钥文件的 **内容**，而不是主机文件路径。内容必须满足 [MongoDB 的密钥文件要求](https://www.mongodb.com/docs/manual/tutorial/deploy-replica-set-with-keyfile-access-control/#create-a-keyfile)。在 `WithReplicaSet` 之后提供不同的密钥文件会与生成的密钥文件冲突并引发异常。
+
+使用 `WithDataVolume` 或 `WithDataBindMount` 持久保存数据时，在重用现有数据时应保持已配置的凭据和副本集标识不变 —— MongoDB 仅对空数据目录应用初始凭据。使用默认集名称时，重命名 Aspire 资源也会更改集标识。现有兼容的单成员数据会被重用而无需强制重新配置，但不匹配的集名称、成员地址或多成员数据将被拒绝。
+
+<Aside type="note">
+对于本地多成员复制实验，`AddMongoDBReplicaSet(...).WithMember(...)` 仍作为单独的实验性 API 提供。两条副本集路径仅支持本地运行，并会拒绝发布模式。高级 API 旨在探索跨多个容器的复制或选举，而不是仅仅启用事务或变更流。不要对将作为成员添加到 <ApiReference name="Aspire.Hosting.MongoDBReplicaSetBuilderExtensions.AddMongoDBReplicaSet" /> 资源的服务器调用 `WithReplicaSet`。
+</Aside>
+
+## 添加 MongoDB Express 资源
+
+[MongoDB Express](https://github.com/mongo-express/mongo-express) 是一个基于 Web 的 MongoDB 管理用户界面。要添加与 `docker.io/library/mongo-express` 容器映像对应的 MongoDB Express 资源，请在 MongoDB 服务器资源上调用 <ApiReference name="Aspire.Hosting.MongoDBBuilderExtensions.WithMongoExpress" /> 方法：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mongo = builder.AddMongoDB("mongo")
+                   .WithMongoExpress()
+                   .WithLifetime(ContainerLifetime.Persistent);
+
+var mongodb = mongo.AddDatabase("mongodb");
+
+var myService = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(mongodb)
+    .WaitFor(mongodb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mongo = await builder.addMongoDB("mongo");
+await mongo.withMongoExpress();
+await mongo.withLifetime("Persistent");
+
+const mongodb = await mongo.addDatabase("mongodb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(mongodb)
+    .waitFor(mongodb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+mongo := builder.AddMongoDB("mongo").
+	WithMongoExpress().
+	WithLifetime(aspire.ContainerLifetimePersistent)
+
+mongodb := mongo.AddDatabase("mongodb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(mongodb).
+	WaitFor(mongodb)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+运行 Aspire 解决方案时，你会在资源列表中看到一个 MongoDB Express 容器。选择该资源的终结点以打开 GUI。
+
+MongoDB Express 资源在启动前会等待 MongoDB 服务器报告运行正常，并已配置为连接到 MongoDB 服务器资源。默认凭据如下：
+
+- `ME_CONFIG_MONGODB_SERVER`：分配给父 `MongoDBServerResource` 的名称
+- `ME_CONFIG_BASICAUTH`：值为 `false`
+- `ME_CONFIG_MONGODB_PORT`：从主终结点的目标端口分配
+- `ME_CONFIG_MONGODB_ADMINUSERNAME`：与父级中配置的用户名相同
+- `ME_CONFIG_MONGODB_ADMINPASSWORD`：与父级中配置的密码相同
+
+<Aside type="note">
+当服务器使用[单成员副本集](#使用单成员副本集启用事务和变更流)（`WithReplicaSet()`）时，Mongo Express 会改为在 `ME_CONFIG_MONGODB_URL` 中接收服务器的完整连接字符串，并且不会设置 `ME_CONFIG_MONGODB_SERVER`、`ME_CONFIG_MONGODB_PORT`、`ME_CONFIG_MONGODB_ADMINUSERNAME` 和 `ME_CONFIG_MONGODB_ADMINPASSWORD` 变量。通过 `WithMember(...)` 添加到 `AddMongoDBReplicaSet(...)` 资源的服务器会保留上面列出的变量。
+</Aside>
+
+<ContainerImages package="Aspire.Hosting.MongoDB" only="Mongo Express" />
+
+### 配置 Mongo Express 主机端口
+
+要为 Mongo Express 容器配置主机端口，请传递配置回调：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mongo = builder.AddMongoDB("mongo")
+                   .WithMongoExpress(c => c.WithHostPort(8081))
+                   .WithLifetime(ContainerLifetime.Persistent);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mongo = await builder.addMongoDB("mongo");
+await mongo.withMongoExpress({
+    configureContainer: async c => {
+        await c.withHostPort(8081);
+    }
+});
+await mongo.withLifetime("Persistent");
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+mongo := builder.AddMongoDB("mongo").
+	WithMongoExpress(aspire.MongoExpressConfigureContainer(func(c aspire.MongoExpressContainerResource) {
+		c.WithHostPort(aspire.IntPtr(8081))
+	})).
+	WithLifetime(aspire.ContainerLifetimePersistent)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+## 传递自定义环境变量
+
+默认情况下，Aspire 使用根据资源名称派生的变量名（例如 `MONGODB_URI`、`MONGODB_HOST`、`MONGODB_PORT`）注入 MongoDB 连接信息。如果你的使用方应用需要不同的环境变量名称集合，请从 AppHost 传递各个连接属性：
+
+:::caution
+下面的各个属性不能替代生成的完整 URI。根据主机和端口重新构建 URI 可能会遗漏 `tls=true` 和其他必需选项。优先使用生成的 `MONGODB_URI`；如果你的客户端需要单独设置，还请配置其 TLS 和证书验证以匹配服务器。请参阅[自动 TLS 以及从早期版本迁移](#自动-tls-以及从早期版本迁移)。
+:::
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mongo = builder.AddMongoDB("mongo");
+var mongodb = mongo.AddDatabase("mongodb");
+
+var app = builder.AddNodeApp("api", "./api", scriptPath: "index.js")
+    .WithReference(mongodb)
+    .WithEnvironment(context =>
+    {
+        context.EnvironmentVariables["MONGO_HOST"] = mongo.Resource.PrimaryEndpoint.Property(EndpointProperty.Host);
+        context.EnvironmentVariables["MONGO_PORT"] = mongo.Resource.PrimaryEndpoint.Property(EndpointProperty.Port);
+        context.EnvironmentVariables["MONGO_USERNAME"] = mongo.Resource.UserNameReference;
+        context.EnvironmentVariables["MONGO_PASSWORD"] = mongo.Resource.PasswordParameter;
+        context.EnvironmentVariables["MONGO_DATABASE"] = mongodb.Resource.DatabaseName;
+    });
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder, EndpointProperty } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mongo = await builder.addMongoDB("mongo");
+const mongodb = await mongo.addDatabase("mongodb");
+const mongoEndpoint = await mongo.getEndpoint("tcp");
+const mongoHost = await mongoEndpoint.property(EndpointProperty.Host);
+const mongoPort = await mongoEndpoint.property(EndpointProperty.Port);
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(mongodb)
+    .withEnvironment("MONGO_HOST", mongoHost)
+    .withEnvironment("MONGO_PORT", mongoPort)
+    .withEnvironment("MONGO_USERNAME", mongo.userNameParameter)
+    .withEnvironment("MONGO_PASSWORD", mongo.passwordParameter)
+    .withEnvironment("MONGO_DATABASE", "mongodb");
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+mongo := builder.AddMongoDB("mongo")
+mongodb := mongo.AddDatabase("mongodb")
+mongoEndpoint := mongo.GetEndpoint("tcp")
+
+builder.AddGoApp("api", "./api").
+	WithReference(mongodb).
+	WithEnvironment("MONGO_HOST", mongoEndpoint.Property(aspire.EndpointPropertyHost)).
+	WithEnvironment("MONGO_PORT", mongoEndpoint.Property(aspire.EndpointPropertyPort)).
+	WithEnvironment("MONGO_USERNAME", mongo.UserNameParameter()).
+	WithEnvironment("MONGO_PASSWORD", mongo.PasswordParameter()).
+	WithEnvironment("MONGO_DATABASE", "mongodb")
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+<span id="add-mongodb-resource-with-a-repl-command"></span>
+
+## 打开交互式 REPL
+
+在 Aspire 13.6 或更高版本中，将 <ApiReference name="Aspire.Hosting.MongoDBBuilderExtensions.WithRepl" /> 添加到 MongoDB 服务器资源，以启用可在[终端停靠区](/zh-cn/dashboard/terminals/#使用终端停靠区)中打开 `mongosh` 的 **REPL** 命令。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+await builder.addMongoDB('mongo').withRepl();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddMongoDB("mongo").WithRepl()
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddMongoDB("mongo").WithRepl();
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+该命令是可选启用的，仅在运行模式下且容器正在运行时可用。它使用容器自带的客户端，因此不需要本地 MongoDB 客户端。客户端直接连接到其容器内的服务器（包括副本集成员），并使用资源配置的凭据针对 `admin` 进行身份验证。凭据通过环境变量而不是命令行参数传递。
+
+启用 TLS 时，客户端使用配置的证书信任捆绑包，并针对 `localhost` 验证服务器证书。自定义证书必须涵盖 `localhost`，并且必须通过 Aspire 的证书配置信任其颁发 CA。
+
+关闭终端选项卡之前，请使用 `exit`。仅关闭选项卡会让客户端继续在容器内运行；停止容器会结束任何剩余的进程。
+
+:::caution
+该客户端使用资源配置的凭据，可以修改或删除数据。请仅对受信任的仪表板用户启用它，包括通过隧道或远程开发会话访问仪表板的任何人。
+:::
+
+<LearnMore>
+  有关使用 REPL 创建、填充或更改数据库的示例，请参阅 [Aspire 数据库模式](/zh-cn/fundamentals/database-patterns/)。
+</LearnMore>
+
+## 连接属性
+
+有关 MongoDB 连接属性的完整参考，以及 C#、TypeScript、Python 和 Go 中的使用方应用如何读取这些属性，请参阅[连接到 MongoDB](../mongodb-connect/)。
+
+## 托管集成运行状况检查
+
+MongoDB 托管集成会自动为 MongoDB 服务器资源添加运行状况检查。该运行状况检查会验证 MongoDB 服务器资源正在运行，并且可以与其建立连接。
+
+该托管集成依赖 [📦 AspNetCore.HealthChecks.MongoDb](https://www.nuget.org/packages/AspNetCore.HealthChecks.MongoDb) NuGet 包。

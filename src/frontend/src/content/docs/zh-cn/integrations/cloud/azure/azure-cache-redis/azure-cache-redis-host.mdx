@@ -1,0 +1,528 @@
+---
+title: 在 AppHost 中设置 Azure Cache for Redis
+description: 了解如何使用 Aspire Azure Cache for Redis 托管集成在 Aspire 解决方案中协调和配置托管 Redis 缓存。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import cacheRedisIcon from '@assets/icons/azure-cacheredis-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={cacheRedisIcon}
+  alt="Azure Cache for Redis 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Azure Cache for Redis 托管集成的参考。它列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Azure 托管 Redis 缓存资源建模的 AppHost API，并提供了 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 示例。
+
+如果你是 Azure Cache for Redis 集成的新手，请先从 [Azure Cache for Redis 集成入门](/zh-cn/integrations/cloud/azure/azure-cache-redis/azure-cache-redis-get-started/)指南开始。有关使用方应用如何读取本页公开的连接信息，请参阅[连接到 Azure Cache for Redis](../azure-cache-redis-connect/)。
+
+## 安装
+
+若要开始构建使用 Azure Cache for Redis 的 Aspire 应用，请安装 [📦 Aspire.Hosting.Azure.Redis](https://www.nuget.org/packages/Aspire.Hosting.Azure.Redis) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add azure-redis
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Azure.Redis@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Azure.Redis" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add azure-redis
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会在 `aspire.config.json` 中更新 Azure Cache for Redis 托管集成包：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.Redis": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add azure-redis
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会在 `aspire.config.json` 中更新 Azure Cache for Redis 托管集成包：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.Redis": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Azure 托管 Redis 资源
+
+在 AppHost 项目中安装托管集成后，即可添加 Azure 托管 Redis 资源，如下例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddAzureManagedRedis("cache");
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(cache);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addAzureManagedRedis("cache");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(cache);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+cache := builder.AddAzureManagedRedis("cache")
+
+api := builder.AddGoApp("api", "./api").
+	WithReference(cache)
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 该资源命名为 `cache`，表示 Azure 托管 Redis 缓存。Aspire 会生成在 Azure 中预配它所需的 Bicep。
+
+1. 默认情况下，Aspire 将资源配置为使用 Microsoft Entra ID（基于角色的访问）身份验证。连接字符串中不会存储密码。有关详细信息，请参阅[配置访问密钥身份验证](#配置访问密钥身份验证)。
+
+1. <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 调用会在使用方项目中配置一个以该资源命名的连接，例如前面示例中的 `cache`。
+
+</Steps>
+
+<Aside type="caution">
+  调用 <ApiReference name="Aspire.Hosting.AzureManagedRedisExtensions.AddAzureManagedRedis" /> 时，它会隐式调用 <ApiReference name="Aspire.Hosting.AzureProvisionerExtensions.AddAzureProvisioning" />，后者添加在应用启动期间动态生成 Azure 资源的支持。应用必须配置相应的订阅和位置。有关详细信息，请参阅[本地预配：配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)。
+</Aside>
+
+<Aside type="note">
+  当从 AppHost 引用 Azure Cache for Redis 资源时，Aspire 会向使用方项目公开若干属性，例如主机名、端口和连接 URI。有关这些属性的完整列表以及分语言连接示例，请参阅[连接到 Azure Cache for Redis](../azure-cache-redis-connect/)。
+</Aside>
+
+## 作为本地 Redis 容器运行
+
+Azure Cache for Redis 托管集成支持在开发期间运行本地 Redis 容器。这样你便可以在本地开发和测试应用，而无需预配 Azure 资源或连接到现有的 Azure Cache for Redis 实例。
+
+若要将该资源作为容器运行，请链式调用 <ApiReference name="Aspire.Hosting.AzureManagedRedisExtensions.RunAsContainer" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddAzureManagedRedis("cache")
+    .RunAsContainer();
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(cache);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addAzureManagedRedis("cache")
+    .runAsContainer();
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(cache);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+cache := builder.AddAzureManagedRedis("cache").
+	RunAsContainer()
+
+api := builder.AddGoApp("api", "./api").
+	WithReference(cache)
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+前面的代码会拉取 [`docker.io/library/redis`](https://hub.docker.com/_/redis/) 容器映像并在本地运行它。在开发期间，使用方应用会使用基于密码的连接字符串连接到该容器。
+
+:::tip
+`RunAsContainer` 方法接受一个可选委托，可用于自定义基础 `RedisResource` — 例如添加 [Redis Insight](https://redis.io/insight/)、[Redis Commander](https://joeferner.github.io/redis-commander/)、数据卷或数据绑定装载。有关详细信息，请参阅 [Redis 托管集成](/zh-cn/integrations/caching/redis/redis-host/#添加带有-redis-insight-的-redis-资源)。
+:::
+
+## 连接到现有 Azure Cache for Redis 实例
+
+如果已有要使用的 Azure Cache for Redis 实例，请调用 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.AsExisting" /> 将资源批注为已存在，而不是进行预配：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var existingRedisName = builder.AddParameter("existingRedisName");
+var existingRedisResourceGroup = builder.AddParameter("existingRedisResourceGroup");
+
+var cache = builder.AddAzureManagedRedis("cache")
+    .AsExisting(existingRedisName, existingRedisResourceGroup);
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(cache);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const existingRedisName = await builder.addParameter("existingRedisName");
+const existingRedisResourceGroup = await builder.addParameter("existingRedisResourceGroup");
+
+const cache = await builder.addAzureManagedRedis("cache")
+    .asExisting(existingRedisName, { resourceGroup: existingRedisResourceGroup });
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(cache);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+existingRedisName := builder.AddParameter("existingRedisName")
+existingRedisResourceGroup := builder.AddParameter("existingRedisResourceGroup")
+
+cache := builder.AddAzureManagedRedis("cache").
+	AsExisting(existingRedisName, aspire.AsExistingResourceGroup(existingRedisResourceGroup))
+
+api := builder.AddGoApp("api", "./api").
+	WithReference(cache)
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+有关将 Azure 资源视为现有资源的详细信息，请参阅[使用现有 Azure 资源](/zh-cn/integrations/cloud/azure/overview/#使用现有-azure-资源)。
+
+## 配置访问密钥身份验证
+
+默认情况下，Azure 托管 Redis 资源使用 Microsoft Entra ID 身份验证。若要切换到访问密钥身份验证（不建议在生产环境中使用），请调用 <ApiReference name="Aspire.Hosting.AzureManagedRedisExtensions.WithAccessKeyAuthentication" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddAzureManagedRedis("cache")
+    .WithAccessKeyAuthentication();
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(cache);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addAzureManagedRedis("cache")
+    .withAccessKeyAuthentication();
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(cache);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+cache := builder.AddAzureManagedRedis("cache").
+	WithAccessKeyAuthentication()
+
+api := builder.AddGoApp("api", "./api").
+	WithReference(cache)
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+启用访问密钥身份验证后，生成的 Bicep 会将访问密钥存储在 Azure Key Vault 机密中，并将其作为 `Password` 连接属性注入。连接字符串中包含密码，而不是依赖托管标识令牌。
+
+## 预配生成的 Bicep
+
+如果你是 [Bicep](https://learn.microsoft.com/azure/azure-resource-manager/bicep/overview) 的新手，它是一种用于定义 Azure 资源的域特定语言。使用 Aspire 时，你无需手动编写 Bicep，预配 API 会为你生成它。发布应用时，生成的 Bicep 会与清单文件一起输出。当你添加 Azure 托管 Redis 资源时，会生成以下 Bicep：
+
+```bicep title="Bicep — cache.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+resource cache 'Microsoft.Cache/redisEnterprise@2025-07-01' = {
+  name: take('cache-${uniqueString(resourceGroup().id)}', 60)
+  location: location
+  sku: {
+    name: 'Balanced_B0'
+  }
+  properties: {
+    minimumTlsVersion: '1.2'
+    publicNetworkAccess: 'Enabled'
+  }
+}
+
+resource cache_default 'Microsoft.Cache/redisEnterprise/databases@2025-07-01' = {
+  name: 'default'
+  properties: {
+    accessKeysAuthentication: 'Disabled'
+    port: 10000
+  }
+  parent: cache
+}
+
+output connectionString string = '${cache.properties.hostName}:10000,ssl=true'
+
+output name string = cache.name
+
+output id string = cache.id
+
+output hostName string = cache.properties.hostName
+```
+
+此外，还会在单独的模块中为 Azure 资源创建角色分配：
+
+```bicep title="Bicep — cache-roles.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+param cache_outputs_name string
+
+param principalId string
+
+resource cache 'Microsoft.Cache/redisEnterprise@2025-07-01' existing = {
+  name: cache_outputs_name
+}
+
+resource cache_default 'Microsoft.Cache/redisEnterprise/databases@2025-07-01' existing = {
+  name: 'default'
+  parent: cache
+}
+
+resource cache_default_contributor 'Microsoft.Cache/redisEnterprise/databases/accessPolicyAssignments@2025-07-01' = {
+  name: guid(cache_default.id, principalId, 'default')
+  properties: {
+    accessPolicyName: 'default'
+    user: {
+      objectId: principalId
+    }
+  }
+  parent: cache_default
+}
+```
+
+生成的 Bicep 会预配 Azure Cache for Redis 实例，并创建一个访问策略分配，以便使用方应用程序能够使用其托管标识进行连接。生成的 Bicep 是一个起点，反映了 AppHost 中配置的预配基础结构。直接对 Bicep 文件所做的自定义会在下次发布时被覆盖，因此请改为通过 C# 或 TypeScript 预配 API 进行更改。
+
+## 自定义预配基础结构
+
+所有 Aspire Azure 资源都是 `AzureProvisioningResource` 类型的子类。此类型可通过 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> API 实现 Bicep 自定义：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureManagedRedis("cache")
+    .ConfigureInfrastructure(infra =>
+    {
+        var redisCache = infra.GetProvisionableResources()
+                              .OfType<RedisEnterpriseCluster>()
+                              .Single();
+
+        redisCache.Sku = new RedisEnterpriseSku
+        {
+            Name = RedisEnterpriseSkuName.BalancedB1,
+            Capacity = 1,
+        };
+        redisCache.Tags.Add("ExampleKey", "Example value");
+    });
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addAzureManagedRedis("cache")
+    .configureInfrastructure(async (infra) => {
+        // Use the AzureResourceInfrastructure API to customize Bicep
+        // parameters or resources directly.
+        await infra.addParameter("skuName", "BalancedB1");
+    });
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+cache := builder.AddAzureManagedRedis("cache")
+cache.ConfigureInfrastructure(func(infra aspire.AzureResourceInfrastructure) {
+	// Use the AzureResourceInfrastructure API to customize Bicep
+	// parameters or resources directly.
+})
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+前面的 C# 代码从基础结构中检索 `RedisEnterpriseCluster` 资源，将 SKU 更新为容量为 1 的 `BalancedB1` 层级，然后添加一个标记。TypeScript AppHost 公开了相同的 `configureInfrastructure` API，用于添加 Bicep 参数和自定义资源配置。
+
+有关更多配置选项，请参阅 [Azure.Provisioning 自定义](/zh-cn/integrations/cloud/azure/customize-resources/#azureprovisioning-自定义)。
+
+## 连接属性
+
+有关 Azure Cache for Redis 连接属性的完整参考，以及 C#、TypeScript、Python 和 Go 中的使用方应用如何读取这些属性，请参阅[连接到 Azure Cache for Redis](../azure-cache-redis-connect/)。
+
+## 托管集成运行状况检查
+
+Azure Cache for Redis 托管集成在作为本地容器运行时，会自动为该资源添加运行状况检查。该运行状况检查验证 Redis 实例正在运行，并且可以建立连接。
+
+该托管集成依赖 [📦 AspNetCore.HealthChecks.Redis](https://www.nuget.org/packages/AspNetCore.HealthChecks.Redis) NuGet 包来执行运行状况检查。
+
+:::note
+仅当通过 `RunAsContainer` 作为本地容器运行时，才会注册运行状况检查。连接到实际的 Azure Cache for Redis 服务时，Aspire 仪表板会使用 Azure 资源状态来报告运行状况。
+:::

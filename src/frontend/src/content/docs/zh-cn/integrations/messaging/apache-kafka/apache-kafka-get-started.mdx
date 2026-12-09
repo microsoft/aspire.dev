@@ -1,0 +1,83 @@
+---
+title: Apache Kafka 集成入门
+description: 了解 Aspire Apache Kafka 集成如何承载 Kafka 代理资源，并把 .NET 生产者和使用者客户端接入 AppHost。
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import kafkaIcon from '@assets/icons/apache-kafka-icon.svg';
+
+<Image
+  src={kafkaIcon}
+  alt="Apache Kafka 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Apache Kafka](https://kafka.apache.org/) 是一个分布式流式平台，用于构建实时数据管道和流式应用程序。Aspire Apache Kafka 集成让你把 Kafka 服务器建模为 AppHost 中的一等资源，然后把连接信息交给任何使用方应用——无论使用何种语言。
+
+## 为什么将 Apache Kafka 与 Aspire 一起使用
+
+通过 Aspire 添加 Apache Kafka——而不是手动连接容器和连接字符串——可以带来：
+
+- **零配置本地开发。** Aspire 从 [`confluentinc/confluent-local`](https://hub.docker.com/r/confluentinc/confluent-local) 容器映像运行 Kafka，并自动针对本地开发进行配置。
+- **跨语言一致的连接信息。** 一旦你从使用方应用引用 Kafka 资源，Aspire 就会以可预测的格式将连接属性作为环境变量注入，该格式适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **内置运行状况检查。** 托管集成会自动注册运行状况检查，以便仪表板和你的编排器能够判断 Kafka 何时就绪。
+- **仪表板可观测性。** Kafka 资源会与其他服务一起显示在 Aspire 仪表板中，并带有日志、状态和遥测。
+- **一等 C# 客户端集成。** C# 应用可以使用 `Aspire.Confluent.Kafka` 包，通过依赖注入注册生产者和使用者，并从同一资源名称配置运行状况检查和 OpenTelemetry。
+- **可选的 Kafka UI。** 将 Kafka UI 子资源添加到 AppHost，即可在开发期间获得用于监视和管理 Kafka 集群的 Web 界面。
+
+## 各部分如何协同工作
+
+Apache Kafka 集成有两部分：你在 AppHost 中用于为 Kafka 资源建模的**托管集成**，以及引用该资源的使用方应用的**连接方式**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service kafka(logos:kafka-icon)[Kafka server] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:kafka
+  kafka:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于 AppHost 项目中，将 Kafka 服务器建模为资源。**客户端集成**位于每个使用方应用中，使用 Aspire 注入的连接信息与 Kafka 通信。
+
+要达到这一目标需要两个步骤：在 AppHost 中为 Kafka 资源建模，然后从每个需要它的应用连接到该资源。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Apache Kafka 建模
+
+   将 Apache Kafka 托管集成添加到 AppHost，然后声明 Kafka 服务器资源，并从需要生成或使用消息的应用中引用它。[Apache Kafka 托管集成](/zh-cn/integrations/messaging/apache-kafka/apache-kafka-host/)一文介绍了所有功能——Kafka UI、数据卷、数据绑定挂载、自定义参数等——并配有并排的 C# 和 TypeScript 示例。
+
+   <LinkButton
+       variant='secondary'
+       iconPlacement='end'
+       icon='right-arrow'
+       href='/zh-cn/integrations/messaging/apache-kafka/apache-kafka-host/'>
+       在 AppHost 中设置 Apache Kafka
+   </LinkButton>
+
+2. ### 从使用方应用连接
+
+   当你从使用方应用引用 Kafka 资源时，Aspire 会将其连接信息作为环境变量注入。有关连接属性参考以及适用于 C#、Go、Python 和 TypeScript 的各语言示例（包括带生产者和使用者的完整 C# 客户端集成），请参阅[连接到 Apache Kafka](/zh-cn/integrations/messaging/apache-kafka/apache-kafka-connect/)。
+
+   <LinkButton
+       variant='secondary'
+       iconPlacement='end'
+       icon='right-arrow'
+       href='/zh-cn/integrations/messaging/apache-kafka/apache-kafka-connect/'>
+       连接到 Apache Kafka
+   </LinkButton>
+
+</Steps>

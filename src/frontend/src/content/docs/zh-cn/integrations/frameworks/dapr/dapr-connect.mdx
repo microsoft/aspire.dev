@@ -1,0 +1,174 @@
+---
+title: 将 Aspire 应用连接到 Dapr 边车
+description: 使用官方 Dapr SDK，从 C#、TypeScript、Python 和 Go 应用访问 Aspire 注入的 Dapr HTTP 和 gRPC 终结点。
+next: false
+---
+
+import { Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+import daprLightIcon from '@assets/icons/dapr-light-icon.png';
+import daprDarkIcon from '@assets/icons/dapr-icon.png';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<ThemeImage
+  light={daprLightIcon}
+  dark={daprDarkIcon}
+  alt="Dapr 徽标"
+  width={100}
+  height={100}
+  classOverride="float-inline-left icon"
+  zoomable={false}
+/>
+
+本文介绍应用如何连接到附加到它的 Dapr 边车。关于 AppHost 中的边车和组件配置，请参阅[在 AppHost 中设置 Dapr 资源](../dapr-host/)。
+
+## 连接属性
+
+托管集成会将这些环境变量注入到具有 Dapr 边车的应用资源中：
+
+| 环境变量 | 描述 |
+| -------------------- | ---------------------------------------- |
+| `DAPR_HTTP_PORT` | 边车 HTTP API 的端口 |
+| `DAPR_GRPC_PORT` | 边车 gRPC API 的端口 |
+| `DAPR_HTTP_ENDPOINT` | 边车 HTTP API 的完整终结点 |
+| `DAPR_GRPC_ENDPOINT` | 边车 gRPC API 的完整终结点 |
+
+这些变量在运行模式下添加。请选择与你配置的 SDK 传输方式匹配的 HTTP 或 gRPC 终结点。
+
+## 从应用连接
+
+每个示例都使用注入到应用资源中的边车终结点。
+
+<Tabs syncKey="dapr-consuming-lang">
+<TabItem label="C#">
+
+安装官方 [📦 Dapr.Client](https://www.nuget.org/packages/Dapr.Client) 包：
+
+<InstallDotNetPackage packageName="Dapr.Client" />
+
+```csharp title="Program.cs"
+using Dapr.Client;
+
+var endpoint = Environment.GetEnvironmentVariable("DAPR_GRPC_ENDPOINT")
+    ?? throw new InvalidOperationException("DAPR_GRPC_ENDPOINT is not set.");
+
+using var daprClient = new DaprClientBuilder()
+    .UseGrpcEndpoint(endpoint)
+    .Build();
+
+var product = await daprClient.GetStateAsync<string>(
+    "statestore",
+    "product-1");
+```
+
+ASP.NET Core 应用也可以改为安装 [📦 Dapr.AspNetCore](https://www.nuget.org/packages/Dapr.AspNetCore)，并通过依赖注入注册 `DaprClient`。
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装官方 Dapr JavaScript SDK：
+
+```bash title="Terminal"
+npm install @dapr/dapr
+```
+
+```typescript title="index.ts"
+import { CommunicationProtocolEnum, DaprClient, HttpMethod } from '@dapr/dapr';
+
+const endpoint = new URL(process.env.DAPR_HTTP_ENDPOINT!);
+const client = new DaprClient({
+  daprHost: endpoint.hostname,
+  daprPort: endpoint.port,
+  communicationProtocol: CommunicationProtocolEnum.HTTP,
+});
+
+const response = await client.invoker.invoke(
+  'catalog-api',
+  'api/data',
+  HttpMethod.GET
+);
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装官方 Dapr Python SDK：
+
+```bash title="Terminal"
+pip install dapr
+```
+
+```python title="app.py"
+import os
+from urllib.parse import urlparse
+
+from dapr.clients import DaprClient
+
+endpoint = urlparse(os.environ["DAPR_GRPC_ENDPOINT"])
+
+with DaprClient(address=endpoint.netloc) as client:
+    response = client.invoke_method(
+        app_id="catalog-api",
+        method_name="api/data",
+        http_verb="GET",
+    )
+    print(response.text())
+```
+
+</TabItem>
+<TabItem label="Go">
+
+安装官方 Dapr Go SDK：
+
+```bash title="Terminal"
+go get github.com/dapr/go-sdk/client
+```
+
+```go title="main.go"
+package main
+
+import (
+    "context"
+    "fmt"
+    "net/url"
+    "os"
+
+    dapr "github.com/dapr/go-sdk/client"
+)
+
+func main() {
+    endpoint, err := url.Parse(os.Getenv("DAPR_GRPC_ENDPOINT"))
+    if err != nil {
+        panic(err)
+    }
+
+    client, err := dapr.NewClientWithAddress(endpoint.Host)
+    if err != nil {
+        panic(err)
+    }
+    defer client.Close()
+
+    response, err := client.InvokeMethod(
+        context.Background(),
+        "catalog-api",
+        "api/data",
+        "get",
+    )
+    if err != nil {
+        panic(err)
+    }
+
+    fmt.Println(string(response))
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 另请参阅
+
+- [Dapr 服务调用](https://docs.dapr.io/developing-applications/building-blocks/service-invocation/)
+- [Dapr SDK](https://docs.dapr.io/developing-applications/sdks/)
+- [在 AppHost 中设置 Dapr 资源](../dapr-host/)

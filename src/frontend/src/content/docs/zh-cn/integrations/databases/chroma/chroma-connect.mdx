@@ -1,0 +1,258 @@
+---
+title: 使用 Chroma 集成进行连接
+description: 在 Aspire 应用中使用 .NET 客户端、键控服务、连接设置、心跳检查和客户端遥测连接到 Chroma。
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+:::caution[包可用性]
+`CommunityToolkit.Aspire.Chroma` 存在于工具包源码中，但目前尚未发布到 nuget.org。下面的 .NET 安装命令将在其发布后生效。现在若要评估该集成，需要从上游源码构建。HTTP 客户端和其他语言客户端无需此包即可直接连接到正在运行的 Chroma 服务器。
+:::
+
+如 [Chroma 托管集成](/zh-cn/integrations/databases/chroma/chroma-host/#添加-chroma-资源) 所示，从使用方应用引用 Chroma 资源。资源名称将成为连接名称。本页示例使用 `chroma`。
+
+## 连接属性
+
+该资源的连接字符串格式为 `Endpoint=http://{host}:{port}`。Aspire 将其注入为 `ConnectionStrings__chroma`；.NET 配置在 `ConnectionStrings:chroma` 处读取它。
+
+该引用还提供：
+
+| 属性   | 环境变量      | 值                                      |
+| ------ | ------------- | --------------------------------------- |
+| `Host` | `CHROMA_HOST` | 分配到的服务器主机。                    |
+| `Port` | `CHROMA_PORT` | 分配到的 HTTP 端口。                    |
+| `Uri`  | `CHROMA_URI`  | `http://{host}:{port}`，不含 API 路径。 |
+
+对于需要服务器地址的客户端，请使用 `Uri`。不要将 `Endpoint=` 连接字符串作为 URL 传递。
+
+## 安装
+
+在使用方 .NET 项目中安装 [📦 CommunityToolkit.Aspire.Chroma](https://nuget.org/packages/CommunityToolkit.Aspire.Chroma)：
+
+<InstallDotNetPackage packageName="CommunityToolkit.Aspire.Chroma" />
+
+该包使用 ChromaDotNet.Client 和 `ChromaDB.Client` 命名空间。它面向 Chroma 的 v2 API。
+
+## 添加 Chroma 客户端
+
+注册单一实例客户端，并将其注入 ASP.NET Core 终结点：
+
+```csharp title="Program.cs"
+using ChromaDB.Client;
+using Microsoft.Extensions.Hosting;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.AddChromaClient("chroma");
+
+var app = builder.Build();
+app.MapGet("/collections", async (ChromaClient client) =>
+    await client.ListCollectionsAsync());
+app.Run();
+```
+
+客户端会将 v2 API 路径添加到服务器地址（如 `http://localhost:8000`）。除非另有配置，否则它使用默认租户和数据库。在检索或创建集合后，可以通过 `GetCollectionClient` 创建集合客户端。
+
+<Aside type="tip">
+  请保持连接名称与所引用的 AppHost 资源名称一致。注册为 `chroma` 的客户端
+  不会读取其他资源的连接字符串。
+</Aside>
+
+## 添加键控 Chroma 客户端
+
+当应用需要多个独立配置的客户端时，请使用键控单一实例。以下示例针对同一个 `chroma` 资源注册一个键控客户端：
+
+```csharp title="Program.cs"
+using ChromaDB.Client;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.AddKeyedChromaClient("chroma");
+
+var app = builder.Build();
+app.MapGet("/collections", async (
+    [FromKeyedServices("chroma")] ChromaClient client) =>
+    await client.ListCollectionsAsync());
+app.Run();
+```
+
+对于多个客户端，请注册每个名称，并从 AppHost 引用每个匹配的资源或连接字符串资源。请参阅 [.NET 依赖项注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+## 配置
+
+非键控客户端的设置从 `Aspire:Chroma:Client` 读取，键控客户端的设置从 `Aspire:Chroma:Client:{name}` 读取。
+
+### 连接字符串
+
+对于在没有 AppHost 注入的情况下运行的应用，请配置连接字符串：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "chroma": "Endpoint=http://localhost:8000"
+  }
+}
+```
+
+分析器还接受裸的绝对 HTTP 或 HTTPS URI。终结点必须包含其方案。
+
+对于 Chroma Cloud，支持的连接字符串键为 `Endpoint`、`Token`、`Tenant` 和 `Database`：
+
+```text title="Chroma Cloud connection-string format"
+Endpoint=https://api.trychroma.com;Token=<API key>;Tenant=<tenant>;Database=<database>
+```
+
+`Token` 在 `X-Chroma-Token` 标头中发送。请将云凭据存储在机密配置提供程序中，而不是存储在受源代码管理的设置中。对于现有服务器，请引用 AppHost 连接字符串资源，而不是启动本地 Chroma 容器。
+
+### 配置提供程序
+
+对于连接字符串未提供的设置，请使用 .NET 配置提供程序：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Chroma": {
+      "Client": {
+        "Endpoint": "http://localhost:8000",
+        "Tenant": "default_tenant",
+        "Database": "default_database",
+        "DisableHealthChecks": false,
+        "HealthCheckTimeout": 5000,
+        "DisableTracing": false,
+        "DisableMetrics": false
+      }
+    }
+  }
+}
+```
+
+对于键控注册，请将这些设置放在 `Client:chroma` 下。
+
+连接字符串会替换已配置的 `Endpoint`。连接字符串中非空的 `Token`、`Tenant` 和 `Database` 值会覆盖相应的设置。连接字符串中不存在的值会保留其已配置的设置。
+
+### 内联委托
+
+内联委托在读取设置和连接字符串之后运行：
+
+```csharp title="Program.cs"
+using ChromaDB.Client;
+using Microsoft.Extensions.Hosting;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.AddChromaClient("chroma", settings =>
+{
+    settings.HealthCheckTimeout = 5000;
+    settings.DisableMetrics = true;
+});
+
+var app = builder.Build();
+app.MapGet("/collections", async (ChromaClient client) =>
+    await client.ListCollectionsAsync());
+app.Run();
+```
+
+导出的设置为 `Endpoint`、`Token`、`Tenant`、`Database`、`DisableHealthChecks`、`HealthCheckTimeout`、`DisableTracing` 和 `DisableMetrics`。三个禁用标志默认值为 `false`；超时可为 null，以毫秒为单位。正超时值会限制运行状况检查的持续时间。
+
+该集成使用连接名称注册命名 HTTP 客户端。当需要自定义请求处理程序时，请通过 `builder.Services.AddHttpClient("chroma")` 配置该命名客户端。Chroma 单一实例客户端使用 HTTP 客户端当前由工厂管理的处理程序。
+
+## 客户端集成运行状况检查
+
+运行状况检查会调用 `ChromaClient.HeartbeatAsync`。非键控客户端的注册名称为 `Chroma`，键控客户端为 `Chroma_{name}`。使用 `DisableHealthChecks=true` 禁用注册。
+
+该注册不会创建 HTTP 运行状况终结点。请使用[服务默认值](/zh-cn/get-started/csharp-service-defaults/)公开已注册的检查并配置遥测导出。
+
+## 可观测性和遥测
+
+启用跟踪后，集成会订阅 `ChromaTelemetry.ActivitySourceName`。启用指标后，它会订阅 `ChromaTelemetry.MeterName`。ChromaDotNet.Client 会发出操作跨度（span）和 `db.client.operation.duration` 直方图。
+
+设置 `DisableTracing` 或 `DisableMetrics` 可停止相应的注册。配置 OpenTelemetry 导出器（例如通过服务默认值），以将客户端遥测发送到仪表板。这不会启用服务器端 Chroma OTLP 导出，也不会添加单独的日志记录提供程序。服务器控制台请求日志由[托管集成](/zh-cn/integrations/databases/chroma/chroma-host/#日志和遥测)配置。
+
+## 从其他语言连接
+
+这些完整的 HTTP 示例使用注入的 `CHROMA_URI` 调用 Chroma 的 v2 心跳。它们不需要 Community Toolkit 客户端包。对于集合操作，请使用 [Chroma 客户端](https://docs.trychroma.com/docs/overview/getting-started)或 v2 HTTP API。
+
+<Tabs syncKey="chroma-client-lang">
+<TabItem label="TypeScript">
+
+使用 Node.js 及其内置的 `fetch`。使用 TypeScript 运行器运行该文件，或将其编译为适用于 Node.js 的版本。
+
+```typescript title="index.ts"
+const uri = process.env.CHROMA_URI;
+if (!uri) {
+  throw new Error('CHROMA_URI is required');
+}
+
+const response = await fetch(new URL('/api/v2/heartbeat', uri));
+if (!response.ok) {
+  throw new Error(`Chroma heartbeat failed: ${response.status}`);
+}
+console.log(await response.json());
+
+export {};
+```
+
+</TabItem>
+<TabItem label="Python">
+
+使用 Python 标准库 HTTP 客户端：
+
+```python title="app.py"
+import json
+import os
+from urllib.request import urlopen
+
+uri = os.environ["CHROMA_URI"].rstrip("/")
+with urlopen(f"{uri}/api/v2/heartbeat", timeout=5) as response:
+    print(json.load(response))
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用 Go 标准库 HTTP 客户端：
+
+```go title="main.go"
+package main
+
+import (
+    "fmt"
+    "io"
+    "net/http"
+    "os"
+    "strings"
+    "time"
+)
+
+func main() {
+    uri := os.Getenv("CHROMA_URI")
+    if uri == "" {
+        panic("CHROMA_URI is required")
+    }
+    client := &http.Client{Timeout: 5 * time.Second}
+    response, err := client.Get(strings.TrimRight(uri, "/") + "/api/v2/heartbeat")
+    if err != nil {
+        panic(err)
+    }
+    defer response.Body.Close()
+    if response.StatusCode != http.StatusOK {
+        panic(response.Status)
+    }
+    body, err := io.ReadAll(response.Body)
+    if err != nil {
+        panic(err)
+    }
+    fmt.Println(string(body))
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 另请参阅
+
+- [Chroma 托管集成](/zh-cn/integrations/databases/chroma/chroma-host/)
+- [ChromaDotNet.Client](https://nuget.org/packages/ChromaDotNet.Client)
+- [Chroma 客户端集成源码](https://github.com/CommunityToolkit/Aspire/tree/main/src/CommunityToolkit.Aspire.Chroma)

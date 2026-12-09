@@ -1,0 +1,231 @@
+---
+title: C# 启动配置文件
+seoTitle: "Aspire AppHost 中的 C# 启动配置文件"
+description: 了解 Aspire 如何与 C# AppHost 和服务项目的 .NET 启动配置文件集成。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import dotnetIcon from '@assets/icons/dotnet.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={dotnetIcon}
+  alt=".NET 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+Aspire 利用 AppHost 和服务项目中定义的_启动配置文件_来简化基于 Aspire 的分布式应用程序在调试和发布体验多个方面的配置。
+
+:::note
+无论使用哪种 AppHost 语言，服务项目都使用 `launchSettings.json`。C# AppHost 也使用 `launchSettings.json` 来定义自身的配置文件，而 TypeScript AppHost 则在 `aspire.config.json` 中定义 AppHost 配置文件。有关详细信息，请参阅 [AppHost 配置](/zh-cn/app-host/configuration/) 和 [TypeScript AppHost 项目结构](/zh-cn/app-host/typescript-apphost/)。
+:::
+
+## 启动配置文件基础知识
+
+从模板创建新的 .NET 应用程序时，你经常会看到一个 `Properties` 目录，其中包含名为 _launchSettings.json_ 的文件。启动设置文件包含一组_启动配置文件_。每个启动配置文件都是一组相关选项的集合，用于定义 `dotnet` 应如何启动应用程序。
+
+以下 JSON 是 ASP.NET Core 应用程序的 _launchSettings.json_ 文件中启动配置文件的示例：
+
+```json title="launchSettings.json"
+{
+  "$schema": "http://json.schemastore.org/launchsettings.json",
+  "profiles": {
+    "http": {
+      "commandName": "Project",
+      "dotnetRunMessages": true,
+      "launchBrowser": false,
+      "applicationUrl": "http://localhost:5130",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    },
+    "https": {
+      "commandName": "Project",
+      "dotnetRunMessages": true,
+      "launchBrowser": false,
+      "applicationUrl": "https://localhost:7106;http://localhost:5130",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    }
+  }
+}
+```
+
+前面的 _launchSettings.json_ 文件定义了两个启动配置文件：`http` 和 `https`。每个配置文件都有自己的环境变量集、启动 URL 和其他选项。启动 .NET 应用程序时，你可以选择要使用的启动配置文件：
+
+```bash title="Terminal"
+dotnet run --launch-profile https
+```
+
+如果未指定启动配置文件，则默认选择第一个启动配置文件。你也可以使用 `--no-launch-profile` 选项在没有启动配置文件的情况下启动 .NET 应用程序。_launchSettings.json_ 文件中的某些字段会转换为环境变量。例如，`applicationUrl` 字段会转换为 `ASPNETCORE_URLS` 环境变量，该变量控制 ASP.NET Core 绑定到的地址和端口。
+
+使用启动配置文件启动 .NET 应用程序时，`DOTNET_LAUNCH_PROFILE` 环境变量会设置为所使用的启动配置文件的名称。
+
+## C# AppHost 的启动配置文件
+
+在 Aspire 中，C# AppHost 是一个 .NET 应用程序，因此它像任何其他 .NET 项目一样拥有 `launchSettings.json` 文件。以下 JSON 是从入门模板（`dotnet new aspire-starter`）创建新的 Aspire 项目时生成的 `launchSettings.json` 文件示例：
+
+```json title="launchSettings.json"
+{
+  "$schema": "https://json.schemastore.org/launchsettings.json",
+  "profiles": {
+    "https": {
+      "commandName": "Project",
+      "dotnetRunMessages": true,
+      "launchBrowser": true,
+      "applicationUrl": "https://localhost:17134;http://localhost:15170",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "DOTNET_ENVIRONMENT": "Development",
+        "ASPIRE_DASHBOARD_OTLP_ENDPOINT_URL": "https://localhost:21030",
+        "ASPIRE_RESOURCE_SERVICE_ENDPOINT_URL": "https://localhost:22057"
+      }
+    },
+    "http": {
+      "commandName": "Project",
+      "dotnetRunMessages": true,
+      "launchBrowser": true,
+      "applicationUrl": "http://localhost:15170",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "DOTNET_ENVIRONMENT": "Development",
+        "ASPIRE_DASHBOARD_OTLP_ENDPOINT_URL": "http://localhost:19240",
+        "ASPIRE_RESOURCE_SERVICE_ENDPOINT_URL": "http://localhost:20154"
+      }
+    }
+  }
+}
+```
+
+Aspire 模板定义了与常规 ASP.NET Core 应用程序类似的一组启动配置文件。C# AppHost 项目启动时，会启动一个 `DistributedApplication`，并承载一个由 Aspire 仪表板使用的 Web 服务器，用于获取有关 Aspire 正在编排的资源的信息。
+
+## AppHost 启动配置文件与 .NET 服务项目
+
+C# AppHost 负责协调多个服务项目的启动。从命令行、Visual Studio 或其他开发环境运行 AppHost 时，会为 AppHost 选择一个启动配置文件。随后，AppHost 会尝试在它启动的服务项目中查找匹配的启动配置文件，并使用这些选项来控制服务项目的环境和默认网络配置。
+
+AppHost 启动服务项目时，不会直接使用 `--launch-profile` 选项。相反，Aspire 会解析出生效的启动配置文件，为与 `dotnet run` 和 `dotnet watch` 保持一致而设置 `DOTNET_LAUNCH_PROFILE`，并调整 `ASPNETCORE_URLS` 环境变量（派生自启动配置文件中的 `applicationUrl` 字段）以使用不同的端口。默认情况下，Aspire 会在 ASP.NET Core 应用程序前面插入一个反向代理，以通过 `WithReplicas` 支持多个实例。
+
+其他设置（如 `environmentVariables`）会原样传递给应用程序。
+
+## 控制启动配置文件的选择
+
+理想情况下，你可以让 AppHost 与其服务项目之间的启动配置文件名称保持一致，这样在 AppHost 中切换配置文件时，所有协调的项目都会同时切换。不过，你也可以在调用 <ApiReference name="Aspire.Hosting.DotnetProjectHostingExtensions.AddDotnetProject" /> 时设置启动配置文件名称，以指定某个特定项目使用哪个配置文件：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript twoslash title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addDotnetProject(
+  'inventoryservice',
+  '../InventoryService/InventoryService.csproj',
+  { launchProfileName: 'mylaunchprofile' }
+);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDotnetProject(
+    "inventoryservice",
+    "../InventoryService/InventoryService.csproj",
+    options => options.LaunchProfileName = "mylaunchprofile");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder.AddDotnetProject("inventoryservice", "../InventoryService/InventoryService.csproj", aspire.AddDotnetProjectOptionsValue(&aspire.DotnetProjectOptions{
+	LaunchProfileName: aspire.StringPtr("mylaunchprofile"),
+}))
+```
+
+</TabItem>
+</Tabs>
+
+前面的代码使用 `mylaunchprofile` 启动配置文件中的选项启动 `inventoryservice` 资源。启动配置文件的优先级逻辑如下：
+
+<Steps>
+
+1. 如果设置了启动配置文件名称选项，则使用该选项指定的启动配置文件。
+2. 使用与 AppHost 同名的启动配置文件（通过读取 `DOTNET_LAUNCH_PROFILE` 环境变量确定）。
+3. 使用 _launchSettings.json_ 中的默认（第一个）启动配置文件。
+4. 不使用启动配置文件。
+
+</Steps>
+
+若要强制服务项目在没有启动配置文件的情况下启动，请将排除启动配置文件选项（C# 中为 `ExcludeLaunchProfile`，TypeScript 和 Go 中为 `excludeLaunchProfile`）设置为 `true`。
+
+## ASP.NET Core 项目的启动配置文件与终结点
+
+将 ASP.NET Core 项目添加到 AppHost 时，Aspire 会解析 _launchSettings.json_ 文件，选择合适的启动配置文件，并基于 `applicationUrl` 字段中的 URL 在应用程序模型中自动生成终结点。若要修改自动注入的终结点，请按名称配置生成的终结点：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript twoslash title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const inventory = await builder.addDotnetProject(
+  'inventoryservice',
+  '../InventoryService/InventoryService.csproj'
+);
+await inventory.withEndpointCallback('https', async (endpoint) => {
+  await endpoint.isProxied.set(false);
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDotnetProject("inventoryservice", "../InventoryService/InventoryService.csproj")
+    .WithEndpoint("https", endpoint => endpoint.IsProxied = false);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder.AddDotnetProject("inventoryservice", "../InventoryService/InventoryService.csproj").
+	WithEndpointCallback("https", func(endpoint aspire.EndpointUpdateContext) {
+		endpoint.SetIsProxied(aspire.BoolPtr(false))
+	})
+```
+
+</TabItem>
+</Tabs>
+
+前面的代码会禁用 Aspire 部署在 .NET 应用程序前面的反向代理，并允许应用程序直接通过 HTTP(S) 响应请求。
+
+## 另请参阅
+
+- [.NET 托管参考](/zh-cn/integrations/frameworks/dotnet/dotnet-host/)
+- [AppHost 配置](/zh-cn/app-host/configuration/)
+- [TypeScript AppHost 项目结构](/zh-cn/app-host/typescript-apphost/)
+- [内环网络](/zh-cn/fundamentals/networking-overview/)
+- [.NET 环境文档](https://learn.microsoft.com/aspnet/core/fundamentals/environments)

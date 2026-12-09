@@ -1,0 +1,775 @@
+---
+title: 在 AppHost 中设置 Azure App Service
+description: 了解如何使用 Aspire Azure App Service 托管集成预配 App Service 环境，并从 AppHost 部署计算资源。
+---
+
+import { Image } from 'astro:assets';
+import {
+  Aside,
+  Badge,
+  Steps,
+  Tabs,
+  TabItem,
+} from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+import LearnMore from '@components/LearnMore.astro';
+import InstallPackage from '@components/InstallPackage.astro';
+import appServiceIcon from '@assets/icons/azure-app-services.svg';
+
+<Image
+  src={appServiceIcon}
+  alt="Azure App Service 徽标"
+  height={100}
+  width={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+<Badge text="🧪 预览" variant="note" size="large" />
+
+本文是 Aspire Azure App Service 托管集成的参考文档。它列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Azure App Service 环境建模的 AppHost API，并提供了 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 示例。
+
+如果你刚接触 Azure App Service 集成，请先阅读 [Azure App Service 集成入门](/zh-cn/integrations/cloud/azure/azure-app-service/azure-app-service-get-started/)指南。有关已部署应用如何使用此集成注入的运行时配置，请参阅 [Azure App Service 运行时配置](../azure-app-service-connect/)。
+
+## 安装
+
+要开始构建以 Azure App Service 为目标的 Aspire 应用，请安装 [📦 Aspire.Hosting.Azure.AppService](https://www.nuget.org/packages/Aspire.Hosting.Azure.AppService) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add Aspire.Hosting.Azure.AppService
+```
+
+<LearnMore>
+  在命令参考中详细了解
+  [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Azure.AppService@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Azure.AppService" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add Aspire.Hosting.Azure.AppService
+```
+
+<LearnMore>
+  在命令参考中详细了解
+  [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将托管集成包添加到你的 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.AppService": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add Aspire.Hosting.Azure.AppService
+```
+
+<LearnMore>
+  在命令参考中详细了解
+  [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将托管集成包添加到你的 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.AppService": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Azure App Service 环境
+
+要将计算资源部署到 Azure App Service，请先在 AppHost 中添加一个 App Service 环境。该环境表示 Aspire 将项目和容器资源部署到其中的托管基础结构（App Service 计划）。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var appServiceEnv = builder.AddAzureAppServiceEnvironment("app-service-env");
+
+builder.AddDotnetProject("api", "../WebApi/WebApi.csproj");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const appServiceEnv =
+  await builder.addAzureAppServiceEnvironment('app-service-env');
+
+await builder.addDotnetProject('api', '../WebApi/WebApi.csproj');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddAzureAppServiceEnvironment("app-service-env")
+
+api := builder.AddGoApp("api", "./api")
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 调用 <ApiReference name="Aspire.Hosting.AzureAppServiceEnvironmentExtensions.AddAzureAppServiceEnvironment" /> 时，Aspire 会隐式地为应用程序启用 Azure 预配。
+
+2. 当 App Service 环境存在时，AppHost 中的所有项目资源和基于 Dockerfile 的容器都会**自动以该环境为目标**，无需显式连接。
+
+3. 在本地开发期间，项目照常在本地运行。发布时，每个符合条件的资源都会作为 Azure App Service 网站部署到预配的环境中。
+
+</Steps>
+
+<Aside type="caution">
+  调用 `AddAzureAppServiceEnvironment`（在 TypeScript 中为
+  `addAzureAppServiceEnvironment`）会隐式调用 <ApiReference name="Aspire.Hosting.AzureProvisionerExtensions.AddAzureProvisioning" />，后者添加了在应用启动期间动态生成 Azure 资源的支持。应用必须配置 Azure 订阅和位置。有关详细信息，请参阅[本地预配：配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)。
+</Aside>
+
+<Aside type="note">
+  数据库、缓存和消息代理等支持性服务应使用各自的托管 Azure 服务，而不是
+  App Service 网站。只有面向 Web 的计算资源（项目资源和基于 Dockerfile
+  的容器）才会部署为 App Service 网站。
+</Aside>
+
+在 Azure 中预配 App Service 环境时，会创建以下资源：
+
+- **App Service 计划**：基于 Linux 的 Premium P0V3 托管计划。
+- **Azure 容器注册表**：用于存储容器映像的基本 SKU 注册表。
+- **用户分配的托管标识**：用于在 App Service 和容器注册表之间进行安全访问。
+- **角色分配**：分配给托管标识的 ACR 拉取角色。
+
+## 连接到现有的 App Service 计划
+
+如果你在 Azure 中已有 App Service 计划，请将环境资源标记为现有资源，以便使用它而不是预配新的计划：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var existingAppServicePlanName = builder.AddParameter("existingAppServicePlanName");
+var existingResourceGroup = builder.AddParameter("existingResourceGroup");
+
+var appServiceEnv = builder.AddAzureAppServiceEnvironment("app-service-env")
+    .AsExisting(existingAppServicePlanName, existingResourceGroup);
+
+builder.AddDotnetProject("api", "../WebApi/WebApi.csproj");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const existingAppServicePlanName = await builder.addParameter(
+  'existingAppServicePlanName'
+);
+const existingResourceGroup = await builder.addParameter(
+  'existingResourceGroup'
+);
+
+const appServiceEnv =
+  await builder.addAzureAppServiceEnvironment('app-service-env');
+await appServiceEnv.asExisting(
+  existingAppServicePlanName,
+  existingResourceGroup
+);
+
+await builder.addDotnetProject('api', '../WebApi/WebApi.csproj');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+existingAppServicePlanName := builder.AddParameter("existingAppServicePlanName")
+existingResourceGroup := builder.AddParameter("existingResourceGroup")
+
+builder.AddAzureAppServiceEnvironment("app-service-env").
+	AsExisting(existingAppServicePlanName, aspire.AsExistingResourceGroup(existingResourceGroup))
+
+api := builder.AddGoApp("api", "./api")
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+有关将 Azure 资源视为现有资源的详细信息，请参阅[使用现有 Azure 资源](/zh-cn/integrations/cloud/azure/overview/#使用现有-azure-资源)。
+
+## 自定义 App Service 网站
+
+默认情况下，Aspire 会为每个符合条件的资源生成一个 App Service 网站，无需额外配置。如果需要自定义生成的网站（例如添加应用程序设置或标记），请使用 <ApiReference name="Aspire.Hosting.AzureAppServiceComputeResourceExtensions.PublishAsAzureAppServiceWebsite" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureAppServiceEnvironment("app-service-env");
+
+builder.AddDotnetProject("api", "../WebApi/WebApi.csproj")
+    .PublishAsAzureAppServiceWebsite((infra, website) =>
+    {
+        website.AppSettings.Add("ASPNETCORE_ENVIRONMENT", new AppServiceConfigurationSetting
+        {
+            Name = "ASPNETCORE_ENVIRONMENT",
+            Value = "Production"
+        });
+
+        website.Tags.Add("Environment", "Production");
+        website.Tags.Add("Team", "Engineering");
+    });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addAzureAppServiceEnvironment('app-service-env');
+
+const api = await builder.addDotnetProject('api', '../WebApi/WebApi.csproj');
+await api.publishAsAzureAppServiceWebsite({
+  configure: async (infra, website) => {
+    // Customize infrastructure here using Azure Provisioning APIs
+  },
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddAzureAppServiceEnvironment("app-service-env")
+
+api := builder.AddGoApp("api", "./api")
+api.PublishAsAzureAppServiceWebsite(aspire.PublishAsAzureAppServiceWebsiteConfigure(func(infra aspire.AzureResourceInfrastructure, website aspire.WebSite) {
+	// Customize infrastructure here using Azure Provisioning APIs
+}))
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+前面的代码：
+
+- 添加一个 App Service 环境。
+- 链式调用 `PublishAsAzureAppServiceWebsite`（或 `publishAsAzureAppServiceWebsite`），并附加自定义回调。
+- 在 C# 中，为 `ASPNETCORE_ENVIRONMENT` 添加应用程序设置，并添加元数据标记。
+
+<Aside type="note">
+  当 App Service 部署为资源配置托管标识时，Aspire 会自动把
+  `AZURE_TOKEN_CREDENTIALS` 环境变量设置为 `ManagedIdentityCredential`。这确保
+  `DefaultAzureCredential` 只使用 `ManagedIdentityCredential` 进行身份验证，遵循
+  [Azure SDK
+  最佳做法](https://learn.microsoft.com/dotnet/azure/sdk/authentication/best-practices?tabs=aspdotnet#use-deterministic-credentials-in-production-environments)。
+  如果需要其他凭据类型，请通过 `PublishAsAzureAppServiceWebsite` 自定义生成的网站来移除此应用设置。
+</Aside>
+
+## 部署槽位
+
+[部署槽位](https://learn.microsoft.com/azure/app-service/deploy-staging-slots)允许你把应用部署到暂存环境进行测试，然后再将其交换到生产环境。<ApiReference name="Aspire.Hosting.AzureAppServiceEnvironmentExtensions.WithDeploymentSlot" /> 扩展方法（在 TypeScript 中为 `withDeploymentSlot`）为 App Service 环境配置部署槽位：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureAppServiceEnvironment("appservice")
+    .WithDeploymentSlot("staging");
+
+var apiService = builder.AddDotnetProject("apiservice", "../ApiService/ApiService.csproj")
+    .WithHttpHealthCheck("/health")
+    .WithExternalHttpEndpoints();
+
+builder.AddDotnetProject("webfrontend", "../Web/Web.csproj")
+    .WithExternalHttpEndpoints()
+    .WithHttpHealthCheck("/health")
+    .WithReference(apiService)
+    .WaitFor(apiService);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await (
+  await builder.addAzureAppServiceEnvironment('appservice')
+).withDeploymentSlot('staging');
+
+const apiService = await builder.addDotnetProject(
+  'apiservice',
+  '../ApiService/ApiService.csproj'
+);
+
+await builder
+  .addDotnetProject('webfrontend', '../Web/Web.csproj')
+  .withReference(apiService)
+  .waitFor(apiService);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddAzureAppServiceEnvironment("appservice").
+	WithDeploymentSlot("staging")
+
+apiService := builder.AddGoApp("apiservice", "./apiservice").
+	WithHttpHealthCheck(aspire.HttpHealthCheckPath("/health")).
+	WithExternalHttpEndpoints()
+
+web := builder.AddGoApp("webfrontend", "./web").
+	WithExternalHttpEndpoints().
+	WithHttpHealthCheck(aspire.HttpHealthCheckPath("/health")).
+	WithReference(apiService).
+	WaitFor(apiService)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+前面的代码将所有 App Service 网站配置为部署到 `staging` 槽位。
+
+### 部署槽位行为
+
+部署到槽位时，部署行为取决于生产 App Service 是否已存在：
+
+- **新的 App Service**：如果部署时生产 App Service 不存在，Aspire 会同时部署到生产 App Service 和指定的部署槽位。
+- **现有的 App Service**：如果生产 App Service 已存在，Aspire 只部署到指定的部署槽位。
+
+### 使用参数指定部署槽位
+
+将部署槽位名称指定为参数，以便在部署时提供：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var slotName = builder.AddParameter("deploymentSlot");
+
+builder.AddAzureAppServiceEnvironment("appservice")
+    .WithDeploymentSlot(slotName);
+
+// Add your projects and other resources...
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const slotName = await builder.addParameter('deploymentSlot');
+
+await (
+  await builder.addAzureAppServiceEnvironment('appservice')
+).withDeploymentSlot(slotName);
+
+// Add your projects and other resources...
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+slotName := builder.AddParameter("deploymentSlot")
+
+builder.AddAzureAppServiceEnvironment("appservice").
+	WithDeploymentSlot(slotName)
+
+// Add your projects and other resources...
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+使用此配置时，请在运行 [`aspire deploy`](/zh-cn/reference/cli/commands/aspire-deploy/) 时为 `deploymentSlot` 参数提供值。
+
+### 将自定义应用到槽位
+
+<Aside type="caution">
+  应用于生产 App Service 的自定义不会自动应用到部署槽位。需要时，必须显式将自定义应用到槽位。
+</Aside>
+
+使用 `PublishAsAzureAppServiceWebsite`（或 `publishAsAzureAppServiceWebsite`）或 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> 自定义 App Service 资源时，这些自定义默认应用于生产槽位。需要时，使用 `configureSlot` 选项将它们分别应用到每个槽位：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+builder.AddDotnetProject("api", "../WebApi/WebApi.csproj")
+    .PublishAsAzureAppServiceWebsite((infra, website) =>
+    {
+        website.Tags.Add("Slot", "production");
+    });
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const api = await builder.addDotnetProject('api', '../WebApi/WebApi.csproj');
+await api.publishAsAzureAppServiceWebsite({
+  configure: async (infra, website) => {
+    // Production website customizations
+  },
+  configureSlot: async (infra, slot) => {
+    // Deployment slot customizations
+  },
+});
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+api := builder.AddGoApp("api", "./api")
+api.PublishAsAzureAppServiceWebsite(aspire.PublishAsAzureAppServiceWebsiteConfigure(func(infra aspire.AzureResourceInfrastructure, website aspire.WebSite) {
+	// Production website customizations
+}),
+	aspire.PublishAsAzureAppServiceWebsiteConfigureSlot(func(infra aspire.AzureResourceInfrastructure, slot aspire.WebSiteSlot) {
+		// Deployment slot customizations
+	}))
+```
+
+</TabItem>
+</Tabs>
+
+## 区域虚拟网络集成
+
+要为 App Service 环境中的网站配置[区域虚拟网络集成](https://learn.microsoft.com/azure/app-service/overview-vnet-integration)，请添加 [📦 Aspire.Hosting.Azure.Network](https://www.nuget.org/packages/Aspire.Hosting.Azure.Network) 集成，并使用 <ApiReference name="Aspire.Hosting.AzureVirtualNetworkExtensions.WithDelegatedSubnet" /> 向该环境委托子网：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREAZURE003 // Azure Virtual Network APIs are experimental.
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var vnet = builder.AddAzureVirtualNetwork("vnet");
+var subnet = vnet.AddSubnet("app-service-subnet", "10.0.0.0/24");
+
+var appServiceEnv = builder.AddAzureAppServiceEnvironment("app-service-env")
+    .WithDelegatedSubnet(subnet);
+
+#pragma warning restore ASPIREAZURE003
+
+builder.AddDotnetProject("api", "../WebApi/WebApi.csproj");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const vnet = await builder.addAzureVirtualNetwork('vnet');
+const subnet = await vnet.addSubnet('app-service-subnet', '10.0.0.0/24');
+
+const appServiceEnv = await builder
+  .addAzureAppServiceEnvironment('app-service-env')
+  .withDelegatedSubnet(subnet);
+
+await builder.addDotnetProject('api', '../WebApi/WebApi.csproj');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+vnet := builder.AddAzureVirtualNetwork("vnet")
+subnet := vnet.AddSubnet("app-service-subnet", "10.0.0.0/24")
+
+appServiceEnv := builder.AddAzureAppServiceEnvironment("app-service-env")
+appServiceEnv.WithDelegatedSubnet(subnet)
+
+api := builder.AddGoApp("api", "./api")
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+`WithDelegatedSubnet` 将子网委托给 `Microsoft.Web/serverFarms`，并将每个生成的网站、部署槽位和默认 Aspire 仪表板配置为使用它进行区域虚拟网络集成。子网必须满足 [Azure App Service 区域虚拟网络集成要求](https://learn.microsoft.com/azure/app-service/overview-vnet-integration)。
+
+<Aside type="note">
+  区域虚拟网络集成只影响出站流量。它不会将网站或仪表板的入口设为专用，也不会
+  启用 Route All。需要这些行为时，请单独配置专用终结点或访问限制，以及
+  Route All。要限制网站入口只能通过 Azure Front Door 访问，请参阅[使用 Azure
+  Front Door 限制访问](#使用-azure-front-door-限制访问)。
+</Aside>
+
+有关配置虚拟网络和子网的详细信息，请参阅 [Azure 虚拟网络](/zh-cn/integrations/cloud/azure/azure-virtual-network/)。
+
+## 使用 Azure Front Door 限制访问
+
+要使网站只能通过 [Azure Front Door](/zh-cn/integrations/cloud/azure/azure-front-door/) 访问，请在 App Service 环境上调用 `WithAzureFrontDoorPrivateLink`（在 TypeScript 中为 `withAzureFrontDoorPrivateLink`）。Aspire 会禁用该环境中每个应用网站的公共网络访问，而不仅仅是 Front Door 源。
+
+<LearnMore>
+  有关示例、部署槽位行为和审批步骤，请参阅 [Private Link
+  源](/zh-cn/integrations/cloud/azure/azure-front-door/#专用链接源)。
+</LearnMore>
+
+## 自定义预配基础结构
+
+所有 Aspire Azure 资源都公开 `ConfigureInfrastructure` API（在 TypeScript 中为 `configureInfrastructure`），让你通过 [Azure.Provisioning](https://learn.microsoft.com/dotnet/api/azure.provisioning) API 自定义生成的 Bicep。例如，你可以更改 App Service 计划的 SKU：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var appServiceEnv = builder.AddAzureAppServiceEnvironment("app-service-env")
+    .ConfigureInfrastructure(infra =>
+    {
+        var resources = infra.GetProvisionableResources();
+        var plan = resources.OfType<AppServicePlan>().Single();
+
+        plan.Sku = new AppServiceSkuDescription
+        {
+            Name = "P1V3",
+            Tier = "Premium"
+        };
+
+        plan.Tags.Add("Environment", "Production");
+        plan.Tags.Add("CostCenter", "Engineering");
+    });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await (
+  await builder.addAzureAppServiceEnvironment('app-service-env')
+).configureInfrastructure(async (infra) => {
+  // Customize Azure Provisioning resources here
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+appServiceEnv := builder.AddAzureAppServiceEnvironment("app-service-env")
+appServiceEnv.ConfigureInfrastructure(func(infra aspire.AzureResourceInfrastructure) {
+	// Customize Azure Provisioning resources here
+})
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+前面的代码：
+
+- 链式调用 `ConfigureInfrastructure` API。
+- 检索可预配资源，并找到单个 `AppServicePlan`。
+- 将 SKU 更改为 P1V3 Premium 层。
+- 添加用于元数据和成本管理的标记。
+
+有关详细信息，请参阅 `Azure.Provisioning.AppService` 和 [Azure.Provisioning 自定义](/zh-cn/integrations/cloud/azure/customize-resources/#azureprovisioning-自定义)。
+
+## 预配生成的 Bicep
+
+如果你不熟悉 [Bicep](https://learn.microsoft.com/azure/azure-resource-manager/bicep/overview)，它是一种用于定义 Azure 资源的域特定语言。使用 Aspire 时，无需手动编写 Bicep，预配 API 会为你生成它。发布应用时，生成的 Bicep 会与清单文件一起输出。
+
+添加 Azure App Service 环境时，会预配以下关键资源：
+
+- **App Service 计划**：基于 Linux 的 Premium P0V3 托管计划。
+- **Azure 容器注册表**：用于存储容器映像的基本 SKU 注册表。
+- **用户分配的托管标识**：用于在 App Service 和容器注册表之间进行安全访问。
+- **角色分配**：分配给托管标识的 ACR 拉取角色。
+
+生成的 Bicep 只是一个起点，并会受 AppHost 中预配基础结构更改的影响。请通过 C# 或 TypeScript 预配 API 自定义 Bicep，直接编辑生成的 Bicep 文件会在下次发布时被覆盖。
+
+## 另请参阅
+
+- [Azure App Service 运行时配置](../azure-app-service-connect/)
+- [Azure 虚拟网络](/zh-cn/integrations/cloud/azure/azure-virtual-network/)
+- [Azure Front Door Private Link 源](/zh-cn/integrations/cloud/azure/azure-front-door/#专用链接源)
+- [本地 Azure 预配](/zh-cn/integrations/cloud/azure/local-provisioning/)
+- [使用现有 Azure 资源](/zh-cn/integrations/cloud/azure/overview/#使用现有-azure-资源)
+- [Azure.Provisioning 自定义](/zh-cn/integrations/cloud/azure/customize-resources/)

@@ -1,0 +1,191 @@
+---
+title: DuckDB 托管集成
+description: 在 Aspire AppHost 中配置嵌入的 DuckDB 文件资源，选择其数据库路径，并传递可写或只读连接。
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+DuckDB 托管集成将数据库文件描述为 `DuckDBResource\。它不会启动任何容器或可执行文件。消费应用会加载嵌入的数据库引擎。有关体系结构，请参阅 [DuckDB 集成入门](/zh-cn/integrations/databases/duckdb/duckdb-get-started/)。
+
+## 安装
+
+在 AppHost 中安装 [📦 CommunityToolkit.Aspire.Hosting.DuckDB](https://nuget.org/packages/CommunityToolkit.Aspire.Hosting.DuckDB)：
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.DuckDB" />
+
+对于 TypeScript AppHost，请将该包添加到配置中以生成其绑定：
+
+```json title="aspire.config.json"
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.DuckDB": "*"
+  }
+}
+```
+
+## 添加 DuckDB 资源
+
+添加名为 `analytics\ 的文件资源，并从名为 `Api\ 的 ASP.NET Core 项目中引用它。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const analytics = await builder.addDuckDB('analytics');
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(analytics);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var analytics = builder.AddDuckDB("analytics");
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(analytics);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+默认情况下，该资源使用 AppHost 进程的临时目录，以及以 `.duckdb\ 结尾的随机生成文件名。每个新的资源声明都会获得新的文件名。
+
+在应用启动之前，托管集成会创建该目录。DuckDB 会在消费应用首次打开可写连接时创建文件。
+
+## 选择数据库路径
+
+同时指定目录和文件名，以便在多次 AppHost 运行之间复用数据库：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { fileURLToPath } from 'node:url';
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const databasePath = fileURLToPath(new URL('./data/', import.meta.url));
+const analytics = await builder.addDuckDB('analytics', {
+  databasePath,
+  databaseFileName: 'analytics.duckdb',
+});
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(analytics);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+var databasePath = Path.Combine(builder.AppHostDirectory, "data");
+
+var analytics = builder.AddDuckDB(
+    "analytics",
+    databasePath: databasePath,
+    databaseFileName: "analytics.duckdb");
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(analytics);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+文件名包含其扩展名。该资源将其与 `databasePath\ 组合以生成数据源。由于该资源不是容器，因此没有 DuckDB 特定的数据卷或绑定装载辅助方法。
+
+<Aside type="caution">
+  消费进程必须能够访问配置的路径。引用不会将文件装载到容器中，也不会将其复制到远程
+  计算机。在非 Windows 系统上，启动时会更改现有数据库文件的权限，以允许用户、组和
+  其他人进行读/写访问。对于敏感数据，请使用具有适当访问控制的目录。
+</Aside>
+
+## 以只读方式打开现有数据库
+
+在启动 AppHost 之前准备 `data/warehouse.duckdb\。配置只读访问，以防止消费连接修改它：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { fileURLToPath } from 'node:url';
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const databasePath = fileURLToPath(new URL('./data/', import.meta.url));
+const analytics = await builder.addDuckDB('analytics', {
+  databasePath,
+  databaseFileName: 'warehouse.duckdb',
+});
+await analytics.withReadOnly();
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(analytics);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var analytics = builder.AddDuckDB(
+    "analytics",
+    databasePath: Path.Combine(builder.AppHostDirectory, "data"),
+    databaseFileName: "warehouse.duckdb")
+    .WithReadOnly();
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(analytics);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+该辅助方法会将 `;Access Mode=ReadOnly\ 追加到连接字符串。它不会创建只读数据库，也不会更改文件系统权限。缺少的文件无法以只读模式打开。
+
+## 资源状态和运行状况行为
+
+仪表板会以初始 `Running\ 状态以及 `DatabasePath\ 和 `DatabaseFileName\ 属性显示该资源。此状态描述的是文件资源，而不是成功的数据库连接。
+
+托管集成不注册运行状况检查。[.NET 客户端运行状况检查](/zh-cn/integrations/databases/duckdb/duckdb-connect/#客户端集成运行状况检查) 会打开连接并执行 `SELECT 1\。
+
+## AppHost API
+
+| C# API | TypeScript API | 行为 |
+| --- | --- | --- |
+| `AddDuckDB(name, databasePath = null, databaseFileName = null)\ | `addDuckDB(name, { databasePath, databaseFileName })\ | 添加文件资源。`name\ 为必需项；省略目录和文件名时，将使用临时路径和随机的 `.duckdb\ 文件名。 |
+| `WithReadOnly()\ | `withReadOnly()\ | 在资源的连接字符串中设置只读访问。 |
+
+公共 `DuckDBResource\ 构造函数接收名称、目录和文件名。其 `ConnectionStringExpression\ 返回 `DataSource={path}\ 或 `DataSource={path};Access Mode=ReadOnly\。路径和只读资源属性是内部属性，不是导出的 TypeScript 属性 getter。
+
+## 连接属性
+
+引用会提供完整的连接字符串以及包含文件路径的 `DataSource\ 属性。仅凭该属性不会携带只读设置。有关环境变量名称和各语言示例，请参阅 [DuckDB 连接属性](/zh-cn/integrations/databases/duckdb/duckdb-connect/#连接属性)。
+
+## 另请参阅
+
+- [使用 DuckDB 集成进行连接](/zh-cn/integrations/databases/duckdb/duckdb-connect/)
+- [DuckDB 并发](https://duckdb.org/docs/stable/connect/concurrency)
+- [DuckDB 托管集成源代码](https://github.com/CommunityToolkit/Aspire/tree/main/src/CommunityToolkit.Aspire.Hosting.DuckDB)

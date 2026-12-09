@@ -1,0 +1,342 @@
+---
+title: 连接到 Azure 队列存储
+description: 了解如何从 Aspire 解决方案中的 C#、Go、Python 和 TypeScript 使用方应用连接到 Azure 队列存储。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import queueIcon from '@assets/icons/azure-storagequeue-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={queueIcon}
+  alt="Azure 队列存储徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 Azure 队列存储资源。有关 AppHost API 表面（添加 Azure 存储账户、Azurite 仿真器配置、数据卷等）的信息，请参阅 [Azure 队列存储托管集成](../azure-storage-queues-host/)。
+
+当你从 AppHost 引用 Azure 队列存储资源时，Aspire 会将连接信息作为环境变量注入到使用方应用中。你的应用可以直接读取这些环境变量（此模式在任何语言中的用法都相同）；在使用 C# 时，也可以使用 Aspire Azure 队列存储客户端集成来实现自动依赖注入、运行状况检查和遥测。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `queues` 的资源的 `ConnectionString` 属性会变为 `QUEUES_CONNECTIONSTRING`。
+
+### 队列存储资源
+
+队列存储资源公开以下连接属性：
+
+| 属性名称        | 说明 |
+| -------------------- | ----------- |
+| `ConnectionString`   | **仅仿真器。** Azurite 仿真器的完整连接字符串 |
+| `Uri`                | 队列服务终结点，格式为 `https://{account}.queue.core.windows.net/` |
+
+**示例值（仿真器）：**
+
+```
+ConnectionString: DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8...;QueueEndpoint=http://127.0.0.1:10001/devstoreaccount1
+Uri: http://127.0.0.1:10001/devstoreaccount1
+```
+
+### 队列资源
+
+队列资源继承其父队列存储资源的所有属性，并添加：
+
+| 属性名称 | 说明 |
+| ------------- | ----------- |
+| `QueueName`   | 特定队列的名称 |
+
+例如，如果在 AppHost 项目中引用名为 `queues` 的队列存储资源，则使用方项目中可使用以下环境变量：
+
+- `QUEUES_CONNECTIONSTRING`（仅仿真器）
+- `QUEUES_URI`
+- `QUEUES_QUEUENAME`
+
+## 从应用进行连接
+
+选择你的使用方应用所用的语言。每个示例都假设你的 AppHost 添加了名为 `queues` 的队列资源，并从使用方应用引用了该资源。
+
+<Tabs syncKey="azure-storage-queues-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，推荐的方法是 Aspire Azure 队列存储客户端集成。它通过依赖注入注册 [`QueueServiceClient`](https://learn.microsoft.com/dotnet/api/azure.storage.queues.queueserviceclient) 并自动添加运行状况检查和遥测。如果你更愿意直接读取环境变量，请参阅此选项卡末尾的[读取环境变量](#在-c-中读取环境变量)部分。
+
+### 安装客户端集成
+
+在使用客户端的项目中安装 [📦 Aspire.Azure.Storage.Queues](https://www.nuget.org/packages/Aspire.Azure.Storage.Queues) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Azure.Storage.Queues" />
+
+### 添加队列存储客户端
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddAzureQueueServiceClient`，以注册 `QueueServiceClient`：
+
+```csharp title="Program.cs"
+builder.AddAzureQueueServiceClient(connectionName: "queues");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的队列资源名称匹配。有关详细信息，请参阅[添加 Azure 队列存储资源](../azure-storage-queues-host/#add-azure-queue-storage-resource)。
+</Aside>
+
+通过依赖注入解析客户端：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(QueueServiceClient client)
+{
+    // Use client...
+}
+```
+
+### 添加键控队列存储客户端
+
+若要使用不同的连接名称注册多个 `QueueServiceClient` 实例，请使用 `AddKeyedAzureQueueServiceClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedAzureQueueServiceClient(name: "orders");
+builder.AddKeyedAzureQueueServiceClient(name: "notifications");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("orders")] QueueServiceClient ordersClient,
+    [FromKeyedServices("notifications")] QueueServiceClient notificationsClient)
+{
+    // Use clients...
+}
+```
+
+有关详细信息，请参阅 [.NET 依赖项注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+### 配置
+
+Aspire Azure 队列存储客户端集成提供多种配置方式。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddAzureQueueServiceClient`：
+
+```csharp title="Program.cs"
+builder.AddAzureQueueServiceClient("queues");
+```
+
+`ConnectionStrings` 节支持两种格式：
+
+```json title="appsettings.json (service URI)"
+{
+  "ConnectionStrings": {
+    "queues": "https://{account_name}.queue.core.windows.net/"
+  }
+}
+```
+
+```json title="appsettings.json (connection string)"
+{
+  "ConnectionStrings": {
+    "queues": "AccountName=myaccount;AccountKey=myaccountkey"
+  }
+}
+```
+
+建议在生产环境中使用服务 URI 方法，因为它适用于[默认 Azure 凭据](/zh-cn/integrations/cloud/azure/azure-default-credential/)。
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:Azure:Storage:Queues` 键从配置中加载 `AzureStorageQueuesSettings` 和 `QueueClientOptions`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Azure": {
+      "Storage": {
+        "Queues": {
+          "DisableHealthChecks": false,
+          "DisableTracing": false,
+          "ClientOptions": {
+            "Diagnostics": {
+              "ApplicationId": "myapp"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+**内联委托。** 传递 `Action<AzureStorageQueuesSettings>` 以内联方式配置设置：
+
+```csharp title="Program.cs"
+builder.AddAzureQueueServiceClient(
+    "queues",
+    settings => settings.DisableHealthChecks = true);
+```
+
+你还可以配置 `QueueClientOptions`：
+
+```csharp title="Program.cs"
+builder.AddAzureQueueServiceClient(
+    "queues",
+    configureClientBuilder: clientBuilder =>
+        clientBuilder.ConfigureOptions(
+            options => options.Diagnostics.ApplicationId = "myapp"));
+```
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。Azure 队列存储客户端集成：
+
+- 在 `DisableHealthChecks` 为 `false` 时添加运行状况检查，用于验证能否与队列服务建立连接。
+- 与 `/health` HTTP 终结点集成，必须先通过所有已注册的运行状况检查，应用才会被视为已准备好接受流量。
+
+### 可观测性和遥测
+
+Aspire Azure 队列存储客户端集成通过 OpenTelemetry 自动配置日志记录和跟踪。
+
+**日志记录**类别：
+
+- `Azure.Core`
+- `Azure.Identity`
+
+**跟踪**活动：
+
+- `Azure.Storage.Queues.QueueClient`
+
+**指标：** 由于 Azure SDK 的限制，Azure 队列存储集成目前默认不支持指标。
+
+### 在 C\# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境中读取 Aspire 注入的服务 URI，并使用 [📦 Azure.Storage.Queues](https://www.nuget.org/packages/Azure.Storage.Queues/) 直接创建 `QueueServiceClient`：
+
+```csharp title="Program.cs"
+using Azure.Identity;
+using Azure.Storage.Queues;
+
+// Use connection string if available (emulator), otherwise use service URI with default credential
+var connectionString = Environment.GetEnvironmentVariable("QUEUES_CONNECTIONSTRING");
+QueueServiceClient client;
+
+if (!string.IsNullOrEmpty(connectionString))
+{
+    client = new QueueServiceClient(connectionString);
+}
+else
+{
+    var serviceUri = new Uri(Environment.GetEnvironmentVariable("QUEUES_URI")!);
+    client = new QueueServiceClient(serviceUri, new DefaultAzureCredential());
+}
+
+// Use client...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用 [`azure-sdk-for-go/sdk/storage/azqueue`](https://pkg.go.dev/github.com/Azure/azure-sdk-for-go/sdk/storage/azqueue) 包：
+
+```bash title="Terminal"
+go get github.com/Azure/azure-sdk-for-go/sdk/storage/azqueue
+go get github.com/Azure/azure-sdk-for-go/sdk/azidentity
+```
+
+读取注入的环境变量并连接：
+
+```go title="main.go"
+package main
+
+import (
+    "os"
+    "github.com/Azure/azure-sdk-for-go/sdk/azidentity"
+    "github.com/Azure/azure-sdk-for-go/sdk/storage/azqueue"
+)
+
+func main() {
+    var client *azqueue.ServiceClient
+    var err error
+
+    // Use connection string if available (emulator), otherwise use service URI
+    connStr := os.Getenv("QUEUES_CONNECTIONSTRING")
+    if connStr != "" {
+        client, err = azqueue.NewServiceClientFromConnectionString(connStr, nil)
+    } else {
+        serviceURL := os.Getenv("QUEUES_URI")
+        cred, credErr := azidentity.NewDefaultAzureCredential(nil)
+        if credErr != nil {
+            panic(credErr)
+        }
+        client, err = azqueue.NewServiceClient(serviceURL, cred, nil)
+    }
+    if err != nil {
+        panic(err)
+    }
+
+    // Use client to interact with Azure Queue Storage...
+    _ = client
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装 [`azure-storage-queue`](https://pypi.org/project/azure-storage-queue/) 包：
+
+```bash title="Terminal"
+pip install azure-storage-queue azure-identity
+```
+
+读取注入的环境变量并连接：
+
+```python title="app.py"
+import os
+from azure.storage.queue import QueueServiceClient
+from azure.identity import DefaultAzureCredential
+
+# Use connection string if available (emulator), otherwise use service URI
+connection_string = os.getenv("QUEUES_CONNECTIONSTRING")
+
+if connection_string:
+    client = QueueServiceClient.from_connection_string(connection_string)
+else:
+    service_url = os.getenv("QUEUES_URI")
+    client = QueueServiceClient(account_url=service_url, credential=DefaultAzureCredential())
+
+# Use client to interact with Azure Queue Storage...
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 [`@azure/storage-queue`](https://www.npmjs.com/package/@azure/storage-queue) 包：
+
+```bash title="Terminal"
+npm install @azure/storage-queue @azure/identity
+```
+
+读取注入的环境变量并连接：
+
+```typescript title="index.ts"
+import { QueueServiceClient } from '@azure/storage-queue';
+import { DefaultAzureCredential } from '@azure/identity';
+
+// Use connection string if available (emulator), otherwise use service URI
+const connectionString = process.env.QUEUES_CONNECTIONSTRING;
+let client: QueueServiceClient;
+
+if (connectionString) {
+    client = QueueServiceClient.fromConnectionString(connectionString);
+} else {
+    const serviceUrl = process.env.QUEUES_URI!;
+    client = new QueueServiceClient(serviceUrl, new DefaultAzureCredential());
+}
+
+// Use client to interact with Azure Queue Storage...
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+如果你的应用需要与 Aspire 默认名称不同的特定环境变量名称，可以使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 从 AppHost 传递各个连接属性。有关详细信息，请参阅[在 AppHost 中设置 Azure 队列存储](../azure-storage-queues-host/)。
+</Aside>

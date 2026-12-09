@@ -1,0 +1,96 @@
+---
+title: Ollama 集成入门
+seoTitle: 开始使用 .NET 中的 Aspire Ollama 集成
+description: 了解 Aspire Ollama 集成如何在本地运行 Ollama LLM 资源，并将 OllamaSharp .NET 客户端接入你的 AppHost 项目。
+prev: false
+---
+
+import { Image } from 'astro:assets';
+import { Badge, LinkButton, Steps } from '@astrojs/starlight/components';
+import ollamaIcon from '@assets/icons/ollama-icon.png';
+
+<Badge text="⭐ 社区工具包" variant="tip" size="large" />
+
+<Image
+  src={ollamaIcon}
+  alt="Ollama 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Ollama](https://ollama.com/) 是一个用于在本地运行大型语言模型 (LLM) 的开源平台。Aspire Ollama 集成——来自 [Aspire 社区工具包](https://github.com/CommunityToolkit/Aspire)——让你把 Ollama 服务器及其模型建模为 AppHost 中的一等资源，然后把连接信息交给任何使用方应用——无论使用何种语言。
+
+## 为什么将 Ollama 与 Aspire 一起使用
+
+通过 Aspire 添加 Ollama——而不是手动连接容器和连接字符串——可以带来：
+
+- **零配置本地开发。** Aspire 从 [`docker.io/ollama/ollama`](https://hub.docker.com/r/ollama/ollama) 容器映像运行 Ollama，并自动下载你声明的模型。
+- **跨语言一致的连接信息。** 一旦你从使用方应用引用模型，Aspire 就会以可预测的格式将连接属性作为环境变量注入，该格式适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **内置运行状况检查。** 托管集成会自动为 Ollama 服务器和每个模型资源注册运行状况检查，以便仪表板和你的编排器能够判断模型何时完成下载并准备就绪。
+- **仪表板可观测性。** Ollama 服务器及其模型子资源会与其他服务一起显示在 Aspire 仪表板中，并带有日志、状态和下载进度。
+- **一等 C# 客户端集成。** C# 应用可以使用 `CommunityToolkit.Aspire.OllamaSharp`，通过同一资源名称配置依赖注入，并使用 `Microsoft.Extensions.AI` 抽象实现可移植的 AI 代码。
+- **GPU 和数据卷支持。** 通过一次方法调用启用 GPU 加速，并使用命名数据卷在容器重启后保留已下载的模型。
+
+## 各部分如何协同工作
+
+Ollama 集成有两部分：你在 AppHost 中用于为 Ollama 服务器和模型资源建模的**托管集成**，以及引用这些资源的使用方应用的**连接方式**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service ollama(logos:ollama)[Ollama server] in apphost
+  service model(iconoir:sparks)[Model resource] in apphost
+
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:ollama
+  ollama:R --> L:model
+  model:R --> L:app
+```
+
+**托管集成**位于 AppHost 项目中，将 Ollama 服务器及其模型建模为资源。使用方应用通过 Aspire 的标准环境变量注入接收连接信息。
+
+要达到这一目标需要两个步骤：在 AppHost 中为 Ollama 资源建模，然后从每个需要它们的应用连接到它们。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Ollama 建模
+
+    将 Ollama 托管集成添加到 AppHost，然后声明一个 Ollama 服务器、一个或多个模型，并从需要使用它们的应用中引用它们。[Ollama 托管集成](/zh-cn/integrations/ai/ollama/ollama-host/)一文介绍了所有功能——添加模型、HuggingFace 模型、数据卷、启用 GPU、Open WebUI 等。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/ai/ollama/ollama-host/'>
+        在 AppHost 中设置 Ollama
+    </LinkButton>
+
+2. ### 从使用方应用连接
+
+    当你从使用方应用引用 Ollama 模型资源时，Aspire 会将其连接信息作为环境变量注入。有关连接属性参考以及适用于 C#、Go、Python 和 TypeScript 的各语言示例（包括完整的 C# 客户端集成），请参阅[连接到 Ollama](/zh-cn/integrations/ai/ollama/ollama-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/ai/ollama/ollama-connect/'>
+        连接到 Ollama
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Ollama](https://ollama.com/)
+- [Open WebUI](https://openwebui.com)
+- [Aspire 社区工具包 GitHub 仓库](https://github.com/CommunityToolkit/Aspire)
+- [OllamaSharp](https://github.com/awaescher/OllamaSharp)
+- [Microsoft.Extensions.AI](https://devblogs.microsoft.com/dotnet/introducing-microsoft-extensions-ai-preview/)

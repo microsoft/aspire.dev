@@ -1,0 +1,92 @@
+---
+title: Microsoft Foundry 集成入门
+description: 了解为什么使用 Aspire Foundry 集成，以及它们如何在你的 Aspire AppHost 中协同工作。
+prev: false
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import aiFoundryIcon from '@assets/icons/foundry-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={aiFoundryIcon}
+  alt="Microsoft Foundry 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Microsoft Foundry](https://learn.microsoft.com/azure/ai-foundry/) 提供用于开发、测试和部署 AI 应用程序的统一平台。Aspire Foundry 集成让你能在 AppHost 中将 Foundry 账户、模型部署、Foundry 项目和托管代理建模为一等资源，然后把连接信息交给任何消费应用——无论使用哪种语言。
+
+## 为什么将 Foundry 与 Aspire 一起使用
+
+通过 Aspire 添加 Foundry——而不是在每个服务中硬编码终结点和 API 密钥——为你带来以下好处：
+
+- **集中式凭据管理。** 终结点和 API 密钥只在 AppHost 中存储一次，并自动注入到每个消费应用。
+- **将模型部署建模为一等资源。** 每个部署都会根据父 Foundry 终结点、API 密钥和模型名称组合出连接字符串，为消费应用提供单个命名连接。
+- **面向代理的 Foundry 项目。** 使用 <ApiReference name="Aspire.Hosting.AzureCognitiveServicesProjectExtensions.AddProject" /> 为 Foundry 项目建模，附加模型部署、Web 搜索工具以及托管代理或提示代理，并从消费服务中引用它们。
+- **跨语言一致的连接信息。** 一旦从消费应用中引用部署，Aspire 就会以可预测的格式将连接属性作为环境变量注入，该格式适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **用于离线开发的 Foundry Local。** 使用 <ApiReference name="Aspire.Hosting.FoundryExtensions.RunAsFoundryLocal" /> 在本地运行模型，无需 Azure 订阅。
+- **通往云的升级路径。** 发布时，同一个 AppHost 模型会预配 Azure 认知服务账户和部署。
+
+## 各部分如何协同工作
+
+Foundry 集成包含两个方面：你在 AppHost 中用于为 Foundry 资源及其部署建模的**托管集成**，以及供引用这些部署资源的消费应用使用的**连接方案**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service foundry(aspire:microsoft-foundry)[Microsoft Foundry] in apphost
+  service model(iconoir:sparks)[chat deployment] in apphost
+
+  service client(iconoir:server-connection)[Client SDK] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:foundry
+  foundry:R --> L:model
+  model:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于 AppHost 项目中，为 Foundry 账户和部署资源建模。**客户端 / SDK** 位于每个消费应用中，使用 Aspire 注入的连接信息调用 Foundry API。
+
+实现这一目标需要两步：在 AppHost 中为 Foundry 资源建模，然后从每个需要它的应用连接到 API。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Foundry 建模
+
+    将 Foundry 托管集成添加到 AppHost，然后声明一个 Foundry 账户、一个或多个模型部署，并从需要调用 API 的应用中引用它们。[Foundry 托管集成](/zh-cn/integrations/ai/foundry/foundry-host/)一文介绍了每项功能——添加部署、Foundry 项目、托管代理、提示代理、角色分配、Foundry Local 等——并配有并排的 C# 和 TypeScript 示例。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/ai/foundry/foundry-host/'>
+        在 AppHost 中设置 Microsoft Foundry
+    </LinkButton>
+
+2. ### 从消费应用进行连接
+
+    当你从消费应用引用 Foundry 部署时，Aspire 会将其连接信息作为环境变量注入。有关连接属性参考以及 C#、Go、Python 和 TypeScript 的分语言示例，请参阅[连接到 Microsoft Foundry](/zh-cn/integrations/ai/foundry/foundry-connect/)。运行 Foundry Local 的 C# 应用使用 Aspire OpenAI 客户端集成；通过云预配的 Foundry 资源和其他语言示例直接使用 OpenAI SDK。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/ai/foundry/foundry-connect/'>
+        连接到 Microsoft Foundry
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Foundry 文档](https://learn.microsoft.com/azure/ai-foundry/)
+- [Azure AI Inference 集成（旧版）](/zh-cn/integrations/cloud/azure/azure-ai-inference/azure-ai-inference-get-started/)

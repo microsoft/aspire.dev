@@ -1,0 +1,387 @@
+---
+title: 连接到 MongoDB
+seoTitle: "从 Aspire 应用连接到 MongoDB（C#、Python、TypeScript）"
+description: 了解如何在 Aspire 解决方案中从 C#、Go、Python 和 TypeScript 使用方应用连接到 MongoDB。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import mongodbIcon from '@assets/icons/mongodb-icon.png';
+
+<Image
+  src={mongodbIcon}
+  alt="MongoDB 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 MongoDB 资源。有关 AppHost API 表面（添加 MongoDB 服务器、数据库、Mongo Express、数据卷等）的信息，请参阅 [MongoDB 托管集成](../mongodb-host/)。
+
+当从 AppHost 引用 MongoDB 资源时，Aspire 会以环境变量的形式将连接信息注入到使用方应用。你的应用可以直接读取这些环境变量（该模式在任何语言中的工作方式都相同），或者在 C# 中使用 Aspire MongoDB 客户端集成，以自动获得依赖项注入、运行状况检查和遥测。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `mongodb` 的资源的 `Uri` 属性会变成 `MONGODB_URI`。
+
+### MongoDB 服务器
+
+MongoDB 服务器资源公开以下连接属性：
+
+| 属性名称              | 描述 |
+| -------------------------- | ----------- |
+| `Host`                     | MongoDB 服务器的主机名或 IP 地址 |
+| `Port`                     | MongoDB 服务器正在侦听的端口号 |
+| `Username`                 | 用于身份验证的用户名 |
+| `Password`                 | 用于身份验证的密码 |
+| `AuthenticationDatabase`   | 身份验证数据库（配置凭据时） |
+| `AuthenticationMechanism`  | 身份验证机制（配置凭据时） |
+| `Uri`                      | 连接 URI，格式为 `mongodb://{Username}:{Password}@{Host}:{Port}/?authSource={AuthenticationDatabase}&authMechanism={AuthenticationMechanism}&tls=true` |
+
+从 Aspire 13.6 开始，在已配置并提供证书的情况下，普通 MongoDB 服务器资源会在本地运行期间使用 TLS。请使用生成的完整 URI，而不要根据 `Host` 和 `Port` 重新构造它，因为这两个属性省略了 TLS 和其他连接选项。客户端还必须信任该证书，并使用证书涵盖的主机名进行连接；仅信任证书无法解决容器客户端的主机名不匹配问题。有关证书要求和本地开发选项，请参阅[自动 TLS 和迁移](../mongodb-host/#automatic-tls-and-migration-from-earlier-versions)。
+
+**未启用 TLS 的示例连接字符串：**
+
+```
+Uri: mongodb://admin:p%40ssw0rd1@localhost:27017/?authSource=admin&authMechanism=SCRAM-SHA-256
+```
+
+**已启用 TLS 的示例连接字符串：**
+
+```text title="MongoDB server URI (credentials redacted)"
+mongodb://<username>:<password>@localhost:27017/?authSource=admin&authMechanism=SCRAM-SHA-256&tls=true
+```
+
+### MongoDB 数据库
+
+MongoDB 数据库资源继承其父服务器资源的所有属性，并增加：
+
+| 属性名称  | 描述 |
+| -------------- | ----------- |
+| `DatabaseName` | MongoDB 数据库名称 |
+
+当父服务器使用 TLS 时，数据库生成的 URI 也会包含 `tls=true`。将此 URI 传递给客户端时，请保留该选项。
+
+**未启用 TLS 的示例：**
+
+```
+Uri: mongodb://admin:p%40ssw0rd1@localhost:27017/?authSource=admin&authMechanism=SCRAM-SHA-256
+DatabaseName: mongodb
+```
+
+## 从应用进行连接
+
+请选择使用方应用所使用的语言。每个示例都假设你的 AppHost 添加了名为 `mongo` 的 MongoDB 服务器资源，其中包含名为 `mongodb` 的数据库，并从使用方应用引用了它。
+
+<Tabs syncKey="mongodb-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，建议使用 Aspire MongoDB 客户端集成。它通过依赖项注入注册 `IMongoClient`（以及可选的 `IMongoDatabase`），并自动添加运行状况检查和遥测。如果你更愿意直接读取环境变量，请参阅此选项卡末尾的[在 C# 中读取环境变量](#在-c-中读取环境变量)部分。
+
+### 安装客户端集成
+
+在客户端使用方项目中安装 [📦 Aspire.MongoDB.Driver](https://www.nuget.org/packages/Aspire.MongoDB.Driver) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.MongoDB.Driver" />
+
+`Aspire.MongoDB.Driver` 包引用 `MongoDB.Driver` 3.x 版本，该版本引入了相对于 2.x 系列的二进制中断性变更。从 Aspire 17.0 开始，发行版不再包含带版本后缀的 `Aspire.MongoDB.Driver.v2` 包。从该旧版包升级的项目应直接引用 `Aspire.MongoDB.Driver`。如果你仍依赖 `MongoDB.Driver` 2.x API，请参阅[升级到版本 3.0](https://www.mongodb.com/docs/drivers/csharp/v3.0/upgrade/v3/)以获取迁移指南。
+
+### 添加 MongoDB 客户端
+
+在 _Program.cs_ 中，在 `IHostApplicationBuilder` 上调用 `AddMongoDBClient` 以注册 `IMongoClient`：
+
+```csharp title="Program.cs"
+builder.AddMongoDBClient(connectionName: "mongodb");
+```
+
+<Aside type="tip">
+`connectionName` 参数必须与 AppHost 中的 MongoDB 数据库资源名称匹配。有关详细信息，请参阅[添加 MongoDB 服务器资源](../mongodb-host/#add-mongodb-server-resource)。
+</Aside>
+
+通过依赖项注入解析客户端：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(IMongoClient client)
+{
+    // Use client...
+}
+```
+
+在 AppHost 中定义 MongoDB 数据库资源时，你可以改为要求 `IMongoDatabase` 实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(IMongoDatabase database)
+{
+    // Use database...
+}
+```
+
+### 添加键控 MongoDB 客户端
+
+若要使用不同的连接名称注册多个 `IMongoDatabase` 实例，请使用 `AddKeyedMongoDBClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedMongoDBClient(name: "mainDb");
+builder.AddKeyedMongoDBClient(name: "loggingDb");
+```
+
+<Aside type="danger">
+使用键控服务时，预期你的 MongoDB 资源配置了两个命名数据库，一个用于 `mainDb`，一个用于 `loggingDb`。
+</Aside>
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("mainDb")] IMongoDatabase mainDatabase,
+    [FromKeyedServices("loggingDb")] IMongoDatabase loggingDatabase)
+{
+    // Use databases...
+}
+```
+
+有关键控服务的详细信息，请参阅 [.NET 依赖项注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+### 配置
+
+Aspire MongoDB 客户端集成提供多种配置方式。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddMongoDBClient`：
+
+```csharp title="Program.cs"
+builder.AddMongoDBClient("mongodb");
+```
+
+连接字符串从 `ConnectionStrings` 节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "mongodb": "mongodb://server:port/test"
+  }
+}
+```
+
+还支持 MongoDB Atlas 连接字符串：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "mongodb": "mongodb+srv://username:password@server.mongodb.net/"
+  }
+}
+```
+
+有关详细信息，请参阅 [MongoDB：ConnectionString 文档](https://www.mongodb.com/docs/v3.0/reference/connection-string)。
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:MongoDB:Driver` 键从 _appsettings.json_（或任何其他配置源）加载 `MongoDBSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "MongoDB": {
+      "Driver": {
+        "ConnectionString": "mongodb://server:port/test",
+        "DisableHealthChecks": false,
+        "HealthCheckTimeout": 10000,
+        "DisableTracing": false
+      }
+    }
+  }
+}
+```
+
+还支持命名配置，它允许你使用不同的设置配置多个实例：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "MongoDB": {
+      "Driver": {
+        "mongo1": {
+          "ConnectionString": "mongodb://server1:port/test",
+          "DisableHealthChecks": false,
+          "HealthCheckTimeout": 10000
+        },
+        "mongo2": {
+          "ConnectionString": "mongodb://server2:port/test",
+          "DisableTracing": true,
+          "HealthCheckTimeout": 5000
+        }
+      }
+    }
+  }
+}
+```
+
+命名配置优先于顶级配置。
+
+**内联委托。** 传递 `Action<MongoDBSettings>` 委托以以内联方式配置设置：
+
+```csharp title="Program.cs"
+builder.AddMongoDBClient(
+    "mongodb",
+    static settings => settings.ConnectionString = "mongodb://server:port/test");
+```
+
+**配置选项：**
+
+| 名称                  | 描述 |
+| --------------------- | ----------- |
+| `ConnectionString`    | 要连接的 MongoDB 数据库的连接字符串 |
+| `DisableHealthChecks` | 是否禁用数据库运行状况检查 |
+| `HealthCheckTimeout`  | MongoDB 运行状况检查超时（以毫秒为单位，`int?`） |
+| `DisableTracing`      | 是否禁用 OpenTelemetry 跟踪 |
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。MongoDB 客户端集成会添加：
+
+- 一项运行状况检查，用于验证能否建立连接并对 MongoDB 数据库运行命令。
+- 与 `/health` HTTP 终结点的集成：所有已注册的运行状况检查都必须通过，应用才会被视为已准备好接受流量。
+
+### 可观测性和遥测
+
+Aspire MongoDB 客户端集成通过 OpenTelemetry 自动配置日志记录和跟踪。目前不公开指标。
+
+**日志记录**类别：
+
+- `MongoDB[.*]`
+
+**跟踪**活动：
+
+- `MongoDB.Driver.Core.Extensions.DiagnosticSources`
+
+**指标：** Aspire MongoDB 客户端集成目前不公开任何 OpenTelemetry 指标。
+
+### 在 C\# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境读取 Aspire 注入的连接 URI，并直接传递给 [📦 MongoDB.Driver](https://www.nuget.org/packages/MongoDB.Driver/) NuGet 包：
+
+```csharp title="Program.cs"
+using MongoDB.Driver;
+
+var connectionUri = Environment.GetEnvironmentVariable("MONGODB_URI");
+
+var client = new MongoClient(connectionUri);
+var database = client.GetDatabase(
+    Environment.GetEnvironmentVariable("MONGODB_DATABASENAME"));
+
+// Use database to query MongoDB...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用官方 MongoDB Go 驱动程序：
+
+```bash title="Terminal"
+go get go.mongodb.org/mongo-driver/v2/mongo
+```
+
+读取注入的环境变量并进行连接：
+
+```go title="main.go"
+package main
+
+import (
+    "context"
+    "os"
+    "go.mongodb.org/mongo-driver/v2/mongo"
+    "go.mongodb.org/mongo-driver/v2/mongo/options"
+)
+
+func main() {
+    // Read the Aspire-injected connection URI
+    connStr := os.Getenv("MONGODB_URI")
+
+    client, err := mongo.Connect(options.Client().ApplyURI(connStr))
+    if err != nil {
+        panic(err)
+    }
+    defer client.Disconnect(context.Background())
+
+    db := client.Database(os.Getenv("MONGODB_DATABASENAME"))
+    _ = db
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装官方 MongoDB Python 驱动程序：
+
+```bash title="Terminal"
+pip install pymongo
+```
+
+读取注入的环境变量并进行连接：
+
+```python title="app.py"
+import os
+from pymongo import MongoClient
+
+# Read the Aspire-injected connection URI
+connection_uri = os.getenv("ConnectionStrings__mongodb")
+database_name = os.getenv("MONGODB_DATABASENAME")
+
+client = MongoClient(connection_uri)
+db = client[database_name]
+
+# Use db to query MongoDB...
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 MongoDB Node.js 驱动程序：
+
+```bash title="Terminal"
+npm install mongodb
+```
+
+读取注入的环境变量并进行连接：
+
+```typescript title="index.ts"
+import { MongoClient } from 'mongodb';
+
+// Read the Aspire-injected connection URI
+const connectionUri = process.env.ConnectionStrings__mongodb!;
+const databaseName = process.env.MONGODB_DATABASENAME!;
+
+const client = new MongoClient(connectionUri);
+await client.connect();
+
+const db = client.db(databaseName);
+
+// Use db to query MongoDB...
+await client.close();
+```
+
+或使用单个属性进行连接：
+
+```typescript title="Connect with properties"
+const client = new MongoClient(
+    `mongodb://${process.env.MONGODB_USERNAME}:${process.env.MONGODB_PASSWORD}` +
+    `@${process.env.MONGODB_HOST}:${process.env.MONGODB_PORT}/` +
+    `?authSource=${process.env.MONGODB_AUTHENTICATIONDATABASE}` +
+    `&authMechanism=${process.env.MONGODB_AUTHENTICATIONMECHANISM}`
+);
+await client.connect();
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    如果你的应用需要与 Aspire 默认名称不同的特定环境变量名称，可以从 AppHost 传递各连接属性。请参阅托管集成参考中的[传递自定义环境变量](../mongodb-host/#pass-custom-environment-variables)。
+</Aside>
+
+## 另请参阅
+
+- [MongoDB](https://www.mongodb.com/)
+- [MongoDB Atlas](https://mdb.link/atlas)
+- [MongoDB 文档](https://www.mongodb.com/docs/)
+- [Aspire 集成](/zh-cn/integrations/overview/)

@@ -1,0 +1,64 @@
+---
+title: Flyway 集成入门
+description: 将 Flyway 迁移脚本作为 Aspire AppHost 资源运行，并与数据库和特定于数据库的 Flyway 扩展一起使用。
+---
+
+import { Aside, Badge, Steps } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+[Flyway](https://flywaydb.org/) 通过应用带版本的迁移脚本来管理数据库架构变更。Community Toolkit 托管集成在容器中运行 Flyway，并将你的迁移目录挂载到其中。请将它与其数据库资源以及该数据库提供程序对应的 Flyway 扩展一起使用。
+
+## 为什么将 Flyway 与 Aspire 一起使用
+
+- 将迁移与它们所更新的数据库一起建模。
+- 将迁移文件保留在应用程序仓库中，并以只读方式挂载到 Flyway。
+- 让 Aspire 管理 Flyway 容器的生命周期，并在仪表板中显示其日志和状态。
+
+## 先决条件
+
+- .NET 10 或更高版本以及 [Aspire CLI](/zh-cn/get-started/install-cli/)。
+- 用于运行 Flyway 和数据库容器的 Docker。
+- 一个数据库资源，以及用于连接配置的、匹配的特定于数据库的 Flyway 扩展。
+
+## 该集成如何协同工作
+
+AppHost 声明一个 Flyway 容器，并提供包含 SQL 迁移文件的主机目录。Flyway 从 `/flyway/sql` 读取这些文件。此包提供通用的 Flyway 资源；请通过为该数据库提供程序提供的扩展来配置目标数据库。
+
+```mermaid
+architecture-beta
+  group apphost(iconoir:network)[AppHost]
+  service flyway(resource)[Flyway resource] in apphost
+  service database(database)[Database resource] in apphost
+  service scripts(iconoir:database-script)[Migration scripts]
+  scripts:R --> L:flyway
+  flyway:R --> L:database
+```
+
+## 开始使用 Flyway
+
+<Steps>
+
+1. 在 AppHost 中安装托管包。
+
+   <InstallPackage
+     packageName="CommunityToolkit.Aspire.Hosting.Flyway"
+     shortName="flyway"
+   />
+
+2. 将 `migrations` 目录添加到 AppHost 项目，并将 Flyway 格式的迁移文件放入其中。
+
+3. 向 AppHost 添加 Flyway 资源以及特定于数据库的扩展。有关完整 API 和最小资源示例，请参阅[在 AppHost 中配置 Flyway](/zh-cn/integrations/databases/flyway/flyway-host/)。
+
+</Steps>
+
+<Aside type="note">
+  添加通用 Flyway 资源会挂载迁移脚本并设置 Flyway 的脚本位置。它本身不会配置数据库凭据或选择数据库引擎。请使用提供程序特定的扩展来实现该行为。
+</Aside>
+
+## 另请参阅
+
+- [在 AppHost 中配置 Flyway](/zh-cn/integrations/databases/flyway/flyway-host/)
+- [Flyway 文档](https://documentation.red-gate.com/flyway)
+- [📦 CommunityToolkit.Aspire.Hosting.Flyway](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.Flyway)

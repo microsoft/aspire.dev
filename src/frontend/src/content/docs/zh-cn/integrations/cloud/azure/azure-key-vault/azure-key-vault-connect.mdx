@@ -1,0 +1,307 @@
+---
+title: 连接到 Azure 密钥保管库
+seoTitle: 从 .NET 应用通过 Aspire 连接到 Azure 密钥保管库
+description: 了解如何从 Aspire 解决方案中的 C#、Go、Python 和 TypeScript 使用方应用连接到 Azure 密钥保管库。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import keyVaultIcon from '@assets/icons/azure-keyvault-icon.png';
+
+<Image
+  src={keyVaultIcon}
+  alt="Azure 密钥保管库徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 Azure 密钥保管库资源。有关 AppHost API 表面——添加密钥保管库资源、角色分配、机密引用和基础结构自定义——请参阅 [Azure 密钥保管库托管集成](../azure-key-vault-host/)。
+
+当你从 AppHost 引用 Azure 密钥保管库资源时，Aspire 会将保管库 URI 作为环境变量注入使用方应用。你的应用可以直接读取该环境变量——该模式在任何语言中的工作方式都相同——或者在 C# 中使用 Aspire Azure Key Vault 客户端集成，以自动获得依赖注入、运行状况检查和遥测。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `key-vault` 的资源的 `Uri` 属性会变成 `KEY_VAULT_URI`。
+
+Azure 密钥保管库资源公开以下连接属性：
+
+| 属性名称 | 说明 |
+| ------------- | ----------- |
+| `Uri`         | 密钥保管库终结点 URI，通常为 `https://<vault-name>.vault.azure.net/` |
+
+**连接值示例：**
+
+```
+Uri: https://keyvault-abc123.vault.azure.net/
+```
+
+## 从应用连接
+
+选择使用方应用所用的语言。每个示例都假设你的 AppHost 添加了名为 `key-vault` 的 Azure 密钥保管库资源，并在使用方应用中引用了它。
+
+<Tabs syncKey="azure-key-vault-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，建议使用 Aspire Azure Key Vault 客户端集成。它通过依赖注入注册 [`SecretClient`](https://learn.microsoft.com/dotnet/api/azure.security.keyvault.secrets.secretclient)，并自动添加运行状况检查和遥测。该集成还提供一个可选的配置提供程序，通过标准 `IConfiguration` API 公开保管库机密。
+
+### 安装客户端集成
+
+在客户端使用方项目中安装 [📦 Aspire.Azure.Security.KeyVault](https://www.nuget.org/packages/Aspire.Azure.Security.KeyVault) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Azure.Security.KeyVault" />
+
+### 添加 Azure 密钥保管库客户端
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddAzureKeyVaultClient` 以注册 `SecretClient`：
+
+```csharp title="Program.cs"
+builder.AddAzureKeyVaultClient(connectionName: "key-vault");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 Azure 密钥保管库资源名称匹配。有关详细信息，请参阅[添加 Azure 密钥保管库资源](../azure-key-vault-host/#add-azure-key-vault-resource)。
+</Aside>
+
+通过依赖注入解析 `SecretClient`：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(SecretClient secretClient)
+{
+    public async Task<string> GetSecretAsync(string secretName)
+    {
+        var secret = await secretClient.GetSecretAsync(secretName);
+        return secret.Value.Value;
+    }
+}
+```
+
+### 添加机密到配置
+
+或者，调用 `AddAzureKeyVaultSecrets` 通过 `IConfiguration` API 公开保管库机密。这适合使用选项模式或直接通过 `IConfiguration` 读取机密：
+
+```csharp title="Program.cs"
+builder.Configuration.AddAzureKeyVaultSecrets(connectionName: "key-vault");
+```
+
+然后，你可以通过 `IConfiguration` 按名称读取机密，或将它们绑定到强类型选项：
+
+```csharp title="Using IConfiguration"
+public class ExampleService(IConfiguration configuration)
+{
+    private string _apiKey = configuration["my-secret-name"];
+}
+```
+
+```csharp title="Using IOptions<T>"
+public class ExampleService(IOptions<MyOptions> options)
+{
+    private string _apiKey = options.Value.MySecretName;
+}
+```
+
+<Aside type="note">
+  尽管名称如此，`AddAzureKeyVaultSecrets` 会根据连接名称配置 `SecretClient`，
+  并将机密加载到 `IConfiguration` 中。它不会向保管库添加新机密。
+</Aside>
+
+### 添加键控 Azure 密钥保管库客户端
+
+要使用不同的保管库名称注册多个 `SecretClient` 实例，请使用 `AddKeyedAzureKeyVaultClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedAzureKeyVaultClient(name: "feature-toggles");
+builder.AddKeyedAzureKeyVaultClient(name: "admin-portal");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("feature-toggles")] SecretClient featureTogglesClient,
+    [FromKeyedServices("admin-portal")] SecretClient adminPortalClient)
+{
+    // Use clients...
+}
+```
+
+有关详细信息，请参阅 [.NET 依赖注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+### 配置
+
+Aspire Azure Key Vault 客户端集成提供多种配置方式。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddAzureKeyVaultClient`：
+
+```csharp title="Program.cs"
+builder.AddAzureKeyVaultClient("key-vault");
+```
+
+连接字符串从 `ConnectionStrings` 节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "key-vault": "https://myvault.vault.azure.net/"
+  }
+}
+```
+
+**配置提供程序。** 该客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:Azure:Security:KeyVault` 键从 _appsettings.json_（或任何其他配置源）加载 `AzureSecurityKeyVaultSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Azure": {
+      "Security": {
+        "KeyVault": {
+          "DisableHealthChecks": true,
+          "DisableTracing": false,
+          "ClientOptions": {
+            "Diagnostics": {
+              "ApplicationId": "myapp"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+**内联委托。** 传递 `Action<AzureSecurityKeyVaultSettings>` 以内联方式配置设置：
+
+```csharp title="Program.cs"
+builder.AddAzureKeyVaultClient(
+    connectionName: "key-vault",
+    configureSettings: settings => settings.DisableHealthChecks = true);
+```
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。Azure Key Vault 客户端集成会添加：
+
+- `AzureKeyVaultSecretsHealthCheck`，它尝试连接到保管库并对其进行查询。
+- 与 `/health` HTTP 终结点的集成：必须先通过所有已注册的运行状况检查，应用才会被视为已准备好接受流量。
+
+### 可观测性和遥测
+
+Aspire Azure Key Vault 客户端集成通过 OpenTelemetry 自动配置日志记录和跟踪。
+
+**日志记录**类别：
+
+- `Azure.Core`
+- `Azure.Identity`
+
+**跟踪**活动：
+
+- `Azure.Security.KeyVault.Secrets.SecretClient`
+
+**指标：** 由于 Azure SDK 的限制，Azure Key Vault 集成目前默认不支持指标。
+
+</TabItem>
+<TabItem label="Go">
+
+为 Go 安装 Azure Key Vault Secrets 客户端库和用于身份验证的 Azure Identity 库：
+
+```bash title="Terminal"
+go get github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets
+go get github.com/Azure/azure-sdk-for-go/sdk/azidentity
+```
+
+读取 Aspire 注入的保管库 URI 并创建客户端：
+
+```go title="main.go"
+package main
+
+import (
+    "context"
+    "fmt"
+    "os"
+
+    "github.com/Azure/azure-sdk-for-go/sdk/azidentity"
+    "github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets"
+)
+
+func main() {
+    // Read the Aspire-injected vault URI
+    vaultURI := os.Getenv("KEY_VAULT_URI")
+
+    cred, err := azidentity.NewDefaultAzureCredential(nil)
+    if err != nil {
+        panic(err)
+    }
+
+    client, err := azsecrets.NewClient(vaultURI, cred, nil)
+    if err != nil {
+        panic(err)
+    }
+
+    resp, err := client.GetSecret(context.Background(), "my-secret-name", "", nil)
+    if err != nil {
+        panic(err)
+    }
+
+    fmt.Println("Secret value:", *resp.Value)
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装 Azure Key Vault Secrets 客户端库和 Azure Identity 库：
+
+```bash title="Terminal"
+pip install azure-keyvault-secrets azure-identity
+```
+
+读取 Aspire 注入的保管库 URI 并创建客户端：
+
+```python title="app.py"
+import os
+from azure.identity import DefaultAzureCredential
+from azure.keyvault.secrets import SecretClient
+
+# Read the Aspire-injected vault URI
+vault_uri = os.getenv("KEY_VAULT_URI")
+
+credential = DefaultAzureCredential()
+client = SecretClient(vault_url=vault_uri, credential=credential)
+
+secret = client.get_secret("my-secret-name")
+print("Secret value:", secret.value)
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 Azure Key Vault Secrets 客户端库和 Azure Identity 库：
+
+```bash title="Terminal"
+npm install @azure/keyvault-secrets @azure/identity
+```
+
+读取 Aspire 注入的保管库 URI 并创建客户端：
+
+```typescript title="index.ts"
+import { SecretClient } from '@azure/keyvault-secrets';
+import { DefaultAzureCredential } from '@azure/identity';
+
+// Read the Aspire-injected vault URI
+const vaultUri = process.env.KEY_VAULT_URI!;
+
+const credential = new DefaultAzureCredential();
+const client = new SecretClient(vaultUri, credential);
+
+const secret = await client.getSecret('my-secret-name');
+console.log('Secret value:', secret.value);
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    以上所有语言示例都使用 `DefaultAzureCredential`，它会自动采用为环境配置的托管标识或开发人员凭据。在本地开发中，请确保你的开发人员账户已分配适当的密钥保管库角色（例如 `Key Vault Secrets User`）。
+</Aside>

@@ -1,0 +1,225 @@
+---
+title: Entra ID 重定向 URI 与登录
+seoTitle: 在 Aspire 中配置 Entra ID 重定向 URI 与登录
+description: 在 AppHost 中从终结点、参数或字面量注册 Microsoft Entra ID 重定向 URI、启用 ID 令牌颁发，并选择登录受众。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+让用户登录的 Web 应用需要在其 Microsoft Entra ID 注册上注册重定向 URI（也称为回调 URI）。Aspire 会在其创建的注册上注册重定向 URI。对于[现有注册](/zh-cn/integrations/security/microsoft-entra-id/existing-registrations/)，重定向 URI 方法会抛出异常，因此请改为在 [Microsoft Entra 管理中心](https://entra.microsoft.com) 的 **Authentication** 设置中添加 URI。
+
+Aspire 不会自行发现重定向 URI。回调路径由负责让用户登录的应用配置，因此你需要在 AppHost 中提供它，并且它必须与应用配置相匹配。
+
+## 从终结点派生重定向 URI
+
+传入一个终结点和一个或多个回调路径，让重定向 URI 跟随资源的终结点，而不是硬编码的值。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const entraWeb = await builder.addEntraIdApplication("entra-web");
+
+const web = await builder.addDotnetProject("web", "../Web/Web.csproj");
+await web.withExternalHttpEndpoints();
+await web.withReference(entraWeb);
+
+await entraWeb.withRedirectUris(await web.getEndpoint("https"), {
+    callbackPaths: ["/signin-oidc", "/signout-callback-oidc"],
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var entraWeb = builder.AddEntraIdApplication("entra-web");
+
+var web = builder.AddDotnetProject("web", "../Web/Web.csproj")
+    .WithExternalHttpEndpoints()
+    .WithReference(entraWeb);
+
+entraWeb.WithRedirectUris(web.GetEndpoint("https"), "/signin-oidc", "/signout-callback-oidc");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+方案、主机和端口来自该终结点，行为取决于模式：
+
+- 运行 AppHost 时，Aspire 会等待终结点分配完成，然后使用该终结点最终确定的浏览器 URL。这包括友好的 `*.dev.localhost` 名称和 URL 自定义项。即使端口是随机分配的，注册也会收到真实 URL。
+- 发布或部署时，URI 是 `https://` 加上资源计算环境的主机，再加上回调路径。已部署的终结点必须启用 TLS。如果未启用，生成基础结构会失败，并报错要求你使用 HTTPS 终结点或显式的重定向 URI。在 Azure Container Apps 中，该终结点还必须是外部 HTTP 或 HTTPS 终结点，例如通过调用 `WithExternalHttpEndpoints`。
+- 每个回调路径必须以 `/` 开头，并且至少需要一个路径。
+
+如果注册的 URI 与浏览器使用的 URL 不匹配，请提供显式的重定向 URI。
+
+## 使用主机参数
+
+当只有主机名因环境而异时（例如在部署时提供的自定义域），请为主机传入参数，并使用固定的回调路径。每个 URI 都是 `https://{host}{path}`，因此不要在参数值中包含方案或路径。本页中的这个示例及后续示例都延续上一个示例，并使用其中的 `builder` 和 `entraWeb` 变量。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const webHost = await builder.addParameter("web-host");
+
+await entraWeb.withRedirectUris(webHost, {
+    callbackPaths: ["/signin-oidc", "/signout-callback-oidc"],
+});
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var webHost = builder.AddParameter("web-host");
+
+entraWeb.WithRedirectUris(webHost, "/signin-oidc", "/signout-callback-oidc");
+```
+
+</TabItem>
+</Tabs>
+
+## 使用字面量或参数 URI
+
+当外部可见的 URL 与终结点不同时（例如位于网关、反向代理或自定义域之后），请提供完整的 URI。不带回调路径的参数包含以逗号分隔的完整 URI。
+
+Aspire 会按原样将字面量和参数 URI 传递给 Microsoft Entra ID，而 Microsoft Entra ID 会强制执行其[重定向 URI 限制](https://learn.microsoft.com/entra/identity-platform/reply-url)。只注册你控制的主机的精确 `https://` URI（本地开发时可使用 `http://localhost` 例外），并且不要使用通配符。你为主机参数提供的值同样受信任，因此要限制可以设置这些值的人员。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const redirectUris = await builder.addParameter("web-redirect-uris");
+
+await entraWeb.withRedirectUris("https://localhost:7123/signin-oidc");
+await entraWeb.withRedirectUris(redirectUris);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var redirectUris = builder.AddParameter("web-redirect-uris");
+
+entraWeb
+    .WithRedirectUris("https://localhost:7123/signin-oidc")
+    .WithRedirectUris(redirectUris);
+```
+
+</TabItem>
+</Tabs>
+
+字面量 URI 和基于参数的 URI 可以混合使用，并按调用顺序注册。在参数值中，用逗号分隔 URI，不要带空格。URI 不能包含逗号。在 TypeScript 中，重复调用 `withRedirectUris` 以添加多个值。
+
+## 保持浏览器源一致
+
+普通的终结点引用会解析为已分配的地址，这可能与浏览器显示的 `*.dev.localhost` URL 不同。对于必须与浏览器 URL 匹配的设置（如 CORS 允许列表），请改为读取终结点的 `PrimaryBrowserOrigin` 或 `BrowserOrigins` 属性。重定向 URI 使用相同的主浏览器源。
+
+## 启用 ID 令牌颁发
+
+通过隐式和混合流颁发 ID 令牌默认处于禁用状态。当应用的 OpenID Connect 登录流直接从授权终结点请求 ID 令牌时，请启用它。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+await entraWeb.withIdTokenIssuance();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+entraWeb.WithIdTokenIssuance();
+```
+
+</TabItem>
+</Tabs>
+
+`WithIdTokenIssuance` 仅启用 ID 令牌颁发，不启用隐式访问令牌颁发。仅使用授权码流时不需要它。对于[现有注册](/zh-cn/integrations/security/microsoft-entra-id/existing-registrations/)，该方法会抛出异常，因此请改为在该注册的 **Authentication** 设置中选择 **ID tokens (used for implicit and hybrid flows)**。
+
+对于新的生产应用，首选使用带 PKCE 的授权码流，并在应用兑换代码时配置[客户端凭据](/zh-cn/integrations/security/microsoft-entra-id/client-credentials/)。
+
+## 选择登录受众
+
+默认情况下，只有应用主租户中的账户可以登录。当注册的 **Supported account types** 设置允许其他账户时，请调用 `WithSignInAudience` 并传入匹配的值。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { EntraIdSignInAudience } from './.aspire/modules/aspire.mjs';
+
+await entraWeb.withSignInAudience(EntraIdSignInAudience.AzureADMultipleOrgs);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+entraWeb.WithSignInAudience(EntraIdSignInAudience.AzureADMultipleOrgs);
+```
+
+</TabItem>
+</Tabs>
+
+| 登录受众 | 可以登录的账户 | 应用收到的 `TenantId` 值 |
+| ---------------- | --------------- | --------------------------------------- |
+| `AzureADMyOrg`（默认） | 主租户中的账户 | 主租户 ID |
+| `AzureADMultipleOrgs` | 任何 Microsoft Entra 租户中的账户 | `organizations` |
+| `AzureADandPersonalMicrosoftAccount` | 任何 Microsoft Entra 租户中的账户以及个人 Microsoft 账户 | `common` |
+| `PersonalMicrosoftAccount` | 仅个人 Microsoft 账户 | `consumers` |
+
+对于 `AzureADMyOrg` 以外的受众，应用还会收到 `AppHomeTenantId` 形式的主租户 ID。当应用以自身身份获取令牌时，Microsoft.Identity.Web 需要它。当你[引用现有注册](/zh-cn/integrations/security/microsoft-entra-id/existing-registrations/)时，始终传递主租户 ID，而不是 `organizations`、`common` 或 `consumers`。
+
+对于 Aspire 创建的注册，`WithSignInAudience` 还会设置该注册支持的账户类型。对于现有注册，它仅配置引用该注册的应用，因此请在 Microsoft Entra 管理中心设置匹配的账户类型。
+
+:::caution
+当某个受众允许其他租户时，来自这些租户中任何租户的用户都可以登录。在授予对租户特定数据的访问权限之前，请检查传入令牌的租户 ID（`tid`）声明。有关详细信息，请参阅[通过验证声明保护应用程序和 API](https://learn.microsoft.com/entra/identity-platform/claims-validation)。
+:::
+
+## 面向主权云
+
+使用 `WithInstance` 将引用应用指向主权云（如 Azure Government）。该实例必须是绝对 HTTPS URL，且不带查询字符串或片段。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+await entraWeb.withInstance("https://login.microsoftonline.us/");
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+entraWeb.WithInstance("https://login.microsoftonline.us/");
+```
+
+</TabItem>
+</Tabs>
+
+内置的 Microsoft Graph、Azure Resource Manager 和 Azure Storage API 使用其全球云的 URL。在主权云中，请使用该云的资源 URI 和基 URL 自行定义 API，并按 ID 请求其权限。有关示例，请参阅[调用 Microsoft Graph 和其他第一方 API](/zh-cn/integrations/security/microsoft-entra-id/expose-and-call-apis/#调用-microsoft-graph-和其他第一方-api)。
+
+:::note
+托管标识联合身份验证可识别 Azure 公有云、美国政府云和中国云。其他云会失败并报错。
+:::
+
+## 另请参阅
+
+- [客户端凭据](/zh-cn/integrations/security/microsoft-entra-id/client-credentials/)
+- [现有注册](/zh-cn/integrations/security/microsoft-entra-id/existing-registrations/)
+- [重定向 URI 限制](https://learn.microsoft.com/entra/identity-platform/reply-url)
+- [带 PKCE 的授权码流](https://learn.microsoft.com/entra/identity-platform/v2-oauth2-auth-code-flow)

@@ -1,0 +1,327 @@
+---
+title: 连接到 Milvus
+seoTitle: "从 Aspire 应用连接到 Milvus（C#、Python、TypeScript）"
+description: 了解如何在 Aspire 解决方案中从 C#、Go、Python 和 TypeScript 使用方应用连接到 Milvus。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import milvusIcon from '@assets/icons/milvus-icon.png';
+
+<Image
+  src={milvusIcon}
+  alt="Milvus 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 Milvus 资源。有关 AppHost API 接口（包括添加 Milvus 服务器、数据库、Attu GUI、数据卷、API 密钥参数等），请参阅 [Milvus 托管集成](../milvus-host/)。
+
+在 AppHost 中引用 Milvus 资源时，Aspire 会以环境变量的形式将连接信息注入到使用方应用。应用可以直接读取这些环境变量（此模式在任何语言中的工作方式都相同），也可以在 C# 中使用 Aspire Milvus 客户端集成，以自动实现依赖关系注入和运行状况检查。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `milvusdb` 的资源的 `Uri` 属性会变为 `MILVUSDB_URI`。
+
+### Milvus 服务器
+
+Milvus 服务器资源公开以下连接属性：
+
+| 属性名称 | 说明 |
+| ------------- | ----------- |
+| `Host`        | Milvus 服务器的主机名或 IP 地址 |
+| `Port`        | Milvus 服务器公开的 gRPC 端口 |
+| `Token`       | 身份验证令牌，格式为 `root:{ApiKey}` |
+| `Uri`         | gRPC 终结点 URI，格式为 `http://{Host}:{Port}` |
+
+**示例连接字符串：**
+
+```
+Uri: http://localhost:19530
+Token: root:Milvus
+```
+
+### Milvus 数据库
+
+Milvus 数据库资源继承其父服务器资源的所有属性，并添加：
+
+| 属性名称  | 说明              |
+| -------------- | ------------------------ |
+| `DatabaseName` | Milvus 数据库名称 |
+
+## 从应用连接
+
+请选择使用方应用所采用的语言。每个示例都假设 AppHost 添加了名为 `milvus` 的 Milvus 服务器和名为 `milvusdb` 的数据库，并且使用方应用引用了该数据库。
+
+<Tabs syncKey="milvus-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，建议使用 Aspire Milvus 客户端集成。它通过依赖关系注入注册 [`MilvusClient`](https://github.com/milvus-io/milvus-sdk-csharp)，并自动添加运行状况检查。如果你更愿意直接读取环境变量，请参阅此选项卡末尾的[在 C# 中读取环境变量](#在-c-中读取环境变量)部分。
+
+### 安装客户端集成
+
+在使用方客户端项目中安装 [📦 Aspire.Milvus.Client](https://www.nuget.org/packages/Aspire.Milvus.Client) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Milvus.Client" />
+
+<Aside type="caution">Milvus 客户端集成目前处于预览版。</Aside>
+
+### 添加 Milvus 客户端
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddMilvusClient`，以注册 `MilvusClient`：
+
+```csharp title="Program.cs"
+builder.AddMilvusClient(connectionName: "milvusdb");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 Milvus 数据库资源名称匹配。有关详细信息，请参阅[添加 Milvus 服务器和数据库资源](../milvus-host/#add-milvus-server-and-database-resources)。
+</Aside>
+
+通过依赖关系注入解析客户端：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(MilvusClient client)
+{
+    // Use client...
+}
+```
+
+### 添加键控 Milvus 客户端
+
+若要注册多个具有不同连接名称的 `MilvusClient` 实例，请使用 `AddKeyedMilvusClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedMilvusClient(name: "mainDb");
+builder.AddKeyedMilvusClient(name: "loggingDb");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("mainDb")] MilvusClient mainDbClient,
+    [FromKeyedServices("loggingDb")] MilvusClient loggingDbClient)
+{
+    // Use clients...
+}
+```
+
+有关键控服务的详细信息，请参阅 [.NET 依赖关系注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+### 配置
+
+Aspire Milvus 客户端集成提供多种配置方式。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddMilvusClient`：
+
+```csharp title="Program.cs"
+builder.AddMilvusClient("milvusdb");
+```
+
+连接字符串从 `ConnectionStrings` 节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "milvusdb": "Endpoint=http://localhost:19530/;Key=root:Non-default-P@ssw0rd"
+  }
+}
+```
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:Milvus:Client` 键从 _appsettings.json_（或任何其他配置源）加载 `MilvusSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Milvus": {
+      "Client": {
+        "Endpoint": "http://localhost:19530/",
+        "Database": "milvusdb",
+        "Key": "root:Non-default-P@ssw0rd",
+        "DisableHealthChecks": false
+      }
+    }
+  }
+}
+```
+
+**内联委托。** 传递 `Action<MilvusSettings>` 可以内联配置设置，例如在代码中设置 API 密钥：
+
+```csharp title="Program.cs"
+builder.AddMilvusClient(
+    "milvusdb",
+    static settings => settings.Key = "root:Non-default-P@ssw0rd");
+```
+
+### 配置选项
+
+以下选项可用：
+
+| 名称                  | 说明 |
+| --------------------- | ----------- |
+| `Endpoint`            | 要连接的 Milvus 服务器的终结点 URI |
+| `Database`            | Milvus 数据库的名称 |
+| `Key`                 | 身份验证密钥（格式：`root:{password}`） |
+| `DisableHealthChecks` | 是否禁用运行状况检查 |
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。Milvus 客户端集成会添加一个运行状况检查，用于验证 Milvus 服务器是否可访问以及能否建立连接。该运行状况检查已接入 `/health` HTTP 终结点：所有已注册的运行状况检查都必须通过，应用才会被视为已准备好接受流量。
+
+### 可观测性和遥测
+
+Aspire Milvus 客户端集成配置以下日志记录类别：
+
+- `Milvus.Client`
+
+Milvus 集成目前不会发出跟踪活动或指标，因为基础 `Milvus.Client` 库不支持它们。
+
+### 在 C\# 中读取环境变量
+
+如果不想使用 Aspire 客户端集成，可以从环境中读取 Aspire 注入的连接属性，并使用 [📦 Milvus.Client](https://www.nuget.org/packages/Milvus.Client/) NuGet 包直接创建 `MilvusClient`：
+
+```csharp title="Program.cs"
+using Milvus.Client;
+
+var host = Environment.GetEnvironmentVariable("MILVUSDB_HOST")!;
+var port = int.Parse(Environment.GetEnvironmentVariable("MILVUSDB_PORT")!);
+var token = Environment.GetEnvironmentVariable("MILVUSDB_TOKEN")!;
+var database = Environment.GetEnvironmentVariable("MILVUSDB_DATABASENAME")!;
+
+var client = new MilvusClient(host, port, database: database, apiKey: token);
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用官方 [`milvus-io/milvus-sdk-go`](https://github.com/milvus-io/milvus-sdk-go) 客户端：
+
+```bash title="Terminal"
+go get github.com/milvus-io/milvus-sdk-go/v2
+```
+
+读取注入的环境变量并连接：
+
+```go title="main.go"
+package main
+
+import (
+    "context"
+    "fmt"
+    "os"
+    "strconv"
+
+    "github.com/milvus-io/milvus-sdk-go/v2/client"
+)
+
+func main() {
+    // Read Aspire-injected connection properties
+    host := os.Getenv("MILVUSDB_HOST")
+    port := os.Getenv("MILVUSDB_PORT")
+    token := os.Getenv("MILVUSDB_TOKEN")
+    database := os.Getenv("MILVUSDB_DATABASENAME")
+
+    portNum, _ := strconv.Atoi(port)
+
+    ctx := context.Background()
+    c, err := client.NewClient(ctx, client.Config{
+        Address:  fmt.Sprintf("%s:%d", host, portNum),
+        APIKey:   token,
+        DBName:   database,
+    })
+    if err != nil {
+        panic(err)
+    }
+    defer c.Close()
+
+    // Use c to interact with Milvus...
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装 [`pymilvus`](https://github.com/milvus-io/pymilvus)，这是 Milvus 的官方 Python SDK：
+
+```bash title="Terminal"
+pip install pymilvus
+```
+
+读取注入的环境变量并连接：
+
+```python title="app.py"
+import os
+from pymilvus import MilvusClient
+
+# Read Aspire-injected connection properties
+host = os.getenv("MILVUSDB_HOST")
+port = os.getenv("MILVUSDB_PORT")
+token = os.getenv("MILVUSDB_TOKEN")
+database = os.getenv("MILVUSDB_DATABASENAME")
+
+client = MilvusClient(
+    uri=f"http://{host}:{port}",
+    token=token,
+    db_name=database,
+)
+
+# Use client to interact with Milvus...
+```
+
+或者直接使用连接 URI：
+
+```python title="Connect with URI"
+import os
+from pymilvus import MilvusClient
+
+client = MilvusClient(
+    uri=os.getenv("MILVUSDB_URI"),
+    token=os.getenv("MILVUSDB_TOKEN"),
+)
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 [`@zilliz/milvus2-sdk-node`](https://github.com/milvus-io/milvus-sdk-node)，这是 Milvus 的官方 Node.js SDK：
+
+```bash title="Terminal"
+npm install @zilliz/milvus2-sdk-node
+```
+
+读取注入的环境变量并连接：
+
+```typescript title="index.ts"
+import { MilvusClient } from '@zilliz/milvus2-sdk-node';
+
+// Read Aspire-injected connection properties
+const client = new MilvusClient({
+    address: `${process.env.MILVUSDB_HOST}:${process.env.MILVUSDB_PORT}`,
+    token: process.env.MILVUSDB_TOKEN,
+    database: process.env.MILVUSDB_DATABASENAME,
+});
+
+// Use client to interact with Milvus...
+```
+
+或者直接使用连接 URI：
+
+```typescript title="Connect with URI"
+import { MilvusClient } from '@zilliz/milvus2-sdk-node';
+
+const client = new MilvusClient({
+    address: process.env.MILVUSDB_URI!,
+    token: process.env.MILVUSDB_TOKEN,
+});
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    如果应用所需的环境变量名称与 Aspire 默认值不同，可以从 AppHost 传递各个连接属性。请参阅托管集成参考中的[传递自定义环境变量](../milvus-host/#pass-custom-environment-variables)。
+</Aside>

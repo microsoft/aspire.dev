@@ -1,0 +1,157 @@
+---
+title: JavaScript monorepo 托管扩展
+description: 使用适用于包管理器、子应用和映射端口的 Community Toolkit 修饰器，将 Nx 和 Turborepo 工作区添加到 Aspire。
+---
+
+import { Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+import nodejsIcon from '@assets/icons/nodejs-icon.png';
+import nodejsLightIcon from '@assets/icons/nodejs-light-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<ThemeImage
+  light={nodejsLightIcon}
+  dark={nodejsIcon}
+  alt="Node.js 徽标"
+  width={100}
+  height={100}
+  zoomable={false}
+  classOverride="float-inline-left icon"
+/>
+
+[📦 CommunityToolkit.Aspire.Hosting.JavaScript.Extensions](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.JavaScript.Extensions) 包为官方 [📦 Aspire.Hosting.JavaScript](https://www.nuget.org/packages/Aspire.Hosting.JavaScript) 集成添加 Nx 和 Turborepo monorepo 支持。对于单个 Node.js、Vite、Next.js 和 Bun 应用，请使用官方包；当应用属于 Nx 或 Turborepo 工作区时，请使用此 Community Toolkit 包。
+
+从现有的 Nx 或 Turborepo 工作区开始。将工作区根目录作为 `workingDirectory` 传递，然后将 Nx 项目名称或 Turborepo 包名称传递给 `AddApp` / `addApp`。对于 Turborepo，可选的 `filter` 用于选择要运行的包。
+
+这些扩展添加以下内容：
+
+- <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddNxApp" />，用于 Nx 工作区。
+- <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddTurborepoApp" />，用于 Turborepo 工作区。
+- `AddApp` / `addApp`，用于这些工作区内的应用。
+- `WithNpm`、<ApiReference name="Aspire.Hosting.McpInspectorResourceBuilderExtensions.WithYarn" />、<ApiReference name="Aspire.Hosting.McpInspectorResourceBuilderExtensions.WithPnpm" /> 和 <ApiReference name="Aspire.Hosting.McpInspectorResourceBuilderExtensions.WithBun" />，用于选择工作区包管理器。
+- `WithPackageManagerLaunch` / `withPackageManagerLaunch`，用于通过所选包管理器启动工作区。
+- <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.WithMappedEndpointPort" />，用于将 Aspire 终结点的已分配端口传递给 JavaScript 应用。
+
+## 托管集成
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.JavaScript.Extensions" />
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.JavaScript.Extensions
+```
+
+此命令会将包添加到 `aspire.config.json`，以便 Aspire 可以生成其 TypeScript 绑定。
+
+</TabItem>
+</Tabs>
+
+## 添加 Nx 工作区应用
+
+`AddNxApp` / `addNxApp` 为工作区建模。使用 `AddApp` / `addApp` 添加每个可运行项目，然后使用该子应用所需的官方 JavaScript 资源 API 修饰它。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var nx = builder.AddNxApp("nx-workspace", "../nx-demo")
+    .WithNpm(install: true)
+    .WithPackageManagerLaunch();
+
+nx.AddApp("blog")
+    .WithHttpEndpoint(env: "PORT")
+    .WithMappedEndpointPort();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const nx = await builder.addNxApp('nx-workspace', {
+  workingDirectory: '../nx-demo',
+});
+await nx.withNpm(true);
+await nx.withPackageManagerLaunch();
+
+const blog = await nx.addApp('blog');
+await blog.withHttpEndpoint({ env: 'PORT' });
+await blog.withMappedEndpointPort();
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Turborepo 工作区应用
+
+对于 Turborepo 工作区，请使用 `AddTurborepoApp` / `addTurborepoApp`。可选的 `filter` 用于选择要运行的工作区包。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var turbo = builder.AddTurborepoApp("turborepo", "../turborepo-demo")
+    .WithPnpm(install: true)
+    .WithPackageManagerLaunch();
+
+turbo.AddApp("web", filter: "web")
+    .WithHttpEndpoint(env: "PORT")
+    .WithMappedEndpointPort();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const turbo = await builder.addTurborepoApp('turborepo', {
+  workingDirectory: '../turborepo-demo',
+});
+await turbo.withPnpm(true);
+await turbo.withPackageManagerLaunch();
+
+const web = await turbo.addApp('web', { filter: 'web' });
+await web.withHttpEndpoint({ env: 'PORT' });
+await web.withMappedEndpointPort();
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+:::note[对单个应用使用官方包]
+<ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddNodeApp" />、<ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddViteApp" />、<ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddNextJsApp" /> 和 <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddBunApp" />，以及用于单个 JavaScript 资源的通用 `WithNpm`、`WithYarn`、`WithPnpm` 和 `WithBun` 修饰器，均由 `Aspire.Hosting.JavaScript` 提供。它们不是此 Community Toolkit 包中的 API。
+:::
+
+## 另请参阅
+
+- [JavaScript 集成](/zh-cn/integrations/frameworks/javascript/)
+- [Nx 文档](https://nx.dev/)
+- [Turborepo 文档](https://turbo.build/repo/docs)
+- [Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire)
+- [Aspire 集成概述](/zh-cn/integrations/overview/)

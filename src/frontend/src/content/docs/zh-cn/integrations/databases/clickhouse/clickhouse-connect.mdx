@@ -1,0 +1,326 @@
+---
+title: 连接到 ClickHouse
+seoTitle: 使用 Aspire 从 .NET 应用连接到 ClickHouse
+description: "了解如何在 Aspire 解决方案中从 C#、Go、Python 和 TypeScript 使用方应用连接到 Aspire AppHost 中的 ClickHouse。"
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import clickhouseIcon from '@assets/icons/clickhouse-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={clickhouseIcon}
+  alt="ClickHouse 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 ClickHouse 资源。有关 AppHost API 接口（包括添加 ClickHouse 服务器、数据库、卷等），请参阅 [ClickHouse 托管集成](../clickhouse-host/)。
+
+在 AppHost 中引用 ClickHouse 资源时，Aspire 会以环境变量的形式将连接信息注入到使用方应用。应用可以直接读取这些环境变量（此模式在任何语言中的工作方式都相同），也可以在 C# 中使用 Aspire ClickHouse 客户端集成，以自动实现依赖关系注入、运行状况检查和遥测。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `clickhousedb` 的资源的 `Host` 属性会变为 `CLICKHOUSEDB_HOST`。
+
+### ClickHouse 服务器
+
+ClickHouse 服务器资源公开以下连接属性：
+
+| 属性名称 | 说明 |
+| ------------- | ----------- |
+| `Host`        | ClickHouse 服务器的主机名或 IP 地址 |
+| `Port`        | ClickHouse 服务器正在侦听的端口号（默认值：`8123`） |
+| `Username`    | 用于身份验证的用户名（默认值：`default`） |
+| `Password`    | 用于身份验证的密码 |
+
+**示例连接字符串：**
+
+```
+Host=localhost;Port=8123;Username=default;Password=p%40ssw0rd1
+```
+
+### ClickHouse 数据库
+
+ClickHouse 数据库资源继承其父服务器资源的所有属性，并添加：
+
+| 属性名称  | 说明 |
+| -------------- | ----------- |
+| `DatabaseName` | 数据库的名称 |
+
+**示例连接字符串：**
+
+```
+Host=localhost;Port=8123;Username=default;Password=p@ssw0rd1;Database=clickhousedb
+```
+
+## 从应用连接
+
+请选择使用方应用所采用的语言。每个示例都假设 AppHost 添加了名为 `clickhousedb` 的 ClickHouse 数据库资源，并且使用方应用引用了该资源。
+
+<Tabs syncKey="clickhouse-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，建议使用 Aspire ClickHouse 客户端集成。它通过依赖关系注入注册 `IClickHouseClient` 和 `ClickHouseDataSource`，并自动添加运行状况检查和遥测。如果你更愿意直接读取环境变量，请参阅此选项卡末尾的[在 C# 中读取环境变量](#在-c-中读取环境变量)部分。
+
+### 安装客户端集成
+
+在使用方客户端项目中安装 [📦 Aspire.ClickHouse.Driver](https://www.nuget.org/packages/Aspire.ClickHouse.Driver) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.ClickHouse.Driver" />
+
+### 添加 ClickHouse 数据源
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddClickHouseDataSource`，以同时注册 `IClickHouseClient` 和 `ClickHouseDataSource`：
+
+```csharp title="Program.cs"
+builder.AddClickHouseDataSource(connectionName: "clickhousedb");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 ClickHouse 数据库资源名称匹配。有关详细信息，请参阅[添加 ClickHouse 服务器资源](../clickhouse-host/#add-clickhouse-server-resource)。
+</Aside>
+
+使用 `IClickHouseClient` 可获得简单的查询和插入 API：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(IClickHouseClient client)
+{
+    // Use client...
+}
+```
+
+或者，在需要 ADO.NET 访问（连接、命令、事务）时使用 `ClickHouseDataSource`：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(ClickHouseDataSource dataSource)
+{
+    // Use data source...
+}
+```
+
+### 添加键控 ClickHouse 数据源
+
+若要注册多个具有不同连接名称的 `ClickHouseDataSource` 实例，请使用 `AddKeyedClickHouseDataSource`：
+
+```csharp title="Program.cs"
+builder.AddKeyedClickHouseDataSource(name: "analytics");
+builder.AddKeyedClickHouseDataSource(name: "logging");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("analytics")] IClickHouseClient analyticsClient,
+    [FromKeyedServices("logging")] IClickHouseClient loggingClient)
+{
+    // Use clients...
+}
+```
+
+有关键控服务的详细信息，请参阅 [.NET 依赖关系注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+### 配置
+
+Aspire ClickHouse 客户端集成提供多种配置方式。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddClickHouseDataSource`：
+
+```csharp title="Program.cs"
+builder.AddClickHouseDataSource("clickhousedb");
+```
+
+连接字符串从 `ConnectionStrings` 节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "clickhousedb": "Host=myserver;Port=8123;Username=default;Database=clickhousedb"
+  }
+}
+```
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:ClickHouse:Driver` 键从 _appsettings.json_（或任何其他配置源）加载 `ClickHouseClientSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "ClickHouse": {
+      "Driver": {
+        "ConnectionString": "Host=myserver;Port=8123;Username=default;Database=clickhousedb",
+        "DisableHealthChecks": false,
+        "DisableTracing": false,
+        "DisableMetrics": true,
+        "HealthCheckTimeout": "00:00:03"
+      }
+    }
+  }
+}
+```
+
+**内联委托。** 传递 `Action<ClickHouseClientSettings>` 可以内联配置设置，例如禁用运行状况检查：
+
+```csharp title="Program.cs"
+builder.AddClickHouseDataSource(
+    "clickhousedb",
+    static settings => settings.DisableHealthChecks = true);
+```
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。ClickHouse 客户端集成会添加：
+
+- 一个运行状况检查：在配置的 `ClickHouseDataSource` 上调用 `PingAsync`。如果 ping 成功，该运行状况检查就被视为正常。
+- 与 `/health` HTTP 终结点的集成：所有已注册的运行状况检查都必须通过，应用才会被视为已准备好接受流量。
+
+### 可观测性和遥测
+
+Aspire ClickHouse 客户端集成通过 OpenTelemetry 自动配置日志记录、跟踪和指标。
+
+**日志记录**类别：
+
+- `ClickHouse.Driver`
+- `ClickHouse.Driver.BulkCopy`
+- `ClickHouse.Driver.Client`
+- `ClickHouse.Driver.Command`
+- `ClickHouse.Driver.Connection`
+- `ClickHouse.Driver.Transport`
+
+**跟踪**活动：
+
+- `ClickHouse.Driver`
+
+**指标：** ClickHouse 客户端集成目前不公开 OpenTelemetry 指标。`DisableMetrics` 设置默认为 `true`。
+
+任何日志记录或跟踪功能都可以通过上面的配置选项禁用。
+
+### 在 C\# 中读取环境变量
+
+如果不想使用 Aspire 客户端集成，可以从环境中读取 Aspire 注入的连接字符串，并直接将其与 `ClickHouse.Driver` 包配合使用：
+
+```csharp title="Program.cs"
+using ClickHouse.Driver;
+
+var connectionString = Environment.GetEnvironmentVariable(
+    "ConnectionStrings__clickhousedb");
+
+var dataSource = new ClickHouseDataSource(connectionString!);
+// Use dataSource to query ClickHouse...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用 [`clickhouse-go/v2`](https://github.com/ClickHouse/clickhouse-go)，这是 ClickHouse 的官方 Go 客户端：
+
+```bash title="Terminal"
+go get github.com/ClickHouse/clickhouse-go/v2
+```
+
+读取注入的环境变量并连接：
+
+```go title="main.go"
+package main
+
+import (
+    "context"
+    "fmt"
+    "os"
+
+    "github.com/ClickHouse/clickhouse-go/v2"
+)
+
+func main() {
+    // Read the Aspire-injected connection properties
+    host := os.Getenv("CLICKHOUSEDB_HOST")
+    port := os.Getenv("CLICKHOUSEDB_PORT")
+    username := os.Getenv("CLICKHOUSEDB_USERNAME")
+    password := os.Getenv("CLICKHOUSEDB_PASSWORD")
+    database := os.Getenv("CLICKHOUSEDB_DATABASENAME")
+
+    conn, err := clickhouse.Open(&clickhouse.Options{
+        Protocol: clickhouse.HTTP,
+        Addr:     []string{fmt.Sprintf("%s:%s", host, port)},
+        Auth: clickhouse.Auth{
+            Database: database,
+            Username: username,
+            Password: password,
+        },
+    })
+    if err != nil {
+        panic(err)
+    }
+    defer conn.Close()
+
+    if err := conn.Ping(context.Background()); err != nil {
+        panic(err)
+    }
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装 [`clickhouse-connect`](https://github.com/ClickHouse/clickhouse-connect)，这是 ClickHouse 的官方 Python 驱动程序：
+
+```bash title="Terminal"
+pip install clickhouse-connect
+```
+
+读取注入的环境变量并连接：
+
+```python title="app.py"
+import os
+import clickhouse_connect
+
+# Read the Aspire-injected connection properties
+client = clickhouse_connect.get_client(
+    host=os.getenv("CLICKHOUSEDB_HOST"),
+    port=int(os.getenv("CLICKHOUSEDB_PORT", "8123")),
+    username=os.getenv("CLICKHOUSEDB_USERNAME", "default"),
+    password=os.getenv("CLICKHOUSEDB_PASSWORD", ""),
+    database=os.getenv("CLICKHOUSEDB_DATABASENAME"),
+)
+
+client.ping()
+# Use client to query ClickHouse...
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 [`@clickhouse/client`](https://github.com/ClickHouse/clickhouse-js)，这是 ClickHouse 的官方 Node.js 客户端：
+
+```bash title="Terminal"
+npm install @clickhouse/client
+```
+
+读取注入的环境变量并连接：
+
+```typescript title="index.ts"
+import { createClient } from '@clickhouse/client';
+
+// Read Aspire-injected connection properties
+const client = createClient({
+    url: `http://${process.env.CLICKHOUSEDB_HOST}:${process.env.CLICKHOUSEDB_PORT}`,
+    username: process.env.CLICKHOUSEDB_USERNAME,
+    password: process.env.CLICKHOUSEDB_PASSWORD,
+    database: process.env.CLICKHOUSEDB_DATABASENAME,
+});
+
+const result = await client.ping();
+console.log('ClickHouse connection status:', result.success);
+// Use client to query ClickHouse...
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    如果应用所需的环境变量名称与 Aspire 默认值不同，可以使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 从 AppHost 传递各个连接属性。有关详细信息，请参阅[外部参数](/zh-cn/get-started/resources/)。
+</Aside>

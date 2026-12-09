@@ -1,0 +1,594 @@
+---
+title: 在 AppHost 中设置 Azure OpenAI
+description: 了解如何使用 Aspire Azure OpenAI 托管集成在 Aspire 解决方案中预配和配置 Azure OpenAI 资源。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import openaiIcon from '@assets/icons/azure-openai-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={openaiIcon}
+  alt="Azure OpenAI 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Azure OpenAI 托管集成的参考。文中列举了 AppHost API（附 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 示例），用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Azure OpenAI 账户和部署资源建模。
+
+如果你是 Azure OpenAI 集成的新手，请先参阅 [Azure OpenAI 集成入门](/zh-cn/integrations/cloud/azure/azure-openai/azure-openai-get-started/)指南。关于使用方应用如何读取此页公开的连接信息，请参阅[连接到 Azure OpenAI](../azure-openai-connect/)。
+
+## 安装
+
+若要开始构建使用 Azure OpenAI 的 Aspire 应用，请安装 [📦 Aspire.Hosting.Azure.CognitiveServices](https://www.nuget.org/packages/Aspire.Hosting.Azure.CognitiveServices) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add azure-cognitive-services
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Azure.CognitiveServices@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Azure.CognitiveServices" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add azure-cognitive-services
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Azure OpenAI 托管集成包添加到 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.CognitiveServices": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add azure-cognitive-services
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Azure OpenAI 托管集成包添加到 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.CognitiveServices": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Azure OpenAI 资源
+
+在 AppHost 项目中安装托管集成后，你可以添加 Azure OpenAI 账户资源，然后在其下添加一个或多个部署资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var openai = builder.AddAzureOpenAI("openai");
+
+var chat = openai.AddDeployment(
+    name: "chat",
+    modelName: "gpt-4o",
+    modelVersion: "2024-08-06");
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(chat)
+    .WaitFor(chat);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const openai = await builder.addAzureOpenAI("openai");
+
+const chat = await openai.addDeployment("chat", "gpt-4o", "2024-08-06");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(chat)
+    .waitFor(chat);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+openai := builder.AddAzureOpenAI("openai")
+
+chat := openai.AddDeployment("chat", "gpt-4o", "2024-08-06")
+
+api := builder.AddGoApp("api", "./api").
+	WithReference(chat).
+	WaitFor(chat)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 调用 <ApiReference name="Aspire.Hosting.AzureOpenAIExtensions.AddAzureOpenAI" /> 会创建 `AzureOpenAIResource`，用于为 Azure 认知服务账户建模。它会隐式调用 <ApiReference name="Aspire.Hosting.AzureProvisionerExtensions.AddAzureProvisioning" />，后者添加在应用启动期间动态生成 Azure 资源的支持。
+
+1. 调用 <ApiReference name="Aspire.Hosting.AzureOpenAIExtensions.AddDeployment" /> 会创建 `AzureOpenAIDeploymentResource` 子资源，表示账户上的模型部署。请指定部署名称、模型名称和模型版本。可用模型和版本请参阅 [Azure OpenAI 模型版本](https://learn.microsoft.com/azure/ai-services/openai/concepts/models)。
+
+1. AppHost 引用调用会在使用方项目中配置一个以所引用部署资源命名的连接，如上一示例中的 `chat`。
+
+</Steps>
+
+<Aside type="caution">
+  调用 `AddAzureOpenAI`（或 `addAzureOpenAI`）时，它会隐式调用
+  `AddAzureProvisioning`，后者添加在应用启动期间动态生成
+  Azure 资源的支持。应用必须配置适当的订阅和位置。有关详细信息，请参阅
+  [本地预配：
+  配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)。
+</Aside>
+
+<Aside type="note">
+    从 AppHost 引用 Azure OpenAI 部署时，Aspire 会将终结点 URI 和模型名称作为环境变量提供给使用方项目。有关这些属性的完整列表以及各语言的连接示例，请参阅[连接到 Azure OpenAI](../azure-openai-connect/)。
+</Aside>
+
+## 添加多个 Azure OpenAI 部署
+
+在同一账户下添加多个部署子资源，以共享单个 Azure OpenAI 资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var openai = builder.AddAzureOpenAI("openai");
+
+var chat = openai.AddDeployment("chat", "gpt-4o", "2024-08-06");
+var embeddings = openai.AddDeployment("embeddings", "text-embedding-3-small", "1");
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(chat)
+    .WithReference(embeddings)
+    .WaitFor(chat)
+    .WaitFor(embeddings);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const openai = await builder.addAzureOpenAI("openai");
+
+const chat = await openai.addDeployment("chat", "gpt-4o", "2024-08-06");
+const embeddings = await openai.addDeployment("embeddings", "text-embedding-3-small", "1");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(chat)
+    .withReference(embeddings)
+    .waitFor(chat)
+    .waitFor(embeddings);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+openai := builder.AddAzureOpenAI("openai")
+
+chat := openai.AddDeployment("chat", "gpt-4o", "2024-08-06")
+embeddings := openai.AddDeployment("embeddings", "text-embedding-3-small", "1")
+
+api := builder.AddGoApp("api", "./api").
+	WithReference(chat).
+	WithReference(embeddings).
+	WaitFor(chat).
+	WaitFor(embeddings)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+引用 `chat` 会将名为 `chat` 的连接传递给使用方项目，引用 `embeddings` 会将名为 `embeddings` 的连接传递过去。两者共享同一个父级 Azure OpenAI 账户。
+
+## 托管标识和角色分配
+
+默认情况下，Aspire 使用 `disableLocalAuth: true` 预配 Azure OpenAI，并为每个引用该资源的应用自动创建 `CognitiveServicesOpenAIUser` 角色分配。这意味着使用方应用通过托管标识进行身份验证，无需 API 密钥。
+
+若要为使用方应用显式分配角色（例如，为微调场景授予参与者访问权限），请在使用方资源上于 C# 中调用 `WithRoleAssignments`，或在 TypeScript 中调用 `withCognitiveServicesRoleAssignments`：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var openai = builder.AddAzureOpenAI("openai");
+
+var chat = openai.AddDeployment("chat", "gpt-4o", "2024-08-06");
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(chat)
+    .WaitFor(chat)
+    .WithRoleAssignments(openai, AzureOpenAIRole.CognitiveServicesOpenAIContributor);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder, AzureOpenAIRole } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const openai = await builder.addAzureOpenAI("openai");
+
+const chat = await openai.addDeployment("chat", "gpt-4o", "2024-08-06");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(chat)
+    .waitFor(chat)
+    .withCognitiveServicesRoleAssignments(openai, [AzureOpenAIRole.CognitiveServicesOpenAIContributor]);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+openai := builder.AddAzureOpenAI("openai")
+
+chat := openai.AddDeployment("chat", "gpt-4o", "2024-08-06")
+
+api := builder.AddGoApp("api", "./api").
+	WithReference(chat).
+	WaitFor(chat).
+	WithCognitiveServicesRoleAssignments(openai, []aspire.AzureOpenAIRole{
+		aspire.AzureOpenAIRoleCognitiveServicesOpenAIContributor,
+	})
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+可用的 `AzureOpenAIRole` 值如下：
+
+| 角色 | 说明 |
+| ---- | ----------- |
+| `CognitiveServicesOpenAIUser` | 对模型、部署和补全的读取访问权限。使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 时的默认值。 |
+| `CognitiveServicesOpenAIContributor` | 除用户权限外，还可创建和删除部署。 |
+| `CognitiveServicesUser` | 更广泛的认知服务访问权限。 |
+
+若要移除默认的自动角色分配并完全自行管理，请在 Azure OpenAI 资源上调用 <ApiReference name="Aspire.Hosting.AzureResourceExtensions.ClearDefaultRoleAssignments" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var openai = builder.AddAzureOpenAI("openai")
+    .ClearDefaultRoleAssignments();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const openai = await builder.addAzureOpenAI("openai");
+await openai.clearDefaultRoleAssignments();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+openai := builder.AddAzureOpenAI("openai")
+openai.ClearDefaultRoleAssignments()
+
+```
+</TabItem>
+</Tabs>
+
+## 连接到现有 Azure OpenAI 服务
+
+你的 Azure 订阅中可能已有部署好的 Azure OpenAI 账户，并希望连接到它。请使用 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.AsExisting" /> 将资源指向现有账户，而不是预配新账户：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var existingOpenAIName = builder.AddParameter("existingOpenAIName");
+var existingOpenAIResourceGroup = builder.AddParameter("existingOpenAIResourceGroup");
+
+var openai = builder.AddAzureOpenAI("openai")
+    .AsExisting(existingOpenAIName, existingOpenAIResourceGroup);
+
+var chat = openai.AddDeployment("chat", "gpt-4o", "2024-08-06");
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(chat)
+    .WaitFor(chat);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const existingOpenAIName = await builder.addParameter("existingOpenAIName");
+const existingOpenAIResourceGroup = await builder.addParameter("existingOpenAIResourceGroup");
+
+const openai = await builder.addAzureOpenAI("openai");
+await openai.asExisting(existingOpenAIName, existingOpenAIResourceGroup);
+
+const chat = await openai.addDeployment("chat", "gpt-4o", "2024-08-06");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(chat)
+    .waitFor(chat);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+existingOpenAIName := builder.AddParameter("existingOpenAIName")
+existingOpenAIResourceGroup := builder.AddParameter("existingOpenAIResourceGroup")
+
+openai := builder.AddAzureOpenAI("openai").
+	AsExisting(existingOpenAIName, aspire.AsExistingResourceGroup(existingOpenAIResourceGroup))
+
+chat := openai.AddDeployment("chat", "gpt-4o", "2024-08-06")
+
+api := builder.AddGoApp("api", "./api").
+	WithReference(chat).
+	WaitFor(chat)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+有关将 Azure 资源视为现有资源的详细信息，请参阅[使用现有 Azure 资源](/zh-cn/integrations/cloud/azure/overview/#使用现有-azure-资源)。
+
+<Aside type="note">
+  或者，在 AppHost 中添加连接字符串，而不是表示类型化的 Azure OpenAI 资源。这种方法为弱类型，不适用于角色分配或基础结构自定义。有关详细信息，请参阅[添加带连接字符串的现有 Azure 资源](/zh-cn/integrations/cloud/azure/overview/#使用连接字符串添加现有-azure-资源)。
+</Aside>
+
+## 预配生成的 Bicep
+
+如果你不熟悉 [Bicep](https://learn.microsoft.com/azure/azure-resource-manager/bicep/overview)，它是一种用于定义 Azure 资源的域特定语言。使用 Aspire 时，你无需手动编写 Bicep，预配 API 会为你生成它。发布应用时，生成的 Bicep 会使用标准默认值预配 Azure 认知服务账户。
+
+```bicep title="Bicep — openai.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+resource openai 'Microsoft.CognitiveServices/accounts@2024-10-01' = {
+  name: take('openai-${uniqueString(resourceGroup().id)}', 64)
+  location: location
+  kind: 'OpenAI'
+  properties: {
+    customSubDomainName: toLower(take(concat('openai', uniqueString(resourceGroup().id)), 24))
+    publicNetworkAccess: 'Enabled'
+    disableLocalAuth: true
+  }
+  sku: {
+    name: 'S0'
+  }
+  tags: {
+    'aspire-resource-name': 'openai'
+  }
+}
+
+resource chat 'Microsoft.CognitiveServices/accounts/deployments@2024-10-01' = {
+  name: 'chat'
+  properties: {
+    model: {
+      format: 'OpenAI'
+      name: 'gpt-4o'
+      version: '2024-08-06'
+    }
+  }
+  sku: {
+    name: 'Standard'
+    capacity: 8
+  }
+  parent: openai
+}
+
+output connectionString string = 'Endpoint=${openai.properties.endpoint}'
+
+output name string = openai.name
+```
+
+角色分配在配套模块中创建：
+
+```bicep title="Bicep — openai-roles.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+param openai_outputs_name string
+
+param principalType string
+
+param principalId string
+
+resource openai 'Microsoft.CognitiveServices/accounts@2024-10-01' existing = {
+  name: openai_outputs_name
+}
+
+resource openai_CognitiveServicesOpenAIUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(openai.id, principalId, subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd'))
+  properties: {
+    principalId: principalId
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd')
+    principalType: principalType
+  }
+  scope: openai
+}
+```
+
+生成的 Bicep 只是一个起点，并会受到 C# 中预配基础结构更改的影响。直接编辑 Bicep 文件会被覆盖，因此请通过 C# 预配 API 进行更改，以确保这些更改反映在生成的输出中。
+
+## 自定义预配基础结构
+
+所有 Aspire Azure 资源都是 `AzureProvisioningResource` 的子类。这样便可以通过使用 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> API 的 Fluent API 配置 Azure 资源，从而自定义生成的 Bicep：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+using Azure.Provisioning.CognitiveServices;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureOpenAI("openai")
+    .ConfigureInfrastructure(infra =>
+    {
+        var resources = infra.GetProvisionableResources();
+        var account = resources.OfType<CognitiveServicesAccount>().Single();
+
+        account.Sku = new CognitiveServicesSku
+        {
+            Tier = CognitiveServicesSkuTier.Enterprise,
+            Name = "E0"
+        };
+        account.Tags.Add("ExampleKey", "Example value");
+    });
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const openai = await builder.addAzureOpenAI("openai");
+
+await openai.configureInfrastructure(async infra => {
+    const resources = await infra.getProvisionableResources();
+    // Modify the CognitiveServicesAccount resource as needed
+});
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+openai := builder.AddAzureOpenAI("openai")
+openai.ConfigureInfrastructure(func(infra aspire.AzureResourceInfrastructure) {
+	// Customize the generated Bicep resources here.
+})
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+前面的 C# 代码：
+
+- 调用 `ConfigureInfrastructure` 以自定义生成的 Bicep。
+- 使用 `GetProvisionableResources` 检索可预配资源。
+- 获取单个 `CognitiveServicesAccount` 资源。
+- 将 SKU 升级为 `Enterprise` / `E0`。
+- 为认知服务账户添加标记。
+
+## 可用模型
+
+Azure OpenAI 的常用模型标识符：
+
+| 类别   | 模型标识符 |
+| ---------- | ----------------- |
+| Chat       | `gpt-4o`、`gpt-4o-mini`、`gpt-4-turbo` |
+| Reasoning  | `o3`、`o3-mini`、`o4-mini` |
+| Embeddings | `text-embedding-3-small`、`text-embedding-3-large` |
+| Images     | `dall-e-3` |
+| Audio      | `whisper` |
+
+有关完整列表和当前模型版本，请参阅 [Azure OpenAI 模型文档](https://learn.microsoft.com/azure/ai-services/openai/concepts/models)。
+
+## 连接属性
+
+有关 Azure OpenAI 连接属性的完整参考，以及 C#、TypeScript、Python 和 Go 中的使用方应用如何读取这些属性，请参阅[连接到 Azure OpenAI](../azure-openai-connect/)。
+
+## 另请参阅
+
+- [Azure OpenAI 集成入门](/zh-cn/integrations/cloud/azure/azure-openai/azure-openai-get-started/)
+- [连接到 Azure OpenAI](/zh-cn/integrations/cloud/azure/azure-openai/azure-openai-connect/)
+- [Azure OpenAI 服务文档](https://learn.microsoft.com/azure/ai-services/openai/)
+- [本地预配：配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)

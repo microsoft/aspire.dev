@@ -1,0 +1,319 @@
+---
+title: Azure API Management 入门
+description: 添加 Aspire Azure API Management 托管集成，通过 APIM 网关路由工作负载，并使用 aspire deploy 预配服务。
+---
+
+import { Image } from 'astro:assets';
+import { CardGrid, LinkCard, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+import azureIcon from '@assets/icons/azure-icon.png';
+
+<Image
+  src={azureIcon}
+  alt="Azure 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Azure API Management](https://learn.microsoft.com/azure/api-management/)（APIM）是一种托管网关，用于发布、保护和观察 API。Aspire Azure API Management 托管集成将 APIM 服务及其下属资源（例如 API、后端、策略和产品）建模为 AppHost 中的资源。
+
+:::caution[预发行版]
+`Aspire.Hosting.Azure.ApiManagement` 包是预发行包，其 API 在将来的版本中可能会更改。
+:::
+
+APIM 是一种仅限部署的资源。在 `aspire run` 期间，Aspire 会省略它；而当你运行 `aspire deploy` 时，Aspire 会预配它，以及你在其下声明的 API、后端、策略和其他资源。你的 AppHost 不需要执行模式保护。
+
+## 托管集成
+
+若要访问 APIM 类型和 API，请将 [📦 Aspire.Hosting.Azure.ApiManagement](https://www.nuget.org/packages/Aspire.Hosting.Azure.ApiManagement) NuGet 包添加到 AppHost 项目。此包只发布预发行版本，而大多数包引用使用的 `*` 版本仅选择稳定版本，因此你必须选择加入预发行版本：
+
+<Tabs syncKey="aspire-install">
+<TabItem label="Aspire CLI">
+
+```bash title="Aspire CLI — Add the Aspire.Hosting.Azure.ApiManagement package"
+aspire add azure-apimanagement --version <prerelease-version>
+```
+
+将 `<prerelease-version>` 替换为 NuGet 上列出的最新预发行版本。或者，使用 `staging` 或 `dev` 质量的 CLI，它无需 `--version` 选项即可发现预发行包。有关详细信息，请参阅 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 和[安装脚本选项](/zh-cn/reference/cli/install-script/#选项)。
+
+</TabItem>
+<TabItem label="apphost.cs（基于文件的 C# 应用）">
+
+```csharp title="C# — AppHost.cs"
+#:package Aspire.Hosting.Azure.ApiManagement@17.0.0-*
+```
+
+</TabItem>
+<TabItem label="PackageReference (*.csproj)">
+
+```xml title="XML — AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Azure.ApiManagement" Version="17.0.0-*" />
+```
+
+</TabItem>
+</Tabs>
+
+`17.0.0-*` 版本范围选择包的最新 17.0 预发行版本。
+
+下一节的快速入门还使用 Azure Container Apps 环境，该环境来自单独的包：
+
+<InstallPackage packageName="Aspire.Hosting.Azure.AppContainers" />
+
+### 添加服务并路由工作负载
+
+调用 `AddAzureApiManagement` 添加服务，然后调用 `AddApi` 并传入计算资源，以通过网关发布该工作负载：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const environment = await builder.addAzureContainerAppEnvironment("env");
+
+const catalog = await builder.addDotnetProject("catalog", "../Catalog/Catalog.csproj")
+    .withComputeEnvironment(environment)
+    .withExternalHttpEndpoints();
+
+const apim = await builder.addAzureApiManagement("apim", {
+    publisherEmail: "api-owners@example.com",
+    publisherName: "Contoso APIs",
+});
+
+await apim.addApi("catalog-api", catalog, "catalog", {
+    subscriptionRequired: false,
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var environment = builder.AddAzureContainerAppEnvironment("env");
+
+var catalog = builder.AddDotnetProject("catalog", "../Catalog/Catalog.csproj")
+    .WithComputeEnvironment(environment)
+    .WithExternalHttpEndpoints();
+
+var apim = builder.AddAzureApiManagement("apim", new()
+{
+    PublisherEmail = "api-owners@example.com",
+    PublisherName = "Contoso APIs",
+});
+
+apim.AddApi(
+    "catalog-api",
+    catalog,
+    path: "catalog",
+    subscriptionRequired: false);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+前面的代码：
+
+- 添加 Azure Container Apps 环境。APIM 路由到工作负载已部署的终结点，因此工作负载在发布或部署时需要 Azure 计算环境。
+- 添加一个公开外部 HTTP 终结点的 `catalog` 项目，APIM 网关可以访问这些终结点。
+- 添加具有所需发布者电子邮件和名称的 APIM 服务。除非你设置其他 [SKU](#选择定价层)，否则该服务使用 Developer 层。
+- 在网关的 `catalog` 路径上发布 `catalog`。
+
+面向计算资源的 `AddApi` 重载会创建 API、可重用的 APIM 后端以及将所有请求转发到工作负载已部署终结点的捕获所有操作。默认情况下，API 需要 APIM 订阅密钥。示例将 `subscriptionRequired` 设置为 `false`，以便你无需密钥即可调用网关。对于不打算匿名公开的 API，请保留默认值；有关如何颁发密钥，请参阅[产品和订阅](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-products/)。
+
+### 部署网关
+
+运行 `aspire run` 时会省略 APIM，因为云托管的 APIM 实例无法访问在 localhost 上运行的后端，而且 Azure 计算环境在运行模式下不会生成公共终结点。其他资源会像往常一样在本地继续运行。
+
+若要预配服务并演练其路由，请部署 AppHost：
+
+```bash title="Aspire CLI — Deploy the AppHost"
+aspire deploy
+```
+
+若要生成 Bicep 而不部署，请使用 `aspire publish`。有关详细信息，请参阅[部署到 Azure](/zh-cn/deployment/azure/)和 [`aspire deploy` 命令](/zh-cn/reference/cli/commands/aspire-deploy/)。
+
+部署后，请在 `https://<service-name>.azure-api.net/catalog` 调用网关，其中 `<service-name>` 是生成的 APIM 服务名称。`gatewayUrl` 部署输出包含网关基 URL。
+
+### 选择定价层
+
+在传递给 `AddAzureApiManagement` 的选项对象上设置 `Sku` 和 `Capacity`。Aspire 在添加资源时会验证该组合，并对无效的容量引发 `ArgumentException`。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { AzureApiManagementSku, createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const apim = await builder.addAzureApiManagement("apim", {
+    publisherEmail: "api-owners@example.com",
+    publisherName: "Contoso APIs",
+    sku: AzureApiManagementSku.StandardV2,
+    capacity: 2,
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var apim = builder.AddAzureApiManagement("apim", new()
+{
+    PublisherEmail = "api-owners@example.com",
+    PublisherName = "Contoso APIs",
+    Sku = AzureApiManagementSku.StandardV2,
+    Capacity = 2,
+});
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+这些选项具有以下属性：
+
+| 选项 | 必需 | 默认值 | 描述 |
+| ------ | -------- | ------- | ----------- |
+| `PublisherEmail` | 是 | 无 | APIM 显示的发布者电子邮件地址。最多 100 个字符。 |
+| `PublisherName` | 是 | 无 | APIM 显示的发布者名称。最多 100 个字符。 |
+| `Sku` | 否 | `Developer` | 定价层。 |
+| `Capacity` | 否 | Consumption 为 `0`，否则为 `1` | 容量单位数。 |
+
+此集成支持以下层。容量是 Aspire 为该层接受的缩放单元范围。
+
+| `Sku` 值 | 容量 | 说明 |
+| ----------- | -------- | ----- |
+| `Consumption` | 0 | 无服务器。不支持后端断路器、Azure OpenAI 和 Foundry 后端或专用终结点。仅支持为网关终结点设置一个自定义域。 |
+| `Developer` | 1 | 非生产环境。支持经典虚拟网络注入和多个网关自定义域。 |
+| `Basic` | 1 到 2 | 经典 Basic 层。 |
+| `BasicV2` | 1 到 10 | 不支持专用终结点。 |
+| `Standard` | 1 到 4 | 经典 Standard 层。 |
+| `StandardV2` | 1 到 10 | 支持出站虚拟网络集成。 |
+| `Premium` | 1 到 12 | 支持经典虚拟网络注入和多个网关自定义域。 |
+| `PremiumV2` | 1 到 30 | 支持出站虚拟网络集成、虚拟网络注入和多个网关自定义域。 |
+
+各层在联网、缩放、可用性区域和多区域部署方面的能力差异很大。完整比较请参阅 [API Management 层功能](https://learn.microsoft.com/azure/api-management/api-management-features)。各层的联网要求请参阅[虚拟网络](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-networking/)。
+
+### 服务输出
+
+已部署的服务公开以下输出。它们作为 C# `AzureApiManagementResource` 上的 `BicepOutputReference` 属性提供，并且不会投影到 TypeScript AppHost。
+
+| 属性 | 值 |
+| -------- | ----- |
+| `NameOutputReference` | 物理 APIM 服务名称（`name` 输出）。 |
+| `Id` | 服务的 Azure 资源 ID（`id` 输出）。 |
+| `GatewayUrl` | 默认网关 URL（`gatewayUrl` 输出）。 |
+| `PrincipalId` | APIM 使用的用户分配托管标识的主体 ID。 |
+
+`Identity` 属性返回用户分配的标识资源。有关 APIM 如何使用它的详细信息，请参阅[服务配置](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-service/#托管标识)。
+
+### 资源类型
+
+此集成将服务建模为 `AzureApiManagementResource`。服务的每个部分都是该类型的子资源：
+
+| 资源类型 | 创建者 | 表示 |
+| ------------- | ---------- | ---------- |
+| `AzureApiManagementApiResource` | `AddApi`、`AddOpenAIApi` | 在网关的某个路径上发布的 API。 |
+| `AzureApiManagementOperationResource` | `AddOperation` | API 的显式建模操作。 |
+| `AzureApiManagementBackendResource` | `AddBackend`、`AddAzureOpenAIBackend`、`AddFoundryBackend`、`AddBlobStorageBackend` | 可重用的后端服务。 |
+| `AzureApiManagementBackendPoolResource` | `AddBackendPool` | 基于权重或优先级的后端组。 |
+| `AzureApiManagementPolicyFragmentResource` | `AddPolicyFragment` | 可重用的策略片段。 |
+| `AzureApiManagementNamedValueResource` | `AddNamedValue`、`AddSecretNamedValue`、`AddKeyVaultNamedValue` | 策略可以引用的命名值。 |
+| `AzureApiManagementProductResource` | `AddProduct` | 对 API 进行分组的产品。 |
+| `AzureApiManagementSubscriptionResource` | `AddSubscription` | 产品范围内的订阅。 |
+
+### 自定义预配
+
+使用 `ConfigureInfrastructure` 通过 `Azure.Provisioning.ApiManagement` 中的类型（例如 `ApiManagementService`、`ApiManagementApi` 和 `ApiManagementBackend`）自定义生成的资源。有关详细信息，请参阅[自定义 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)。
+
+:::note
+`ConfigureInfrastructure` 适用于 .NET `Azure.Provisioning` 类型，因此仅 C# AppHost 可以使用。TypeScript AppHost 使用此集成导出的 API。
+:::
+
+### 安全注意事项
+
+此集成会创建具有可配置公共入口的反向代理，并且接受任意 APIM 策略 XML。请考虑以下默认值和需求：
+
+- 除非将 `subscriptionRequired` 设置为 `false`，否则 API 需要 APIM 订阅密钥。
+- 默认启用后端 TLS 证书链和主机名验证。仅对需要它的特定后端禁用这些验证。
+- 专用 Azure 后端使用 APIM 的用户分配托管标识和最低特权服务角色。有关详细信息，请参阅[后端和后端池](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-backends/)。
+- 创建角色分配需要对每个目标范围具有 `Microsoft.Authorization/roleAssignments/write` 权限。运行 `aspire deploy` 的主体需要该权限，例如通过用户访问管理员或所有者角色获得。
+- 由 Key Vault 支持的命名值和证书使用同一用户分配标识，因此 Aspire 仅向该标识授予所需的 Key Vault 角色。
+
+### 当前限制
+
+此集成目前不对以下功能建模：
+
+- 自动禁用公共网络访问。
+- 后端客户端证书和凭据集合。
+- 对订阅密钥的消费方安全引用。
+- 结构化网关 URL 引用。
+- 多区域、可用性区域和自动缩放配置。
+- API 版本和修订。
+
+## 后续步骤
+
+<CardGrid>
+  <LinkCard
+    title="API 和操作"
+    description="路由工作负载、定义操作并添加 OpenAI 兼容的 API"
+    href="/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-apis/"
+  />
+  <LinkCard
+    title="OpenAPI 导入"
+    description="从文件或已部署的工作负载导入操作"
+    href="/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-openapi/"
+  />
+  <LinkCard
+    title="后端和池"
+    description="添加后端、断路器和加权或优先级池"
+    href="/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-backends/"
+  />
+  <LinkCard
+    title="策略和命名值"
+    description="组合策略、片段和命名值"
+    href="/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-policies/"
+  />
+  <LinkCard
+    title="产品和订阅"
+    description="对 API 进行分组并管理消费方访问"
+    href="/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-products/"
+  />
+  <LinkCard
+    title="服务配置"
+    description="标识、诊断、自定义域和现有服务"
+    href="/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-service/"
+  />
+  <LinkCard
+    title="虚拟网络"
+    description="VNet 注入、集成和专用终结点"
+    href="/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-networking/"
+  />
+</CardGrid>
+
+## 另请参阅
+
+- [Azure API Management 文档](https://learn.microsoft.com/azure/api-management/)
+- [Azure 集成概述](/zh-cn/integrations/cloud/azure/overview/)
+- [自定义 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)
+- [Azure 角色分配](/zh-cn/integrations/cloud/azure/role-assignments/)
+- [📦 Aspire.Hosting.Azure.ApiManagement](https://www.nuget.org/packages/Aspire.Hosting.Azure.ApiManagement)

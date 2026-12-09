@@ -1,0 +1,348 @@
+---
+title: 连接到 Ollama
+seoTitle: "从 Aspire 应用连接到 Ollama（C#、Python、TypeScript）"
+description: 了解 Aspire 解决方案中的 C#、Go、Python 和 TypeScript 消费应用如何连接到 Ollama。
+next: false
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import ollamaIcon from '@assets/icons/ollama-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<Image
+  src={ollamaIcon}
+  alt="Ollama 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍消费应用如何连接到已在 AppHost 中建模的 Ollama 模型资源。有关 AppHost API 接口 —— 添加 Ollama 服务器、模型、数据卷、GPU 支持等 —— 的详细信息，请参阅 [Ollama 托管集成](../ollama-host/)。
+
+当你从 AppHost 引用 Ollama 模型资源时，Aspire 会以环境变量的形式将连接信息注入消费应用。你的应用可以直接读取这些环境变量 —— 该模式在任何语言中的工作方式都相同 —— 也可以在 C# 中使用 Aspire OllamaSharp 客户端集成来实现自动依赖注入。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `ollama-llama3` 的资源的 `Uri` 属性会变为 `OLLAMA_LLAMA3_URI`。
+
+### Ollama 服务器资源
+
+Ollama 服务器资源公开以下连接属性：
+
+| 属性名称 | 说明 |
+| ------------- | ----------- |
+| `Host`        | Ollama 服务器的主机名或 IP 地址 |
+| `Port`        | Ollama 服务器正在侦听的端口号（默认值：`11434`） |
+| `Uri`         | 完整的 HTTP 终结点 URI，格式为 `http://{Host}:{Port}` |
+
+**示例连接字符串：**
+
+```
+Uri: http://localhost:11434
+```
+
+### Ollama 模型资源
+
+Ollama 模型资源继承其父服务器资源的所有属性，并增加：
+
+| 属性名称 | 说明 |
+| ------------- | ----------- |
+| `Model`       | 模型名称，例如 `llama3` 或 `phi3.5` |
+
+模型资源的连接字符串同时包含这两者：
+
+```
+Endpoint=http://localhost:11434;Model=llama3
+```
+
+<Aside type="tip">
+  模型资源名称由模型名称清理后派生：去除标记后缀，正斜杠取最后一段路径，点号替换为连字符。例如，在名为 `"ollama"` 的 Ollama 资源上使用 `"phi3.5"` 会生成资源名称 `"ollama-phi3-5"`，因此环境变量前缀为 `OLLAMA_PHI3_5_`。
+</Aside>
+
+## 从应用连接
+
+选择消费应用所用的语言。每个示例都假设你的 AppHost 在名为 `ollama` 的 Ollama 服务器资源上添加了名为 `llama3` 的 Ollama 模型资源 —— 从而生成名为 `ollama-llama3` 的消费资源，其环境变量前缀为 `OLLAMA_LLAMA3_`。
+
+<Tabs syncKey="ollama-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，推荐使用 Aspire OllamaSharp 客户端集成。它通过依赖注入注册 `IOllamaApiClient`，并支持 `Microsoft.Extensions.AI` 抽象（`IChatClient`、`IEmbeddingGenerator`）。如果更愿意直接读取环境变量，请参阅此选项卡末尾的[读取环境变量](#在-c-中读取环境变量)部分。
+
+### 安装客户端集成
+
+在客户端消费项目中安装 [📦 CommunityToolkit.Aspire.OllamaSharp](https://www.nuget.org/packages/CommunityToolkit.Aspire.OllamaSharp) NuGet 包：
+
+<InstallDotNetPackage packageName="CommunityToolkit.Aspire.OllamaSharp" />
+
+### 添加 Ollama API 客户端
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddOllamaApiClient` 以注册 `IOllamaApiClient`。当 AppHost 中提供的资源为 `OllamaModelResource` 时，会自动将该模型设为默认模型：
+
+```csharp title="Program.cs"
+builder.AddOllamaApiClient(connectionName: "ollama-llama3");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 Ollama 模型资源名称匹配。有关详细信息，请参阅[添加 Ollama 模型资源](../ollama-host/#add-ollama-model-resource)。
+</Aside>
+
+通过依赖注入解析客户端：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(IOllamaApiClient ollama)
+{
+    // Use ollama...
+}
+```
+
+### 添加键控 Ollama 客户端
+
+若要使用不同的连接名称注册多个 `IOllamaApiClient` 实例，请使用 `AddKeyedOllamaApiClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedOllamaApiClient(connectionName: "chat");
+builder.AddKeyedOllamaApiClient(connectionName: "embeddings");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("chat")] IOllamaApiClient chatOllama,
+    [FromKeyedServices("embeddings")] IOllamaApiClient embeddingsOllama)
+{
+    // Use ollama clients...
+}
+```
+
+### 与 Microsoft.Extensions.AI 集成
+
+[📦 Microsoft.Extensions.AI](https://www.nuget.org/packages/Microsoft.Extensions.AI) 包提供可移植的 `IChatClient` 和 `IEmbeddingGenerator<string, Embedding<float>>` 抽象。OllamaSharp 支持这些接口，你可以通过链接到 `AddOllamaApiClient` 来注册它们：
+
+```csharp title="Program.cs"
+// Register IChatClient
+builder.AddOllamaApiClient("ollama-llama3")
+       .AddChatClient();
+
+// Register IEmbeddingGenerator
+builder.AddOllamaApiClient("ollama-llama3")
+       .AddEmbeddingGenerator();
+```
+
+通过依赖注入解析：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(IChatClient chatClient)
+{
+    // Use chat client...
+}
+```
+
+### 添加键控 Microsoft.Extensions.AI 客户端
+
+```csharp title="Program.cs"
+builder.AddOllamaApiClient("chat")
+       .AddKeyedChatClient("chat");
+builder.AddOllamaApiClient("embeddings")
+       .AddKeyedEmbeddingGenerator("embeddings");
+```
+
+然后按键解析：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("chat")] IChatClient chatClient,
+    [FromKeyedServices("embeddings")] IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator)
+{
+    // Use AI clients...
+}
+```
+
+### 配置
+
+**连接字符串。**使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddOllamaApiClient`：
+
+```csharp title="Program.cs"
+builder.AddOllamaApiClient("ollama-llama3");
+```
+
+连接字符串从 `ConnectionStrings` 节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "ollama-llama3": "Endpoint=http://localhost:11434;Model=llama3"
+  }
+}
+```
+
+### 在 C# 中读取环境变量
+
+如果不想使用 Aspire 客户端集成，可以直接读取 Aspire 注入的环境变量并构造 `OllamaApiClient`：
+
+```csharp title="Program.cs"
+using OllamaSharp;
+
+var endpoint = Environment.GetEnvironmentVariable("OLLAMA_LLAMA3_URI");
+var modelName = Environment.GetEnvironmentVariable("OLLAMA_LLAMA3_MODEL");
+
+var client = new OllamaApiClient(new Uri(endpoint!))
+{
+    SelectedModel = modelName
+};
+
+// Use client...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用官方 [Ollama Go 库](https://github.com/ollama/ollama/tree/main/api)：
+
+```bash title="Terminal"
+go get github.com/ollama/ollama/api
+```
+
+读取注入的环境变量并连接：
+
+```go title="main.go"
+package main
+
+import (
+    "context"
+    "net/http"
+    "net/url"
+    "os"
+
+    "github.com/ollama/ollama/api"
+)
+
+func main() {
+    // Read Aspire-injected connection properties
+    endpoint := os.Getenv("OLLAMA_LLAMA3_URI")
+    model := os.Getenv("OLLAMA_LLAMA3_MODEL")
+
+    serverURL, err := url.Parse(endpoint)
+    if err != nil {
+        panic(err)
+    }
+
+    client := api.NewClient(serverURL, http.DefaultClient)
+
+    req := &api.GenerateRequest{
+        Model:  model,
+        Prompt: "Why is the sky blue?",
+    }
+
+    ctx := context.Background()
+    err = client.Generate(ctx, req, func(resp api.GenerateResponse) error {
+        // Handle streamed response tokens...
+        return nil
+    })
+    if err != nil {
+        panic(err)
+    }
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装官方 [`ollama`](https://github.com/ollama/ollama-python) Python 库：
+
+```bash title="Terminal"
+pip install ollama
+```
+
+读取注入的环境变量并连接：
+
+```python title="app.py"
+import os
+import ollama
+
+# Read Aspire-injected connection properties
+endpoint = os.getenv("OLLAMA_LLAMA3_URI")
+model = os.getenv("OLLAMA_LLAMA3_MODEL")
+
+client = ollama.Client(host=endpoint)
+
+response = client.generate(model=model, prompt="Why is the sky blue?")
+print(response["response"])
+```
+
+或使用异步客户端：
+
+```python title="app.py (async)"
+import asyncio
+import os
+import ollama
+
+async def main():
+    endpoint = os.getenv("OLLAMA_LLAMA3_URI")
+    model = os.getenv("OLLAMA_LLAMA3_MODEL")
+
+    client = ollama.AsyncClient(host=endpoint)
+    response = await client.generate(model=model, prompt="Why is the sky blue?")
+    print(response["response"])
+
+asyncio.run(main())
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装官方 [`ollama`](https://www.npmjs.com/package/ollama) npm 包：
+
+```bash title="Terminal"
+npm install ollama
+```
+
+读取注入的环境变量并连接：
+
+```typescript title="index.ts"
+import { Ollama } from 'ollama';
+
+// Read Aspire-injected connection properties
+const host = process.env.OLLAMA_LLAMA3_URI;
+const model = process.env.OLLAMA_LLAMA3_MODEL ?? 'llama3';
+
+const client = new Ollama({ host });
+
+const response = await client.generate({
+    model,
+    prompt: 'Why is the sky blue?',
+});
+
+console.log(response.response);
+```
+
+或使用流式处理：
+
+```typescript title="Streaming response"
+import { Ollama } from 'ollama';
+
+const client = new Ollama({ host: process.env.OLLAMA_LLAMA3_URI });
+
+const stream = await client.generate({
+    model: process.env.OLLAMA_LLAMA3_MODEL ?? 'llama3',
+    prompt: 'Why is the sky blue?',
+    stream: true,
+});
+
+for await (const chunk of stream) {
+    process.stdout.write(chunk.response);
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    如果你的应用期望的环境变量名称与 Aspire 默认值不同，可以使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 从 AppHost 传入各连接属性。有关自定义环境变量注入的详细信息，请参阅 Aspire AppHost 文档。
+</Aside>

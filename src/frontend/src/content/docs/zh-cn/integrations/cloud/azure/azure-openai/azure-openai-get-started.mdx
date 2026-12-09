@@ -1,0 +1,91 @@
+---
+title: Azure OpenAI 集成入门
+description: 了解 Aspire Azure OpenAI 集成如何预配 Azure OpenAI 资源，并接入 .NET 客户端来调用聊天和嵌入模型。
+prev: false
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import openaiIcon from '@assets/icons/azure-openai-icon.png';
+
+<Image
+  src={openaiIcon}
+  alt="Azure OpenAI 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Azure OpenAI 服务](https://learn.microsoft.com/azure/ai-services/openai/)让你可以访问 OpenAI 强大的语言模型和嵌入模型，同时享有 Azure 的安全性和企业承诺。使用 Aspire Azure OpenAI 集成，你可以在 AppHost 中将 Azure OpenAI 帐户以及一个或多个模型部署建模为一等资源，然后将连接信息交给任何消费应用——无论使用哪种语言。
+
+## 为什么将 Azure OpenAI 与 Aspire 一起使用
+
+通过 Aspire 添加 Azure OpenAI——而不是在每个服务中硬编码终结点和凭据——可为你带来以下好处：
+
+- **默认使用托管标识。** Aspire 使用 `disableLocalAuth: true` 预配 Azure OpenAI，并为每个消费应用自动创建 `CognitiveServicesOpenAIUser` 角色分配，因此代码或配置中永远不会存储 API 密钥。
+- **跨语言一致的连接信息。** 一旦从消费应用引用部署，Aspire 就会以可预测的格式将连接属性注入为环境变量，该格式适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **声明式 Bicep 预配。** Aspire 会根据你的 C# 或 TypeScript AppHost 代码为 Azure 认知服务帐户和角色分配生成 Bicep——无需手动编写。
+- **仪表板可观测性。** Azure OpenAI 资源及其部署会与其他服务一起显示在 Aspire 仪表板中，并包含状态和遥测。
+- **一流的 C# 客户端集成。** C# 应用可以使用 `Aspire.Azure.AI.Extensions.OpenAI` 包实现依赖注入、`Microsoft.Extensions.AI` 聊天和嵌入客户端以及 OpenTelemetry，所有这些都通过同一资源名称接入。它取代了 `Aspire.Azure.AI.OpenAI`，后者自 Aspire 17.0 起已停用。
+- **使用现有 Azure 资源的途径。** 可以指向 Azure 订阅中已部署的 Azure OpenAI 帐户，而无需重新预配任何内容。
+
+## 各部分如何协同工作
+
+Azure OpenAI 集成包含两个方面：一个**托管集成**，用于在 AppHost 中预配 Azure OpenAI 资源及其部署；以及一个供引用这些部署的消费应用使用的**连接方案**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service openai(aspire:azure-openai)[Azure OpenAI] in apphost
+  service deployment(iconoir:sparks)[chat deployment] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:openai
+  openai:R --> L:deployment
+  deployment:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，为 Azure OpenAI 帐户和部署资源建模。**客户端集成**位于每个消费应用中，使用 Aspire 注入的连接信息调用 Azure OpenAI API。
+
+实现这一目标需要两步：在 AppHost 中为 Azure OpenAI 资源建模，然后从每个需要它的应用连接到该 API。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Azure OpenAI 建模
+
+    将 Azure OpenAI 托管集成添加到 AppHost，然后声明一个 Azure OpenAI 帐户和一个或多个模型部署，并从需要调用 API 的应用引用它们。[Azure OpenAI 托管集成](/zh-cn/integrations/cloud/azure/azure-openai/azure-openai-host/)一文介绍了每项功能——添加部署、连接到现有帐户、托管标识和角色分配、Bicep 预配以及基础结构自定义——并提供了 C# 与 TypeScript 的并排示例。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-openai/azure-openai-host/'>
+        在 AppHost 中设置 Azure OpenAI
+    </LinkButton>
+
+2. ### 从消费应用进行连接
+
+    当你从消费应用引用 Azure OpenAI 部署时，Aspire 会将其连接信息作为环境变量注入。有关连接属性参考以及 C#、Go、Python 和 TypeScript 的分语言示例（包括完整的 C# 客户端集成），请参阅[连接到 Azure OpenAI](/zh-cn/integrations/cloud/azure/azure-openai/azure-openai-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-openai/azure-openai-connect/'>
+        连接到 Azure OpenAI
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Azure OpenAI 服务文档](https://learn.microsoft.com/azure/ai-services/openai/)
+- [本地预配：配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)

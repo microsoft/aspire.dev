@@ -1,0 +1,274 @@
+---
+title: SQLite Entity Framework Core 集成
+description: 在 Aspire 应用中注册或扩充 SQLite EF Core DbContext，并配置连接、数据库运行状况检查和 EF Core 跟踪。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import sqliteIcon from '@assets/icons/sqlite-icon.png';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<Image
+  src={sqliteIcon}
+  alt="SQLite 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire) SQLite Entity Framework Core 集成针对 SQLite 数据库注册池化的 `DbContext`。它还可以为应用已注册的上下文添加运行状况检查和 EF Core 跟踪。
+
+请在消费 .NET 应用中使用此包。它不会创建 AppHost 资源，也不会启动数据库服务器。如果希望注册 ADO.NET `SqliteConnection` 而不是 EF Core，请参阅[连接到 SQLite](/zh-cn/integrations/databases/sqlite/sqlite-connect/)。
+
+## 安装
+
+在使用该上下文的项目中安装 [📦 CommunityToolkit.Aspire.Microsoft.EntityFrameworkCore.Sqlite](https://nuget.org/packages/CommunityToolkit.Aspire.Microsoft.EntityFrameworkCore.Sqlite)：
+
+<InstallDotNetPackage packageName="CommunityToolkit.Aspire.Microsoft.EntityFrameworkCore.Sqlite" />
+
+:::caution[预发布 API]
+本页介绍预发布的 SQLite EF Core API。请安装版本为 `13.6.2-beta.959` 的包：
+
+```bash title="Terminal"
+package_version=13.6.2-beta.959
+dotnet add package CommunityToolkit.Aspire.Microsoft.EntityFrameworkCore.Sqlite --version "$package_version"
+```
+
+稳定版本 `9.7.2` 支持池化上下文注册和运行状况检查，但不提供现有上下文扩充或此处展示的跟踪设置。未指定版本的安装命令可能会选择该较早的稳定版本。
+:::
+
+请提供 `DbContext` 实现，以及引用的 SQLite 文件资源或已配置的 SQLite 连接字符串。
+
+## 引用 SQLite 资源
+
+在 AppHost 中安装 [SQLite 托管集成](/zh-cn/integrations/databases/sqlite/sqlite-host/)。添加名为 `sqlite` 的文件资源，然后从名为 `Api` 的 ASP.NET Core 项目中引用它。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const sqlite = await builder.addSqlite('sqlite');
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(sqlite);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sqlite = builder.AddSqlite("sqlite");
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(sqlite);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+该托管资源的连接字符串为 `Data Source={databaseFilePath};Cache=Shared;Mode=ReadWriteCreate`。Aspire 将其作为 `ConnectionStrings__sqlite` 注入；.NET 从 `ConnectionStrings:sqlite` 读取它。该引用还会提供 `SQLITE_DATASOURCE`，其中仅包含文件路径。
+
+EF Core 集成读取命名连接字符串，而不是 `SQLITE_DATASOURCE`。请使传递给注册的连接名称与资源名称保持一致。
+
+<Aside type="caution">
+  SQLite 在消费进程中运行。资源引用传递的是文件路径，而不是数据库内容或文件系统装载。该进程必须能够访问该路径。请为持久化配置稳定的路径，并为容器化消费方配置显式装载。
+</Aside>
+
+## 添加 SQLite DbContext
+
+调用 `AddSqliteDbContext<TContext>`，通过 `AddDbContextPool` 注册上下文。该上下文作为作用域服务解析，其实例会进行池化。
+
+以下完整开发示例创建架构并公开查询终结点：
+
+```csharp title="Program.cs"
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.AddSqliteDbContext<NotesContext>("sqlite");
+
+var app = builder.Build();
+
+using (var scope = app.Services.CreateScope())
+{
+    var context = scope.ServiceProvider.GetRequiredService<NotesContext>();
+    await context.Database.EnsureCreatedAsync();
+}
+
+app.MapGet("/notes", async (NotesContext context) =>
+    await context.Notes.AsNoTracking().ToListAsync());
+app.Run();
+
+public sealed class NotesContext(DbContextOptions<NotesContext> options)
+    : DbContext(options)
+{
+    public DbSet<Note> Notes => Set<Note>();
+}
+
+public sealed class Note
+{
+    public int Id { get; set; }
+    public string Text { get; set; } = "";
+}
+```
+
+注册使用解析后的连接字符串配置 `UseSqlite`。它不会应用迁移、种子数据或创建应用程序表。在调用此 API 之前，请勿单独注册同一上下文。
+
+<Aside type="note">
+  `EnsureCreatedAsync` 适用于此本地演示。对于架构必须演进的数据库，请使用 [EF Core 迁移](https://learn.microsoft.com/ef/core/managing-schemas/migrations/)。在池化上下文中存储每请求状态之前，请遵循[上下文池化指南](https://learn.microsoft.com/ef/core/performance/advanced-performance-topics#dbcontext-pooling)。
+</Aside>
+
+## 扩充现有上下文
+
+当应用程序已拥有自己的上下文注册时，请使用 `EnrichSqliteDatabaseDbContext<TDbContext>`。请先注册并配置 SQLite 提供程序：
+
+```csharp title="Program.cs"
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
+
+var builder = WebApplication.CreateBuilder(args);
+var connectionString = builder.Configuration.GetConnectionString("sqlite")
+    ?? throw new InvalidOperationException("ConnectionStrings:sqlite is required");
+
+builder.Services.AddDbContext<NotesContext>(options =>
+    options.UseSqlite(connectionString));
+builder.EnrichSqliteDatabaseDbContext<NotesContext>();
+
+var app = builder.Build();
+
+using (var scope = app.Services.CreateScope())
+{
+    var context = scope.ServiceProvider.GetRequiredService<NotesContext>();
+    await context.Database.EnsureCreatedAsync();
+}
+
+app.MapGet("/notes", async (NotesContext context) =>
+    await context.Notes.AsNoTracking().ToListAsync());
+app.Run();
+
+public sealed class NotesContext(DbContextOptions<NotesContext> options)
+    : DbContext(options)
+{
+    public DbSet<Note> Notes => Set<Note>();
+}
+
+public sealed class Note
+{
+    public int Id { get; set; }
+    public string Text { get; set; } = "";
+}
+```
+
+扩充操作会检查上下文是否已注册，并添加该集成的运行状况检查和跟踪。它不会注册上下文、选择连接名称、替换连接字符串、启用池化或配置重试。
+
+导出的重载在生成器之后仅接受一个可选的 `Action<SqliteEntityFrameworkCoreSettings>`。若要禁用跟踪，请使用 `settings => settings.DisableTracing = true`；此方法上没有连接名称或 `enableOpenTelemetry` 参数。
+
+## 配置
+
+### 连接字符串
+
+对于在没有 AppHost 的情况下运行的应用，请配置与 `AddSqliteDbContext` 使用的相同名称：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "sqlite": "Data Source=C:\\Data\\notes.db"
+  }
+}
+```
+
+有关受支持的提供程序选项，请参阅 [Microsoft.Data.Sqlite 连接字符串](https://learn.microsoft.com/dotnet/standard/data/sqlite/connection-strings)。
+
+### 配置提供程序
+
+设置节为 `Aspire:Sqlite:EntityFrameworkCore:Sqlite`。上下文特定的设置使用位于该节下的上下文简单类型名称：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Sqlite": {
+      "EntityFrameworkCore": {
+        "Sqlite": {
+          "ConnectionString": "Data Source=C:\\Data\\notes.db",
+          "DisableHealthChecks": false,
+          "DisableTracing": false,
+          "NotesContext": {
+            "DisableTracing": true
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+对于注册，该集成会读取基础设置和上下文特定设置，然后使用命名 `ConnectionStrings` 值（如果存在）替换 `ConnectionString`。内联设置委托最后运行。连接字符串验证会延迟到请求上下文时才进行。
+
+扩充操作会绑定用于检测的设置，但不会更改现有上下文的数据库选项。
+
+### 内联委托和数据库选项
+
+注册 API 接受设置委托和 `DbContextOptionsBuilder` 委托。选项委托在 `UseSqlite` 之后运行：
+
+```csharp title="Program.cs"
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.AddSqliteDbContext<NotesContext>(
+    "sqlite",
+    configureSettings: settings => settings.DisableTracing = true,
+    configureDbContextOptions: options =>
+        options.UseSqlite(sqlite => sqlite.CommandTimeout(30)));
+
+var app = builder.Build();
+app.MapGet("/database-ready", async (NotesContext context) =>
+    await context.Database.CanConnectAsync());
+app.Run();
+
+public sealed class NotesContext(DbContextOptions<NotesContext> options)
+    : DbContext(options)
+{
+}
+```
+
+这会将提供程序的命令超时设置为 30 秒。`SqliteEntityFrameworkCoreSettings` 导出 `ConnectionString`、`DisableHealthChecks`、`DisableTracing` 和 `DefaultTimeout`。两个禁用标志的默认值均为 `false`。
+
+<Aside type="note">
+  导出的 `DefaultTimeout` 设置不会被该集成的当前实现应用。请如上文所示通过 EF Core 提供程序选项配置命令超时，而不要依赖该设置。
+</Aside>
+
+没有键控上下文注册 API。对于独立配置的数据库，请使用不同的上下文类型。
+
+## 客户端集成运行状况检查
+
+除非禁用，否则该集成会注册 `AddDbContextCheck<TContext>`，并使用上下文的简单类型名称作为检查名称。默认 EF Core 检查会调用 `Database.CanConnectAsync` 来验证数据库连接。它不能证明迁移或应用程序表存在。
+
+通过配置或任一 API 的设置委托设置 `DisableHealthChecks=true` 可省略该检查。使用[服务默认值](/zh-cn/get-started/csharp-service-defaults/)将注册的检查映射到 HTTP 终结点。
+
+## 可观测性和遥测
+
+除非 `DisableTracing` 为 `true`，否则该集成会注册 EF Core OpenTelemetry 检测。请配置导出器（例如通过服务默认值），以便在仪表板中查看 EF Core 跟踪。
+
+该集成不会注册指标计量表、日志记录提供程序或重试策略。EF Core 使用常规 .NET 日志记录。请通过应用程序的日志记录设置配置数据库日志记录。
+
+此客户端包特定于 .NET。TypeScript AppHost 支持适用于引用的 SQLite 托管资源，而不适用于 EF Core 上下文注册。
+
+## 另请参阅
+
+- [SQLite 托管集成](/zh-cn/integrations/databases/sqlite/sqlite-host/)
+- [使用 ADO.NET 或其他语言连接到 SQLite](/zh-cn/integrations/databases/sqlite/sqlite-connect/)
+- [EF Core SQLite 提供程序](https://learn.microsoft.com/ef/core/providers/sqlite/)
+- [SQLite EF Core 集成源代码](https://github.com/CommunityToolkit/Aspire/tree/main/src/CommunityToolkit.Aspire.Microsoft.EntityFrameworkCore.Sqlite)

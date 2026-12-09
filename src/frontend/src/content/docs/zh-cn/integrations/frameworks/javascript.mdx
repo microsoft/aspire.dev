@@ -1,0 +1,1472 @@
+---
+title: 在 AppHost 中设置 JavaScript 应用
+description: 了解如何使用 Aspire JavaScript 托管集成在 Aspire 解决方案中编排和配置 JavaScript 与 TypeScript 应用程序。
+---
+
+import { Aside, Steps, TabItem, Tabs } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import InstallPackage from '@components/InstallPackage.astro';
+import LearnMore from '@components/LearnMore.astro';
+import jsIcon from '@assets/icons/javascript.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={jsIcon}
+  alt="JavaScript 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire JavaScript 托管集成的参考。它列举了可用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中编排 JavaScript 与 TypeScript 应用程序的 AppHost API，并同时提供 `AppHost.cs` 和 `apphost.mts` 示例。
+
+## 托管集成
+
+若要开始构建使用 JavaScript 和 TypeScript 的 Aspire 应用，请安装 [📦 Aspire.Hosting.JavaScript](https://www.nuget.org/packages/Aspire.Hosting.JavaScript) NuGet 包：
+
+<InstallPackage packageName="Aspire.Hosting.JavaScript" />
+
+该集成公开了多种应用资源类型：
+
+- `JavaScriptAppResource`：通过 <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddJavaScriptApp" /> 添加，用于常规 JavaScript 应用程序
+- `NodeAppResource`：通过 <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddNodeApp" /> 添加，用于使用 Node.js 运行特定的 JavaScript 文件
+- `ViteAppResource`：通过 <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddViteApp" /> 添加，用于具有 Vite 特定默认值的 Vite 应用程序
+- `NextJsAppResource`：通过 <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddNextJsApp" /> 添加，用于具有 Next.js 特定运行和发布默认值的 Next.js 应用程序
+- `BunAppResource`：通过 <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddBunApp" /> 添加，用于在 [Bun](https://bun.sh/) 运行时上运行的应用程序 — 有关详细信息，请参阅 [Bun 集成](/zh-cn/integrations/frameworks/bun-apps/)
+
+## 框架示例
+
+以下 TypeScript AppHost 示例展示了将常见 JavaScript 框架接入 Aspire 的经过验证的方式，同时涵盖本地开发和 Docker Compose 部署。每个示例均假设：
+
+- 后端 API 应用位于 `./frameworks/api`，并侦听 `PORT` 环境变量。
+- 框架应用位于 `./frameworks/<framework-name>`。
+- Docker Compose 作为示例部署目标，通过 <ApiReference name="Aspire.Hosting.DockerComposeEnvironmentExtensions.AddDockerComposeEnvironment" /> 添加。
+
+有关生产部署的选择，请参阅[部署 JavaScript 应用](/zh-cn/deployment/javascript-apps/)。
+
+首先创建一个共享的生成器、Docker Compose 部署目标和 API 资源：
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+await builder.addDockerComposeEnvironment('compose');
+
+const api = await builder
+  .addNodeApp('api', './frameworks/api', 'server.js')
+  .withHttpEndpoint({ port: 3001, env: 'PORT' })
+  .withExternalHttpEndpoints();
+
+const apiEndpoint = await api.getEndpoint('http');
+```
+
+### Vite
+
+生成静态浏览器文件的普通 Vite 应用使用 `addViteApp` 和 <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.PublishAsStaticWebsite" />。`apiPath` / `apiTarget` 选项用于将部署后的静态网站配置为将 `/api` 请求代理到后端。
+
+```typescript title="apphost.mts"
+await builder
+  .addViteApp('vite', './frameworks/vite', { runScriptName: 'dev' })
+  .publishAsStaticWebsite({ apiPath: '/api', apiTarget: api })
+  .withExternalHttpEndpoints();
+```
+
+```typescript title="Vite — src/weather.ts"
+export async function loadWeather() {
+  const response = await fetch('/api/weather');
+  return response.json();
+}
+```
+
+### React
+
+使用 Vite 创建的 React 应用与其他 Vite 浏览器应用采用相同的静态网站模式。
+
+```typescript title="apphost.mts"
+await builder
+  .addViteApp('react', './frameworks/react', { runScriptName: 'dev' })
+  .publishAsStaticWebsite({ apiPath: '/api', apiTarget: api })
+  .withExternalHttpEndpoints();
+```
+
+```tsx title="React — src/App.tsx"
+export async function loadWeather() {
+  const response = await fetch('/api/weather');
+  return response.json();
+}
+```
+
+### Vue
+
+使用 Vite 创建的 Vue 应用也使用 `publishAsStaticWebsite`。
+
+```typescript title="apphost.mts"
+await builder
+  .addViteApp('vue', './frameworks/vue', { runScriptName: 'dev' })
+  .publishAsStaticWebsite({ apiPath: '/api', apiTarget: api })
+  .withExternalHttpEndpoints();
+```
+
+```vue title="Vue — src/App.vue"
+<script setup lang="ts">
+const response = await fetch('/api/weather');
+const weather = await response.json();
+</script>
+```
+
+### Astro 静态
+
+静态 Astro 应用使用 `addViteApp` 和 `publishAsStaticWebsite`。
+
+```typescript title="apphost.mts"
+await builder
+  .addViteApp('astro', './frameworks/astro', { runScriptName: 'dev' })
+  .publishAsStaticWebsite({ apiPath: '/api', apiTarget: api })
+  .withExternalHttpEndpoints();
+```
+
+### Angular
+
+Angular 17+ 在内部使用 Vite。将 `addViteApp` 与 Angular 应用的开发脚本结合使用，然后将构建输出发布为静态网站。
+
+```typescript title="apphost.mts"
+await builder
+  .addViteApp('angular', './frameworks/angular', { runScriptName: 'dev' })
+  .publishAsStaticWebsite({ apiPath: '/api', apiTarget: api })
+  .withExternalHttpEndpoints();
+```
+
+```javascript title="Angular — proxy.conf.js"
+const target = process.env.API_HTTPS || process.env.API_HTTP;
+
+if (!target) {
+  throw new Error(
+    'API endpoint is not configured. Run the app through Aspire.'
+  );
+}
+
+module.exports = {
+  '/api': {
+    target,
+    secure: false,
+    changeOrigin: true,
+  },
+};
+```
+
+```typescript title="Angular — src/app/weather.ts"
+export async function loadWeather() {
+  const response = await fetch('/api/weather');
+  return response.json();
+}
+```
+
+### Next.js
+
+Next.js 独立应用使用专用的 `addNextJsApp` 帮助程序，而不是通用的 Vite 应用。请使用 `process.env` 从服务器端代码路径读取 Aspire 提供的值。
+
+```typescript title="apphost.mts"
+await builder
+  .addNextJsApp('nextjs', './frameworks/nextjs', { runScriptName: 'dev' })
+  .withEnvironment('API_URL', apiEndpoint)
+  .withExternalHttpEndpoints();
+```
+
+```tsx title="Next.js — app/page.tsx"
+export default async function Home() {
+  const apiUrl = process.env.API_URL;
+
+  if (!apiUrl) {
+    throw new Error('API_URL is not configured.');
+  }
+
+  const response = await fetch(`${apiUrl}/api/weather`, {
+    cache: 'no-store',
+  });
+  const weather = response.ok ? await response.json() : [];
+
+  return <pre>{JSON.stringify(weather, null, 2)}</pre>;
+}
+```
+
+### Nuxt
+
+Nuxt 应用在运行时需要 `node_modules` 来进行服务器端渲染，因此请使用 <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.PublishAsPackageScript" /> 发布它们。同时设置 `API_URL` 供直接的服务器端代码使用，并设置 `NUXT_API_URL` 供 Nuxt 运行时配置使用。
+
+```typescript title="apphost.mts"
+await builder
+  .addViteApp('nuxt', './frameworks/nuxt', { runScriptName: 'dev' })
+  .publishAsPackageScript({ scriptName: 'start' })
+  .withEnvironment('API_URL', apiEndpoint)
+  .withEnvironment('NUXT_API_URL', apiEndpoint)
+  .withExternalHttpEndpoints();
+```
+
+```typescript title="Nuxt — nuxt.config.ts"
+export default defineNuxtConfig({
+  nitro: {
+    preset: 'node-server',
+  },
+  runtimeConfig: {
+    apiUrl: '', // Overridden by NUXT_API_URL.
+  },
+});
+```
+
+```typescript title="Nuxt — app/server/api/weather.ts"
+export default defineEventHandler(async () => {
+  const config = useRuntimeConfig();
+  const apiUrl = config.apiUrl;
+
+  if (!apiUrl) {
+    throw new Error('NUXT_API_URL is not configured.');
+  }
+
+  return $fetch(`${apiUrl}/api/weather`);
+});
+```
+
+### SvelteKit
+
+使用 `@sveltejs/adapter-node` 的 SvelteKit 会生成自包含的 Node 服务器产物，因此请使用 <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.PublishAsNodeServer" /> 发布它。
+
+```typescript title="apphost.mts"
+await builder
+  .addViteApp('sveltekit', './frameworks/sveltekit', { runScriptName: 'dev' })
+  .publishAsNodeServer('build/index.js', { outputPath: 'build' })
+  .withEnvironment('API_URL', apiEndpoint)
+  .withExternalHttpEndpoints();
+```
+
+```typescript title="SvelteKit — src/routes/+page.server.ts"
+import type { PageServerLoad } from './$types';
+
+export const load: PageServerLoad = async ({ fetch }) => {
+  const apiUrl = process.env.API_URL;
+
+  if (!apiUrl) {
+    throw new Error('API_URL is not configured.');
+  }
+
+  const response = await fetch(`${apiUrl}/api/weather`);
+
+  return {
+    weather: response.ok ? await response.json() : [],
+  };
+};
+```
+
+### TanStack Start
+
+TanStack Start 使用 Nitro 的 Node 服务器输出，并可与 `publishAsNodeServer` 配合使用。
+
+```typescript title="apphost.mts"
+await builder
+  .addViteApp('tanstack-start', './frameworks/tanstack-start', {
+    runScriptName: 'dev',
+  })
+  .publishAsNodeServer('.output/server/index.mjs', { outputPath: '.output' })
+  .withEnvironment('API_URL', apiEndpoint)
+  .withExternalHttpEndpoints();
+```
+
+### Astro SSR
+
+使用 `@astrojs/node` 的 Astro SSR 应用需要运行时依赖项，因此请使用 `publishAsPackageScript` 发布它们。
+
+```typescript title="apphost.mts"
+await builder
+  .addViteApp('astro-ssr', './frameworks/astro-ssr', { runScriptName: 'dev' })
+  .publishAsPackageScript({ scriptName: 'start' })
+  .withEnvironment('API_URL', apiEndpoint)
+  .withExternalHttpEndpoints();
+```
+
+### Remix
+
+Remix / React Router 应用在运行时需要 `node_modules`。请通过包脚本传递端口参数，使服务器侦听 Aspire 分配的端口。
+
+```typescript title="apphost.mts"
+await builder
+  .addViteApp('remix', './frameworks/remix', { runScriptName: 'dev' })
+  .publishAsPackageScript({
+    scriptName: 'start',
+    runScriptArguments: '-- --port "$PORT"',
+  })
+  .withEnvironment('API_URL', apiEndpoint)
+  .withExternalHttpEndpoints();
+```
+
+### Qwik City
+
+Qwik City 应用需要运行时依赖项和 Node 服务器适配器，因此请使用 `publishAsPackageScript` 发布它们。
+
+```typescript title="apphost.mts"
+await builder
+  .addViteApp('qwik', './frameworks/qwik', { runScriptName: 'dev' })
+  .publishAsPackageScript({ scriptName: 'start' })
+  .withEnvironment('API_URL', apiEndpoint)
+  .withExternalHttpEndpoints();
+```
+
+添加应用所需的框架资源后，构建并运行 AppHost：
+
+```typescript title="apphost.mts"
+await builder.build().run();
+```
+
+## 添加 JavaScript 应用程序
+
+`AddJavaScriptApp` 方法是将 JavaScript 应用程序添加到 Aspire AppHost 的基础方法。它提供了一种一致的方式来编排 JavaScript 应用程序，并支持自动检测包管理器以及智能默认值。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder
+    .AddNodeApp("api", "./api", "server.js")
+    .WithHttpEndpoint(port: 3001, env: "PORT");
+
+var frontend = builder.AddJavaScriptApp("frontend", "./frontend")
+    .WithHttpEndpoint(port: 3000, env: "PORT")
+    .WithReference(api);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder
+  .addNodeApp('api', './api', 'server.js')
+  .withHttpEndpoint({ port: 3001, env: 'PORT' });
+
+const frontend = await builder
+  .addJavaScriptApp('frontend', './frontend')
+  .withHttpEndpoint({ port: 3000, env: 'PORT' })
+  .withReference(api);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+
+</Tabs>
+
+默认情况下，`AddJavaScriptApp`：
+
+- 当存在 `package.json` 时，使用 npm 作为包管理器
+- 在本地开发期间运行 "dev" 脚本
+- 发布时运行 "build" 脚本以创建生产构建输出
+- 可以为该构建输出生成发布时的容器构建产物
+
+该方法接受以下参数：
+
+- `name`：Aspire 仪表板中资源的名称
+- `appDirectory`：包含 JavaScript 应用程序的目录路径（`package.json` 所在位置）
+- `runScriptName`（可选）：启动应用程序时要运行的 npm 脚本名称。默认为 'dev'。
+
+## 添加 Node.js 应用程序
+
+对于不使用 package.json 脚本运行器的 Node.js 应用程序，可以使用 `AddNodeApp` 扩展方法直接运行 JavaScript 文件：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder
+    .AddNodeApp("api", "./api", "server.js")
+    .WithHttpEndpoint(port: 3000, env: "PORT");
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder
+  .addNodeApp('api', './api', 'server.js')
+  .withHttpEndpoint({ port: 3000, env: 'PORT' });
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+
+</Tabs>
+
+`AddNodeApp` 方法需要以下参数：
+
+- **name**：Aspire 仪表板中资源的名称
+- **appDirectory**：包含 node 应用程序的目录路径。
+- **scriptPath**：要运行的脚本相对于应用目录的路径。
+
+## 添加 Next.js 应用程序
+
+对于 [Next.js](https://nextjs.org/) 应用程序，请使用 `AddNextJsApp` 扩展方法。它为运行模式和发布模式提供 Next.js 特定的默认值：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder
+    .AddNodeApp("api", "./api", "server.js")
+    .WithHttpEndpoint(port: 3001, env: "PORT");
+
+var nextApp = builder.AddNextJsApp("next-app", "./next-app")
+    .WithReference(api);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder
+  .addNodeApp('api', './api', 'server.js')
+  .withHttpEndpoint({ port: 3001, env: 'PORT' });
+
+const nextApp = await builder
+  .addNextJsApp('next-app', './next-app')
+  .withReference(api);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+
+</Tabs>
+
+`AddNextJsApp` 配置：
+
+- **运行模式**：使用正确的端口绑定（`-p` 标志）启动 `next dev`。
+- **发布模式**：使用 Next.js [独立输出](https://nextjs.org/docs/pages/api-reference/next-config-js/output)生成多阶段 Dockerfile。
+- **部署时验证**：在构建容器之前，检查 `next.config.ts`、`next.config.js` 或 `next.config.mjs` 中的 `output: "standalone"`，作为先决条件步骤。如果没有独立输出，生成的 Dockerfile 将无法正常工作。
+
+:::note
+必须在 Next.js 配置中设置 `output: "standalone"`，`AddNextJsApp` 的发布模式才能正常工作：
+
+```javascript title="next.config.js"
+/** @type {import('next').NextConfig} */
+const nextConfig = {
+  output: 'standalone',
+};
+
+module.exports = nextConfig;
+```
+
+:::
+
+若要选择退出配置验证步骤，请调用 <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.DisableBuildValidation" />：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var nextApp = builder.AddNextJsApp("next-app", "./next-app")
+    .DisableBuildValidation();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const nextApp = await builder
+  .addNextJsApp('next-app', './next-app')
+  .disableBuildValidation();
+```
+
+</TabItem>
+
+</Tabs>
+
+<LearnMore>
+  有关 Next.js 发布方法的要求（独立输出、复制形态、服务器组件），
+  请参阅
+  [部署 JavaScript 应用 — Next.js 注意事项](/zh-cn/deployment/javascript-apps/#nextjs)。
+</LearnMore>
+
+## 添加 Vite 应用程序
+
+对于 Vite 应用程序，可以使用 `AddViteApp` 扩展方法，它提供 Vite 特定的默认值和优化：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder
+    .AddNodeApp("api", "./api", "server.js")
+    .WithHttpEndpoint(port: 3001, env: "PORT");
+
+var viteApp = builder.AddViteApp("vite-app", "./vite-app")
+    .WithReference(api);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder
+  .addNodeApp('api', './api', 'server.js')
+  .withHttpEndpoint({ port: 3001, env: 'PORT' });
+
+const viteApp = await builder
+  .addViteApp('vite-app', './vite-app')
+  .withReference(api);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+
+</Tabs>
+
+`AddViteApp` 会自动配置：
+
+- **HTTP 终结点**：注册 `http` 终结点并设置 `PORT` 环境变量 — 你无需自行调用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpEndpoint" />
+- **开发脚本**：在本地开发期间运行 "dev" 脚本（通常为 `vite`）
+- **构建脚本**：发布时运行 "build" 脚本（通常为 `vite build`）
+- **包管理器**：默认使用 npm，但可以通过 <ApiReference name="Aspire.Hosting.McpInspectorResourceBuilderExtensions.WithYarn" />、<ApiReference name="Aspire.Hosting.McpInspectorResourceBuilderExtensions.WithPnpm" /> 或 <ApiReference name="Aspire.Hosting.McpInspectorResourceBuilderExtensions.WithBun" /> 进行自定义
+
+:::caution
+请勿对 Vite 资源调用 `.WithHttpEndpoint()`。`AddViteApp` 已注册带有 `PORT` 环境变量的 `http` 终结点，再添加一个会导致运行时出现重复终结点错误。
+:::
+
+:::note
+Vite 开发服务器仅用于本地开发。发布期间，Aspire 会构建前端资产，
+但必须由另一个资源在生产环境中提供这些已构建的文件。请使用
+[部署 JavaScript 应用](/zh-cn/deployment/javascript-apps/) 来选择由哪个
+资源负责生产环境的 HTTP 对外接口。
+:::
+
+该方法接受与 `AddJavaScriptApp` 相同的参数：
+
+- **name**：Aspire 仪表板中资源的名称
+- **appDirectory**：包含 Vite 应用的目录路径。
+- **runScriptName**（可选）：运行 Vite 应用的脚本名称。默认为 "dev"。
+
+<LearnMore>
+  有关特定框架的发布指南 — Vite/React/Vue、Angular、Astro、
+  SvelteKit、TanStack Start、Nuxt、Remix 和 Qwik — 请参阅
+  [部署 JavaScript 应用 — 特定框架注意事项](/zh-cn/deployment/javascript-apps/#特定于框架的注意事项)。
+</LearnMore>
+
+## 配置包管理器
+
+Aspire 会自动检测并支持多个 JavaScript 包管理器，并为开发和生产场景提供智能默认值。
+
+### 默认自动安装
+
+默认情况下，包管理器会自动安装依赖项。这可确保依赖项在开发和发布期间始终保持最新。
+
+### 使用 npm（默认）
+
+npm 是默认的包管理器。如果你的项目具有 `package.json` 文件，除非另有指定，否则 Aspire 将使用 npm：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs" "WithNpm"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// npm is used by default
+var app = builder.AddJavaScriptApp("app", "./app");
+
+// Customize npm with additional flags
+var customApp = builder.AddJavaScriptApp("custom-app", "./custom-app")
+    .WithNpm(installCommand: "ci", installArgs: ["--legacy-peer-deps"]);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" "withNpm"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// npm is used by default
+const app = await builder.addJavaScriptApp('app', './app');
+
+// Customize npm with additional flags
+const customApp = await builder
+  .addJavaScriptApp('custom-app', './custom-app')
+  .withNpm({ installCommand: 'ci', installArgs: ['--legacy-peer-deps'] });
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+
+</Tabs>
+
+发布（生产模式）时，如果存在 `package-lock.json`，Aspire 会自动使用 `npm ci`，否则使用 `npm install` 进行确定性构建。
+
+### 使用 yarn
+
+若要将 yarn 用作包管理器，请调用 `WithYarn` / `withYarn`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs" "WithYarn"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var app = builder.AddJavaScriptApp("app", "./app")
+    .WithYarn();
+
+// Customize yarn with additional flags
+var customApp = builder.AddJavaScriptApp("custom-app", "./custom-app")
+    .WithYarn(installArgs: ["--immutable"]);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" "withYarn"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const app = await builder.addJavaScriptApp('app', './app').withYarn();
+
+// Customize yarn with additional flags
+const customApp = await builder
+  .addJavaScriptApp('custom-app', './custom-app')
+  .withYarn({ installArgs: ['--immutable'] });
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+
+</Tabs>
+
+发布时，Aspire 使用：
+
+- 如果存在 `yarn.lock` 且检测到 yarn v2+，则使用 `yarn install --immutable`
+- 如果存在 `yarn.lock` 且为 yarn v1，则使用 `yarn install --frozen-lockfile`
+- 否则使用 `yarn install`
+
+### 使用 pnpm
+
+若要将 pnpm 用作包管理器，请调用 `WithPnpm` / `withPnpm`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs" "WithPnpm"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var app = builder.AddJavaScriptApp("app", "./app")
+    .WithPnpm();
+
+// Customize pnpm with additional flags
+var customApp = builder.AddJavaScriptApp("custom-app", "./custom-app")
+    .WithPnpm(installArgs: ["--frozen-lockfile"]);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" "withPnpm"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const app = await builder.addJavaScriptApp('app', './app').withPnpm();
+
+// Customize pnpm with additional flags
+const customApp = await builder
+  .addJavaScriptApp('custom-app', './custom-app')
+  .withPnpm({ installArgs: ['--frozen-lockfile'] });
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+
+</Tabs>
+
+发布时，如果存在 `pnpm-lock.yaml`，Aspire 使用 `pnpm install --frozen-lockfile`，否则使用 `pnpm install`。
+
+### 使用 Bun
+
+若要将 Bun 用作包管理器，请调用 `WithBun` / `withBun`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs" "WithBun"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var app = builder.AddViteApp("app", "./app")
+    .WithBun();
+
+// Customize Bun with additional flags
+var customApp = builder.AddViteApp("custom-app", "./custom-app")
+    .WithBun(installArgs: ["--frozen-lockfile"]);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" "withBun"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const app = await builder.addViteApp('app', './app').withBun();
+
+// Customize Bun with additional flags
+const customApp = await builder
+  .addViteApp('custom-app', './custom-app')
+  .withBun({ installArgs: ['--frozen-lockfile'] });
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+
+</Tabs>
+
+发布时，如果存在 `bun.lock` 或 `bun.lockb`，Aspire 使用 `bun install --frozen-lockfile`，否则使用 `bun install`。
+
+Bun 支持在不使用 `--` 分隔符的情况下传递脚本参数，因此 `bun run dev --port 3000` 之类的命令可以正常工作，无需写成 `bun run dev -- --port 3000`。
+
+发布到容器时，`WithBun` / `withBun` 会自动配置 Bun 构建映像（`oven/bun:1`），因为默认的 Node.js 基础映像中不提供 Bun。若要使用特定 Bun 版本，请配置自定义构建映像：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var app = builder.AddViteApp("app", "./app")
+    .WithBun()
+    .WithDockerfileBaseImage(buildImage: "oven/bun:1.1");
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const app = await builder
+  .addViteApp('app', './app')
+  .withBun()
+  .withDockerfileBaseImage({ buildImage: 'oven/bun:1.1' });
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+
+</Tabs>
+
+## 自定义脚本
+
+你可以自定义在开发和构建期间运行哪些脚本：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Use different script names
+var app = builder.AddJavaScriptApp("app", "./app")
+    .WithRunScript("start")      // Run "npm run start" during development instead of "dev"
+    .WithBuildScript("prod");    // Run "npm run prod" during publish instead of "build"
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Use different script names
+const app = await builder
+  .addJavaScriptApp('app', './app')
+  .withRunScript('start') // Run "npm run start" during development instead of "dev"
+  .withBuildScript('prod'); // Run "npm run prod" during publish instead of "build"
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+
+</Tabs>
+
+### 向脚本传递参数
+
+若要将命令行参数传递给脚本，请使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithArgs" />：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var app = builder.AddJavaScriptApp("app", "./app")
+    .WithRunScript("dev")
+    .WithArgs("--port", "3000", "--host");
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const app = await builder
+  .addJavaScriptApp('app', './app')
+  .withRunScript('dev')
+  .withArgs(['--port', '3000', '--host']);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+
+</Tabs>
+
+或者，你可以在 `package.json` 中定义带有内置参数的自定义脚本：
+
+```json title="package.json"
+{
+  "scripts": {
+    "dev": "vite",
+    "dev:custom": "vite --port 3000 --host"
+  }
+}
+```
+
+然后引用自定义脚本：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var app = builder.AddJavaScriptApp("app", "./app")
+    .WithRunScript("dev:custom");
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const app = await builder
+  .addJavaScriptApp('app', './app')
+  .withRunScript('dev:custom');
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+
+</Tabs>
+
+## 配置终结点
+
+JavaScript 应用程序通常使用环境变量来配置其侦听的端口。使用 `WithHttpEndpoint` / `withHttpEndpoint` 配置端口并设置环境变量：
+
+:::tip
+`AddViteApp` 已注册带有 `PORT` 环境变量的 `http` 终结点。以下示例仅适用于 `AddJavaScriptApp` 和 `AddNodeApp`。
+:::
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var app = builder.AddJavaScriptApp("app", "./app")
+    .WithHttpEndpoint(port: 3000, env: "PORT");
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const app = await builder
+  .addJavaScriptApp('app', './app')
+  .withHttpEndpoint({ port: 3000, env: 'PORT' });
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+
+</Tabs>
+
+JavaScript 框架的常用环境变量：
+
+- **PORT**：许多框架（Express、Vite、Next.js）使用的通用端口配置
+- **VITE_PORT**：用于 Vite 应用程序
+- **HOST**：某些框架还使用它绑定到特定接口
+
+### 读取引用的连接字符串
+
+当你引用某个公开连接字符串的资源时，Aspire 会将该连接字符串注入 JavaScript 应用的环境：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var db = builder.AddPostgres("postgres").AddDatabase("mydb");
+
+var app = builder.AddJavaScriptApp("app", "./app")
+    .WithHttpEndpoint(port: 3000, env: "PORT")
+    .WithReference(db);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const db = await postgres.addDatabase('mydb');
+
+const app = await builder
+  .addJavaScriptApp('app', './app')
+  .withHttpEndpoint({ port: 3000, env: 'PORT' });
+await app.withReference(db);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+在 JavaScript 代码中读取连接字符串：
+
+```javascript title="app.js"
+const connectionString = process.env.ConnectionStrings__mydb;
+```
+
+有关资源名称如何映射到环境变量名称的详细信息，请参阅[环境变量](/zh-cn/fundamentals/environment-variables/)。
+
+## 自定义 Vite 配置
+
+对于 Vite 应用程序，如果需要覆盖默认的 Vite 配置解析行为，可以指定自定义配置文件：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var viteApp = builder.AddViteApp("vite-app", "./vite-app")
+    // Path is relative to the Vite service project root
+    .WithViteConfig("./vite.production.config.js");
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const viteApp = await builder
+  .addViteApp('vite-app', './vite-app')
+  // Path is relative to the Vite service project root
+  .withViteConfig('./vite.production.config.js');
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+
+</Tabs>
+
+<ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.WithViteConfig" /> 配置接受以下参数：
+
+- **configPath**：Vite 配置文件的路径，相对于 Vite 服务项目根目录。
+
+当你有多个用于不同场景（开发、暂存、生产）的 Vite 配置文件时，这非常有用。
+
+### HTTPS 配置
+
+Aspire 会自动增强现有的 Vite 配置，以便在运行时启用 HTTPS 终结点，从而为开发省去手动配置证书的步骤。当你在 Vite 资源上配置 HTTPS 终结点时，Aspire 会动态注入必要的 HTTPS 配置：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIRECERTIFICATES001
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var viteApp = builder.AddViteApp("vite-app", "./vite-app")
+    .WithHttpsEndpoint(env: "PORT")
+    .WithHttpsDeveloperCertificate();
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const viteApp = await builder
+  .addViteApp('vite-app', './vite-app')
+  .withHttpsEndpoint({ env: 'PORT' })
+  .withHttpsDeveloperCertificate();
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+
+</Tabs>
+
+HTTPS 配置会自动应用，无需修改 `vite.config.js` 文件。有关证书配置的详细信息，请参阅[证书配置](/zh-cn/app-host/certificate-configuration/)。
+
+## 将 API URL 传递给 Vite 应用
+
+当你的 Vite 应用需要与后端 API 通信时，请通过环境变量传递 API URL。Vite 仅向客户端代码公开以 `VITE_` 为前缀的变量。
+
+在 AppHost 中，使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 向 Vite 应用公开 API URL：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder
+    .AddNodeApp("api", "./api", "server.js")
+    .WithHttpEndpoint(port: 3001, env: "PORT")
+    .WithExternalHttpEndpoints();
+
+var viteApp = builder.AddViteApp("vite-app", "./vite-app")
+    .WithReference(api)
+    .WithEnvironment("VITE_API_BASE_URL", api.GetEndpoint("http"));
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder
+  .addNodeApp('api', './api', 'server.js')
+  .withHttpEndpoint({ port: 3001, env: 'PORT' })
+  .withExternalHttpEndpoints();
+
+const viteApp = await builder
+  .addViteApp('vite-app', './vite-app')
+  .withReference(api)
+  .withEnvironment('VITE_API_BASE_URL', await api.getEndpoint('http'));
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+
+</Tabs>
+
+在 Vite 应用中，从 `import.meta.env` 读取该变量：
+
+```typescript title="src/api.ts"
+const apiBaseUrl = import.meta.env.VITE_API_BASE_URL;
+
+export async function fetchData() {
+  const response = await fetch(`${apiBaseUrl}/api/data`);
+  return response.json();
+}
+```
+
+<Aside type="tip">
+  Vite 会在**构建时**替换 `import.meta.env` 变量。
+  对于动态运行时值（例如因环境而变化的 URL），请考虑改用
+  服务器呈现的配置终结点。请参阅
+  [将运行时配置传递给 SPA 前端](#将运行时配置传递给-spa-前端)。
+</Aside>
+
+## 将运行时配置传递给 SPA 前端
+
+Vite 和其他 SPA 构建工具会在**构建时**将环境变量（例如 `VITE_*`）嵌入 JavaScript 包（例如为生产环境构建客户端时）。但是，Aspire 会在**运行时**设置环境变量。这意味着在 Vite 资源上调用 `WithEnvironment("VITE_GOOGLE_CLIENT_ID", parameter)` / `withEnvironment('VITE_GOOGLE_CLIENT_ID', parameter)` 不会更改已嵌入先前构建的生产包中的值。
+
+为了弥合这一差距，请将参数作为标准环境变量传递给 API 应用，并通过 SPA 在启动时获取的配置终结点将其公开。
+
+<Steps>
+
+1.  **在 AppHost 中将参数传递给 API**
+
+    在 AppHost 中定义参数，并使用 `WithEnvironment` / `withEnvironment` 将其传递给 API 应用。然后从前端引用该 API，以便它可以调用该终结点：
+
+          <Tabs syncKey='aspire-lang'>
+
+    <TabItem id='csharp' label='C#'>
+
+    ```csharp title="AppHost.cs"
+    var builder = DistributedApplication.CreateBuilder(args);
+
+    var googleClientId = builder.AddParameter("google-client-id");
+
+    var api = builder
+        .AddNodeApp("api", "./api", "server.js")
+        .WithHttpEndpoint(port: 3001, env: "PORT")
+        .WithEnvironment("GOOGLE_CLIENT_ID", googleClientId);
+
+    var frontend = builder.AddViteApp("frontend", "./frontend")
+        .WithPnpm()
+        .WithReference(api);
+
+    // After adding all resources, run the app...
+    ```
+
+          </TabItem>
+
+    <TabItem id='typescript' label='TypeScript'>
+
+    ```typescript title="apphost.mts"
+    import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+    const builder = await createBuilder();
+
+    const googleClientId = await builder.addParameter('google-client-id');
+
+    const api = await builder
+      .addNodeApp('api', './api', 'server.js')
+      .withHttpEndpoint({ port: 3001, env: 'PORT' })
+      .withEnvironment('GOOGLE_CLIENT_ID', googleClientId);
+
+    const frontend = await builder
+      .addViteApp('frontend', './frontend')
+      .withPnpm()
+      .withReference(api);
+
+    // After adding all resources, run the app...
+    ```
+
+          </TabItem>
+
+          </Tabs>
+
+2.  **在 API 中公开配置终结点**
+
+    在 API 应用中创建一个终结点，从 `process.env` 读取环境变量并将其返回给前端：
+
+    ```javascript title="api/server.js"
+    import http from 'node:http';
+
+    const port = process.env.PORT ?? 3000;
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+
+    const server = http.createServer((request, response) => {
+      if (request.url !== '/api/config/google-client-id') {
+        response.writeHead(404).end();
+        return;
+      }
+
+      if (!clientId) {
+        response.writeHead(404).end();
+        return;
+      }
+
+      response.setHeader('content-type', 'application/json');
+      response.end(JSON.stringify({ clientId }));
+    });
+
+    server.listen(port);
+    ```
+
+    <Aside type="caution" title="仅公开公共配置">
+
+    对于多个配置值，请考虑将它们分组到单个终结点
+    （如 `GET /api/config`）下，以减少网络请求。
+
+    仅将此模式用于非机密/公共配置值（例如 OAuth 客户端 ID）。
+    不要通过前端配置终结点公开客户端密码、API 密钥或连接字符串等机密。
+
+    </Aside>
+
+3.  **在 SPA 中获取配置值**
+
+    在前端应用程序中，在启动时获取配置值，而不是从 `import.meta.env` 读取：
+
+    ```typescript title="config.ts"
+    export async function getConfig() {
+      const response = await fetch('/api/config/google-client-id');
+
+      if (!response.ok) {
+        throw new Error('Failed to load configuration');
+      }
+
+      const { clientId } = await response.json();
+      return { googleClientId: clientId };
+    }
+    ```
+
+</Steps>
+
+<Aside type="note">
+此模式适用于任何在构建时嵌入环境变量的 SPA 框架，包括使用 `AddViteApp` 或 `AddJavaScriptApp` 添加的应用。对于服务器端渲染的框架（例如 Next.js 或 Nuxt），你可以在运行时从服务器端代码路径通过 `process.env` 直接访问 Aspire 环境变量。
+
+捆绑到客户端代码中的环境变量（例如 Next.js 中的 `NEXT_PUBLIC_*`）仍会在构建时替换，因此如果它们需要 Aspire 在应用启动时定义的值，应使用如上所示的运行时配置终结点。
+
+</Aside>
+
+## Monorepo 和 Turborepo 模式
+
+Aspire 支持 **monorepo** 布局，即多个 JavaScript 应用共享同一个根工作区。每个应用都作为单独的资源添加到 AppHost 中，并指向各自的子目录。
+
+### pnpm 工作区
+
+对于 **pnpm** monorepo，请从工作区根目录安装依赖项，并引用各个应用目录：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder
+    .AddNodeApp("api", "./apps/api", "server.js")
+    .WithHttpEndpoint(port: 3001, env: "PORT");
+
+// Each app lives in its own subdirectory with its own package.json
+var frontend = builder.AddViteApp("frontend", "./apps/frontend")
+    .WithPnpm()
+    .WithReference(api);
+
+var dashboard = builder.AddViteApp("dashboard", "./apps/dashboard")
+    .WithPnpm()
+    .WithReference(api);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder
+  .addNodeApp('api', './apps/api', 'server.js')
+  .withHttpEndpoint({ port: 3001, env: 'PORT' });
+
+// Each app lives in its own subdirectory with its own package.json
+const frontend = await builder
+  .addViteApp('frontend', './apps/frontend')
+  .withPnpm()
+  .withReference(api);
+
+const dashboard = await builder
+  .addViteApp('dashboard', './apps/dashboard')
+  .withPnpm()
+  .withReference(api);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+
+</Tabs>
+
+<Aside type="note">
+  每个应用目录都必须有自己的 `package.json` 并包含 `dev` 脚本。
+  在启动 Aspire 之前，应从 **monorepo 根目录**运行 `pnpm install` 命令，
+  以便填充共享的 `node_modules`。
+</Aside>
+
+### Turborepo
+
+**Turborepo** 可在 monorepo 中协调构建。请使用自定义运行脚本，为特定应用委托 Turborepo 管道：
+
+```json title="apps/frontend/package.json"
+{
+  "scripts": {
+    "dev": "turbo run dev --filter=frontend"
+  }
+}
+```
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder
+    .AddNodeApp("api", "./apps/api", "server.js")
+    .WithHttpEndpoint(port: 3001, env: "PORT");
+
+var frontend = builder.AddJavaScriptApp("frontend", "./apps/frontend")
+    .WithPnpm()
+    .WithRunScript("dev")
+    .WithReference(api);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder
+  .addNodeApp('api', './apps/api', 'server.js')
+  .withHttpEndpoint({ port: 3001, env: 'PORT' });
+
+const frontend = await builder
+  .addJavaScriptApp('frontend', './apps/frontend')
+  .withPnpm()
+  .withRunScript('dev')
+  .withReference(api);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+
+</Tabs>
+
+## 生产构建
+
+发布应用程序时，Aspire 会自动：
+
+1. 为容器化部署生成发布时的构建产物
+2. 使用基于锁文件的确定性安装命令安装依赖项
+3. 运行构建脚本（通常为 "build"）以创建生产资产
+4. 生成可供其他资源包含或提供的前端构建输出
+
+这可确保你的 JavaScript 应用程序在不同环境中一致地构建，
+并能够参与 Aspire 发布工作流。
+
+:::caution[生产部署规则]
+`AddJavaScriptApp` 和 `AddViteApp` 本身并不是前端的生产 Web
+服务器。
+
+发布期间，Aspire 使用它们构建前端资产。若要部署该前端，
+你必须选择另一个资源在生产环境中提供这些已构建的文件。
+请先阅读[部署 JavaScript 应用](/zh-cn/deployment/javascript-apps/)，
+比较受支持的生产部署形态。
+
+发布和部署会验证此模型。如果某个 JavaScript 资源仅用于构建，
+且未被其他资源使用，Aspire 会验证失败，
+因为该资源不会参与部署的应用。
+
+添加 `AddJavaScriptApp` 或 `AddViteApp` 以及 `.WithReference(...)` 并不足以使前端能够独立部署。
+:::
+
+:::note
+本地 Vite 代理和路由行为不会自动成为生产行为。
+如果你的前端依赖于 Vite 开发服务器的路由或代理配置，
+请单独配置用于生产服务的资源。
+:::
+
+<LearnMore>
+  有关 `AddJavaScriptApp` 和 `AddViteApp` 使用的生产部署模式，
+  包括谁在生产环境中提供已构建的前端，请参阅
+  [部署 JavaScript 应用](/zh-cn/deployment/javascript-apps/)。
+</LearnMore>
+
+## 另请参阅
+
+- [环境变量](/zh-cn/fundamentals/environment-variables/) - Aspire 如何从资源生成环境变量名称
+- [外部参数](/zh-cn/fundamentals/external-parameters/) - 了解如何在 Aspire 中使用参数
+- [JavaScript monorepo 托管扩展](/zh-cn/integrations/frameworks/nodejs-extensions/) - 适用于 Nx 和 Turborepo 工作区的 Community Toolkit 扩展
+- [部署 JavaScript 应用](/zh-cn/deployment/javascript-apps/) - 生产部署模式，包括 `PublishAsStaticWebsite`、`PublishAsNodeServer` 和 `PublishAsPackageScript`
+- [Aspire 13 中的新增功能](/zh-cn/whats-new/aspire-13/) - 了解一流的 JavaScript 支持
+- [Aspire 集成概述](/zh-cn/integrations/overview/)
+- [Aspire GitHub 存储库](https://github.com/microsoft/aspire)

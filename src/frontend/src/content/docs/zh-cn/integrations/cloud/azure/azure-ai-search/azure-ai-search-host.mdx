@@ -1,0 +1,464 @@
+---
+title: 在 AppHost 中设置 Azure AI 搜索
+description: 了解如何使用 Aspire Azure AI 搜索托管集成，在 Aspire 解决方案中协调和配置 Azure AI 搜索资源。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import searchIcon from '@assets/icons/azure-search-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={searchIcon}
+  alt="Azure AI 搜索徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Azure AI 搜索托管集成的参考。它列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Azure AI 搜索资源建模的 AppHost API，并为 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 提供了示例。
+
+如果你是初次接触 Azure AI 搜索集成，请从 [Azure AI 搜索集成入门](/zh-cn/integrations/cloud/azure/azure-ai-search/azure-ai-search-get-started/)指南开始。有关使用方应用如何读取本页公开的连接信息，请参阅[连接到 Azure AI 搜索](../azure-ai-search-connect/)。
+
+## 安装
+
+要开始构建使用 Azure AI 搜索的 Aspire 应用，请安装 [📦 Aspire.Hosting.Azure.Search](https://www.nuget.org/packages/Aspire.Hosting.Azure.Search) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add azure-search
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Azure.Search@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Azure.Search" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add azure-search
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Azure AI 搜索托管集成包添加到 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.Search": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add azure-search
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Azure AI 搜索托管集成包添加到 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.Search": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Azure AI 搜索资源
+
+在 AppHost 项目中安装托管集成后，可按以下示例添加 Azure AI 搜索资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var search = builder.AddAzureSearch("search");
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(search);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const search = await builder.addAzureSearch("search");
+
+await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .withReference(search);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+search := builder.AddAzureSearch("search")
+
+api := builder.AddGoApp("apiservice", "./api").
+	WithReference(search)
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 当 Aspire 添加 Azure AI 搜索资源时，它会隐式调用 <ApiReference name="Aspire.Hosting.AzureProvisionerExtensions.AddAzureProvisioning" />，从而添加在应用启动期间动态生成 Azure 资源的支持。
+
+1. 应用必须配置适当的 Azure 订阅和位置。有关详细信息，请参阅[本地预配：配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)。
+
+1. <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 调用会在使用方项目中配置一个以所引用搜索资源命名的连接，例如前面示例中的 `search`。
+
+</Steps>
+
+<Aside type="note">
+    在 AppHost 中引用 Azure AI 搜索资源时，Aspire 会向使用方项目提供连接属性。有关这些属性的完整列表以及按语言区分的连接示例，请参阅[连接到 Azure AI 搜索](../azure-ai-search-connect/)。
+</Aside>
+
+## 连接到现有的 Azure AI 搜索实例
+
+你可能有一个想要连接的现有 Azure AI 搜索服务。请链接调用以将资源标记为现有资源，而不是预配新资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var existingSearchName = builder.AddParameter("existingSearchName");
+var existingSearchResourceGroup = builder.AddParameter("existingSearchResourceGroup");
+
+var search = builder.AddAzureSearch("search")
+    .AsExisting(existingSearchName, existingSearchResourceGroup);
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(search);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const existingSearchName = await builder.addParameter("existingSearchName");
+
+const search = await builder.addAzureSearch("search");
+await search.asExisting(existingSearchName);
+
+await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .withReference(search);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+existingSearchName := builder.AddParameter("existingSearchName")
+
+search := builder.AddAzureSearch("search").
+	AsExisting(existingSearchName)
+
+api := builder.AddGoApp("apiservice", "./api").
+	WithReference(search)
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+有关将 Azure AI 搜索资源视为现有资源的详细信息，请参阅[使用现有 Azure 资源](/zh-cn/integrations/cloud/azure/overview/#使用现有-azure-资源)。
+
+## 预配生成的 Bicep
+
+如果你是初次接触 [Bicep](https://learn.microsoft.com/azure/azure-resource-manager/bicep/overview)，它是一种用于定义 Azure 资源的域特定语言。使用 Aspire 时，你无需手动编写 Bicep，预配 API 会为你生成 Bicep。发布应用时，生成的 Bicep 会与清单文件一起输出。添加 Azure AI 搜索资源时，会生成 Bicep，以适当的默认值预配搜索服务。
+
+```bicep title="Generated Bicep — search.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+resource search 'Microsoft.Search/searchServices@2023-11-01' = {
+  name: take('search-${uniqueString(resourceGroup().id)}', 60)
+  location: location
+  properties: {
+    hostingMode: 'default'
+    disableLocalAuth: true
+    partitionCount: 1
+    replicaCount: 1
+  }
+  sku: {
+    name: 'basic'
+  }
+  tags: {
+    'aspire-resource-name': 'search'
+  }
+}
+
+output connectionString string = 'Endpoint=https://${search.name}.search.windows.net'
+
+output name string = search.name
+```
+
+前面的 Bicep 会预配一个使用 `disableLocalAuth: true` 的 Azure AI 搜索服务，这意味着默认情况下身份验证使用基于角色的访问（托管标识），而不是 API 密钥。角色分配在单独的模块中创建：
+
+```bicep title="Generated Bicep — search-roles.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+param search_outputs_name string
+
+param principalType string
+
+param principalId string
+
+resource search 'Microsoft.Search/searchServices@2023-11-01' existing = {
+  name: search_outputs_name
+}
+
+resource search_SearchIndexDataContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(search.id, principalId, subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '8ebe5a00-799e-43f5-93ac-243d3dce84a7'))
+  properties: {
+    principalId: principalId
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '8ebe5a00-799e-43f5-93ac-243d3dce84a7')
+    principalType: principalType
+  }
+  scope: search
+}
+
+resource search_SearchServiceContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(search.id, principalId, subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7ca78c08-252a-4471-8644-bb5ff32d4ba0'))
+  properties: {
+    principalId: principalId
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7ca78c08-252a-4471-8644-bb5ff32d4ba0')
+    principalType: principalType
+  }
+  scope: search
+}
+```
+
+生成的 Bicep 只是一个起点，并会受到 C# 中预配基础结构更改的影响。直接对 Bicep 文件所做的自定义会被覆盖，因此请通过 C# 预配 API 进行更改，以确保这些更改反映在生成的文件中。
+
+## 自定义预配基础结构
+
+所有 Aspire Azure 资源都是 `AzureProvisioningResource` 类型的子类。该类型通过提供 Fluent API，可使用 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> API 配置 Azure 资源，从而支持自定义生成的 Bicep：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureSearch("search")
+    .ConfigureInfrastructure(infra =>
+    {
+        var searchService = infra.GetProvisionableResources()
+                                  .OfType<SearchService>()
+                                  .Single();
+
+        searchService.PartitionCount = 6;
+        searchService.ReplicaCount = 3;
+        searchService.SearchSkuName = SearchServiceSkuName.Standard3;
+        searchService.Tags.Add("ExampleKey", "Example value");
+    });
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const search = await builder.addAzureSearch("search");
+await search.configureInfrastructure(async (infra) => {
+    // Customize the provisioning infrastructure here.
+    // Changes made via the C# AzureResourceInfrastructure API
+    // are accessible through the infra object.
+});
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+search := builder.AddAzureSearch("search")
+search.ConfigureInfrastructure(func(infra aspire.AzureResourceInfrastructure) {
+	// Customize the provisioning infrastructure here.
+})
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+前面的 C# 代码：
+
+- 链接对 `ConfigureInfrastructure` API 的调用：
+  - `infra` 参数是 `AzureResourceInfrastructure` 类型的实例。
+  - 通过调用 `GetProvisionableResources` 方法检索可预配资源。
+  - 检索单个 `SearchService` 资源。
+    - `PartitionCount` 设置为 `6`。
+    - `ReplicaCount` 设置为 `3`。
+    - `SearchSkuName` 设置为 `Standard3`。
+    - 向搜索资源添加一个键为 `ExampleKey`、值为 `Example value` 的标记。
+
+有关详细信息，请参阅 [Azure.Provisioning 自定义](/zh-cn/integrations/cloud/azure/customize-resources/#azureprovisioning-自定义)。
+
+## 角色分配
+
+默认情况下，Azure AI 搜索托管集成会在预配的 Bicep 中为 `SearchIndexDataContributor` 和 `SearchServiceContributor` 生成角色分配。你可以自定义分配给资源的角色：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+角色分配会在预配的 Bicep 中自动生成。若要清除默认角色分配并分配自定义角色分配，请使用 <ApiReference name="Aspire.Hosting.AzureResourceExtensions.ClearDefaultRoleAssignments" />，然后通过 `ConfigureInfrastructure` 进行配置：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var search = builder.AddAzureSearch("search");
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(search)
+    .WithRoleAssignments(search, AzureSearchRole.SearchIndexDataReader);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+使用 `withRoleAssignments` 从 `AzureSearchRole` 枚举中为资源分配特定角色：
+
+```typescript title="apphost.mts"
+import { createBuilder, AzureSearchRole } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const search = await builder.addAzureSearch("search");
+
+const api = await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .withReference(search);
+
+// Assign only the data-reader role to the api project
+await search.withRoleAssignments(api, [AzureSearchRole.SearchIndexDataReader]);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+使用 `WithSearchRoleAssignments` 从 `AzureSearchRole` 枚举中为资源分配特定角色：
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+search := builder.AddAzureSearch("search")
+
+api := builder.AddGoApp("apiservice", "./api").
+	WithReference(search)
+
+// Assign only the data-reader role to the api project
+api.WithSearchRoleAssignments(search, []aspire.AzureSearchRole{aspire.AzureSearchRoleSearchIndexDataReader})
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+可用的角色定义在 `AzureSearchRole` 枚举中：
+
+| 角色                          | 描述                                                           |
+| ----------------------------- | -------------------------------------------------------------- |
+| `SearchIndexDataContributor`  | 对 Azure AI 搜索索引数据的完全访问权限（读取、写入和删除）。 |
+| `SearchIndexDataReader`       | 对 Azure AI 搜索索引数据的只读访问权限。                       |
+| `SearchServiceContributor`    | 管理搜索服务资源（而不是数据）。                               |
+
+## 连接属性
+
+有关 Azure AI 搜索连接属性的完整参考（以及 C#、TypeScript、Python 和 Go 中的使用方应用如何读取这些属性），请参阅[连接到 Azure AI 搜索](../azure-ai-search-connect/)。
+
+## 托管集成运行状况检查
+
+Azure AI 搜索托管集成默认不注册独立的运行状况检查，因为 Azure AI 搜索是托管云服务。运行状况验证通过 C# 客户端集成进行。有关详细信息，请参阅[连接到 Azure AI 搜索](../azure-ai-search-connect/)。
