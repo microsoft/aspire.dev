@@ -35,6 +35,9 @@ await using var app = builder.Build();
 // Restore the Front Door client IP before telemetry or any middleware reads it.
 app.UseForwardedClientIp();
 
+// api.aspire.dev has no content of its own: send it straight to the HTTPS API reference.
+app.UseApiSubdomainRedirect();
+
 // Only enable HSTS in production
 if (!app.Environment.IsDevelopment())
 {

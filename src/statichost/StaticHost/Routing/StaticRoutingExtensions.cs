@@ -5,6 +5,19 @@ public static class StaticRoutingExtensions
     private const string IndexPropertyKey = "StaticHost.Routing.StaticWebRootIndex";
 
     /// <summary>
+    /// Permanently redirects every request on <c>api.aspire.dev</c> (and <c>api.{env}.aspire.dev</c>)
+    /// to <c>https://{apex}/reference/api/</c>. Call right after <c>UseForwardedClientIp</c> so the
+    /// trusted forwarded host is in place, and before HSTS and HTTPS redirection.
+    /// </summary>
+    public static IApplicationBuilder UseApiSubdomainRedirect(this IApplicationBuilder app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        app.UseMiddleware<ApiSubdomainRedirectMiddleware>();
+        return app;
+    }
+
+    /// <summary>
     /// Redirects case-insensitive static path matches to their exact on-disk casing.
     /// Call before middleware that rewrites or resolves the request path.
     /// </summary>

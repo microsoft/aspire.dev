@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using StaticHost.Routing;
 
 namespace StaticHost.Tests;
 
@@ -74,6 +75,7 @@ internal sealed class ForwardedHeadersTestServer : IAsyncDisposable
 
             var app = builder.Build();
             app.UseForwardedClientIp();
+            app.UseApiSubdomainRedirect();
             app.UseDefaultFiles();
             app.UseStaticFiles();
             app.MapGet("/echo", static (HttpContext context) =>
