@@ -129,6 +129,27 @@ export const referenceTopics: StarlightSidebarTopicsUserConfig[number] = {
       collapsed: false,
       items: [
         {
+          label: 'Overview',
+          translations: {
+            da: 'Oversigt',
+            de: 'Übersicht',
+            en: 'Overview',
+            es: 'Descripción general',
+            fr: "Vue d'ensemble",
+            hi: 'अवलोकन',
+            id: 'Ikhtisar',
+            it: 'Panoramica',
+            ja: '概要',
+            ko: '개요',
+            'pt-BR': 'Visão geral',
+            ru: 'Обзор',
+            tr: 'Genel Bakış',
+            uk: 'Огляд',
+            'zh-CN': '概述',
+          },
+          link: '/reference/api/',
+        },
+        {
           label: 'Search C# APIs',
           translations: {
             da: "Søg i C# API'er",

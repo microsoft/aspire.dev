@@ -1,0 +1,919 @@
+---
+/**
+ * /reference/api/ — API reference overview. Entry point for the TypeScript, C#,
+ * and Go API references.
+ */
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { Icon } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+
+import csharpIcon from '@assets/icons/csharp.svg';
+import goIcon from '@assets/icons/go.svg';
+import typescriptIcon from '@assets/icons/typescript.svg';
+import LearnMore from '@components/LearnMore.astro';
+import { getPackages } from '@utils/packages';
+import { getTsModules } from '@utils/ts-modules';
+import { buildTsApiSearchIndex } from '@utils/ts-api-search';
+import { getTsApiSearchStats } from '@utils/ts-api-search-stats';
+import { getGoModules } from '@utils/go-modules';
+import { buildGoApiSearchIndex } from '@utils/go-api-search';
+import { getGoApiSearchStats } from '@utils/go-api-search-stats';
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+
+const csharpPackages = (await getPackages()).map((entry) => entry.data);
+const csharpTypeCount = csharpPackages.reduce((sum, pkg) => sum + pkg.types.length, 0);
+const csharpMemberCount = csharpPackages.reduce(
+  (sum, pkg) => sum + pkg.types.reduce((inner, type) => inner + (type.members?.length ?? 0), 0),
+  0
+);
+
+const tsStats = getTsApiSearchStats(
+  buildTsApiSearchIndex((await getTsModules()).map((entry) => entry.data), base)
+);
+const goStats = getGoApiSearchStats(
+  buildGoApiSearchIndex((await getGoModules()).map((entry) => entry.data), base)
+);
+
+const format = (value: number) => value.toLocaleString('en-US');
+
+const languages = [
+  {
+    id: 'typescript',
+    name: 'TypeScript',
+    icon: typescriptIcon,
+    href: `${base}/reference/api/typescript/`,
+    summary:
+      'The capabilities, handles, and types exported to apphost.mts by each Aspire hosting module.',
+    stats: [
+      { value: tsStats.packageCount, label: 'modules' },
+      { value: tsStats.typeCount, label: 'types' },
+      { value: tsStats.capabilityCount, label: 'capabilities' },
+    ],
+    cta: 'Search TypeScript APIs',
+  },
+  {
+    id: 'csharp',
+    name: 'C#',
+    icon: csharpIcon,
+    href: `${base}/reference/api/csharp/`,
+    summary:
+      'Every public type and member across the Aspire hosting, client, and Community Toolkit NuGet packages.',
+    stats: [
+      { value: csharpPackages.length, label: 'packages' },
+      { value: csharpTypeCount, label: 'types' },
+      { value: csharpMemberCount, label: 'members' },
+    ],
+    cta: 'Search C# APIs',
+  },
+  {
+    id: 'go',
+    name: 'Go',
+    icon: goIcon,
+    href: `${base}/reference/api/go/`,
+    summary:
+      'Functions, resource handles, DTOs, and enums available to apphost.go from the Aspire Go modules.',
+    stats: [
+      { value: goStats.packageCount, label: 'modules' },
+      { value: goStats.typeCount, label: 'types' },
+      { value: goStats.capabilityCount, label: 'capabilities' },
+    ],
+    cta: 'Search Go APIs',
+  },
+];
+
+const totalApis =
+  csharpTypeCount + csharpMemberCount + tsStats.typeCount + tsStats.capabilityCount + goStats.typeCount + goStats.capabilityCount;
+
+const examplePathBase = `${base}/reference/api/typescript/aspire.hosting.redis/`;
+const examplePath = [
+  {
+    label: 'Module',
+    name: 'Aspire.Hosting.Redis',
+    href: examplePathBase,
+    description: 'The AppHost module or NuGet package that ships the API.',
+  },
+  {
+    label: 'Type',
+    name: 'RedisResource',
+    href: `${examplePathBase}redisresource/`,
+    description: 'Resource handles, classes, DTOs, and enums, grouped by module.',
+  },
+  {
+    label: 'Member',
+    name: 'withDataVolume',
+    href: `${examplePathBase}redisresource/withdatavolume/`,
+    description: 'The signature, parameters, return type, and docs.',
+  },
+] as const;
+
+const agentFeatures = [
+  {
+    icon: 'document',
+    title: 'Markdown companions',
+    description:
+      'Append <code>.md</code> to any API reference URL, or send <code>Accept: text/markdown</code>, to get clean Markdown instead of HTML.',
+    href: `${base}/reference/api/csharp.md`,
+    label: 'View csharp.md',
+  },
+  {
+    icon: 'seti:powershell',
+    title: 'aspire docs api',
+    description:
+      'Search and fetch types and members from the terminal. Agents get current signatures without scraping pages.',
+    href: `${base}/reference/cli/commands/aspire-docs-api/`,
+    label: 'Command reference',
+  },
+  {
+    icon: 'open-book',
+    title: 'llms.txt',
+    description:
+      'Point agents at <code>llms.txt</code> for the conceptual docs, then pair that guidance with exact signatures from the API reference.',
+    href: `${base}/llms.txt`,
+    label: 'Open llms.txt',
+  },
+] as const;
+
+const terminalLines = [
+  { prompt: true, text: 'aspire docs api search "AddRedis"' },
+  { prompt: true, text: 'aspire docs api search "withReference" --language typescript' },
+  { prompt: false, text: '' },
+  { prompt: true, text: 'curl https://aspire.dev/reference/api/csharp.md' },
+  { prompt: true, text: 'curl -H "Accept: text/markdown" https://aspire.dev/reference/api/go/' },
+];
+---
+
+<StarlightPage
+  frontmatter={{
+    breadcrumbs: [
+      { label: 'Docs', href: `${base}/docs/`, icon: 'docs' },
+      { label: 'Reference', href: `${base}/reference/overview/` },
+      { label: 'APIs' },
+    ],
+    title: 'API reference',
+    seoTitle: 'Aspire API reference for TypeScript, C#, and Go',
+    description:
+      'Browse and search the Aspire API reference for TypeScript, C#, and Go AppHosts: packages, modules, types, and members, all in one place.',
+    prev: false,
+    next: false,
+    tableOfContents: false,
+    pagefind: false,
+    pageActions: false,
+  }}
+  headings={[]}
+>
+  <div class="api-overview not-content" data-api-overview>
+    <section class="api-overview-hero" aria-labelledby="api-overview-heading" data-api-reveal>
+      <div class="api-overview-grid" aria-hidden="true"></div>
+      <p class="api-overview-eyebrow">
+        <span aria-hidden="true"></span>
+        {format(totalApis)} APIs documented
+      </p>
+      <h2 id="api-overview-heading">
+        The Aspire APIs, <span class="accent">for TypeScript, C#, and Go.</span>
+      </h2>
+      <p class="api-overview-summary">
+        Look up the types, methods, and properties you call from your AppHost. Every page comes
+        straight from the packages you install, so the signatures match the current release.
+      </p>
+      <div class="api-overview-actions">
+        {
+          languages.map((language) => (
+            <a class="api-overview-chip" href={language.href}>
+              <Image class:list={['lang-icon', `lang-icon-${language.id}`]} src={language.icon} alt="" width={20} height={20} />
+              {language.name}
+              <Icon name="right-arrow" size="0.95rem" />
+            </a>
+          ))
+        }
+      </div>
+    </section>
+
+    <section class="api-overview-languages" aria-label="API references by language">
+      {
+        languages.map((language, index) => (
+          <a
+            class="api-lang-card"
+            href={language.href}
+            data-lang={language.id}
+            data-api-reveal
+            style={`--api-reveal-delay: ${index * 70}ms`}
+          >
+            <div class="api-lang-card-head">
+              <span class="api-lang-icon">
+                <Image class:list={['lang-icon', `lang-icon-${language.id}`]} src={language.icon} alt="" width={36} height={36} />
+              </span>
+              <h3>{language.name}</h3>
+            </div>
+            <p class="api-lang-summary">{language.summary}</p>
+            <dl class="api-lang-stats">
+              {language.stats.map((stat) => (
+                <div>
+                  <dt>{stat.label}</dt>
+                  <dd>{format(stat.value)}</dd>
+                </div>
+              ))}
+            </dl>
+            <span class="api-lang-cta">
+              {language.cta}
+              <Icon name="right-arrow" size="1rem" />
+            </span>
+          </a>
+        ))
+      }
+    </section>
+
+    <section class="api-overview-section" aria-labelledby="api-anatomy-heading">
+      <header data-api-reveal>
+        <h2 id="api-anatomy-heading">How each reference is laid out</h2>
+        <p class="api-section-summary">
+          Modules contain types, and types contain members. Here's where <code>withDataVolume</code> lives:
+        </p>
+      </header>
+      <ol class="api-path" data-api-reveal>
+        {
+          examplePath.map((step) => (
+            <li>
+              <span class="api-path-label">{step.label}</span>
+              <a href={step.href}>
+                <code>{step.name}</code>
+              </a>
+              <p>{step.description}</p>
+            </li>
+          ))
+        }
+      </ol>
+    </section>
+
+    <section class="api-overview-section" aria-labelledby="api-agents-heading">
+      <header data-api-reveal>
+        <h2 id="api-agents-heading">Use it with your AI coding agent</h2>
+        <p class="api-section-summary">
+          Every page is also available as Markdown, so your agent can read the actual signatures
+          instead of guessing them.
+        </p>
+      </header>
+      <div class="api-agents">
+        <ul class="api-agent-features">
+          {
+            agentFeatures.map((feature, index) => (
+              <li data-api-reveal style={`--api-reveal-delay: ${index * 70}ms`}>
+                <span class="api-agent-icon">
+                  <Icon name={feature.icon} size="1.25rem" />
+                </span>
+                <div>
+                  <h3>{feature.title}</h3>
+                  <p set:html={feature.description} />
+                  <a href={feature.href}>
+                    {feature.label}
+                    <Icon name="right-arrow" size="0.95rem" />
+                  </a>
+                </div>
+              </li>
+            ))
+          }
+        </ul>
+        <div class="api-terminal" data-api-reveal data-api-reveal-distance="major">
+          <div class="api-terminal-bar" aria-hidden="true">
+            <span class="window-controls"><i></i><i></i><i></i></span>
+            <span>Terminal</span>
+            <span></span>
+          </div>
+          <pre><code>{terminalLines.map((line) => (
+            <span class="line">{line.prompt && <span class="prompt" aria-hidden="true">$ </span>}{line.text}</span>
+          ))}</code></pre>
+        </div>
+        <div class="api-agents-learn-more" data-api-reveal>
+          <LearnMore>
+            Install <a href={`${base}/get-started/aspire-skills/`}>Aspire skills</a> so your AI
+            coding agent runs these <code>aspire docs api</code> commands for you.
+          </LearnMore>
+        </div>
+      </div>
+    </section>
+  </div>
+</StarlightPage>
+
+<script>
+  function initializeApiOverviewReveals() {
+    const root = document.querySelector<HTMLElement>('[data-api-overview]');
+    if (!root || root.dataset.revealReady !== undefined) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const items = Array.from(root.querySelectorAll<HTMLElement>('[data-api-reveal]'));
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const item = entry.target as HTMLElement;
+          item.classList.add('is-visible');
+          item.addEventListener('transitionend', () => item.classList.add('is-settled'), {
+            once: true,
+          });
+          observer.unobserve(item);
+        }
+      },
+      { rootMargin: '0px 0px -10% 0px', threshold: 0.15 }
+    );
+
+    root.dataset.revealReady = '';
+    items.forEach((item) => observer.observe(item));
+    document.addEventListener('astro:before-swap', () => observer.disconnect(), { once: true });
+  }
+
+  initializeApiOverviewReveals();
+  document.addEventListener('astro:page-load', initializeApiOverviewReveals);
+</script>
+
+<style>
+  /* The hero headline leads the page; keep the H1 for assistive tech and the document outline. */
+  :global(main:has(.api-overview) h1#_top) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  /* The TypeScript mark fills its viewBox edge to edge; C# and Go have built-in padding. */
+  .api-overview :global(.lang-icon-typescript) {
+    transform: scale(0.78);
+  }
+
+  .api-overview {
+    --api-border: color-mix(in srgb, var(--aspire-ink-800) 14%, transparent);
+    --api-surface: var(--aspire-surface-page);
+    --api-surface-strong: var(--aspire-purple-100);
+    --api-muted: var(--aspire-gray-550);
+    --api-text: var(--aspire-text);
+    --api-purple: var(--aspire-purple-700);
+    --api-glow: color-mix(in srgb, var(--aspire-purple-600) 26%, transparent);
+    display: grid;
+    gap: clamp(2.5rem, 5vw, 4rem);
+    margin-top: 1rem;
+    color: var(--api-text);
+  }
+
+  :global([data-theme='dark']) .api-overview {
+    --api-border: color-mix(in srgb, var(--aspire-ink-100) 16%, transparent);
+    --api-surface-strong: var(--aspire-ink-700);
+    --api-muted: var(--aspire-ink-200);
+    --api-purple: var(--aspire-purple-400);
+    --api-glow: color-mix(in srgb, var(--aspire-purple-600) 24%, transparent);
+  }
+
+  /* ── Hero ─────────────────────────────────────────────────── */
+
+  .api-overview-hero {
+    position: relative;
+    isolation: isolate;
+    overflow: clip;
+    padding: clamp(2.5rem, 6vw, 4.5rem) clamp(1.25rem, 4vw, 3rem);
+    border: 1px solid var(--api-border);
+    border-radius: 1.25rem;
+    text-align: center;
+    background:
+      radial-gradient(circle at 50% 0%, var(--api-glow), transparent 28rem),
+      var(--aspire-surface-sunken);
+  }
+
+  .api-overview-grid {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    opacity: 0.5;
+    background-image:
+      linear-gradient(to right, color-mix(in srgb, var(--api-border) 55%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in srgb, var(--api-border) 55%, transparent) 1px, transparent 1px);
+    background-size: 3.5rem 3.5rem;
+    mask-image: radial-gradient(ellipse at 50% 40%, var(--aspire-black) 30%, transparent 75%);
+  }
+
+  .api-overview-eyebrow {
+    margin: 0 0 1rem;
+    color: var(--api-muted);
+    font: 600 0.74rem/1.2 var(--__sl-font-mono);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .api-overview-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+  }
+
+  .api-overview-eyebrow span {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--aspire-green-500);
+    box-shadow: 0 0 0 0.28rem color-mix(in srgb, var(--aspire-green-500) 14%, transparent);
+  }
+
+  .api-overview-hero h2 {
+    max-width: 40rem;
+    margin: 0 auto;
+    font-size: clamp(2rem, 4vw, 3.1rem);
+    font-weight: 650;
+    line-height: 1.05;
+    text-wrap: balance;
+  }
+
+  .accent {
+    color: var(--api-purple);
+  }
+
+  .api-overview-summary {
+    max-width: 40rem;
+    margin: 1.25rem auto 0;
+    color: var(--api-muted);
+    font-size: clamp(1rem, 1.3vw, 1.15rem);
+    line-height: 1.65;
+    text-wrap: balance;
+  }
+
+  .api-overview-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.65rem;
+    margin-top: 1.75rem;
+  }
+
+  .api-overview-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0.55rem 1rem;
+    border: 1px solid var(--api-border);
+    border-radius: 0.65rem;
+    color: var(--api-text);
+    background: color-mix(in srgb, var(--api-surface) 80%, transparent);
+    font-weight: 650;
+    text-decoration: none;
+  }
+
+  .api-overview-chip:hover {
+    border-color: color-mix(in srgb, var(--api-purple) 55%, var(--api-border));
+    background: var(--api-surface);
+    transform: translateY(-2px);
+  }
+
+  /* ── Language cards ───────────────────────────────────────── */
+
+  .api-overview-languages {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+    gap: 1rem;
+  }
+
+  .api-lang-card {
+    --lang-accent: var(--aspire-purple-600);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1.5rem;
+    border: 1px solid var(--api-border);
+    border-radius: 1rem;
+    color: var(--api-text);
+    background:
+      linear-gradient(160deg, color-mix(in srgb, var(--lang-accent) 9%, transparent), transparent 55%),
+      var(--api-surface);
+    text-decoration: none;
+    box-shadow: 0 1.25rem 2.5rem color-mix(in srgb, var(--aspire-purple-950) 6%, transparent);
+  }
+
+  .api-lang-card[data-lang='csharp'] {
+    --lang-accent: var(--aspire-purple-600);
+  }
+
+  .api-lang-card[data-lang='typescript'] {
+    --lang-accent: var(--aspire-blue-500);
+  }
+
+  .api-lang-card[data-lang='go'] {
+    --lang-accent: var(--aspire-cyan-800);
+  }
+
+  :global([data-theme='dark']) .api-lang-card[data-lang='go'] {
+    --lang-accent: var(--aspire-cyan-200);
+  }
+
+  .api-lang-card:hover {
+    border-color: color-mix(in srgb, var(--lang-accent) 60%, var(--api-border));
+    transform: translateY(-3px);
+    box-shadow: 0 1.6rem 3rem color-mix(in srgb, var(--lang-accent) 16%, transparent);
+  }
+
+  .api-lang-card-head {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+  }
+
+  .api-lang-icon {
+    display: grid;
+    place-items: center;
+    width: 3.25rem;
+    height: 3.25rem;
+    border: 1px solid var(--api-border);
+    border-radius: 0.8rem;
+    background: var(--aspire-surface-sunken);
+  }
+
+  .api-lang-card h3 {
+    margin: 0;
+    font-size: 1.35rem;
+    font-weight: 650;
+  }
+
+  .api-lang-summary {
+    margin: 0;
+    color: var(--api-muted);
+    line-height: 1.6;
+  }
+
+  .api-lang-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+    margin: auto 0 0;
+    padding-top: 1rem;
+    border-top: 1px dashed var(--api-border);
+  }
+
+  .api-lang-stats div {
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 0.15rem;
+  }
+
+  .api-lang-stats dt {
+    color: var(--api-muted);
+    font-size: 0.8rem;
+    font-weight: 500;
+    line-height: 1.2;
+  }
+
+  .api-lang-stats dd {
+    margin: 0;
+    font-size: 1.3rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .api-lang-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: var(--api-purple);
+    font-weight: 700;
+  }
+
+  /* ── Example path ─────────────────────────────────────────── */
+
+  .api-overview-section h2 {
+    margin: 0 0 1rem;
+    font-size: clamp(1.5rem, 2.6vw, 2rem);
+    font-weight: 650;
+    line-height: 1.15;
+    text-wrap: balance;
+  }
+
+  .api-path {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--api-border);
+    border-radius: 1rem;
+    background: var(--aspire-surface-sunken);
+    list-style: none;
+  }
+
+  .api-path li {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    min-width: 0;
+    padding: 1.35rem 1.75rem 1.4rem;
+  }
+
+  .api-path li + li {
+    border-inline-start: 1px solid var(--api-border);
+  }
+
+  /* Chevron joint that sits on the divider between steps. */
+  .api-path li + li::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 0;
+    width: 0.75rem;
+    height: 0.75rem;
+    border-block-start: 1px solid var(--api-border);
+    border-inline-end: 1px solid var(--api-border);
+    background: var(--aspire-surface-sunken);
+    transform: translate(-50%, -50%) rotate(45deg);
+  }
+
+  .api-path-label {
+    color: var(--api-muted);
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+
+  .api-path a {
+    align-self: flex-start;
+    max-width: 100%;
+    color: var(--api-purple);
+    font-size: 1.05rem;
+    font-weight: 600;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  .api-path a code {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-size: inherit;
+  }
+
+  .api-path a:hover {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  .api-path p {
+    margin: 0;
+    color: var(--api-muted);
+    line-height: 1.55;
+  }
+
+  @media (width < 50rem) {
+    .api-path {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .api-path li + li {
+      border-inline-start: 0;
+      border-block-start: 1px solid var(--api-border);
+    }
+
+    .api-path li + li::before {
+      top: 0;
+      left: 1.75rem;
+      transform: translate(0, -50%) rotate(135deg);
+    }
+  }
+
+  /* ── Terminal ─────────────────────────────────────────────── */
+
+  .api-section-summary {
+    max-width: 42rem;
+    margin: 0 0 1.75rem;
+    color: var(--api-muted);
+    line-height: 1.65;
+  }
+
+  .api-agents {
+    container-type: inline-size;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+
+  .api-agent-features {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .api-agent-features li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.9rem;
+    padding: 1.1rem 1.2rem;
+    border: 1px solid var(--api-border);
+    border-radius: 0.9rem;
+    background: var(--aspire-surface-sunken);
+  }
+
+  /* After the base rule so the stacked card layout wins in three-column mode. */
+  @container (width >= 46rem) {
+    .api-agent-features {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .api-agent-features li {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .api-agent-icon {
+    display: grid;
+    place-items: center;
+    width: 2.4rem;
+    height: 2.4rem;
+    border-radius: 0.65rem;
+    color: var(--api-purple);
+    background: color-mix(in srgb, var(--api-purple) 12%, transparent);
+  }
+
+  .api-agent-features h3 {
+    margin: 0 0 0.3rem;
+    font-size: 1.02rem;
+  }
+
+  .api-agent-features p {
+    margin: 0 0 0.6rem;
+    color: var(--api-muted);
+    line-height: 1.55;
+  }
+
+  .api-agent-features a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--api-purple);
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  .api-agent-features a:hover {
+    text-decoration: underline;
+  }
+
+  .api-terminal {
+    overflow: hidden;
+    border: 1px solid var(--api-border);
+    border-radius: 0.9rem;
+    background: var(--aspire-ink-950);
+    box-shadow: 0 2rem 4rem color-mix(in srgb, var(--aspire-purple-950) 18%, transparent);
+  }
+
+  .api-terminal-bar {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    min-height: 2.5rem;
+    padding: 0 0.9rem;
+    border-bottom: 1px solid color-mix(in srgb, var(--aspire-ink-100) 14%, transparent);
+    color: var(--aspire-ink-200);
+    font: 600 0.7rem/1 var(--__sl-font-mono);
+    letter-spacing: 0.04em;
+  }
+
+  .window-controls {
+    display: inline-flex;
+    gap: 0.4rem;
+  }
+
+  .window-controls i {
+    width: 0.6rem;
+    height: 0.6rem;
+    border-radius: 50%;
+  }
+
+  .window-controls i:first-child {
+    background: var(--aspire-flamingo-500);
+  }
+
+  .window-controls i:nth-child(2) {
+    background: var(--aspire-yellow-400);
+  }
+
+  .window-controls i:last-child {
+    background: var(--aspire-green-500);
+  }
+
+  .api-terminal pre {
+    margin: 0;
+    padding: 1.1rem 1.25rem 1.3rem;
+    overflow: visible;
+    border: 0;
+    background: transparent;
+    color: var(--aspire-ink-100);
+    font-size: 1rem;
+    line-height: 1.75;
+  }
+
+  .api-terminal .line {
+    display: block;
+    min-height: 1.75em;
+    padding-inline-start: 2ch;
+    text-indent: -2ch;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .api-terminal .prompt {
+    color: var(--aspire-green-500);
+    user-select: none;
+  }
+
+  /* ── Interaction + responsive ─────────────────────────────── */
+
+  .api-overview a:focus-visible {
+    outline: 0.1875rem solid var(--aspire-action-focus, var(--api-purple));
+    outline-offset: 0.25rem;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .api-overview-chip,
+    .api-lang-card {
+      transition:
+        transform 180ms ease,
+        border-color 180ms ease,
+        background-color 180ms ease,
+        box-shadow 180ms ease;
+    }
+
+    [data-api-overview][data-reveal-ready] [data-api-reveal] {
+      opacity: 0.82;
+      transform: translateY(1.5rem);
+      transition:
+        opacity 800ms cubic-bezier(0.2, 0.75, 0.25, 1) var(--api-reveal-delay, 0ms),
+        transform 800ms cubic-bezier(0.2, 0.75, 0.25, 1) var(--api-reveal-delay, 0ms);
+    }
+
+    [data-api-overview][data-reveal-ready] [data-api-reveal][data-api-reveal-distance='major'] {
+      transform: translateY(3rem);
+    }
+
+    [data-api-overview][data-reveal-ready] [data-api-reveal].is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Once revealed, cards hand transform back to their hover lift. */
+    [data-api-overview][data-reveal-ready] .api-lang-card.is-visible.is-settled {
+      transition:
+        transform 180ms ease,
+        border-color 180ms ease,
+        background-color 180ms ease,
+        box-shadow 180ms ease;
+    }
+
+    [data-api-overview][data-reveal-ready] .api-lang-card.is-visible:hover {
+      transform: translateY(-3px);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .api-overview-chip:hover,
+    .api-lang-card:hover {
+      transform: none;
+    }
+  }
+
+  @media (width < 50rem) {
+    .api-agent-features li {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .api-agent-features li > div {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .api-agents-learn-more {
+    margin-top: 0.25rem;
+    color: var(--api-muted);
+    line-height: 1.6;
+  }
+
+  .api-agents-learn-more a {
+    color: var(--api-purple);
+    font-weight: 600;
+  }
+
+  .api-agent-features li > div > a {
+    margin-top: auto;
+  }
+
+  @media (forced-colors: active) {
+    .api-overview-hero,
+    .api-lang-card,
+    .api-overview-chip,
+    .api-path,
+    .api-terminal {
+      border-color: CanvasText;
+    }
+  }
+</style>
