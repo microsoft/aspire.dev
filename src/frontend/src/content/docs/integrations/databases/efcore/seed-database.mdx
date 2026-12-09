@@ -108,6 +108,11 @@ END;
 GO
 ```
 
+Next, in your AppHost, create the database and run the creation script:
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
 You must ensure that this script is copied to the AppHost's output directory, so that Aspire can execute it. Add the following XML to your *.csproj* file:
 
 ```xml title="DatabaseContainers.AppHost.csproj" {11-15}
@@ -140,7 +145,7 @@ You must ensure that this script is copied to the AppHost's output directory, so
 
 Adjust the `Include` parameter to match the path to your SQL script in the project.
 
-Next, in the _AppHost.cs_ file, create the database and run the creation script:
+Then, in the _AppHost.cs_ file, create the database and run the creation script:
 
 ```csharp title="AppHost.cs"
 var sqlserver = builder.AddSqlServer("sqlserver")
@@ -155,11 +160,84 @@ var addressBookDb = sqlserver.AddDatabase("AddressBook")
     .WithCreationScript(File.ReadAllText(initScriptPath));
 ```
 
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+Save the _init.sql_ file in your AppHost folder, or adjust the path to match where your script is. Then, in the _apphost.mts_ file, create the database and run the creation script:
+
+```typescript title="apphost.mts"
+import { readFile } from 'node:fs/promises';
+import { ContainerLifetime, createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const sqlserver = await builder.addSqlServer('sqlserver');
+// Configure the container to store data in a volume so that it persists across instances.
+await sqlserver.withDataVolume();
+// Keep the container running between app host sessions.
+await sqlserver.withLifetime(ContainerLifetime.Persistent);
+
+// Add the database to the application model so that it can be referenced by other resources.
+const initScript = await readFile(new URL('./init.sql', import.meta.url), 'utf8');
+const addressBookDb = await sqlserver.addDatabase('AddressBook');
+await addressBookDb.withCreationScript(initScript);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+Save the _init.sql_ file in your AppHost folder, or adjust the path to match where your script is. Then, in the _apphost.go_ file, create the database and run the creation script:
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+	"os"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	sqlserver := builder.AddSqlServer("sqlserver")
+	// Configure the container to store data in a volume so that it persists across instances.
+	sqlserver.WithDataVolume()
+	// Keep the container running between app host sessions.
+	sqlserver.WithLifetime(aspire.ContainerLifetimePersistent)
+
+	// Add the database to the application model so that it can be referenced by other resources.
+	initScript, err := os.ReadFile("init.sql")
+	if err != nil {
+		log.Fatal(err)
+	}
+	sqlserver.AddDatabase("AddressBook").
+		WithCreationScript(string(initScript))
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
 The preceding code:
 
-- Create a SQL Server container by calling `builder.AddSqlServer()`.
-- Ensures that data is persisted across debugging sessions by calling <ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.WithDataVolume" /> and `WithLifetime(ContainerLifetime.Persistent)`.
-- Obtains the path to the T-SQL script in the output folder.
+- Creates a SQL Server container by calling `builder.AddSqlServer()`.
+- Ensures that data is persisted across debugging sessions by calling <ApiReference name="Aspire.Hosting.SqlServerBuilderExtensions.WithDataVolume" /> and `WithLifetime(ContainerLifetime.Persistent)`.
+- Reads the T-SQL script from disk.
 - Calls `WithCreationScript()` to create and seed the database.
 
 </TabItem>
@@ -175,6 +253,9 @@ For an example script and AppHost code, see [Seed a database in a dashboard REPL
 With Aspire, you can use the `WithCreationScript` method to ensure a MySQL script is run when the database is created. Add SQL code to this script that creates and populates the database, the necessary tables, and other database objects.
 
 In the following AppHost code, the script is created as a string and passed to the `WithCreationScript` method:
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
 
 ```csharp title="AppHost.cs"
 var builder = DistributedApplication.CreateBuilder(args);
@@ -216,12 +297,124 @@ var mysqldb = mysql.AddDatabase(catalogDbName)
 builder.Build().Run();
 ```
 
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { ContainerLifetime, createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const catalogDbName = 'catalog';
+
+const mysql = await builder.addMySql('mysql');
+await mysql.withEnvironment('MYSQL_DATABASE', catalogDbName);
+await mysql.withDataVolume();
+await mysql.withLifetime(ContainerLifetime.Persistent);
+await mysql.withPhpMyAdmin();
+
+const creationScript = `
+USE catalog;
+CREATE TABLE IF NOT EXISTS catalog
+(
+    id int(11) NOT NULL AUTO_INCREMENT,
+    name varchar(255) NOT NULL,
+    description varchar(255) NOT NULL,
+    price DECIMAL(18,2) NOT NULL,
+    PRIMARY KEY (id)
+);
+
+-- Insert some sample data into the Catalog table only if the table is empty
+INSERT INTO catalog (name, description, price)
+SELECT *
+FROM (
+        SELECT '.NET Bot Black Hoodie', 'This hoodie will keep you warm while looking cool and representing .NET!', 19.5 UNION ALL
+        SELECT '.NET Black & White Mug', 'The perfect place to keep your favorite beverage while you code.', 8.5 UNION ALL
+        SELECT 'Prism White T-Shirt', "It's a t-shirt, it's white, and it can be yours.", 12
+    ) data
+-- This clause ensures the rows are only inserted if the table is empty
+WHERE NOT EXISTS (SELECT NULL FROM catalog)
+`;
+
+const mysqldb = await mysql.addDatabase(catalogDbName);
+await mysqldb.withCreationScript(creationScript);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+const creationScript = `
+USE catalog;
+CREATE TABLE IF NOT EXISTS catalog
+(
+    id int(11) NOT NULL AUTO_INCREMENT,
+    name varchar(255) NOT NULL,
+    description varchar(255) NOT NULL,
+    price DECIMAL(18,2) NOT NULL,
+    PRIMARY KEY (id)
+);
+
+-- Insert some sample data into the Catalog table only if the table is empty
+INSERT INTO catalog (name, description, price)
+SELECT *
+FROM (
+        SELECT '.NET Bot Black Hoodie', 'This hoodie will keep you warm while looking cool and representing .NET!', 19.5 UNION ALL
+        SELECT '.NET Black & White Mug', 'The perfect place to keep your favorite beverage while you code.', 8.5 UNION ALL
+        SELECT 'Prism White T-Shirt', "It's a t-shirt, it's white, and it can be yours.", 12
+    ) data
+-- This clause ensures the rows are only inserted if the table is empty
+WHERE NOT EXISTS (SELECT NULL FROM catalog)
+`
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	catalogDbName := "catalog"
+
+	mysql := builder.AddMySql("mysql")
+	mysql.WithEnvironment("MYSQL_DATABASE", catalogDbName)
+	mysql.WithDataVolume()
+	mysql.WithLifetime(aspire.ContainerLifetimePersistent)
+	mysql.WithPhpMyAdmin()
+
+	mysql.AddDatabase(catalogDbName).
+		WithCreationScript(creationScript)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+The TypeScript and Go examples leave the backtick quotes off the table and column names in the script, because backticks end a template literal in TypeScript and a raw string in Go. MySQL doesn't need the quotes for these names.
+
 The preceding code:
 
-- Create a MySQL container by calling `builder.AddMySql()`.
+- Creates a MySQL container by calling `builder.AddMySql()`.
 - Uses the `MYSQL_DATABASE` environment variable to name the database `catalog`.
 - Ensures that data is persisted across debugging sessions by calling `WithDataVolume()` and `WithLifetime(ContainerLifetime.Persistent)`.
-- Create a second container that runs the PHP My Admin user interface for MySQL.
+- Creates a second container that runs the PHP My Admin user interface for MySQL.
 - Calls `WithCreationScript()` to create and seed the database.
 
 If you run this code, you can use the PHP My Admin resource to check that a table called **catalog** has been created and populated with products.
