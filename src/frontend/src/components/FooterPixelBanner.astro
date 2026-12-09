@@ -113,19 +113,29 @@
 <script>
   import { bindPixelFields, mountPixelField } from '@scripts/pixel-field';
 
+  // Matches the canvas's opacity transition above.
+  const FADE_MS = 900;
+
   bindPixelFields('[data-pixel-banner]', (banner) => {
     const root = banner.querySelector<HTMLElement>('[data-pixel-field]');
     const wordmark = banner.querySelector<HTMLElement>('.pixel-wordmark') ?? undefined;
     if (!root) return;
+    let handoff = 0;
     const dispose = mountPixelField(root, {
       placement: 'footer',
       wordmark,
-      // The CSS fill stays as the fallback until WebGL is actually drawing the letters.
-      onDraw: () => (banner.dataset.gl = ''),
+      // The CSS fill stays until the canvas has finished fading in and is drawing the letters;
+      // dropping it on the first frame left the word nearly invisible during the fade.
+      onDraw: () => {
+        if (handoff || 'gl' in banner.dataset) return;
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        handoff = window.setTimeout(() => (banner.dataset.gl = ''), reduced ? 0 : FADE_MS);
+      },
     });
     return (
       dispose &&
       (() => {
+        window.clearTimeout(handoff);
         dispose();
         delete banner.dataset.gl;
       })
