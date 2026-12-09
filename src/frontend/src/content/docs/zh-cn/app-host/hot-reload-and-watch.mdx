@@ -1,0 +1,196 @@
+---
+title: 热重载与监视
+seoTitle: Aspire AppHost 热重载与 aspire watch 概述
+description: "了解 Aspire 中的热重载工作方式，以及 `aspire watch` 如何在开发期间于项目文件更改时自动重新生成并重启资源。"
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import { Kbd } from 'starlight-kbd/components';
+
+Aspire 有两级监视行为：
+
+1. **AppHost 监视** - 监视 AppHost 本身，因此对应用程序模型的更改会重启由 AppHost 管理的应用程序。
+2. **资源监视与热重载** - 取决于支撑每个资源的应用程序或框架。
+
+Aspire CLI 的监视支持以 AppHost 为中心。Aspire 支持两种 AppHost 语言：C# 和 TypeScript，而 `defaultWatchEnabled` 会应用到由 AppHost 管理的应用程序，无论你使用哪种 AppHost 语言。
+
+启用监视模式后，Aspire 会为 AppHost 管理的应用程序负责文件监视循环。文件更改会使 Aspire 重启应用程序拓扑，从而应用更新后的 AppHost 模型和资源。
+
+当你希望 AppHost 更改获得类似热重载的行为时，Aspire 监视模式是推荐的 CLI 工作流。它基于重启：Aspire 会在更改后重启由 AppHost 管理的应用程序，而不是在每个资源进程内应用运行时的热重载语义。
+
+## Aspire 的默认行为
+
+默认情况下，`aspire run` 和 `aspire start` 只启动一次 Aspire 应用程序。它们不监视 AppHost 或资源源文件。
+
+更改 AppHost 代码后，请手动重启 Aspire 应用程序：
+
+- 对于 `aspire run`，使用 <Kbd windows="Ctrl+C" mac="⌃+C" /> 停止进程，然后再次运行 `aspire run`。
+- 对于 `aspire start`，再次运行 `aspire start`。该命令会停止之前的分离实例并启动新实例。
+
+## 启用默认监视模式
+
+Aspire 包含一个可选择启用的 `defaultWatchEnabled` 功能标志。启用后，Aspire 默认使用监视模式，并在受支持的 AppHost 或资源文件更改后自动重启 Aspire 应用程序：
+
+```bash title="Aspire CLI"
+aspire config set features.defaultWatchEnabled true
+```
+
+要为计算机上的每个 Aspire 项目启用监视模式，请全局设置该值：
+
+```bash title="Aspire CLI"
+aspire config set features.defaultWatchEnabled true --global
+```
+
+要查看当前值和可用的功能标志，请运行：
+
+```bash title="Aspire CLI"
+aspire config list --all
+```
+
+当你希望 Aspire 在 AppHost 更改后替你重启由 AppHost 管理的应用程序时，监视模式很有用。它同时支持 C# 和 TypeScript AppHost，并且是基于重启的工作流，与运行时特定或 IDE 特定的热重载体验并不相同。
+
+## AppHost 语言的指导
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+对于 C# AppHost，`defaultWatchEnabled` 会监视 AppHost 项目。当 AppHost 代码更改时，Aspire 会重启由 AppHost 管理的应用程序，从而应用更新后的模型。
+
+目前，C# 项目资源也受此设置控制。这意味着对 C# 项目资源的更改也可以触发 Aspire 重启由 AppHost 管理的应用程序。
+
+在更改影响以下内容时使用此工作流：
+
+- `AppHost.cs` 中的 AppHost 模型。
+- 属于 AppHost 的 C# 项目资源。
+- 资源配置、终结点、参数或集成设置。
+- 需要在 Aspire 编排下一起重启的多个服务。
+
+```bash title="Aspire CLI"
+aspire config set features.defaultWatchEnabled true
+aspire run
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+对于 TypeScript AppHost，`defaultWatchEnabled` 会监视 AppHost。当 AppHost 代码更改时，Aspire 会重启由 AppHost 管理的应用程序，从而应用更新后的模型。
+
+TypeScript AppHost 的监视不会自动为应用程序中的每个资源提供热重载。对于各个资源内部的更改，请使用资源特定的监视、重载、重启或重新生成工作流。
+
+在更改影响以下内容时使用此工作流：
+
+- `apphost.mts` 中的 AppHost 模型。
+- 资源配置、终结点、参数或集成设置。
+- 需要在 Aspire 编排下一起重启的多个服务。
+
+```bash title="Aspire CLI"
+aspire config set features.defaultWatchEnabled true
+aspire run
+```
+
+</TabItem>
+</Tabs>
+
+## Aspire 资源的热重载
+
+AppHost 监视与资源热重载是两件不同的事。AppHost 描述并启动应用程序拓扑，但每个资源都由具有自身开发循环的框架或运行时支撑。
+
+一般来说，在开发各个资源时让 AppHost 保持运行。不要仅仅因为某个资源发生更改就停止并重启 AppHost。如果某个资源需要重启或重新生成，请从 Aspire CLI 或 Aspire 仪表板对该资源执行操作。
+
+使用 `aspire resource` 命令从 CLI 控制各个资源：
+
+```bash title="Aspire CLI"
+aspire resource <resource-name> stop
+aspire resource <resource-name> start
+```
+
+对于 C# 项目资源，在项目需要重新生成时重新生成该资源：
+
+```bash title="Aspire CLI"
+aspire resource <resource-name> rebuild
+```
+
+<Tabs syncKey='resource-watch'>
+<TabItem label='C# projects'>
+
+`dotnet watch` 原生支持 C# Aspire AppHost，并会间接监视应用程序中的 .NET 项目：
+
+- 对 AppHost 的更改会重启 AppHost。
+- 对某个 .NET 项目或其某个依赖项的更改会重启该项目。
+- 粗鲁编辑（rude edit）会重启应用程序。
+
+当你希望使用 .NET SDK 的监视循环来处理 AppHost 及其 C# 项目时，请针对 AppHost 项目运行 `dotnet watch`：
+
+```bash title=".NET CLI"
+dotnet watch --project './src/MyApp.AppHost/MyApp.AppHost.csproj'
+```
+
+:::note[重要]
+这种体验目前有一些奇怪之处。某些更改会被应用，但仍可能需要显式重启，而且并不总是容易判断何时发生了这种情况。如果你没有观察到预期的更改，请使用 `aspire resource <resource-name> stop` 和 `aspire resource <resource-name> start` 重启资源，或使用 `aspire resource <resource-name> rebuild` 重新生成 C# 项目资源。
+:::
+
+当你改用 Aspire 监视模式时，C# 项目资源目前比较特殊：`defaultWatchEnabled` 同时控制 C# AppHost 和 C# 项目资源。
+
+</TabItem>
+<TabItem label='Vite resources'>
+
+Vite 资源使用 Vite 开发服务器的行为。Vite 可以为前端应用程序提供浏览器刷新和热模块替换，但该行为与 AppHost 监视无关。
+
+当更改影响 AppHost 模型时使用 Aspire 监视。当更改影响前端应用程序并且你希望获得 Vite 的浏览器刷新或热模块替换行为时，请使用 Vite 的开发循环。
+
+如果某个 Vite 资源需要重启，请从 Aspire CLI 或仪表板重启该 Vite 资源，而不是重启 AppHost。
+
+</TabItem>
+<TabItem label='Other resources'>
+
+其他 Aspire 资源遵循支撑该资源的运行时或框架的监视、重载或重启行为。例如，容器资源、可执行文件资源或框架特有的资源可能根本不支持热重载，或者可能需要自己的监视命令。
+
+当需要重新评估 AppHost 模型时使用 Aspire 监视。当你希望为该资源获得最紧凑的内循环时，请使用资源原生的开发命令。如果资源需要重启或重新生成，请从 Aspire CLI 或仪表板重启或重新生成该资源。
+
+</TabItem>
+</Tabs>
+
+## 推荐的工作流
+
+根据你正在编辑的内容使用以下工作流：
+
+| 目标                                                    | 推荐的命令                                                                        |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| 运行一次整个分布式应用                      | `aspire run`                                                                               |
+| 在后台运行整个分布式应用         | `aspire start`                                                                             |
+| 从 CLI 监视 C# 或 TypeScript AppHost           | `aspire config set features.defaultWatchEnabled true`，然后运行 `aspire run` 或 `aspire start` |
+| 通过 Aspire 监视 C# 项目资源               | `aspire config set features.defaultWatchEnabled true`，然后运行 `aspire run` 或 `aspire start` |
+| 重启一个资源                                    | `aspire resource <resource-name> stop`，然后运行 `aspire resource <resource-name> start`       |
+| 重新生成一个 C# 项目资源                         | `aspire resource <resource-name> rebuild`                                                  |
+| 为一个资源使用运行时特定的热重载循环 | 该资源原生的监视、重载或开发服务器命令                         |
+
+Aspire CLI 目前没有提供一条统一的热重载命令，能在由 AppHost 管理的分布式应用中应用每个运行时的热重载语义。Aspire 默认监视通过在 AppHost 更改后重启由 AppHost 管理的应用程序，支持两种 AppHost 语言。目前 C# 项目资源也受此设置控制。对于其他资源，请让 AppHost 保持运行，并使用资源的框架、运行时、CLI 操作或仪表板操作来执行资源特定的重载、重启和重新生成。
+
+## IDE 的热重载与调试
+
+Visual Studio、Visual Studio Code 和 JetBrains Rider 提供各自的热重载和调试体验。当你在这些 IDE 之一中于调试器下运行 AppHost 时，Aspire 会把调试和 IDE 管理的热重载行为交给该 IDE。这与 Aspire CLI 的重启、重新生成或监视行为不集成也不重叠。
+
+:::note[重要]
+当你希望 IDE 管理受支持资源的调试或热重载时，请使用 IDE 工作流。当你希望 Aspire 重启、重新生成或监视由 AppHost 管理的应用程序及其资源时，请使用 Aspire CLI 和仪表板操作。
+:::
+
+### Visual Studio Code
+
+当你希望 VS Code 启动 AppHost、附加调试器并管理受支持资源的调试体验时，请使用 Aspire 的 Visual Studio Code 扩展。VS Code 的热重载或框架特定的刷新行为仍然属于支撑该资源的调试器或框架，而不属于 Aspire 的重启、重新生成或监视行为。
+
+编码代理可以调用该扩展的 `aspire_hot_reload_status` 语言模型工具，检查 C# Dev Kit 的热重载能否到达某个资源。启用热重载并不意味着它会应用到每个资源。它只适用于此 VS Code 窗口在调试器下启动的 .NET 项目资源。使用 **Run Without Debugging** 启动的资源和在窗口之外运行的 AppHost（例如通过 `aspire start` 启动）中的资源不符合条件。如果编辑没有生效，请先重启该资源。如果仍无帮助，请重新生成并重启 AppHost。有关该工具的输入和结果，请参阅[语言模型工具参考](/zh-cn/get-started/aspire-vscode-extension/#language-model-tool-reference)。
+
+### Visual Studio
+
+当你希望为受支持资源获得 Visual Studio 内置的调试和热重载体验时，请使用 Visual Studio。Visual Studio 可以运行和调试 Aspire 应用，但 IDE 热重载仍然与 Aspire 的重启、重新生成和监视行为分开。
+
+### JetBrains Rider
+
+当你希望为受支持资源获得 Rider 的调试和热重载体验时，请使用 JetBrains Rider。Rider 的 IDE 管理热重载行为与 Aspire 的重启、重新生成和监视行为分开。
+
+## 另请参阅
+
+- [`aspire run`](/zh-cn/reference/cli/commands/aspire-run/)
+- [`aspire start`](/zh-cn/reference/cli/commands/aspire-start/)
+- [`aspire config set`](/zh-cn/reference/cli/commands/aspire-config-set/)
+- [Aspire VS Code 扩展](/zh-cn/get-started/aspire-vscode-extension/)

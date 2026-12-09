@@ -1,0 +1,181 @@
+---
+title: Docker Compose 到 Aspire AppHost 的对照参考
+description: 把 Docker Compose YAML 语法转换为 Aspire AppHost API 调用的速查参考——服务、网络、卷、环境变量和健康检查。
+---
+
+import LearnMore from '@components/LearnMore.astro';
+
+本参考提供从 Docker Compose YAML 语法到等效 Aspire AppHost API 调用的系统性映射。在把现有 Docker Compose 文件转换为 Aspire 应用程序宿主配置时，可以把这些表当作速查表使用。
+
+## 服务定义
+
+| Docker Compose | Aspire | 说明 |
+|----------------|-------------|-------|
+| `services:` | `var builder = DistributedApplication.CreateBuilder(args)` | 用于添加和表示资源的根应用程序生成器 |
+| `service_name:` | `builder.Add*("service_name")` | 服务名称会成为资源名称 |
+
+<LearnMore>
+详细了解 [Docker Compose 服务](https://docs.docker.com/compose/compose-file/05-services/)。
+</LearnMore>
+
+## 映像与构建
+
+| Docker Compose | Aspire | 说明 |
+|----------------|-------------|-------|
+| `image: nginx:latest` | `builder.AddContainer("name", "nginx", "latest")` | 直接引用映像 |
+| `build: .` | `builder.AddDockerfile("name", ".")` | 从 Dockerfile 构建 |
+| `build: ./path` | `builder.AddDockerfile("name", "./path")` | 从指定路径构建 |
+| `build.context: ./app` | `builder.AddDockerfile("name", "./app")` | 构建上下文 |
+| `build.dockerfile: Custom.dockerfile` | `builder.Add*("name").WithDockerfile("Custom.dockerfile")` | 自定义 Dockerfile 名称 |
+| 生成的 Dockerfile | `builder.AddDockerfileBuilder("name", "./app", callback, stage: "runtime")` | 从 AppHost 代码生成 Dockerfile |
+
+<LearnMore>
+详细了解 [Docker Compose 构建参考](https://docs.docker.com/compose/compose-file/build/) 和 [WithDockerfile](/zh-cn/app-host/withdockerfile/)。
+</LearnMore>
+
+## 拉取策略
+
+| Docker Compose | Aspire | 说明 |
+|----------------|-------------|-------|
+| `pull_policy: always` | `.WithImagePullPolicy(ImagePullPolicy.Always)` | 始终拉取映像 |
+| `pull_policy: missing` | `.WithImagePullPolicy(ImagePullPolicy.Missing)` | 仅在本地不存在时拉取 |
+| `pull_policy: never` | `.WithImagePullPolicy(ImagePullPolicy.Never)` | 从不从注册表拉取 |
+
+<LearnMore>
+详细了解 [Docker Compose pull_policy](https://docs.docker.com/reference/compose-file/services/#pull_policy) 和 [映像拉取策略](/zh-cn/integrations/compute/docker/#配置映像拉取策略)。
+</LearnMore>
+
+## .NET 项目
+
+| Docker Compose | Aspire | 说明 |
+|----------------|-------------|-------|
+| `build: ./MyApi`（用于 .NET） | `builder.AddDotnetProject("myapi", "../MyApi/MyApi.csproj")` | 直接引用 .NET 项目 |
+
+<LearnMore>
+详细了解[添加 .NET 项目](/zh-cn/get-started/app-host/)。
+</LearnMore>
+
+## 端口映射
+
+| Docker Compose | Aspire | 说明 |
+|----------------|-------------|-------|
+| `ports: ["8080:80"]` | `.WithHttpEndpoint(port: 8080, targetPort: 80)` | HTTP 终结点映射。端口可选；省略时使用动态端口 |
+| `ports: ["443:443"]` | `.WithHttpsEndpoint(port: 443, targetPort: 443)` | HTTPS 终结点映射。端口可选；省略时使用动态端口 |
+| `expose: ["8080"]` | `.WithEndpoint(port: 8080)` | 内部端口暴露。端口可选；省略时使用动态端口 |
+
+<LearnMore>
+详细了解 [Docker Compose 端口](https://docs.docker.com/compose/compose-file/05-services/#ports) 和[终结点配置](/zh-cn/fundamentals/networking-overview/)。
+</LearnMore>
+
+## 环境变量
+
+| Docker Compose | Aspire / 说明 |
+|----------------|-------------|
+| `environment: KEY=value` | `.WithEnvironment("KEY", "value")` <br/> 静态环境变量 |
+| `environment: KEY=${HOST_VAR}` | `.WithEnvironment(context => context.EnvironmentVariables["KEY"] = hostVar)` <br/> 带回调上下文的环境变量 |
+| `environment: KEY=${PARAM}` | 在 `.PublishAsDockerComposeService(...)` 内使用 `.AsEnvironmentPlaceholder(resource)` <br/> Compose 环境变量占位符 |
+| `env_file: .env` | `.ConfigureEnvFile(env => { ... })` <br/> 环境文件自定义（在 13.1+ 中可用） |
+
+<LearnMore>
+详细了解 [Docker Compose 环境](https://docs.docker.com/compose/compose-file/05-services/#environment) 和[外部参数](/zh-cn/fundamentals/external-parameters/)。
+</LearnMore>
+
+## 卷与存储
+
+| Docker Compose | Aspire | 说明 |
+|----------------|-------------|-------|
+| `volumes: ["data:/app/data"]` | `.WithVolume("data", "/app/data")` | 命名卷 |
+| `volumes: ["./host:/container"]` | `.WithBindMount("./host", "/container")` | 绑定挂载 |
+| `volumes: ["./config:/app:ro"]` | `.WithBindMount("./config", "/app", isReadOnly: true)` | 只读绑定挂载 |
+
+<LearnMore>
+详细了解 [Docker Compose 卷](https://docs.docker.com/compose/compose-file/05-services/#volumes) 和[持久化容器数据](/zh-cn/fundamentals/persist-data-volumes/)。
+</LearnMore>
+
+## 依赖关系与顺序
+
+| Docker Compose | Aspire | 说明 |
+|----------------|-------------|-------|
+| `depends_on: [db]` | `.WithReference(db)` | 服务依赖，并注入连接字符串 |
+| `depends_on: db: condition: service_started` | `.WaitFor(db)` | 等待服务启动 |
+| `depends_on: db: condition: service_healthy` | `.WaitForCompletion(db)` | 等待健康检查通过 |
+
+<LearnMore>
+详细了解 [Docker Compose depends_on](https://docs.docker.com/compose/compose-file/05-services/#depends_on) 和[启动配置文件](/zh-cn/integrations/dotnet/launch-profiles/)。
+</LearnMore>
+
+## 网络
+
+| Docker Compose | Aspire | 说明 |
+|----------------|-------------|-------|
+| `networks: [backend]` | 自动 | Aspire 会自动处理网络 |
+| Compose 网络上的服务主机名 | `.GetHostAddressExpression(endpoint)` | 为某个终结点生成 Docker Compose 服务主机名 |
+| 自定义网络 | `.ConfigureComposeFile(file => { ... })` | 当自动网络不够用时自定义生成的 Compose 文件 |
+
+<LearnMore>
+详细了解 [Docker Compose 网络](https://docs.docker.com/compose/compose-file/05-services/#networks) 和[服务发现](/zh-cn/fundamentals/service-discovery/)。
+</LearnMore>
+
+## 资源限制
+
+| Docker Compose | Aspire | 说明 |
+|----------------|-------------|-------|
+| `deploy.resources.limits.memory: 512m` | 不支持 | Aspire 不支持资源限制 |
+| `deploy.resources.limits.cpus: 0.5` | 不支持 | Aspire 不支持资源限制 |
+
+<LearnMore>
+详细了解 [Docker Compose 部署参考](https://docs.docker.com/compose/compose-file/deploy/)。
+</LearnMore>
+
+## 健康检查
+
+| Docker Compose | Aspire | 说明 |
+|----------------|-------------|-------|
+| `healthcheck.test: ["CMD", "curl", "http://localhost/health"]` | 集成内置 | Aspire 集成包含健康检查 |
+| `healthcheck.interval: 30s` | 可在集成中配置 | 健康检查配置因资源类型而异 |
+
+<LearnMore>
+详细了解 [Docker Compose healthcheck](https://docs.docker.com/compose/compose-file/05-services/#healthcheck) 和[健康检查](/zh-cn/fundamentals/health-checks/)。
+</LearnMore>
+
+## 重启策略
+
+| Docker Compose | Aspire | 说明 |
+|----------------|-------------|-------|
+| `restart: unless-stopped` | `.PublishAsDockerComposeService((resource, service) => service.Restart = "unless-stopped")` | 自定义生成的 Docker Compose 服务 |
+| `restart: always` | `.PublishAsDockerComposeService((resource, service) => service.Restart = "always")` | 自定义生成的 Docker Compose 服务 |
+| `restart: no` | 默认 | 无重启策略 |
+
+<LearnMore>
+详细了解 [Docker Compose restart](https://docs.docker.com/compose/compose-file/05-services/#restart)。
+</LearnMore>
+
+## 日志记录
+
+| Docker Compose | Aspire | 说明 |
+|----------------|-------------|-------|
+| `logging.driver: json-file` | 内置 | Aspire 提供集成日志记录 |
+| `logging.options.max-size: 10m` | 仪表板配置 | 通过 Aspire 仪表板管理 |
+
+<LearnMore>
+详细了解 [Docker Compose 日志记录](https://docs.docker.com/compose/compose-file/05-services/#logging) 和[遥测](/zh-cn/fundamentals/telemetry/)。
+</LearnMore>
+
+## 数据库服务
+
+| Docker Compose | Aspire | 说明 |
+|----------------|-------------|-------|
+| `image: postgres:15` | `builder.AddPostgres("name")` | 带自动配置的 PostgreSQL |
+| `image: mysql:8` | `builder.AddMySql("name")` | 带自动配置的 MySQL |
+| `image: redis:7` | `builder.AddRedis("name")` | 带自动配置的 Redis |
+| `image: mongo:latest` | `builder.AddMongoDB("name")` | 带自动配置的 MongoDB |
+
+<LearnMore>
+详细了解 [Docker Compose 服务](https://docs.docker.com/compose/compose-file/05-services/) 和[数据库集成](/zh-cn/integrations/gallery/?search=database)。
+</LearnMore>
+
+## 另请参阅
+
+- [从 Docker Compose 迁移到 Aspire](/zh-cn/app-host/migrate-from-docker-compose/)
+- [AppHost 概述](/zh-cn/get-started/app-host/)
+- [WithDockerfile](/zh-cn/app-host/withdockerfile/)

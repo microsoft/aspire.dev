@@ -1,0 +1,829 @@
+---
+title: 证书配置
+seoTitle: AppHost 的 Aspire HTTPS 证书配置
+description: 为 Aspire 资源配置 HTTPS 终结点和证书信任，以启用安全的本地开发、容器到容器的 TLS 和受信任的浏览器连接。
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import OsAwareTabs from '@components/OsAwareTabs.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+Aspire 提供两组互补的证书 API：
+
+1. **HTTPS 终结点 API**：配置资源为其自身的 HTTPS 终结点使用的证书（服务器身份验证）
+2. **证书信任 API**：配置资源在建立出站 HTTPS 连接时信任哪些证书（客户端身份验证）
+
+这两组 API 共同作用，可在本地开发期间实现安全的 HTTPS 通信。例如，Vite 前端可能使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpsDeveloperCertificate" /> 提供 HTTPS 流量，同时还使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithDeveloperCertificateTrust" /> 信任仪表板的 <abbr title="OpenTelemetry Protocol" data-tooltip-placement="top">OTLP</abbr> 终结点证书。
+
+<Aside type="caution">
+  证书自定义仅在运行时生效。自定义证书不会包含在发布或部署产物中。
+</Aside>
+
+## 为什么 HTTPS 很重要
+
+HTTPS 对于保护服务之间传输的数据的安全性和隐私至关重要。它会加密流量，以防止窃听、篡改和中间人攻击。对于生产环境，HTTPS 是一项基本安全要求。
+
+然而，在本地开发期间启用 HTTPS 以匹配生产配置会带来独特的挑战。开发环境通常使用浏览器和应用程序默认不信任的自签名证书。跨多个服务、容器和不同语言运行时管理这些证书可能既复杂又耗时，往往会在开发工作流中造成摩擦。
+
+Aspire 通过提供以下 API 简化了本地开发的 HTTPS 配置：
+
+- 为服务器身份验证配置带有相应证书的 HTTPS 终结点
+- 管理证书信任，使资源能够与使用自签名证书的服务通信
+- 跨不同资源类型自动处理开发证书（一种仅对本地域有效的每用户自签名证书）
+
+## 信任开发证书
+
+Aspire 中的许多证书功能依赖开发证书。在使用这些功能之前，你需要确保计算机上已安装受信任的开发证书。
+
+### 使用 Aspire CLI（推荐）
+
+管理开发证书的首选方式是使用 [Aspire CLI](/zh-cn/get-started/install-cli/)。在交互式会话中运行 `aspire run` 时，CLI 会自动确保开发证书已创建并受信任。无需其他手动步骤。
+
+对于非 C# AppHost（例如 [TypeScript](/zh-cn/app-host/typescript-apphost/) 或 Python AppHost），通常用于创建 HTTPS 开发证书的 `dotnet` 首次运行体验永远不会运行，因为这些 AppHost 会启动预生成的本机二进制文件，而不是调用 `dotnet`。当 `aspire run` 启动且不存在开发证书时，Aspire CLI 会填补这一空白：
+
+- 在交互式会话中，以及在建立信任不需要提示的 Linux 上，CLI 会创建*并*信任证书，与对待 C# AppHost 时完全一致。
+- 在 macOS 或 Windows 上的非交互式会话中（例如在 CI 中），CLI 无法显示 macOS 钥匙串密码提示或 Windows 信任对话框，因此它只会*生成*证书而不会信任它。这使 Kestrel 等服务器能够从个人存储加载证书，即使该证书不受信任。如果无法生成证书，则会显示警告，并且运行会继续。
+
+要选择退出自动证书生成，请将 `ASPIRE_CLI_GENERATE_HTTPS_CERTIFICATE` 环境变量设置为 `false`。这与 .NET SDK 的 `DOTNET_GENERATE_ASPNET_CERTIFICATE` 退出方式相对应：
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash title="Disable automatic HTTPS certificate generation"
+ASPIRE_CLI_GENERATE_HTTPS_CERTIFICATE=false aspire run
+```
+
+</div>
+<div slot="windows">
+
+```powershell title="Disable automatic HTTPS certificate generation"
+$env:ASPIRE_CLI_GENERATE_HTTPS_CERTIFICATE="false"; aspire run
+```
+
+</div>
+</OsAwareTabs>
+
+还可以使用 Aspire CLI 显式管理证书：
+
+```bash title="Trust the development certificate"
+aspire certs trust
+```
+
+```bash title="Remove and re-trust (refresh)"
+aspire certs clean
+aspire certs trust
+```
+
+<Aside type="tip">
+  如果在本地开发期间遇到意外的 HTTPS 或证书信任错误，先运行 `aspire certs clean` 再运行 `aspire certs trust` 是一个很好的初步故障排查步骤。
+</Aside>
+
+<Aside type="note" title="Linux certificate trust">
+  在 Linux 上，开发证书会导出到 `~/.aspnet/dev-certs/trust`，但使用 OpenSSL 的应用程序只有在 `SSL_CERT_DIR` 环境变量包含该路径时才会发现它。你可以在 shell 配置文件（~/.bashrc、~/.zshrc、~/.profile 等）中设置 `SSL_CERT_DIR`：
+
+  ```bash title="~/.bashrc, ~/.zshrc, or ~/.profile"
+  # Confirm /usr/lib/ssl/certs is the correct certificate directory for
+  # your Linux distribution. Common alternatives include:
+  #   /etc/ssl/certs
+  #   /etc/pki/tls/certs
+  if [ -z "$SSL_CERT_DIR" ]; then
+      export SSL_CERT_DIR="/usr/lib/ssl/certs:$HOME/.aspnet/dev-certs/trust"
+  else
+      export SSL_CERT_DIR="$SSL_CERT_DIR:$HOME/.aspnet/dev-certs/trust"
+  fi
+  ```
+
+  你可能需要重新加载配置文件或启动新的终端会话，更改才会生效。
+</Aside>
+
+<Aside type="note" title="Firefox certificate trust on Linux">
+  在 Linux 上，`aspire certs trust` 和 `aspire certs clean` 还会在计算机上发现的所有 Firefox 和 Chromium 系列（Chrome、Chromium、Edge）NSS 证书数据库中导入和移除开发证书，因此通过浏览器访问由开发证书保护的 HTTPS 终结点无需手动导入。
+
+  浏览器证书信任依赖 `certutil` 工具来更新浏览器特定的 NSS 证书数据库。如果在运行 `aspire certs trust` 后浏览器中的证书信任仍然无效，请运行 [`aspire doctor`](/zh-cn/reference/cli/commands/aspire-doctor/) 检查是否缺少先决条件，包括 `certutil`。
+
+  Firefox 配置文件会在旧版 `~/.mozilla/firefox` 目录存在时从该目录中发现；如果该目录不存在，CLI 会回退到 `$XDG_CONFIG_HOME/mozilla/firefox`（未设置 `XDG_CONFIG_HOME` 时为 `~/.config/mozilla/firefox`）。Firefox Snap 配置文件会单独从 `~/snap/firefox/common/.mozilla/firefox` 下发现。Chromium 系列的数据库会从 `~/.pki/nssdb` 和 Chromium Snap 包的 `~/snap/chromium/current/.pki/nssdb` 下发现。
+
+  要信任或清理特定的 NSS 数据库而不依赖自动发现，请将 `certificates.nssDbPaths` 配置为以 `:` 分隔的 NSS 数据库目录列表。Firefox 和 Chromium 系列浏览器需要不同的信任设置；在自定义 NSS 数据库路径前加上 `firefox=` 可为基于 Firefox 的浏览器应用正确的信任设置，或加上 `chromium=` 以应用 Chromium 系列的信任设置。如果未指定前缀，则默认为 Chromium 系列的信任设置。
+
+  ```bash title="Override the NSS databases used for certificate trust"
+  aspire config set --global certificates.nssDbPaths "firefox=/path/to/firefox-profile:chromium=/path/to/chromium-nssdb"
+  ```
+
+  此设置优先于 .NET SDK 的 `dotnet dev-certs` 所使用的 `DOTNET_DEV_CERTS_NSSDB_PATHS` 环境变量。若要停止使用自定义路径并恢复为环境变量或自动发现回退，请将全局值设置为空字符串：
+
+  ```bash title="Restore NSS database auto-discovery"
+  aspire config set --global certificates.nssDbPaths ""
+  ```
+</Aside>
+
+### DCP 通信使用的开发证书
+
+默认情况下，Aspire 使用 ASP.NET Core 开发证书来保护与其内部开发人员控制平面（DCP）服务器之间的通信。这会替代 DCP 原本会自行生成的临时 localhost 证书，并避免因该证书不在系统信任存储中而导致的证书信任错误。
+
+如果未找到受信任的开发证书，Aspire 会自动回退到 DCP 的临时证书。
+
+若要选择退出并改用 DCP 的默认临时证书，请在 AppHost 的 `launchSettings.json` 中或作为环境变量将 `ASPIRE_DCP_USE_DEVELOPER_CERTIFICATE` 设置为 `false`：
+
+```json title="Properties/launchSettings.json"
+{
+  "profiles": {
+    "https": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "ASPIRE_DCP_USE_DEVELOPER_CERTIFICATE": "false"
+      }
+    }
+  }
+}
+```
+
+<Aside type="note">
+  在 Aspire 13.4 之前，此设置默认为 `false`，并且仅在 Windows 上受支持。自 13.4 起，它默认为 `true`，并且在 Windows、macOS 和 Linux 上均受支持。
+</Aside>
+
+## HTTPS 终结点配置
+
+HTTPS 终结点配置决定资源在提供 HTTPS 流量时出示哪个证书。这是针对承载 HTTPS/TLS 终结点的资源的服务器端证书配置。
+
+### 默认行为
+
+对于使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpsCertificateConfiguration" /> 定义了证书配置的资源，如果开发证书可用，Aspire 会尝试将其配置为使用开发证书。此自动配置适用于许多常见资源类型，包括 YARP、Redis 和 Keycloak 容器；基于 Vite 的 JavaScript 应用；以及使用 Uvicorn 的 Python 应用。
+
+你可以使用下面介绍的 HTTPS 终结点 API 控制此行为。
+
+### 使用开发证书
+
+若要显式将资源配置为使用开发证书提供其 HTTPS 终结点：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Explicitly use the developer certificate
+var nodeApp = builder.AddViteApp("frontend", "../frontend")
+    .WithHttpsDeveloperCertificate();
+
+// Use developer certificate with an encrypted private key
+var certPassword = builder.AddParameter("cert-password", secret: true);
+var pythonApp = builder.AddUvicornApp("api", "../api", "app:main")
+    .WithHttpsDeveloperCertificate(certPassword);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Explicitly use the developer certificate
+const nodeApp = await builder.addViteApp("frontend", "../frontend")
+    .withHttpsDeveloperCertificate();
+
+// Use developer certificate with an encrypted private key
+const certPassword = await builder.addParameter("cert-password", { secret: true });
+const pythonApp = await builder.addUvicornApp("api", "../api", "app:main")
+    .withHttpsDeveloperCertificate({ password: certPassword });
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+`WithHttpsDeveloperCertificate` 方法：
+
+- 将资源配置为使用开发证书
+- 仅在运行模式（本地开发）下适用
+- 可选接受用于加密证书私钥的密码参数
+- 适用于容器、Node.js、Python 和其他资源类型
+
+### 使用自定义证书
+
+要将资源配置为使用特定的 X.509 证书提供 HTTPS 终结点：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+using System.Security.Cryptography.X509Certificates;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Load your certificate
+var certificate = new X509Certificate2("path/to/certificate.pfx", "password");
+
+// Use the certificate for HTTPS endpoints
+builder.AddContainer("api", "my-api:latest")
+    .WithHttpsCertificate(certificate);
+
+// Use certificate with a password parameter
+var certPassword = builder.AddParameter("cert-password", secret: true);
+builder.AddJavaScriptApp("frontend", "../frontend")
+    .WithHttpsCertificate(certificate, certPassword);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder, refExpr } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addContainer("api", {
+  image: "my-api",
+  tag: "latest",
+});
+
+api.createExecutionConfiguration()
+  .withArgumentsConfig()
+  .withEnvironmentVariablesConfig()
+  .withHttpsCertificateConfig(async () => ({
+    certificatePath: refExpr`/certs/tls.crt`,
+    keyPath: refExpr`/certs/tls.key`,
+    pfxPath: refExpr`/certs/tls.pfx`,
+  }));
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+证书必须：
+
+- 包含私钥
+- 是有效的 X.509 证书
+- 适合用于服务器身份验证
+
+### 禁用 HTTPS 证书配置
+
+若要阻止 Aspire 为资源配置任何 HTTPS 证书：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Disable automatic HTTPS certificate configuration
+var redis = builder.AddRedis("cache")
+    .WithoutHttpsCertificate();
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Disable automatic HTTPS certificate configuration
+const redis = await builder.addRedis("cache")
+    .withoutHttpsCertificate();
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+在以下情况下，请使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithoutHttpsCertificate" />：
+
+- 资源不支持 HTTPS
+- 你希望手动配置证书
+- 资源有自己的证书管理
+
+### 自定义证书配置
+
+对于需要自定义证书配置逻辑的资源，请使用 `WithHttpsCertificateConfiguration` 指定应如何将证书文件传递给资源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddContainer("api", "my-api:latest")
+    .WithHttpsCertificateConfiguration(ctx =>
+    {
+        // Pass certificate paths as command line arguments
+        ctx.Arguments.Add("--tls-cert");
+        ctx.Arguments.Add(ctx.CertificatePath);
+        ctx.Arguments.Add("--tls-key");
+        ctx.Arguments.Add(ctx.KeyPath);
+
+        // Or set environment variables
+        ctx.EnvironmentVariables["TLS_CERT_FILE"] = ctx.CertificatePath;
+        ctx.EnvironmentVariables["TLS_KEY_FILE"] = ctx.KeyPath;
+
+        // Use PFX format if the resource requires it
+        ctx.EnvironmentVariables["TLS_PFX_FILE"] = ctx.PfxPath;
+
+        // Include password if needed
+        if (ctx.Password is not null)
+        {
+            ctx.EnvironmentVariables["TLS_KEY_PASSWORD"] = ctx.Password;
+        }
+
+        return Task.CompletedTask;
+    });
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder, refExpr } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addContainer("api", {
+  image: "myimage",
+  tag: "latest",
+});
+
+api.createExecutionConfiguration()
+  .withArgumentsConfig()
+  .withEnvironmentVariablesConfig()
+  .withCertificateTrustConfig(async () => ({
+    certificateBundlePath: refExpr`/certs/ca-bundle.crt`,
+    certificateDirectoriesPath: refExpr`/certs`,
+    rootCertificatesPath: "/etc/ssl/certs",
+    isContainer: true,
+  }));
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+回调会收到 `HttpsCertificateConfigurationCallbackAnnotationContext`，它提供以下内容：
+
+- `CertificatePath`：PEM 格式的证书文件路径
+- `KeyPath`：PEM 格式的私钥文件路径
+- `PfxPath`：PFX/PKCS#12 格式的证书路径
+- `Password`：私钥的密码（如果已配置）
+- `Arguments`：可修改的命令行参数列表
+- `EnvironmentVariables`：可修改的环境变量字典
+- `ExecutionContext`：当前执行上下文
+- `Resource`：正在配置的资源
+
+<Aside type="note">
+  对于具有启用 TLS 的终结点的 .NET 项目资源，`WithProjectDefaults` 会将可用的 HTTPS 证书映射到 Kestrel 的默认 PFX 证书环境变量（`Kestrel__Certificates__Default__Path` 和 `Kestrel__Certificates__Default__Password`）。如果先前的 `WithHttpsCertificateConfiguration` 回调已设置 `Kestrel__Certificates__Default__Path`、`Kestrel__Certificates__Default__KeyPath` 或 `Kestrel__Certificates__Default__Subject`（不区分大小写匹配），则默认 PFX 映射会被完全跳过，现有的证书配置——包括任何密码——都将保持不变。这可防止 Aspire 将显式 PEM 证书/密钥对与替换后的 PFX 路径混用，因为 Kestrel 无法加载这种组合。
+</Aside>
+
+## 证书信任配置
+
+证书信任配置决定资源在建立出站 HTTPS 连接时信任哪些证书。这是客户端证书配置。
+
+### 何时使用证书信任
+
+在以下情况下，自定义证书信任很有价值：
+
+- 资源需要信任开发证书以进行本地 HTTPS 通信
+- 容器化服务必须通过 HTTPS 与仪表板通信
+- Python 或 Node.js 应用程序需要信任自定义证书颁发机构
+- 你正在使用具有特定证书信任要求的服务
+- 资源需要与 Aspire 仪表板建立安全的遥测连接
+
+### 开发证书信任
+
+默认情况下，Aspire 会尝试为原本不会信任开发证书的资源添加该信任。这使资源能够通过 HTTPS 与仪表板 OTLP 收集器终结点以及由开发证书保护的其他任何 HTTPS 终结点通信。
+
+你可以使用 `WithDeveloperCertificateTrust` API 或通过 AppHost 配置设置，按资源控制此行为。
+
+#### 按资源配置开发证书信任
+
+若要为特定资源显式启用或禁用开发证书信任：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Explicitly enable development certificate trust
+var nodeApp = builder.AddJavaScriptApp("frontend", "../frontend")
+    .WithDeveloperCertificateTrust(trust: true);
+
+// Disable development certificate trust
+var pythonApp = builder.AddPythonApp("api", "../api", "main.py")
+    .WithDeveloperCertificateTrust(trust: false);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Explicitly enable development certificate trust
+const nodeApp = await builder.addNodeApp("frontend", "../frontend", "index.js")
+    .withDeveloperCertificateTrust(true);
+
+// Disable development certificate trust
+const pythonApp = await builder.addPythonApp("api", "../api", "main.py")
+    .withDeveloperCertificateTrust(false);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+### 证书颁发机构集合
+
+证书颁发机构集合允许你捆绑自定义证书，并将它们提供给资源使用。你可以使用 `AddCertificateAuthorityCollection` 方法创建集合，然后需要信任这些证书的资源可引用该集合。
+
+#### 创建并使用证书颁发机构集合
+
+```csharp title="AppHost.cs"
+using System.Security.Cryptography.X509Certificates;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Load your custom certificates
+var certificates = new X509Certificate2Collection();
+certificates.ImportFromPemFile("path/to/certificate.pem");
+
+// Create a certificate authority collection
+var certBundle = builder.AddCertificateAuthorityCollection("my-bundle")
+    .WithCertificates(certificates);
+
+// Apply the certificate bundle to resources
+builder.AddJavaScriptApp("my-project", "../myapp")
+    .WithCertificateAuthorityCollection(certBundle);
+
+builder.Build().Run();
+```
+
+<Aside type="note">
+  此 API 在 TypeScript AppHost 中尚不可用。
+</Aside>
+
+在上面的示例中，证书捆绑包使用自定义证书创建，然后应用到 Node.js 应用程序，使其能够信任这些证书。
+
+### 证书信任范围
+
+证书信任范围控制自定义证书与资源的默认受信任证书如何交互。不同的范围可根据应用程序的要求提供管理证书信任的灵活性。
+
+<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithCertificateTrustScope" /> API 接受 `CertificateTrustScope` 值来指定信任行为。
+
+#### 可用的信任范围
+
+Aspire 支持以下证书信任范围：
+
+- **Append**：将自定义证书追加到默认受信任证书中
+- **Override**：仅使用已配置的证书替换默认受信任证书
+- **System**：将自定义证书与系统根证书组合，并使用它们覆盖默认值
+- **None**：禁用所有自定义证书信任配置
+
+#### Append 模式
+
+尝试将已配置的证书追加到给定资源的默认受信任证书中。当你希望为其他证书添加信任，同时保持对系统默认证书的信任时，此模式很有用。
+
+这是大多数资源的默认范围。对于 Python 资源，此模式下只会应用 <abbr title="OpenTelemetry" data-tooltip-placement="top">OTEL</abbr> 信任配置。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddNodeApp("api", "../api")
+    .WithCertificateTrustScope(CertificateTrustScope.Append);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder, CertificateTrustScope } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addNodeApp("api", "../api", "index.js")
+    .withCertificateTrustScope(CertificateTrustScope.Append);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+  并非所有语言和运行时都支持 Append 模式。例如，Python 本身不支持将证书追加到默认信任存储。
+</Aside>
+
+<Aside type="note" title="Linux system trust preservation">
+  在 Linux 上，使用 Append 模式配置的可执行文件资源除了保留 Aspire 生成的开发证书外，还会保留对系统 OpenSSL 证书根的访问权限。如果在 AppHost 进程环境中设置了 `SSL_CERT_DIR`，Aspire 会将这些目录添加在其生成的证书目录之后。显式设置为空值时会被保留，不会推断系统目录。如果未设置 `SSL_CERT_DIR`，Aspire 会将其自身目录之后添加计算机上存在的任何已知系统证书目录（例如 `/etc/ssl/certs`）。Aspire 会从 AppHost 进程环境读取此值，而不是从单个资源配置的环境读取。这样可以避免一种情况：使用 `dotnet run` 或 IDE 启动的 Linux 工作负载在 Aspire 仅使用其生成的证书目录配置资源后，失去 OpenSSL 的隐式系统证书根，导致出站 HTTPS 请求失败。
+</Aside>
+
+#### Override 模式
+
+尝试将资源覆盖为只信任已配置的证书，完全替换默认受信任证书。当你需要对信任哪些证书进行严格控制时，此模式很有用。
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var certBundle = builder.AddCertificateAuthorityCollection("custom-certs")
+    .WithCertificates(myCertificates);
+
+builder.AddPythonModule("api", "./api", "uvicorn")
+    .WithCertificateAuthorityCollection(certBundle)
+    .WithCertificateTrustScope(CertificateTrustScope.Override);
+
+builder.Build().Run();
+```
+
+<Aside type="note">
+  此 API 在 TypeScript AppHost 中尚不可用。
+</Aside>
+
+#### System 模式
+
+尝试将已配置的证书与默认系统根证书组合，并使用它们覆盖资源的默认受信任证书。此模式旨在支持 Python 及类似运行时，这些运行时在 Append 模式下无法很好地工作。
+
+这是 Python 项目的默认范围，因为 Python 只有完全覆盖证书信任的机制。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddPythonApp("worker", "../worker", "main.py")
+    .WithCertificateTrustScope(CertificateTrustScope.System);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder, CertificateTrustScope } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addPythonApp("worker", "../worker", "main.py")
+    .withCertificateTrustScope(CertificateTrustScope.System);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+#### None 模式
+
+禁用资源的所有自定义证书信任，使其仅依赖默认的证书信任行为。
+
+这是 Windows 上 .NET 项目的默认范围，因为无法自动更改默认系统存储源。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddContainer("service", "myimage")
+    .WithCertificateTrustScope(CertificateTrustScope.None);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder, CertificateTrustScope } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addContainer("service", { image: "myimage", tag: "latest" })
+    .withCertificateTrustScope(CertificateTrustScope.None);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+### 自定义证书信任配置
+
+对于高级场景，你可以使用回调 API 指定自定义证书信任行为。此回调允许你针对不同的资源类型自定义配置证书信任所需的命令行参数和环境变量。
+
+#### 使用回调配置证书信任
+
+使用 `WithCertificateTrustConfiguration` 自定义如何为资源配置证书信任：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddContainer("api", "myimage")
+    .WithCertificateTrustConfiguration(ctx =>
+    {
+        // Add a command line argument
+        ctx.Arguments.Add("--use-system-ca");
+
+        // Set environment variables with certificate paths
+        // CertificateBundlePath resolves to the path of the custom certificate bundle file
+        ctx.EnvironmentVariables["MY_CUSTOM_CERT_VAR"] = ctx.CertificateBundlePath;
+
+        // CertificateDirectoriesPath resolves to paths containing individual certificates
+        ctx.EnvironmentVariables["CERTS_DIR"] = ctx.CertificateDirectoriesPath;
+
+        return Task.CompletedTask;
+    });
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+<Aside type="note">
+  此 API 在 TypeScript AppHost 中尚不可用。
+</Aside>
+</TabItem>
+</Tabs>
+
+回调会收到 `CertificateTrustConfigurationCallbackAnnotationContext`，它提供以下内容：
+
+- `Scope`：资源的 `CertificateTrustScope`。
+- `Arguments`：资源的命令行参数。值可以是字符串，也可以是 `CertificateBundlePath` 或 `CertificateDirectoriesPath` 之类的路径提供程序。
+- `EnvironmentVariables`：用于配置证书信任的环境变量。字典键是环境变量名称；值可以是字符串或路径提供程序。默认包含 `SSL_CERT_DIR`，如果配置了 Override 或 System 范围，还可能包含 `SSL_CERT_FILE`。
+- `CertificateBundlePath`：一个值提供程序，解析为自定义证书捆绑包文件的路径。
+- `CertificateDirectoriesPath`：一个值提供程序，解析为包含各个证书的路径。
+
+Node.js、Python 和容器资源都提供了默认实现。容器资源依赖标准 OpenSSL 配置选项，其默认值支持大多数常见的 Linux 发行版。
+
+#### 配置容器证书路径
+
+对于容器资源，可以使用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithContainerCertificatePaths" /> 自定义证书的存储位置和访问位置：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddContainer("api", "myimage")
+    .WithContainerCertificatePaths(
+        customCertificatesDestination: "/custom/certs/path",
+        defaultCertificateBundlePaths: ["/etc/ssl/certs/ca-certificates.crt"],
+        defaultCertificateDirectoryPaths: ["/etc/ssl/certs"]);
+
+builder.Build().Run();
+```
+
+<Aside type="note">
+  此 API 在 TypeScript AppHost 中尚不可用。
+</Aside>
+
+`WithContainerCertificatePaths` API 接受三个可选参数：
+
+- `customCertificatesDestination`：覆盖容器中放置自定义证书文件的基础路径。如果未设置或设置为 `null`，则使用默认路径 `/usr/lib/ssl/aspire`。
+- `defaultCertificateBundlePaths`：覆盖容器中默认证书颁发机构捆绑包文件所在的路径。当 `CertificateTrustScope` 为 Override 或 System 时，自定义证书捆绑包还会写入这些路径。如果未设置或设置为 `null`，则使用常见 Linux 发行版的一组默认证书路径。
+- `defaultCertificateDirectoryPaths`：覆盖容器中找到各个受信任证书文件的路径。当 `CertificateTrustScope` 为 Append 时，这些路径会与上传的证书产物路径拼接。如果未设置或设置为 `null`，则使用常见 Linux 发行版的一组默认证书路径。
+
+<Aside type="note">
+  必须在单次调用 `WithContainerCertificatePaths` 中配置所有期望的路径，因为只有最近的一次 API 调用会生效。
+</Aside>
+
+## 常见场景
+
+本节演示同时配置 HTTPS 终结点和证书信任的常见模式。
+
+### 配置使用 HTTPS 的服务并启用仪表板遥测
+
+一个典型场景是将 Node.js 服务配置为提供 HTTPS 流量，同时使其能够向仪表板发送遥测数据：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Configure the service to use developer certificate for HTTPS endpoints
+// and trust the developer certificate for outbound connections (like dashboard telemetry)
+var frontend = builder.AddJavaScriptApp("frontend", "../frontend")
+    .WithHttpsDeveloperCertificate()      // Server cert for HTTPS endpoints
+    .WithDeveloperCertificateTrust(true); // Client trust for dashboard
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Configure the service to use developer certificate for HTTPS endpoints
+// and trust the developer certificate for outbound connections (like dashboard telemetry)
+const frontend = await builder.addNodeApp("frontend", "../frontend", "index.js")
+    .withHttpsDeveloperCertificate()         // Server cert for HTTPS endpoints
+    .withDeveloperCertificateTrust(true);    // Client trust for dashboard
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+### 使用自定义证书启用 HTTPS
+
+使用企业或自定义 CA 证书时，可以同时配置服务器证书和客户端证书：
+
+```csharp title="AppHost.cs"
+using System.Security.Cryptography.X509Certificates;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Load custom certificates
+var serverCert = new X509Certificate2("server-cert.pfx", "password");
+var customCA = new X509Certificate2Collection();
+customCA.Import("corporate-ca.pem");
+
+var caBundle = builder.AddCertificateAuthorityCollection("corporate-certs")
+    .WithCertificates(customCA);
+
+// Configure service with custom server cert and CA trust
+builder.AddContainer("api", "my-api:latest")
+    .WithHttpsCertificate(serverCert)           // Server cert for HTTPS
+    .WithCertificateAuthorityCollection(caBundle); // Trust corporate CA
+
+builder.Build().Run();
+```
+
+<Aside type="note">
+  此 API 在 TypeScript AppHost 中尚不可用。
+</Aside>
+
+### 配置带 TLS 的 Redis
+
+Redis 资源可以配置为使用 HTTPS (TLS) 进行安全连接：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Configure Redis to use the developer certificate for TLS
+var redis = builder.AddRedis("cache")
+    .WithHttpsDeveloperCertificate();
+
+// Or disable TLS entirely
+var redisNoTls = builder.AddRedis("cache-notls")
+    .WithoutHttpsCertificate();
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Configure Redis to use the developer certificate for TLS
+const redis = await builder.addRedis("cache")
+    .withHttpsDeveloperCertificate();
+
+// Or disable TLS entirely
+const redisNoTls = await builder.addRedis("cache-notls")
+    .withoutHttpsCertificate();
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+### 为特定资源禁用证书配置
+
+若要为自行管理证书的资源同时禁用 HTTPS 终结点配置和证书信任：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Disable all automatic certificate configuration
+builder.AddPythonModule("api", "./api", "uvicorn")
+    .WithoutHttpsCertificate()                    // No server cert config
+    .WithCertificateTrustScope(CertificateTrustScope.None); // No client trust config
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder, CertificateTrustScope } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Disable all automatic certificate configuration
+await builder.addPythonModule("api", "./api", "uvicorn")
+    .withoutHttpsCertificate()             // No server cert config
+    .withCertificateTrustScope(CertificateTrustScope.None);    // No client trust config
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+## 限制
+
+证书配置有以下限制：
+
+- 目前仅在运行模式下支持，发布模式下不支持
+- 并非所有语言和运行时都支持所有信任范围模式
+- Python 应用程序本身不支持 Append 模式的证书信任
+- 自定义证书配置需要资源内部提供相应的运行时支持
+- HTTPS 终结点 API 标记为实验性（`ASPIRECERTIFICATES001`）

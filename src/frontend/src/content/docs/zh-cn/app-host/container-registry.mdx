@@ -1,0 +1,593 @@
+---
+title: 容器注册表配置
+seoTitle: 为你的 Aspire AppHost 配置容器注册表
+description: 为 Aspire 配置容器注册表——通用注册表、Docker Hub、Azure 容器注册表、GitHub 容器注册表，以及按资源设置映像标记。
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+Aspire 13.1 引入了显式的容器注册表配置，让开发者可以控制在部署期间何时以及把容器映像推送到何处。本文介绍如何为你的 Aspire 应用程序配置容器注册表。
+
+## 容器注册表配置
+
+把 Aspire 应用程序部署到生产环境时，容器化服务需要被推送到容器注册表。在 Aspire 13.1 之前，注册表配置通常是隐式的，这使得部署过程难以控制和理解。新的 `ContainerRegistryResource` 为以下方面提供了显式配置：
+
+- **通用容器注册表**——DockerHub、GitHub 容器注册表（GHCR）、Harbor 或任何与 Docker 兼容的注册表
+- **Azure 容器注册表**——通过自动凭据管理提供一流支持
+- **管道集成**——使用 `aspire do push` 控制何时构建和推送映像
+- **身份验证**——安全地配置注册表凭据
+
+## 通用容器注册表
+
+<Aside type="caution">
+  此 API 为实验性功能，未来版本中可能会发生变化。使用诊断代码 `ASPIRECOMPUTE003` 可抑制实验性警告。有关详细信息，请参阅 [ASPIRECOMPUTE003](/zh-cn/diagnostics/aspirecompute003/)。
+</Aside>
+
+使用 <ApiReference name="Aspire.Hosting.ContainerRegistryResourceBuilderExtensions.AddContainerRegistry" /> 方法为你的应用程序配置通用容器注册表。它适用于任何与 Docker 兼容的注册表，包括 DockerHub、GitHub 容器注册表、Harbor 和私有注册表。
+
+### 基本用法
+
+以下示例配置一个容器注册表，并将它与一个项目资源关联：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add a container registry
+var registry = builder.AddContainerRegistry("myregistry", "registry.example.com");
+
+// Associate the registry with a project
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithContainerRegistry(registry);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Add a container registry
+const registry = await builder.addContainerRegistry("myregistry", "registry.example.com");
+
+// Associate the registry with a project
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withContainerRegistry(registry);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+上面的代码：
+
+- 创建一个指向 `registry.example.com` 的容器注册表资源。
+- 把注册表与 `api` 项目关联。
+- 部署时，`api` 项目会作为容器映像构建，并推送到指定的注册表。
+
+### DockerHub 示例
+
+要把映像推送到 DockerHub，请把 `docker.io` 指定为注册表终结点：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var registry = builder.AddContainerRegistry("dockerhub", "docker.io");
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithContainerRegistry(registry);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const registry = await builder.addContainerRegistry("dockerhub", "docker.io");
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withContainerRegistry(registry);
+```
+</TabItem>
+</Tabs>
+
+### GitHub 容器注册表示例
+
+要把映像推送到 GitHub 容器注册表（GHCR）：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var registry = builder.AddContainerRegistry("ghcr", "ghcr.io");
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithContainerRegistry(registry);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const registry = await builder.addContainerRegistry("ghcr", "ghcr.io");
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withContainerRegistry(registry);
+```
+</TabItem>
+</Tabs>
+
+### 私有注册表示例
+
+对于私有注册表，请提供完整的注册表 URL：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var registry = builder.AddContainerRegistry(
+    "private-registry", 
+    "registry.mycompany.com:5000");
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithContainerRegistry(registry);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const registry = await builder.addContainerRegistry(
+    "private-registry",
+    "registry.mycompany.com:5000");
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withContainerRegistry(registry);
+```
+</TabItem>
+</Tabs>
+
+## 身份验证与凭据
+
+容器注册表通常要求身份验证才能推送映像。你可以使用参数和机密来配置凭据。
+
+### 使用参数提供注册表凭据
+
+参数允许你动态提供注册表配置：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var registryEndpoint = builder.AddParameter("registry-endpoint");
+var registryRepository = builder.AddParameter("registry-repository");
+
+var registry = builder.AddContainerRegistry(
+    "myregistry", 
+    registryEndpoint, 
+    registryRepository);
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithContainerRegistry(registry);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const registryEndpoint = await builder.addParameter("registry-endpoint");
+const registryRepository = await builder.addParameter("registry-repository");
+
+const registry = await builder.addContainerRegistry(
+    "myregistry",
+    registryEndpoint,
+    registryRepository);
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withContainerRegistry(registry);
+```
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  有关参数的更多信息，请参阅[外部参数](/zh-cn/fundamentals/external-parameters/)。
+</LearnMore>
+
+### 配置凭据
+
+注册表的凭据应通过你的部署环境来配置：
+
+#### Docker 登录
+
+在推送映像之前，请确保你已通过注册表身份验证：
+
+```bash title="Docker login"
+docker login registry.example.com
+```
+
+对于 DockerHub：
+
+```bash title="DockerHub login"
+docker login docker.io -u username
+```
+
+对于 GitHub 容器注册表：
+
+```bash title="GHCR login"
+echo $GITHUB_TOKEN | docker login ghcr.io -u USERNAME --password-stdin
+```
+
+#### CI/CD 配置
+
+在 CI/CD 环境（GitHub Actions、Azure Pipelines 等）中，请使用机密来配置凭据：
+
+```yaml title="GitHub Actions example"
+- name: Login to GitHub Container Registry
+  uses: docker/login-action@v3
+  with:
+    registry: ghcr.io
+    username: ${{ github.actor }}
+    password: ${{ secrets.GITHUB_TOKEN }}
+
+- name: Push images
+  run: aspire do push
+```
+
+## Azure 容器注册表
+
+Azure 容器注册表（ACR）与 Aspire 提供了一流集成，具备自动凭据管理和并行预配能力。
+
+### 显式的 ACR 配置
+
+Aspire 13.1 为 Azure Container Apps 环境引入了显式的容器注册表配置：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var environment = builder.AddAzureContainerAppEnvironment("myenv");
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithContainerRegistry(environment);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const environment = await builder.addAzureContainerAppEnvironment("myenv");
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withContainerRegistry(environment);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+在上面的示例中：
+
+- 代码会创建一个 Azure Container Apps 环境，并附带关联的 ACR。
+- ACR 与该环境并行预配。
+- 一旦注册表可用，就会立即推送映像。
+- 凭据通过 Azure 身份验证自动管理。
+
+<Aside type="note">
+  在 Aspire 13.1 之前，ACR 是作为 Container Apps 环境的一部分隐式预配的。显式配置可以更好地控制和查看部署过程。
+</Aside>
+
+<LearnMore>
+  有关更多信息，请参阅 [Azure 容器注册表集成](/zh-cn/integrations/cloud/azure/azure-container-registry/azure-container-registry-get-started/)。
+</LearnMore>
+
+### 使用现有的 ACR
+
+要使用现有的 Azure 容器注册表，请在添加 ACR 时调用 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.PublishAsExisting" /> 方法：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var registryName = builder.AddParameter("registryName");
+var rgName = builder.AddParameter("rgName");
+
+var acr = builder.AddAzureContainerRegistry("my-acr")
+    .PublishAsExisting(registryName, rgName);
+
+builder.AddAzureContainerAppEnvironment("env")
+    .WithAzureContainerRegistry(acr);
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithContainerRegistry(acr);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const registryName = await builder.addParameter("registryName");
+const rgName = await builder.addParameter("rgName");
+
+const acr = await builder.addAzureContainerRegistry("my-acr");
+await acr.publishAsExisting(registryName, rgName);
+
+const environment = await builder.addAzureContainerAppEnvironment("env");
+await environment.withAzureContainerRegistry(acr);
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withContainerRegistry(acr);
+```
+</TabItem>
+</Tabs>
+
+## 管道集成
+
+Aspire 的部署管道包含一个专用的 `push` 步骤，用于把容器映像推送到注册表。
+
+### 使用 aspire do push
+
+`aspire do push` 命令会构建容器映像并把它们推送到已配置的注册表：
+
+```bash title="Aspire CLI — Push images"
+aspire do push
+```
+
+此命令会：
+
+<Steps>
+
+1. 为计算资源构建所有容器映像
+2. 使用相应的注册表和存储库名称为映像添加标记
+3. 把映像推送到各自配置的注册表
+
+</Steps>
+
+示例输出：
+
+```plaintext title="Output" data-disable-copy
+16:03:38 (pipeline-execution) → Starting pipeline-execution...
+16:03:38 (build-api) → Starting build-api...
+16:03:43 (push-api) → Starting push-api...
+16:03:43 (push-api) → Pushing api to container-registry
+16:03:44 (push-api) i [INF] Docker tag for api -> docker.io/username/api:latest succeeded.
+16:04:05 (push-api) i [INF] Docker push for docker.io/username/api:latest succeeded.
+16:04:05 (push-api) ✓ Successfully pushed api to docker.io/username/api:latest (21.3s)
+16:04:05 (push-api) ✓ push-api completed successfully
+```
+
+<LearnMore>
+  有关管道命令的更多信息，请参阅 [`aspire do` 命令](/zh-cn/reference/cli/commands/aspire-do/)。
+</LearnMore>
+
+### 管道步骤依赖关系
+
+`push` 步骤会自动处理依赖关系：
+
+- **`build-prereq`**——确保在构建之前满足先决条件
+- **`build-<resource>`**——为每个资源构建容器映像
+- **`push-<resource>`**——把映像推送到注册表
+
+你可以执行单个步骤或整个管道：
+
+```bash title="Aspire CLI — Build only"
+aspire do build
+```
+
+```bash title="Aspire CLI — Full deployment"
+aspire do deploy
+```
+`deploy` 步骤包含构建、推送和部署所有资源。
+
+## 完整示例
+
+### 多注册表部署
+
+你可以为不同的资源配置不同的注册表：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var publicRegistry = builder.AddContainerRegistry("dockerhub", "docker.io");
+var privateRegistry = builder.AddContainerRegistry(
+    "private", 
+    "registry.company.com");
+
+var publicApi = builder.AddDotnetProject("public-api", "../PublicApi/PublicApi.csproj")
+    .WithContainerRegistry(publicRegistry);
+
+var internalApi = builder.AddDotnetProject("internal-api", "../InternalApi/InternalApi.csproj")
+    .WithContainerRegistry(privateRegistry);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const publicRegistry = await builder.addContainerRegistry("dockerhub", "docker.io");
+const privateRegistry = await builder.addContainerRegistry(
+    "private",
+    "registry.company.com");
+
+const publicApi = await builder.addDotnetProject("public-api", "../PublicApi/PublicApi.csproj");
+await publicApi.withContainerRegistry(publicRegistry);
+
+const internalApi = await builder.addDotnetProject("internal-api", "../InternalApi/InternalApi.csproj");
+await internalApi.withContainerRegistry(privateRegistry);
+```
+</TabItem>
+</Tabs>
+
+### 参数化的注册表配置
+
+当你需要在多个环境之间灵活部署时，可以使用参数：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var registryEndpoint = builder.AddParameter("registry-endpoint");
+var registryRepository = builder.AddParameter("registry-repository");
+
+var registry = builder.AddContainerRegistry(
+    "container-registry", 
+    registryEndpoint, 
+    registryRepository);
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithContainerRegistry(registry);
+
+var worker = builder.AddDotnetProject("worker", "../Worker/Worker.csproj")
+    .WithContainerRegistry(registry);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const registryEndpoint = await builder.addParameter("registry-endpoint");
+const registryRepository = await builder.addParameter("registry-repository");
+
+const registry = await builder.addContainerRegistry(
+    "container-registry",
+    registryEndpoint,
+    registryRepository);
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withContainerRegistry(registry);
+
+const worker = await builder.addDotnetProject("worker", "../Worker/Worker.csproj");
+await worker.withContainerRegistry(registry);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+在 AppHost 配置中配置这些参数：
+
+```json title="appsettings.json"
+{
+  "Parameters": {
+    "registry-endpoint": "ghcr.io",
+    "registry-repository": "myorg"
+  }
+}
+```
+
+或者，使用环境变量来配置它们：
+
+```bash title="Environment variables"
+export Parameters__registry_endpoint="ghcr.io"
+export Parameters__registry_repository="myorg"
+```
+
+### 使用 ACR 进行 Azure 部署
+
+下面的代码是一个包含 Azure Container Apps 和 ACR 的完整 AppHost 示例：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Create Azure Container Apps environment with ACR
+var acaEnv = builder.AddAzureContainerAppEnvironment("production");
+
+// Add Redis cache
+var cache = builder.AddRedis("cache");
+
+// Add API with registry configuration
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(cache)
+    .WithContainerRegistry(acaEnv);
+
+// Add frontend with registry configuration
+var web = builder.AddDotnetProject("web", "../Web/Web.csproj")
+    .WithReference(api)
+    .WithContainerRegistry(acaEnv);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Create Azure Container Apps environment with ACR
+const environment = await builder.addAzureContainerAppEnvironment("production");
+
+// Add Redis cache
+const cache = await builder.addRedis("cache");
+
+// Add API with registry configuration
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withReference(cache);
+await api.withContainerRegistry(environment);
+
+// Add frontend with registry configuration
+const web = await builder.addDotnetProject("web", "../Web/Web.csproj");
+await web.withReference(api);
+await web.withContainerRegistry(environment);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+## 显式配置的优势
+
+Aspire 13.1 中引入的显式容器注册表配置带来多项优势：
+
+- **可见性**——清楚了解映像被推送到何处
+- **控制**——显式配置注册表终结点和凭据
+- **并行化**——注册表预配与其他资源并行进行
+- **尽早反馈**——一旦注册表就绪就推送映像，从而加快部署
+- **灵活性**——支持任何与 Docker 兼容的注册表
+
+<LearnMore>
+  如需深入了解容器注册表的改进，请参阅 [Safia Abdalla 关于修复 Aspire 映像问题的博客文章](https://blog.safia.rocks/2025/12/15/aspire-image-push/)。
+</LearnMore>
+
+## 另请参阅
+
+- [Azure 容器注册表集成](/zh-cn/integrations/cloud/azure/azure-container-registry/azure-container-registry-get-started/)
+- [配置 Azure Container Apps 环境](/zh-cn/integrations/cloud/azure/configure-container-apps/)
+- [`aspire do` 命令](/zh-cn/reference/cli/commands/aspire-do/)
+- [外部参数](/zh-cn/fundamentals/external-parameters/)
+- [管道与应用拓扑](/zh-cn/deployment/pipelines/)

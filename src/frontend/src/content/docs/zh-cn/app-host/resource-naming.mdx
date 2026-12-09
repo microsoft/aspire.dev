@@ -1,0 +1,255 @@
+---
+title: 资源命名约定
+description: 了解 Aspire 何时在配置键中保留资源名称，以及何时为终结点和连接属性环境变量对名称进行编码。
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+
+在 Aspire AppHost 中定义资源时，资源名称决定了配置如何呈现给使用它的服务。本文说明哪些生成的配置键会保留资源名称、哪些环境变量会对名称进行编码，以及如何选择有效的名称。
+
+AppHost 示例假定已存在指定的应用程序项目。C# AppHost 需要为 `Projects.*` 类型提供项目引用；TypeScript AppHost 需要相应的项目路径。请安装每个示例使用的托管集成：[Redis](/zh-cn/integrations/caching/redis/redis-host/)、[PostgreSQL](/zh-cn/integrations/databases/postgres/postgres-host/) 和 [RabbitMQ](/zh-cn/integrations/messaging/rabbitmq/rabbitmq-host/)。运行这些资源需要受支持的[容器运行时](/zh-cn/get-started/prerequisites/)。
+
+## 资源名称如何映射到环境变量
+
+当某个资源使用 `WithReference` 引用另一个资源时，Aspire 会向使用方资源注入配置。连接字符串使用 `ConnectionStrings__<resourceName>` 模式，服务发现终结点使用 `services__<resourceName>__<endpointName>__<index>`。
+
+<Aside type="note">
+  连接字符串和服务发现格式会原样保留资源名称（包括短横线）。其他注入形式（例如大写的终结点变量和连接属性变量）会把短横线编码为下划线。Aspire 还会提供一个可移植的连接字符串别名，把短横线替换为下划线。有关详细信息，请参阅[Aspire 何时编码资源名称](#aspire-何时编码资源名称)。
+</Aside>
+
+### 连接字符串环境变量
+
+对于连接字符串，Aspire 使用以下模式：
+
+```
+ConnectionStrings__<resourceName>
+```
+
+例如，如果你定义一个名为 `cache` 的 Redis 资源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addRedis('cache');
+
+await builder.addDotnetProject('api', '../MyApi/MyApi.csproj').withReference(cache);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddRedis("cache");
+
+var api = builder.AddDotnetProject("api", "../MyApi/MyApi.csproj")
+    .WithReference(cache);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+`api` 项目会收到包含 Redis 连接字符串的 `ConnectionStrings__cache` 环境变量。
+
+### 服务发现环境变量
+
+对于服务终结点，Aspire 按以下模式注入变量：
+
+```
+services__<resourceName>__<endpointName>__0
+```
+
+例如，一个名为 `catalog` 且带有 `http` 终结点的项目会提供：
+
+```
+services__catalog__http__0=http://localhost:5123
+```
+
+索引会按每个终结点名称或方案分别从 `0` 开始。因此 `http` 终结点和 `https` 终结点都可以使用索引 `0`：
+
+```
+services__catalog__http__0=http://localhost:5123
+services__catalog__https__0=https://localhost:7234
+```
+
+对于名为 `http` 或 `https` 的终结点，该键使用终结点当前的 URI 方案。其他终结点名称使用其配置的名称。
+
+有关详细信息，请参阅[服务发现](/zh-cn/fundamentals/service-discovery/)。
+
+## Aspire 何时编码资源名称
+
+Aspire 在连接字符串和服务发现键中保留原始资源名称。对于单独注入的大写终结点变量和连接属性变量，Aspire 会通过把短横线替换为下划线来创建环境变量安全的前缀。
+
+以下 AppHost 定义了名称中包含短横线的资源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const db = await postgres.addDatabase('app-db');
+const catalog = await builder.addDotnetProject(
+  'catalog-api',
+  '../CatalogApi/CatalogApi.csproj'
+);
+
+const worker = await builder.addDotnetProject('worker', '../Worker/Worker.csproj');
+await worker.withReference(db);
+await worker.withReference(catalog);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var db = builder.AddPostgres("postgres").AddDatabase("app-db");
+var catalog = builder.AddDotnetProject("catalog-api", "../CatalogApi/CatalogApi.csproj");
+
+builder.AddDotnetProject("worker", "../Worker/Worker.csproj")
+    .WithReference(db)
+    .WithReference(catalog);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+`worker` 资源会根据配置类型收到不同的名称形式：
+
+| 配置类型               | 示例环境变量     | 资源名称处理 |
+| -------------------------------- | -------------------------------- | ---------------------- |
+| 连接字符串                | `ConnectionStrings__app-db`      | 保留              |
+| 可移植的连接字符串别名 | `ConnectionStrings__app_db`      | 编码                |
+| 服务发现                | `services__catalog-api__http__0` | 保留              |
+| 大写终结点               | `CATALOG_API_HTTP`               | 编码                |
+
+<Aside type="note">
+  连接属性变量使用相同的编码后大写前缀。例如，为 `app-db` 导出的 `HOST` 属性使用名称 `APP_DB_HOST`。
+</Aside>
+
+### 在使用方服务中访问连接字符串
+
+在 .NET 应用程序中，配置系统会把双下划线（`__`）映射为 `IConfiguration` 使用的冒号（`:`）分隔符。这意味着环境变量 `ConnectionStrings__app-db` 会转换为配置键 `ConnectionStrings:app-db`：
+
+```csharp title="Program.cs"
+// This resolves ConnectionStrings__app-db (injected by Aspire)
+var connectionString = builder.Configuration.GetConnectionString("app-db");
+```
+
+<Aside type="tip">
+  使用 Aspire 集成客户端 API（例如 `AddNpgsqlDataSource("app-db")`）时，请传入带短横线的原始资源名称——Aspire 集成会在内部解析正确的环境变量。
+</Aside>
+
+对于 Python 和 JavaScript 服务，会直接使用双下划线格式：
+
+```python title="app.py"
+import os
+
+connection_string = os.environ.get("ConnectionStrings__app-db")
+```
+
+```javascript title="app.js"
+const connectionString = process.env['ConnectionStrings__app-db'];
+```
+
+## 命名最佳实践
+
+在 AppHost 中命名资源时，请遵循以下建议：
+
+- **优先使用小写名称**：允许使用大写字母，但小写名称符合 DNS 名称和容器网络的约定，因此在仪表板、环境变量和日志中读起来更一致。
+- **使用短横线作为分隔符**：短横线（`-`）是 Aspire 中多词资源名称的惯用分隔符。下划线在资源名称中无效。
+- **保持名称简短且具有描述性**：资源名称会出现在 Aspire 仪表板、环境变量和日志中。简短名称可减少视觉噪音。
+- **让相关名称保持一致**：如果你把服务器资源命名为 `postgres`，请把相关数据库命名为 `postgres-appdb`，而不是不相关的名称。
+
+以下示例展示了一组清晰、符合约定的资源名称：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const appDb = await postgres.addDatabase('app-db');
+const cache = await builder.addRedis('cache');
+const messageBus = await builder.addRabbitMQ('message-bus');
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(appDb);
+await api.withReference(cache);
+await api.withReference(messageBus);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres");
+var appDb = postgres.AddDatabase("app-db");
+var cache = builder.AddRedis("cache");
+var messageBus = builder.AddRabbitMQ("message-bus");
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(appDb)
+    .WithReference(cache)
+    .WithReference(messageBus);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+应避免的名称及原因：
+
+- `my_service` —— 资源名称中不允许使用下划线。
+- `web--api` —— 不允许连续短横线。
+- `api-` —— 名称不能以短横线结尾。
+- `1api` —— 名称必须以字母开头，不能以数字开头。
+
+## 资源名称验证
+
+Aspire 会在启动时验证资源名称。有效的资源名称：
+
+- 长度在 1 到 64 个字符之间。
+- 以 ASCII 字母（`a`–`z` 或 `A`–`Z`）开头。
+- 只包含 ASCII 字母、数字（`0`–`9`）和短横线（`-`）。
+- 不包含连续短横线（`--`）。
+- 不以短横线结尾。
+
+<Aside type="note">
+  验证允许使用大写字母，但推荐使用小写名称。下划线（`_`）在资源名称中无效。
+</Aside>
+
+在 C# AppHost 中，分析器能从字面量字符串判断出的无效名称会产生 [ASPIRE006](/zh-cn/diagnostics/aspire006/) 生成时诊断。Aspire 在构造应用程序模型时也会验证名称，并对无效名称抛出 `ArgumentException`。此运行时验证适用于动态计算的名称和 TypeScript AppHost，它们不会收到 C# 分析器诊断。
+
+## 另请参阅
+
+- [服务发现](/zh-cn/fundamentals/service-discovery/)
+- [内循环网络概述](/zh-cn/fundamentals/networking-overview/)
+- [外部参数](/zh-cn/fundamentals/external-parameters/)

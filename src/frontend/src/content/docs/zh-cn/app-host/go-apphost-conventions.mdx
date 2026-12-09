@@ -1,0 +1,114 @@
+---
+title: Go AppHost 的 API 约定
+seoTitle: Aspire SDK 的 Go AppHost API 约定
+description: 了解生成的 Aspire Go SDK 如何命名方法、传递类型化选项、通过句柄报告错误，以及如何取消正在运行的 AppHost。
+---
+
+Aspire CLI 根据 `aspire.config.json` 文件中的集成生成 Go SDK，每个集成都遵循相同的约定。本页示例使用来自 `aspire.CreateBuilder()` 的 `builder`，与 [Go AppHost 入门](/zh-cn/app-host/go-apphost/) 中相同。
+
+## 名称与句柄
+
+每个集成都会把其方法添加到 `aspire` 包，方法名使用 PascalCase。TypeScript 中的 `addRedis` 方法在 Go 中是 `AddRedis`。
+
+数值参数和字段使用与 .NET 类型匹配的 Go 类型，例如端口使用 `int`，文件大小使用 `int64`。在 .NET 中标记为过时的方法和属性不会被生成。
+
+用于添加资源的方法（例如 `AddRedis` 和 `AddGoApp`）返回一个*句柄*。句柄是一个 Go 接口，在应用模型中代表该资源，例如 `aspire.RedisResource`。用于配置资源的方法返回相同的句柄类型，因此调用可以链式进行。错误会在调用 `Build` 时报告，详见 [错误](#错误)。
+
+### 传递派生的资源句柄
+
+Go 接口不支持协变返回类型，因此派生资源类型的句柄不满足其基类型的句柄接口。当其他资源类型派生自某个类型时，SDK 还会生成一个 `Any<Type>` 接口，用于接受该类型或其任何派生类型的句柄。接收此类资源的参数会使用这个接口。例如，`WithNodePool` 接收一个 `aspire.AnyKubernetesNodePoolResource`，因此它接受 `AddNodePool` 返回的 `aspire.AksNodePoolResource` 句柄：
+
+```go title="apphost.go"
+aks := builder.AddAzureKubernetesEnvironment("aks")
+pool := aks.AddNodePool("workload", func(config *aspire.AksNodePoolConfig) {
+	config.MaxCount = 5
+})
+
+builder.AddContainer("api", "nginx").WithNodePool(pool)
+```
+
+编译器会拒绝无关资源类型的句柄。方法仍然返回接收者自己的句柄类型，因此链式调用会保持其类型。
+
+## 可选参数
+
+可选参数放在末尾的变参选项参数中。省略该参数即使用默认值，或者为你想要更改的设置传入类型化的选项值。你不需要选项结构体或指针辅助函数：
+
+```go title="apphost.go"
+builder.AddGoApp("api", "./api").
+	WithHttpEndpoint(aspire.HttpEndpointPort(8080), aspire.HttpEndpointEnv("PORT"))
+```
+
+选项名称由去掉前缀 `With` 的方法名与参数名组合而成，例如 `HttpEndpointPort`、`HttpEndpointEnv` 和 `AddGoAppPackagePath`。集合和回调选项使用相同的模式：
+
+```go title="apphost.go"
+builder.AddGoApp("api", "./api",
+	aspire.AddGoAppPackagePath("./cmd/server"),
+	aspire.AddGoAppBuildTags([]string{"netgo", "integration"}),
+	aspire.AddGoAppRaceDetector(true),
+)
+```
+
+选项按从左到右的顺序应用。省略某个选项会保留默认值；显式传入 `false`、`0` 或 `""` 会将该值设置为该值。如果重复某个选项，最后一个值生效。
+
+生成的 SDK 仍出于兼容性接受基于指针的选项结构体。不是变参选项的 DTO 输入（例如 `AddContainerOptions`）会保留其声明的字段类型。请查看生成的 SDK，了解你已安装的集成中可用的确切类型和选项名称。
+
+[`WithHttpEndpoint` API 参考](/zh-cn/reference/api/go/aspire.hosting/withhttpendpoint/) 介绍了可用的终结点设置。
+
+## 错误
+
+SDK 通过两种方式报告错误。
+
+用于添加或配置资源的方法返回句柄而不是错误，因此你可以添加许多资源而无需检查每次调用。某个资源失败不会阻止你添加其他资源。SDK 会收集每个失败句柄的错误，`Build` 会把它们用 `errors.Join` 连接后一起返回：
+
+```go title="apphost.go"
+cache := builder.AddRedis("cache")
+builder.AddGoApp("api", "./api").WithReference(cache)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+每个失败只报告一次，即使它经过一串调用。要在调用 `Build` 之前检查错误，请调用 `builder.Err()`，它返回相同的合并错误。要检查单个资源，请调用其句柄上的 `Err()` 方法，它返回为该资源记录的第一个错误。
+
+返回某个值的方法返回 `(T, error)` 对，而 `Build` 和 `Run` 返回 `error`：
+
+```go title="apphost.go"
+dir, err := builder.AppHostDirectory()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+log.Println("AppHost directory:", dir)
+```
+
+`aspire.FormatError` 会把错误转换为可直接记录的消息。当 AppHost 服务器针对某次调用返回错误时，该错误是 `*aspire.CapabilityError`，`FormatError` 会添加其错误代码和失败的 capability。使用 `errors.As` 以及 `Code`、`Message` 和 `Capability` 方法自行读取这些值。当错误合并了多个错误时（例如 `Build` 返回的错误），`FormatError` 会每行格式化一个错误。对于其他任何错误，`FormatError` 返回 `err.Error()`。
+
+如果你传给 SDK 方法的回调发生 panic，AppHost 进程会继续运行。SDK 会恢复该 panic，只让调用该回调的那次调用失败。
+
+## 取消
+
+接受取消令牌的方法会为其暴露一个类型化选项，例如 `aspire.RunCancellationToken`。使用 `aspire.NewCancellationToken` 创建令牌，在选项中传入它，然后调用其 `Cancel` 方法来取消调用：
+
+```go title="apphost.go"
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+// Cancel the Run call if the AppHost is still running after an hour.
+token := aspire.NewCancellationToken()
+time.AfterFunc(time.Hour, token.Cancel)
+
+if err := app.Run(aspire.RunCancellationToken(token)); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+你无法从 `context.Context` 创建令牌。要在现有上下文结束时取消令牌，请调用 `context.AfterFunc(ctx, token.Cancel)`。令牌的 `Context` 方法返回一个在令牌被取消时结束的 `context.Context`，因此你可以把同一个令牌用于其他 Go API。
+
+## 另请参阅
+
+- [Go AppHost 入门](/zh-cn/app-host/go-apphost/)
+- [Go API 参考](/zh-cn/reference/api/go/)

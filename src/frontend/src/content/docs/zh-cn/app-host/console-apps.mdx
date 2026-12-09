@@ -1,0 +1,841 @@
+---
+title: 控制台应用和辅助角色应用
+description: 了解如何将控制台应用程序和后台辅助角色服务集成到 Aspire 中，包括服务发现、资源引用和交互式控制台模式。
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import InstallPackage from '@components/InstallPackage.astro';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+
+无论使用哪种语言编写，控制台应用程序和后台辅助角色都可以参与 Aspire 应用。将它们添加到 AppHost，即可与其他资源一起管理其生命周期、为其提供连接字符串和服务终结点，并在仪表板中查看其控制台输出。
+
+## 将控制台应用添加到 AppHost
+
+请选择与应用运行方式匹配的资源类型。对于命令行程序，请使用可执行文件资源；对于脚本或模块，请使用 Python 应用资源；对于 Node.js 应用，请使用 JavaScript 应用资源。对于 .NET 控制台应用或辅助角色服务项目，请使用项目资源。这些应用都不需要公开 HTTP 终结点即可由 Aspire 编排。
+
+<LearnMore>
+  有关可执行文件、Python 和 JavaScript 资源的详细信息，请参阅
+  [可执行文件资源](/zh-cn/app-host/executable-resources/)、[Python
+  集成](/zh-cn/integrations/frameworks/python/)和 [JavaScript
+  集成](/zh-cn/integrations/frameworks/javascript/)。
+</LearnMore>
+
+以下示例展示了如何添加 .NET 或 Node.js 控制台应用、将其连接到其他资源，并将其作为后台辅助角色运行。这些示例使用三组选项卡，你可以独立选择：
+
+- **Aspire CLI**、**apphost.cs（基于 C# 的文件应用）** 和 **PackageReference（*.csproj）** 选项卡选择 Aspire 集成的安装方式。如果你使用 TypeScript AppHost，则只有 **Aspire CLI** 选项卡适用。
+- **.NET** 和 **Node.js** 选项卡选择由 AppHost 编排的控制台应用或可执行文件的语言。
+- **C#** 和 **TypeScript** 选项卡选择 AppHost 本身的语言。
+
+例如，要从 C# AppHost 编排 Node.js 控制台应用，请选择任意安装方法，然后选择 **Node.js**，再选择 **C#**。浏览页面时，你的选择将保持不变。
+
+这些示例假定已有 AppHost。
+
+- **.NET：** 这些示例还假定存在共享的服务默认值项目。请先创建指定的控制台、辅助角色和 API 项目，然后再引用它们。请使用相对于 AppHost 目录的路径引用每个项目。
+- **Node.js：** 在引用每个应用文件夹之前，请先在该文件夹中创建 _package.json_ 文件。AppHost 会相对于 AppHost 目录解析应用文件夹路径，并相对于应用文件夹解析脚本路径。
+
+对于 Redis 示例，请在 AppHost 中安装托管集成。运行 Redis 还需要受支持的[容器运行时](/zh-cn/get-started/prerequisites/)。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+<InstallPackage packageName="Aspire.Hosting.Redis" />
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+<InstallPackage packageName="Aspire.Hosting.Redis" cliOnly />
+
+</TabItem>
+</Tabs>
+
+<Tabs syncKey='console-app-lang'>
+<TabItem id='dotnet' label='.NET'>
+
+请在 AppHost 中安装 .NET 托管集成。它提供 `AddDotnetProject` / `addDotnetProject`，用于运行 .NET 项目或基于 C# 的文件应用：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+<InstallPackage packageName="Aspire.Hosting.Dotnet" />
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+<InstallPackage packageName="Aspire.Hosting.Dotnet" cliOnly />
+
+</TabItem>
+</Tabs>
+
+然后，将控制台应用项目添加到 AppHost：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddRedis("cache");
+
+// Add a console app project to the AppHost
+var processor = builder.AddDotnetProject("processor", "../MyConsoleApp/MyConsoleApp.csproj")
+    .WithReference(cache);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addRedis('cache');
+
+// Add a console app project to the AppHost
+await builder
+  .addDotnetProject('processor', '../MyConsoleApp/MyConsoleApp.csproj')
+  .withReference(cache);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+`processor` 项目在运行时接收 `ConnectionStrings__cache` 环境变量，与其他任何项目类型一样。
+
+<Aside type="note">
+  控制台应用项目应以 Aspire 支持的 .NET 版本为目标（.NET 8 或更高版本），并引用服务默认值项目，以便使用遥测和服务发现。有关详细信息，请参阅[服务默认值](/zh-cn/get-started/csharp-service-defaults/)。
+</Aside>
+
+</TabItem>
+<TabItem id='nodejs' label='Node.js'>
+
+请在 AppHost 中安装 JavaScript 托管集成。它提供 `AddNodeApp` / `addNodeApp`，用于通过 Node.js 运行 JavaScript 文件：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+<InstallPackage packageName="Aspire.Hosting.JavaScript" />
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+<InstallPackage packageName="Aspire.Hosting.JavaScript" cliOnly />
+
+</TabItem>
+</Tabs>
+
+然后，将控制台应用添加到 AppHost：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddRedis("cache");
+
+// Add a Node.js console app to the AppHost
+var processor = builder.AddNodeApp("processor", "../processor", "index.js")
+    .WithReference(cache);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addRedis('cache');
+
+// Add a Node.js console app to the AppHost
+await builder
+  .addNodeApp('processor', '../processor', 'index.js')
+  .withReference(cache);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+该控制台应用使用 [ioredis](https://github.com/redis/ioredis) 客户端。Aspire 会在启动应用之前安装 _package.json_ 中列出的依赖项：
+
+```json title="processor/package.json"
+{
+  "name": "processor",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "ioredis": "^5.4.0"
+  }
+}
+```
+
+```javascript title="processor/index.js"
+import Redis from 'ioredis';
+
+const redis = new Redis(process.env.CACHE_URI);
+
+await redis.set('processor:last-run', new Date().toISOString());
+console.log('Last run:', await redis.get('processor:last-run'));
+
+await redis.quit();
+```
+
+`processor` 应用在运行时接收 `CACHE_URI`、`CACHE_HOST`、`CACHE_PORT` 和 `CACHE_PASSWORD` 环境变量，以及 `ConnectionStrings__cache`。有关详细信息，请参阅[连接到 Redis](/zh-cn/integrations/caching/redis/redis-connect/)。
+
+<Aside type="tip">
+  若要使用 _package.json_ 中的脚本（例如 `npm run
+  start`）而不是特定文件来启动 Node.js 应用，请使用 `AddJavaScriptApp` /
+  `addJavaScriptApp`。有关详细信息，请参阅[添加 JavaScript
+  应用程序](/zh-cn/integrations/frameworks/javascript/#add-javascript-application)。
+</Aside>
+
+</TabItem>
+</Tabs>
+
+## 控制台应用中的服务发现
+
+控制台应用可以调用 AppHost 管理的 HTTP 服务。以下演练假定存在一个 `CatalogService` API 项目，它在 `/` 处公开 HTTP 终结点，以及一个名为 `processor` 的控制台应用来调用它。
+
+<Tabs syncKey='console-app-lang'>
+<TabItem id='dotnet' label='.NET'>
+
+使用 .NET 通用主机的控制台应用可以使用与 Web 应用相同的服务发现基础结构。本演练使用 `MyConsoleApp` 控制台项目。
+
+<Steps>
+
+1.  在控制台项目目录中，安装托管包：
+
+    <InstallDotNetPackage packageName="Microsoft.Extensions.Hosting" />
+
+    在控制台项目的 _MyConsoleApp.csproj_ 中添加对现有服务默认值项目的引用。请把示例路径替换为你的项目的实际路径：
+
+    ```xml title="MyConsoleApp.csproj"
+    <ItemGroup>
+      <ProjectReference Include="..\MyApp.ServiceDefaults\MyApp.ServiceDefaults.csproj" />
+    </ItemGroup>
+    ```
+
+2.  向控制台项目添加类型化 HTTP 客户端：
+
+    ```csharp title="CatalogClient.cs"
+    using System.Net.Http;
+
+    public sealed class CatalogClient(HttpClient httpClient)
+    {
+        public Task<string> GetAsync(CancellationToken cancellationToken = default)
+            => httpClient.GetStringAsync("/", cancellationToken);
+    }
+    ```
+
+3.  在控制台应用的 _Program.cs_ 中配置主机。此示例启动主机、调用目录 API，然后停止：
+
+    ```csharp title="Program.cs"
+    using Microsoft.Extensions.DependencyInjection;
+    using Microsoft.Extensions.Hosting;
+
+    var builder = Host.CreateApplicationBuilder(args);
+
+    // Add service defaults (telemetry, health checks, service discovery)
+    builder.AddServiceDefaults();
+
+    // Register your services
+    builder.Services.AddHttpClient<CatalogClient>(
+        client => client.BaseAddress = new Uri("https+http://catalog"));
+
+    using var app = builder.Build();
+    await app.StartAsync();
+
+    var catalogClient = app.Services.GetRequiredService<CatalogClient>();
+    Console.WriteLine(await catalogClient.GetAsync());
+
+    await app.StopAsync();
+    ```
+
+4.  在 AppHost 中引用此应用所依赖的服务：
+
+    <Tabs syncKey='aspire-lang'>
+    <TabItem id='csharp' label='C#'>
+
+    ```csharp title="AppHost.cs"
+    var builder = DistributedApplication.CreateBuilder(args);
+
+    var catalog = builder.AddDotnetProject("catalog", "../CatalogService/CatalogService.csproj");
+
+    var processor = builder.AddDotnetProject("processor", "../MyConsoleApp/MyConsoleApp.csproj")
+        .WithReference(catalog)
+        .WaitFor(catalog);
+
+    builder.Build().Run();
+    ```
+
+    </TabItem>
+    <TabItem id='typescript' label='TypeScript'>
+
+    ```typescript title="apphost.mts"
+    import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+    const builder = await createBuilder();
+
+    const catalog = await builder.addDotnetProject(
+      'catalog',
+      '../CatalogService/CatalogService.csproj'
+    );
+
+    const processor = await builder.addDotnetProject(
+      'processor',
+      '../MyConsoleApp/MyConsoleApp.csproj'
+    );
+    await processor.withReference(catalog);
+    await processor.waitFor(catalog);
+
+    await builder.build().run();
+    ```
+
+    </TabItem>
+    </Tabs>
+
+</Steps>
+
+`WithReference(catalog)` 调用会注入服务发现配置，使 `processor` 能够将 `https+http://catalog` 解析为正在运行的目录服务终结点。
+
+</TabItem>
+<TabItem id='nodejs' label='Node.js'>
+
+Node.js 应用不使用 .NET 服务发现解析程序。它们改为从 Aspire 注入的环境变量中读取目录服务的终结点 URL。
+
+<Steps>
+
+1.  在 AppHost 旁边创建一个 _processor_ 文件夹，并在其中放置 _package.json_ 文件。本示例使用内置的 `fetch` API，因此没有依赖项：
+
+    ```json title="processor/package.json"
+    {
+      "name": "processor",
+      "private": true,
+      "type": "module"
+    }
+    ```
+
+2.  添加一个 _index.js_ 文件，它调用目录 API 然后退出。它优先使用 HTTPS 终结点，并回退到 HTTP：
+
+    ```javascript title="processor/index.js"
+    const catalogUrl = process.env.CATALOG_HTTPS ?? process.env.CATALOG_HTTP;
+
+    if (!catalogUrl) {
+      throw new Error(
+        'The catalog endpoint is not configured. Run the app through Aspire.'
+      );
+    }
+
+    const response = await fetch(new URL('/', catalogUrl));
+    console.log(await response.text());
+    ```
+
+3.  在 AppHost 中引用此应用所依赖的服务：
+
+    <Tabs syncKey='aspire-lang'>
+    <TabItem id='csharp' label='C#'>
+
+    ```csharp title="AppHost.cs"
+    var builder = DistributedApplication.CreateBuilder(args);
+
+    var catalog = builder.AddDotnetProject("catalog", "../CatalogService/CatalogService.csproj");
+
+    var processor = builder.AddNodeApp("processor", "../processor", "index.js")
+        .WithReference(catalog)
+        .WaitFor(catalog);
+
+    builder.Build().Run();
+    ```
+
+    </TabItem>
+    <TabItem id='typescript' label='TypeScript'>
+
+    ```typescript title="apphost.mts"
+    import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+    const builder = await createBuilder();
+
+    const catalog = await builder.addDotnetProject(
+      'catalog',
+      '../CatalogService/CatalogService.csproj'
+    );
+
+    const processor = await builder.addNodeApp(
+      'processor',
+      '../processor',
+      'index.js'
+    );
+    await processor.withReference(catalog);
+    await processor.waitFor(catalog);
+
+    await builder.build().run();
+    ```
+
+    </TabItem>
+    </Tabs>
+
+</Steps>
+
+`withReference(catalog)` 调用会将目录服务的终结点 URL 以 `CATALOG_HTTPS` 和 `CATALOG_HTTP` 的形式注入 `processor`。Aspire 还会以 `services__catalog__https__0` 格式注入相同的 URL。有关详细信息，请参阅[服务发现](/zh-cn/fundamentals/service-discovery/)。
+
+若要将 Node.js 应用中的跟踪、指标和日志发送到仪表板，请在该应用中配置 OpenTelemetry Node.js SDK。有关详细信息，请参阅[添加遥测配置](/zh-cn/get-started/add-aspire-existing-app/#add-telemetry-configuration-optional)。
+
+</TabItem>
+</Tabs>
+
+## 后台辅助角色服务
+
+后台辅助角色的运行时间与 AppHost 相同，并在 AppHost 关闭时停止。在 .NET 中，辅助角色服务项目是 Aspire 中长时间运行的后台任务的推荐模式。在 Node.js 中，请使用一个循环运行的脚本，直到收到关闭信号。
+
+### 创建辅助角色
+
+<Tabs syncKey='console-app-lang'>
+<TabItem id='dotnet' label='.NET'>
+
+辅助角色服务项目使用 `IHostedService`（或 `BackgroundService`），并与 .NET 通用主机自然集成。
+
+使用辅助角色服务模板创建 `DataWorker` 项目，然后按控制台演练中的说明添加对共享服务默认值项目的引用：
+
+```bash title=".NET CLI"
+dotnet new worker --name DataWorker --output DataWorker
+```
+
+在 `DataWorker` 目录中，安装 Redis **客户端**集成。此包提供 `AddRedisClient`；AppHost 的托管包不会在辅助角色中注册客户端：
+
+<InstallDotNetPackage packageName="Aspire.StackExchange.Redis" />
+
+将生成的辅助角色类替换为 _DataProcessor.cs_。其 `DoWorkAsync` 方法是应用程序处理逻辑的占位符；注册 Redis 客户端本身并不会执行 Redis 操作。
+
+```csharp title="DataProcessor.cs"
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+public class DataProcessor : BackgroundService
+{
+    private readonly ILogger<DataProcessor> _logger;
+
+    public DataProcessor(ILogger<DataProcessor> logger)
+    {
+        _logger = logger;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            _logger.LogInformation("Processing data at: {Time}", DateTimeOffset.UtcNow);
+
+            await DoWorkAsync(stoppingToken);
+
+            await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
+        }
+    }
+
+    private Task DoWorkAsync(CancellationToken stoppingToken)
+    {
+        // Replace with your background work.
+        return Task.CompletedTask;
+    }
+}
+```
+
+```csharp title="Program.cs"
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+
+var builder = Host.CreateApplicationBuilder(args);
+
+builder.AddServiceDefaults();
+
+// Register resource connections
+builder.AddRedisClient("cache");
+
+// Register the background worker
+builder.Services.AddHostedService<DataProcessor>();
+
+var app = builder.Build();
+await app.RunAsync();
+```
+
+</TabItem>
+<TabItem id='nodejs' label='Node.js'>
+
+在 AppHost 旁边创建一个 _data-worker_ 文件夹，并在其中放置包含 [ioredis](https://github.com/redis/ioredis) 客户端的 _package.json_ 文件：
+
+```json title="data-worker/package.json"
+{
+  "name": "data-worker",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "ioredis": "^5.4.0"
+  }
+}
+```
+
+添加 _worker.js_ 文件。该辅助角色每 10 秒运行一次，直到 Aspire 停止进程，然后关闭其 Redis 连接。其 `doWork` 函数是应用程序处理逻辑的占位符。
+
+```javascript title="data-worker/worker.js"
+import { setTimeout as delay } from 'node:timers/promises';
+import Redis from 'ioredis';
+
+const redis = new Redis(process.env.CACHE_URI);
+
+// Stop the loop when Aspire stops the process
+const controller = new AbortController();
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.once(signal, () => controller.abort());
+}
+
+async function doWork(redis, signal) {
+  // Replace with your background work.
+}
+
+try {
+  while (!controller.signal.aborted) {
+    console.log(`Processing data at: ${new Date().toISOString()}`);
+
+    await doWork(redis, controller.signal);
+
+    await delay(10_000, undefined, { signal: controller.signal });
+  }
+} catch (error) {
+  if (error.name !== 'AbortError') {
+    throw error;
+  }
+} finally {
+  await redis.quit();
+}
+```
+
+</TabItem>
+</Tabs>
+
+### 添加到 AppHost
+
+以下模型还提供一个 PostgreSQL 数据库。在使用此示例之前，请在 AppHost 中安装其托管集成：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+<InstallPackage packageName="Aspire.Hosting.PostgreSQL" />
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+<InstallPackage packageName="Aspire.Hosting.PostgreSQL" cliOnly />
+
+</TabItem>
+</Tabs>
+
+数据库引用提供连接信息，但上面的辅助角色尚未使用它。若要添加数据库操作，请按[连接到 PostgreSQL](/zh-cn/integrations/databases/postgres/postgres-connect/) 中的说明配置客户端。
+
+<Tabs syncKey='console-app-lang'>
+<TabItem id='dotnet' label='.NET'>
+
+将辅助角色服务项目添加到 AppHost：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddRedis("cache");
+var db = builder.AddPostgres("postgres").AddDatabase("app-db");
+
+var worker = builder.AddDotnetProject("data-worker", "../DataWorker/DataWorker.csproj")
+    .WithReference(cache)
+    .WithReference(db)
+    .WaitFor(db);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addRedis('cache');
+const postgres = await builder.addPostgres('postgres');
+const db = await postgres.addDatabase('app-db');
+
+const worker = await builder.addDotnetProject(
+  'data-worker',
+  '../DataWorker/DataWorker.csproj'
+);
+await worker.withReference(cache);
+await worker.withReference(db);
+await worker.waitFor(db);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+</TabItem>
+<TabItem id='nodejs' label='Node.js'>
+
+将 Node.js 辅助角色添加到 AppHost：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddRedis("cache");
+var db = builder.AddPostgres("postgres").AddDatabase("app-db");
+
+var worker = builder.AddNodeApp("data-worker", "../data-worker", "worker.js")
+    .WithReference(cache)
+    .WithReference(db)
+    .WaitFor(db);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addRedis('cache');
+const postgres = await builder.addPostgres('postgres');
+const db = await postgres.addDatabase('app-db');
+
+const worker = await builder.addNodeApp(
+  'data-worker',
+  '../data-worker',
+  'worker.js'
+);
+await worker.withReference(cache);
+await worker.withReference(db);
+await worker.waitFor(db);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+该辅助角色接收带有 `APP_DB_` 前缀的数据库连接属性，例如 `APP_DB_URI`。在这些变量名中，Aspire 会把资源名称中的短划线替换为下划线。有关详细信息，请参阅[资源命名约定](/zh-cn/app-host/resource-naming/)。
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  有关 Redis 和 PostgreSQL 托管集成的详细信息，请参阅
+  [Redis 集成](/zh-cn/integrations/caching/redis/redis-get-started/)和
+  [PostgreSQL
+  集成](/zh-cn/integrations/databases/postgres/postgres-get-started/)。
+</LearnMore>
+
+## 显式启动和控制台交互
+
+默认情况下，AppHost 运行时所有资源都会自动启动。对于只应按需运行的控制台应用，请使用 `WithExplicitStart`。
+
+<Tabs syncKey='console-app-lang'>
+<TabItem id='dotnet' label='.NET'>
+
+在 AppHost 中，使用 `WithExplicitStart` 添加控制台应用项目：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var tool = builder.AddDotnetProject("tool", "../MyInteractiveTool/MyInteractiveTool.csproj")
+    .WithExplicitStart();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const tool = await builder.addDotnetProject(
+  'tool',
+  '../MyInteractiveTool/MyInteractiveTool.csproj'
+);
+await tool.withExplicitStart();
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+</TabItem>
+<TabItem id='nodejs' label='Node.js'>
+
+在 AppHost 中，使用 `WithExplicitStart` 添加 Node.js 应用：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var tool = builder.AddNodeApp("tool", "../tool", "index.js")
+    .WithExplicitStart();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const tool = await builder.addNodeApp('tool', '../tool', 'index.js');
+await tool.withExplicitStart();
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+使用 `WithExplicitStart` 后，资源会显示在 Aspire 仪表板中，但不会自动启动。你可以从仪表板或通过代码手动启动它。
+
+<Aside type="caution">
+  会从 stdin 读取内容的交互式控制台应用（例如 .NET 中的
+  `Console.ReadLine()` 或 Node.js 中的 `node:readline` 模块）在 Aspire 仪表板的 **控制台日志**视图中并未获得完全支持。仪表板会捕获并显示 stdout/stderr，但控制台日志页面不会把用户输入转发到进程的 stdin。
+</Aside>
+
+对于需要实时的双向会话的交互式终端用户界面（TUI）和基于 shell 的体验，请使用 `WithTerminal` API，它与仪表板的控制台日志查看器相互独立。有关详细信息，请参阅[将终端附加到资源](/zh-cn/app-host/with-terminal/)。
+
+## 查看控制台输出
+
+Aspire 会捕获所有托管资源的 stdout 和 stderr，并将其显示在仪表板的 **控制台日志**页面中。控制台应用的输出会完整显示，包括彩色文本（会呈现 ANSI 转义码）。
+
+<LearnMore>
+  有关详细信息，请参阅[控制台日志
+  页面](/zh-cn/dashboard/explore/#控制台日志页面)。
+</LearnMore>
+
+<Tabs syncKey='console-app-lang'>
+<TabItem id='dotnet' label='.NET'>
+
+对于控制台应用中的结构化日志记录，请使用 `ILogger` 而不是 `Console.Write`。以下片段假定已有记录器和项标识符：
+
+```csharp title="Program.cs"
+// Prefer structured logging
+logger.LogInformation("Processing item {ItemId}", itemId);
+
+// Instead of
+Console.WriteLine($"Processing item {itemId}");
+```
+
+配置了控制台日志记录和 OpenTelemetry 日志记录/导出之后（例如通过上面的服务默认值设置），日志会同时显示在仪表板的 **控制台日志**和**结构化日志**视图中。仅调用 `ILogger` 不会将结构化日志导出到仪表板。
+
+</TabItem>
+<TabItem id='nodejs' label='Node.js'>
+
+`console.log` 和 `console.error` 的输出会显示在**控制台日志**视图中。若还要在**结构化日志**视图中看到日志，请通过 OpenTelemetry Logs API 发出它们。以下片段假定 OpenTelemetry Node.js SDK 已配置 OTLP 日志导出器，并且已有项标识符：
+
+```javascript title="index.js"
+import { logs, SeverityNumber } from '@opentelemetry/api-logs';
+
+const logger = logs.getLogger('processor');
+
+// Prefer structured logging
+logger.emit({
+  severityNumber: SeverityNumber.INFO,
+  severityText: 'Information',
+  body: 'Processing item',
+  attributes: { itemId },
+});
+
+// Instead of
+console.log(`Processing item ${itemId}`);
+```
+
+未配置日志导出器时发出的日志不会发送到仪表板。有关设置 SDK 的详细信息，请参阅[添加遥测配置](/zh-cn/get-started/add-aspire-existing-app/#add-telemetry-configuration-optional)。
+
+</TabItem>
+</Tabs>
+
+## 使用连接字符串而不使用服务默认值
+
+不使用服务默认值项目的应用（例如没有主机的简单 .NET 控制台应用，或任何 Node.js 应用）可以直接从环境变量读取连接信息。
+
+<Tabs syncKey='console-app-lang'>
+<TabItem id='dotnet' label='.NET'>
+
+对于配置 API 示例，请在控制台项目中安装环境变量配置提供程序：
+
+<InstallDotNetPackage packageName="Microsoft.Extensions.Configuration.EnvironmentVariables" />
+
+```csharp title="Program.cs"
+// For .NET apps, read from configuration
+using Microsoft.Extensions.Configuration;
+
+var config = new ConfigurationBuilder()
+    .AddEnvironmentVariables()
+    .Build();
+
+var redisConnection = config.GetConnectionString("cache");
+// Or equivalently:
+var redisConnection2 = Environment.GetEnvironmentVariable("ConnectionStrings__cache");
+```
+
+<Aside type="tip">
+  直接使用配置 API 时，请使用 `GetConnectionString("cache")`，而不是直接读取 `ConnectionStrings__cache`。配置系统会把双下划线分隔符映射到 `IConfiguration` 使用的冒号，因此 `ConnectionStrings:cache` 和 `ConnectionStrings__cache` 是等效的。有关详细信息，请参阅[资源命名约定](/zh-cn/app-host/resource-naming/)。
+</Aside>
+
+</TabItem>
+<TabItem id='nodejs' label='Node.js'>
+
+从 `process.env` 读取值。Node.js 不会映射 `:` 和 `__` 分隔符，因此请使用确切的环境变量名称：
+
+```javascript title="index.js"
+// Prefer the connection properties for the resource
+const redisUri = process.env.CACHE_URI;
+
+// The full connection string is also available:
+const redisConnection = process.env.ConnectionStrings__cache;
+```
+
+对于 Redis，`ConnectionStrings__cache` 使用 StackExchange.Redis 连接字符串格式而不是 URI，因此请将 `CACHE_URI` 传递给 ioredis 等 Node.js 客户端。有关每个资源提供的属性，请参阅相应集成的连接页面，例如[连接到 Redis](/zh-cn/integrations/caching/redis/redis-connect/)。
+
+</TabItem>
+</Tabs>
+
+## 另请参阅
+
+- [服务默认值](/zh-cn/get-started/csharp-service-defaults/)
+- [服务发现](/zh-cn/fundamentals/service-discovery/)
+- [资源命名约定](/zh-cn/app-host/resource-naming/)
+- [可执行文件资源](/zh-cn/app-host/executable-resources/)
+- [JavaScript 集成](/zh-cn/integrations/frameworks/javascript/)
+- [.NET 辅助角色服务](https://learn.microsoft.com/dotnet/core/extensions/workers)

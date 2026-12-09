@@ -1,0 +1,261 @@
+
+---
+title: AppHost 配置
+seoTitle: Aspire AppHost 配置参考与概览
+description: 配置 Aspire AppHost——环境变量、启动配置文件、网络端口、容器运行时选择，以及改变编排行为的选项。
+---
+
+import ThemeImage from '@components/ThemeImage.astro';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import PivotSelector from '@components/PivotSelector.astro';
+import Pivot from '@components/Pivot.astro';
+import dashboardUpdateNotification from '@assets/whats-new/dashboard-update-notification.png';
+import dashboardUpdateNotificationLight from '@assets/whats-new/dashboard-update-notification-light.png';
+
+AppHost 项目负责配置并启动你的分布式应用。配置包括资源服务、[Aspire 仪表板](/zh-cn/dashboard/overview/)以及集成使用的内部设置。
+
+AppHost 配置通过启动配置文件提供：
+
+<PivotSelector
+  title="选择你的编程语言"
+  key="aspire-lang"
+  marginTop={1}
+  options={[
+    { id: 'csharp', title: 'C#' },
+    { id: 'typescript', title: 'TypeScript' },
+    { id: 'go', title: 'Go' },
+  ]}
+/>
+<Pivot id="csharp">
+C# AppHost 有两种形式，各自以不同方式存储启动配置文件：
+
+- **基于项目的 AppHost**（默认的 `dotnet new aspire-apphost` 模板）：配置文件位于 `Properties/launchSettings.json`。
+- **基于文件的 AppHost**（使用空 C# 模板通过 `aspire new` 创建）：配置文件位于 `apphost.run.json`。在此模板中，`aspire.config.json` 只指向入口文件——它**不**包含 `profiles` 块。
+
+```json title="基于项目的 AppHost — Properties/launchSettings.json"
+{
+  "$schema": "https://json.schemastore.org/launchsettings.json",
+  "profiles": {
+    "https": {
+      "commandName": "Project",
+      "dotnetRunMessages": true,
+      "launchBrowser": true,
+      "applicationUrl": "https://localhost:17134;http://localhost:15170",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "DOTNET_ENVIRONMENT": "Development",
+        "ASPIRE_DASHBOARD_OTLP_ENDPOINT_URL": "https://localhost:21030",
+        "ASPIRE_RESOURCE_SERVICE_ENDPOINT_URL": "https://localhost:22057"
+      }
+    }
+  }
+}
+```
+
+```json title="基于文件的 AppHost — apphost.run.json"
+{
+  "profiles": {
+    "https": {
+      "applicationUrl": "https://localhost:17134;http://localhost:15170",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "DOTNET_ENVIRONMENT": "Development",
+        "ASPIRE_DASHBOARD_OTLP_ENDPOINT_URL": "https://localhost:21030",
+        "ASPIRE_RESOURCE_SERVICE_ENDPOINT_URL": "https://localhost:22057"
+      }
+    }
+  }
+}
+```
+
+```json title="基于文件的 AppHost — aspire.config.json"
+{
+  "appHost": {
+    "path": "apphost.cs"
+  }
+}
+```
+
+<Aside type="note">
+  `aspire run`、`dotnet run apphost.cs` 和 C# Dev Kit 在存在 `apphost.run.json` 时都会从中读取启动配置文件。在 `aspire new` 空 C# 模板中，`aspire.config.json` 有意省略 `profiles`，以避免重复该数据。
+</Aside>
+</Pivot>
+<Pivot id="typescript">
+在 TypeScript AppHost 中，配置文件位于 `aspire.config.json`：
+
+```json title="aspire.config.json"
+{
+  "appHost": {
+    "path": "apphost.mts",
+    "language": "typescript/nodejs"
+  },
+  "profiles": {
+    "https": {
+      "applicationUrl": "https://localhost:17134;http://localhost:15170",
+      "environmentVariables": {
+        "ASPIRE_DASHBOARD_OTLP_ENDPOINT_URL": "https://localhost:21030",
+        "ASPIRE_RESOURCE_SERVICE_ENDPOINT_URL": "https://localhost:22057"
+      }
+    }
+  }
+}
+```
+</Pivot>
+<Pivot id="go">
+在 Go AppHost 中，配置文件位于 `aspire.config.json`：
+
+```json title="aspire.config.json"
+{
+  "appHost": {
+    "path": "apphost.go",
+    "language": "go"
+  },
+  "profiles": {
+    "https": {
+      "applicationUrl": "https://localhost:17134;http://localhost:15170",
+      "environmentVariables": {
+        "ASPIRE_DASHBOARD_OTLP_ENDPOINT_URL": "https://localhost:21030",
+        "ASPIRE_RESOURCE_SERVICE_ENDPOINT_URL": "https://localhost:22057"
+      }
+    }
+  }
+}
+```
+</Pivot>
+<Aside type="note">
+  本页描述的配置针对 Aspire AppHost 项目。要配置独立仪表板，请参阅[仪表板
+  配置](/zh-cn/dashboard/configuration/)。
+</Aside>
+
+## 常用配置
+
+| 选项                             | 默认值 | 说明                                                                                                                                                                                                      |
+| ---------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ASPIRE_ALLOW_UNSECURED_TRANSPORT`       | `false`       | 允许在不使用 https 的情况下与 AppHost 通信。除非设为 true，否则 `ASPNETCORE_URLS`（仪表板地址）和 `ASPIRE_RESOURCE_SERVICE_ENDPOINT_URL`（AppHost 资源服务地址）必须使用 HTTPS 保护。 |
+| `ASPIRE_CONTAINER_RUNTIME`               | 自动检测 | 选择容器资源的运行时。支持的值有 `docker`、`podman` 和 `wslc`。WSLc 仅在 Windows 上受支持，且发布支持有限；不支持 Docker Compose 部署。请参阅[容器运行时先决条件](/zh-cn/get-started/prerequisites/#安装符合-oci-规范的容器运行时)。 |
+| `ASPIRE_CONTAINER_TUNNEL_BASE_IMAGE`     | `null`        | 覆盖用于构建[容器隧道](/zh-cn/fundamentals/container-networking/)代理映像的基础映像，例如为无法访问默认映像的网络提供镜像副本。`DcpPublisher:ContainerTunnelBaseImage` 和 `--dcp-container-tunnel-base-image` AppHost 参数的优先级更高。如果尚未设置该变量，Aspire CLI 会根据 `containerTunnel.baseImage` 设置来设置它。 |
+| `ASPIRE_DCP_USE_DEVELOPER_CERTIFICATE`   | `true`        | 当为 `true`（默认值）时，Aspire 使用 ASP.NET Core 开发人员证书保护内部 DCP 服务器，而不是使用 DCP 生成的临时证书。在 Windows 上，Aspire 会把证书指纹传递给 DCP。在 macOS 和 Linux 上，Aspire 会传递证书和私钥文件路径（以及指纹），以便 DCP 验证已加载的证书。设置为 `false` 可退出此行为并使用 DCP 的默认临时证书。如果找不到受信任的开发人员证书，Aspire 会自动回退到临时证书。有关详细信息，请参阅[证书配置](/zh-cn/app-host/certificate-configuration/)。 |
+| `ASPIRE_ENVIRONMENT`                     | `null`        | 在未设置更高优先级的环境来源时配置 AppHost 环境。如果未配置环境，AppHost 使用 `Production`。                                                            |
+| `ASPIRE_VERSION_CHECK_DISABLED`          | `false`       | 当设置为 `true` 时，Aspire 不会在启动时检查较新版本。                                                                                                                                          |
+
+## AppHost 环境
+
+使用 `ASPIRE_ENVIRONMENT` 设置 AppHost 在计算应用模型时使用的环境名称。优先级依次为 `--environment`、`DOTNET_ENVIRONMENT`、`ASPIRE_ENVIRONMENT`，然后是 `Production`。这不会配置仪表板的 `ASPNETCORE_ENVIRONMENT`，也不会自动流向子资源；请根据需要在资源上设置框架特定的变量。有关详细信息，请参阅 [Aspire 环境](/zh-cn/deployment/environments/)。
+
+## 版本更新通知
+
+当 Aspire 应用启动时，它会检查 NuGet 上是否有更新的 Aspire 版本。如果发现新版本，仪表板中会显示一条通知，其中包含最新版本号、[升级说明链接](https://aka.ms/dotnet/aspire/update-latest)以及以后忽略该版本的按钮。
+
+<ThemeImage
+  dark={dashboardUpdateNotification} light={dashboardUpdateNotificationLight}
+  alt="仪表板显示带有升级选项的版本更新通知的截图。"
+/>
+
+仅在以下情况下才会运行版本检查：
+
+- 仪表板已启用（交互服务可用）。
+- 距离上次检查已过去至少 2 天。
+- 尚未通过 `ASPIRE_VERSION_CHECK_DISABLED` 配置设置禁用检查。
+- 应用未在发布模式下运行。
+
+使用 `aspire update --self` 更新 Aspire CLI，然后运行 `aspire update` 来更新 AppHost 的 Aspire 包版本。你也可以手动编辑包版本。
+
+## 资源服务
+
+AppHost 托管一个资源服务。仪表板使用资源服务来获取有关 Aspire 正在编排的资源的信息。
+
+| 选项                                    | 默认值                                  | 说明                                                                                                                                                                                                                                                                            |
+| ----------------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ASPIRE_RESOURCE_SERVICE_ENDPOINT_URL`    | `null`                                         | 配置 AppHost 托管的资源服务地址。会通过 _launchSettings.json_ 自动生成，在 localhost 上使用随机端口。例如 `https://localhost:17037`。                                                                                   |
+| `ASPIRE_DASHBOARD_RESOURCESERVICE_APIKEY` | 自动生成的 128 位熵令牌。 | 用于对发往 AppHost 资源服务的请求进行身份验证的 API 密钥。当 AppHost 处于运行模式、仪表板未禁用，并且仪表板未通过 `ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS` 配置为允许匿名访问时，需要提供该 API 密钥。 |
+
+## 仪表板
+
+默认情况下，仪表板由 AppHost 自动启动。仪表板支持[它自己的一组配置](/zh-cn/dashboard/configuration/)，并且某些设置可以从 AppHost 进行配置。
+
+| 选项                                      | 默认值                                               | 说明                                                                                                                                                                                                                                                                                                    |
+| ------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ASPNETCORE_URLS`                           | `null`                                                      | 仪表板地址。除非 `ASPIRE_ALLOW_UNSECURED_TRANSPORT` 或 `DistributedApplicationOptions.AllowUnsecuredTransport` 为 true，否则必须是 `https`。会通过 _launchSettings.json_ 自动生成，在 localhost 上使用随机端口。启动设置中的值会设置在 `applicationUrls` 属性上。 |
+| `ASPNETCORE_ENVIRONMENT`                    | `Production`                                                | 配置仪表板运行的环境。有关详细信息，请参阅 [在 ASP.NET Core 中使用多个环境](https://learn.microsoft.com/aspnet/core/fundamentals/environments)。                                                                                                                    |
+| `ASPIRE_DASHBOARD_OTLP_ENDPOINT_URL`        | 如果未配置 gRPC 终结点，则为 `http://localhost:18889`。 | 配置仪表板 <abbr title="OpenTelemetry Protocol" data-tooltip-placement="top">OTLP</abbr> gRPC 地址。仪表板用它通过 OTLP 接收遥测数据。会作为 `OTEL_EXPORTER_OTLP_ENDPOINT` 环境变量设置在资源上。`OTEL_EXPORTER_OTLP_PROTOCOL` 环境变量为 `grpc`。会通过 _launchSettings.json_ 自动生成，在 localhost 上使用随机端口。   |
+| `ASPIRE_DASHBOARD_OTLP_HTTP_ENDPOINT_URL`   | `null`                                                      | 配置仪表板 OTLP HTTP 地址。仪表板用它通过 OTLP 接收遥测数据。如果只配置了 `ASPIRE_DASHBOARD_OTLP_HTTP_ENDPOINT_URL`，则会将它作为 `OTEL_EXPORTER_OTLP_ENDPOINT` 环境变量设置在资源上。`OTEL_EXPORTER_OTLP_PROTOCOL` 环境变量为 `http/protobuf`。      |
+| `ASPIRE_DASHBOARD_CORS_ALLOWED_ORIGINS`     | `null`                                                      | 覆盖仪表板中配置的 CORS 允许来源。此设置代替基于资源终结点计算允许来源的默认行为。                                                                                                                                         |
+| `ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS`| `false`                                                     | 配置仪表板不使用身份验证并接受匿名访问。把前端、OTLP、<abbr title="Model Context Protocol" data-tooltip-placement="top">MCP</abbr> 和 API 的身份验证模式设置为 `Unsecured`。有关安全影响，请参阅[仪表板安全注意事项](/zh-cn/dashboard/security-considerations/#匿名访问)。                                                                                              |
+| `ASPIRE_DASHBOARD_FRONTEND_BROWSERTOKEN`    | 自动生成的 128 位熵令牌。              | 配置前端浏览器令牌。当身份验证模式为 BrowserToken 时，必须输入该值才能访问仪表板。如果未指定浏览器令牌，则每次启动 AppHost 时都会生成新令牌。                                                                    |
+| `ASPIRE_DASHBOARD_TELEMETRY_OPTOUT`         | `false`                                                     | 配置仪表板永不发送[使用遥测数据](/zh-cn/dashboard/microsoft-collected-dashboard-telemetry/)。                                                                                                                                                                                                 |
+| `ASPIRE_DASHBOARD_API_ENABLED`              | `true`                                                      | 启用仪表板[遥测 API](/zh-cn/dashboard/configuration/#api)（`/api/telemetry/*`）终结点。AppHost 始终将此值设置为 `true`。                                                                                                                                                                   |
+| `ASPIRE_DASHBOARD_FORWARDEDHEADERS_ENABLED` | `false`                                                     | 启用 Forwarded 标头中间件，它会把请求上下文中的方案和主机值替换为来自 `X-Forwarded-Proto` 和 `X-Forwarded-Host` 标头的值。                                                                                                                   |
+| `ASPIRE_DASHBOARD_PERSISTENCE_MODE`         | `Run`                                                       | 配置[仪表板数据持久化](/zh-cn/dashboard/data-persistence/)。有效值为 `None`、`Run` 和 `Resume`。AppHost 会自动将此值设置为 `Run`。                                                                                                                                       |
+| `ASPIRE_DASHBOARD_DATA_DIRECTORY`           | `<ASPIRE_HOME>/dashboard`                                   | 配置持久化仪表板数据的根目录。该目录必须可被运行仪表板的帐户写入，并且具有严格的文件系统权限，因为它可能包含敏感数据。相对路径会相对于 AppHost 目录解析。 |
+
+## DCP API 超时
+
+AppHost 通过本地 Kubernetes 风格的 API 与开发人员控制平面（DCP）通信。如果 DCP 响应缓慢（例如在资源受限的 CI 代理或负载很高的机器上），请增大这些超时值。把它们作为环境变量设置在启动配置文件中，或设置在任何其他 AppHost 配置来源中。值使用 `hh:mm:ss` 格式。
+
+```json title="JSON — 启动配置文件环境变量"
+{
+  "environmentVariables": {
+    "DcpPublisher__KubernetesApiTimeout": "00:01:00",
+    "DcpPublisher__KubernetesCreateRecoveryTimeout": "00:03:00"
+  }
+}
+```
+
+| 选项                                                    | 默认值 | 说明 |
+| --------------------------------------------------------- | ------------- | ----------- |
+| `DcpPublisher:KubernetesApiTimeout`                       | `00:00:40`    | 单个 API 操作（例如连接到 DCP 或发送请求）的时间预算。不限制已建立的监视和日志流的生存期。有效值范围为 1 秒到 10 分钟。 |
+| `DcpPublisher:KubernetesInitializationAdditionalTimeout`  | `00:00:20`    | 在第一次 API 操作成功之前，添加到 `KubernetesApiTimeout` 的额外时间，用于覆盖一次性的客户端设置。可以为零。合计值不能超过 10 分钟。 |
+| `DcpPublisher:KubernetesCreateRecoveryTimeout`            | `00:02:00`    | 在 DCP 中创建资源的总时间预算，包括客户端设置、重试和恢复。如果创建请求超时或返回 HTTP 504，AppHost 会在重试前检查 DCP 是否已创建该资源，而不是立即让资源失败。有效值范围为 1 秒到 10 分钟。 |
+
+## 内部
+
+内部设置由 AppHost 和集成使用。内部设置并非为直接配置而设计。
+
+| 选项                             | 默认值                                                                                                           | 说明                                                                                                                                                                                                                                                                                                                                                                              |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AppHost:Directory`                | 如果不存在项目，则为内容根目录。                                                                                 | AppHost 所在项目的目录。可通过 `IDistributedApplicationBuilder.AppHostDirectory` 访问。                                                                                                                                                                                            |
+| `AppHost:Path`                     | 目录与应用程序名称的组合。                                                                       | AppHost 的路径。它把目录与应用程序名称组合起来。                                                                                                                                                                                                                                                                                                            |
+| `AppHost:Sha256`                   | 当 AppHost 处于发布模式时，根据 AppHost 名称创建。否则根据 AppHost 路径创建。 | 当前应用程序的十六进制编码哈希。该哈希基于应用在当前计算机上的位置，因此在 AppHost 的多次启动之间保持稳定。                                                                                                                                                                                                                       |
+| `AppHost:OtlpApiKey`               | 自动生成的 128 位熵令牌。                                                                          | 用于对发往仪表板 OTLP 服务的请求进行身份验证的 API 密钥。该值在需要时存在：AppHost 处于运行模式、仪表板未禁用，并且仪表板未通过 `ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS` 配置为允许匿名访问。                                                                                                  |
+| `AppHost:DashboardApiKey`          | 自动生成的 128 位熵令牌。                                                                          | 用于对发往仪表板遥测 API 的请求进行身份验证的 API 密钥。如果未设置 `AppHost:McpApiKey`，它还会用作 MCP 身份验证的回退。该值在需要时存在：AppHost 处于运行模式、仪表板未禁用，并且仪表板未配置为允许匿名访问。                                                                      |
+| `AppHost:BrowserToken`             | 自动生成的 128 位熵令牌。                                                                          | 当仪表板由 AppHost 启动时，用于对浏览仪表板进行身份验证的浏览器令牌。浏览器令牌可通过 `ASPIRE_DASHBOARD_FRONTEND_BROWSERTOKEN` 设置。该值在需要时存在：AppHost 处于运行模式、仪表板未禁用，并且仪表板未通过 `ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS` 配置为允许匿名访问。 |
+| `AppHost:ResourceService:AuthMode` | `ApiKey`。如果 `ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS` 为 true，则该值为 `Unsecured`。                        | 用于访问资源服务的身份验证模式。该值在需要时存在：AppHost 处于运行模式且仪表板未禁用。                                                                                                                                                                |
+| `AppHost:ResourceService:ApiKey`   | 自动生成的 128 位熵令牌。                                                                          | 用于对发往 AppHost 资源服务的请求进行身份验证的 API 密钥。该 API 密钥可通过 `ASPIRE_DASHBOARD_RESOURCESERVICE_APIKEY` 设置。该值在需要时存在：AppHost 处于运行模式、仪表板未禁用，并且仪表板未通过 `ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS` 配置为允许匿名访问。                         |
+
+## 高级编排属性
+
+<Aside type="caution">
+以下 MSBuild 属性和命令行参数供 AppHost 构建和工具内部使用。在正常情况下，你不需要手动设置它们。错误配置这些值可能会破坏你的 AppHost。
+</Aside>
+
+### DcpCliPath
+
+`DcpCliPath` 属性指定 **开发人员控制平面（DCP）** 可执行文件的路径。DCP 是 Aspire 在开发期间用于在本地运行和管理分布式应用资源的核心编排引擎。
+
+#### 工作原理
+
+AppHost 构建会从已安装的 [Aspire CLI 捆绑包](/zh-cn/get-started/aspire-sdk/#use-the-aspire-cli-bundle-for-orchestration-dependencies)（C# AppHost 需要它）中解析 DCP，并把其路径作为程序集元数据嵌入到编译后的 AppHost 中。当你使用 `aspire run` 或 `aspire start` 启动 AppHost 时，CLI 会把捆绑包路径直接传递给 AppHost。
+
+在运行时，AppHost 读取此元数据以定位并启动 DCP 进程，由它来编排应用程序的资源。
+
+#### 覆盖选项
+
+在少数情况下，你可能需要覆盖默认的 DCP 路径：
+
+| 方法 | 示例 |
+| ------ | ------- |
+| MSBuild 属性 | `<DcpCliPath>C:path	odcp.exe</DcpCliPath>` |
+| 命令行参数 | `--dcp-cli-path /path/to/dcp` |
+| 配置 | `DcpPublisher:CliPath` |
+
+#### 何时使用
+
+在以下场景中，你可能需要覆盖 `DcpCliPath`：
+
+- **Aspire 贡献者**：在开发 Aspire 自身时使用自定义或调试版本的 DCP 进行测试。
+- **CI/CD 管道**：自动发现无法正常工作的非标准布局。
+- **故障排查**：临时指向特定 DCP 版本以诊断问题。
+
+<Aside type="tip">
+如果你的 AppHost 因缺少 DCP 或编排依赖项而启动失败，请确保[已安装 Aspire CLI 并正确配置了 AppHost](/zh-cn/get-started/aspire-sdk/)，而不是手动设置 `DcpCliPath`。
+</Aside>
