@@ -121,7 +121,7 @@ const FRAGMENT = `
       float level = floor((0.8 + boost * 1.2) * 4.0 + bayer4(cell));
       return vec4(level >= 5.0 ? u_ink[2] : level >= 4.0 ? u_ink[1] : u_ink[0], 1.0);
     }
-    float topFade = smoothstep(size.y, size.y * 0.45, px.y);
+    float topFade = 1.0 - smoothstep(size.y * 0.45, size.y, px.y);
     return shade((v + boost) * topFade * u_strength, cell);
   }
 
@@ -323,7 +323,7 @@ export function mountPixelField(
 
   const tick = (now: number) => {
     raf = 0;
-    if (!visible()) return;
+    if (!visible() || reduceMotion.matches) return;
     if (now - last >= FRAME_MS) {
       last = now;
       draw(now);
@@ -332,11 +332,12 @@ export function mountPixelField(
   };
 
   const update = () => {
-    if (!visible() || !resize()) {
-      if (raf) cancelAnimationFrame(raf);
+    // Cancel up front so a reduced-motion switch mid-animation actually stops the loop.
+    if (raf && (reduceMotion.matches || !visible())) {
+      cancelAnimationFrame(raf);
       raf = 0;
-      return;
     }
+    if (!visible() || !resize()) return;
     if (reduceMotion.matches) {
       draw(t0 + 20000);
     } else if (!raf) {
