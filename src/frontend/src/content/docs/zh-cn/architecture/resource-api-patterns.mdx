@@ -1,0 +1,380 @@
+---
+title: 资源 API 模式
+seoTitle: Aspire AppHost 集成的资源 API 模式
+description: 了解 Aspire 中常见的 API 资源模式，包括如何添加和配置资源、使用注解，以及组合托管集成与客户端集成。
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+Aspire 的资源模型让你以结构化的方式定义和配置资源，从而实现应用程序组件的无缝集成和管理。本指南详细介绍了在 Aspire 中添加和配置资源的常见模式。
+
+## API 模式
+
+Aspire 使用**流式扩展方法**将**资源数据模型**与**行为**分离。
+- **资源类**只定义构造函数和属性。
+- **扩展方法**实现资源创建、配置和运行时连接。
+
+本指南介绍每种模式，并在末尾给出一个**逐字对照的 Redis 示例**。它还涵盖了如何通过自定义资源发布清单。
+
+## 使用 `AddX(...)` 添加资源
+
+`AddX(...)` 方法会执行：
+
+<Steps>
+
+1. **验证输入**（`builder`、`name`、必需参数）。
+1. **实例化**仅含数据的资源（`new TResource(...)`）。
+1. 使用 `builder.AddResource(resource)` 将其**注册**。
+1. **可选的连接**：终结点、健康检查、容器设置、环境变量、命令行参数和事件订阅。
+
+</Steps>
+
+### 签名模式
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp
+public static IResourceBuilder<TResource> AddX(
+    this IDistributedApplicationBuilder builder,
+    [ResourceName] string name,
+    /* optional parameters */)
+{
+    // 1. Validate inputs
+    // 2. Instantiate resource
+    // 3. builder.AddResource(resource)
+    // 4. Optional wiring:
+    //    .WithEndpoint(...)
+    //    .WithHealthCheck(...)
+    //    .WithImage(...)
+    //    .WithEnvironment(...)
+    //    .WithArgs(...)
+    //    Eventing.Subscribe<...>(...)
+}
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript
+// Resources are added via async builder methods:
+const resource = await builder.addRedis("name" /*, optional params */);
+
+// The builder handles validation, instantiation,
+// and registration internally. Optional wiring:
+//    .withEndpoint(...)
+//    .withHealthCheck(...)
+//    .withImage(...)
+//    .withEnvironment(...)
+//    .withArgs(...)
+//    builder.addEventingSubscriber(...)
+```
+
+</TabItem>
+</Tabs>
+
+### 可选连接示例
+
+**终结点**：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp
+.WithEndpoint(port: hostPort, targetPort: containerPort, name: endpointName)
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript
+resource.withEndpoint({ port: hostPort, targetPort: containerPort, name: endpointName });
+```
+
+</TabItem>
+</Tabs>
+
+**健康检查**：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp
+.WithHealthCheck(healthCheckKey)
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript
+resource.withHealthCheck(healthCheckKey);
+```
+
+</TabItem>
+</Tabs>
+
+**容器映像 / 注册表**：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp
+.WithImage(imageName, imageTag)
+.WithImageRegistry(registryUrl)
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript
+resource.withImage(imageName, imageTag);
+resource.withImageRegistry(registryUrl);
+```
+
+</TabItem>
+</Tabs>
+
+**入口点和参数**：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp
+.WithEntrypoint("/bin/sh")
+.WithArgs(context => { /* build args */ return Task.CompletedTask; })
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript
+resource.withEntrypoint("/bin/sh");
+resource.withArgs(["--flag", "value"]);
+```
+
+</TabItem>
+</Tabs>
+
+**环境变量**：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp
+.WithEnvironment(context => new("ENV_VAR", valueProvider))
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript
+resource.withEnvironment("ENV_VAR", value);
+```
+
+</TabItem>
+</Tabs>
+
+**事件订阅**：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp
+builder.Eventing.Subscribe<EventType>(resource, handler);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript
+builder.addEventingSubscriber(async (context) => {
+    context.onBeforeStart(async (event) => {
+        // Handle event
+    });
+});
+```
+
+</TabItem>
+</Tabs>
+</Tabs>
+
+### 摘要表
+
+| 步骤 | 调用/方法 | 用途 |
+|--|--|--|
+| 验证 | `ArgumentNullException.ThrowIfNull(...)` | 确保 builder、name 和 args 非 null |
+| 实例化 | `new TResource(name, …)` | 创建仅含数据的实例 |
+| 注册 | `builder.AddResource(resource)` | 将资源添加到应用模型 |
+| 可选连接 | `.WithEndpoint(…)`、`.WithHealthCheck(…)`、`.WithImage(…)`、`.WithEnvironment(…)`、`.WithArgs(…)`、`Eventing.Subscribe(…)` | 配置容器详细信息、连接和运行时挂钩 |
+
+## 使用 `WithX(...)` 配置资源
+
+`WithX(...)` 方法会向资源构建器**附加注解**。
+
+### 签名模式
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp
+public static IResourceBuilder<TResource> WithX(
+    this IResourceBuilder<TResource> builder,
+    FooOptions options) =>
+    builder.WithAnnotation(new FooAnnotation(options));
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+:::note
+TypeScript SDK 不直接公开 `withAnnotation(...)`。`withEndpoint(...)` 和 `withEnvironment(...)` 等配置方法会在内部处理注解附加。
+:::
+
+</TabItem>
+</Tabs>
+
+- **目标**：`IResourceBuilder<TResource>`。
+- **操作**：`WithAnnotation(...)`。
+- **返回**：`IResourceBuilder<TResource>`。
+
+### 摘要表
+
+| 方法 | 目标 | 操作 |
+|--|--|--|
+| `WithX(...)` | `IResourceBuilder<TResource>` | 使用 `WithAnnotation` API 附加 `XAnnotation`。 |
+| 返回 | `IResourceBuilder<TResource>` | 支持流式链式调用。 |
+
+## 注解
+
+注解是实现 `IResourceAnnotation` 的**公共**元数据类型。它们可以在运行时通过挂钩或事件动态添加或移除。必要时，使用方可以使用 `TryGetLastAnnotation<T>()` 查询注解。
+
+### 定义与附加
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp
+public sealed record PersistenceAnnotation(
+    TimeSpan? Interval,
+    int KeysChangedThreshold) : IResourceAnnotation;
+
+builder.WithAnnotation(new PersistenceAnnotation(
+    TimeSpan.FromSeconds(60),
+    100));
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+:::note
+TypeScript SDK 不将注解作为面向用户的模式公开。资源元数据由 SDK 的配置方法在内部管理。
+:::
+
+</TabItem>
+</Tabs>
+
+### 摘要表
+
+| 概念 | 模式 | 说明 |
+|--|--|--|
+| 注解类型 | `public record XAnnotation(...) : IResourceAnnotation` | 公开以支持动态运行时使用。 |
+| 附加 | `builder.WithAnnotation(new XAnnotation(...))` | 向资源构建器添加元数据。 |
+| 查询 | `resource.TryGetLastAnnotation<XAnnotation>(out var a)` | 使用方按需检查注解。 |
+
+## 自定义值对象
+
+自定义值对象会推迟求值，并允许框架发现资源之间的依赖关系。
+
+### 核心接口
+
+| 接口 | 成员 | 模式 | 用途 |
+|--|--|--|--|
+| `IValueProvider` | `ValueTask<string?> GetValueAsync(CancellationToken)` | 运行 | 在运行时解析实时值 |
+| `IManifestExpressionProvider` | `string ValueExpression { get; }` | 发布 | 在清单中发出结构化表达式 |
+| `IExpressionValue` | 继承 `IValueProvider` 和 `IManifestExpressionProvider` | 运行和发布 | 将值对象标记为在可接受表达式支持值的任何位置都可使用 |
+| `IValueWithReferences` _(可选)_ | `IEnumerable<object> References { get; }` | 两者（如需要） | 声明对其他资源的依赖关系 |
+
+- 在所有结构化值类型上**实现** `IValueProvider` 和 `IManifestExpressionProvider`。
+- 当结构化值类型应被 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 等 API 接受时，**实现** `IExpressionValue`。
+- 仅当你的类型持有资源引用时，才**实现** `IValueWithReferences`。
+
+### 附加到资源
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp
+builder.WithEnvironment(context =>
+    new("REDIS_CONNECTION_STRING", redis.GetConnectionStringAsync));
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript
+resource.withEnvironment("REDIS_CONNECTION_STRING", redis);
+```
+
+</TabItem>
+</Tabs>
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="Example: BicepOutputReference"
+public sealed partial class BicepOutputReference : 
+    IManifestExpressionProvider, 
+    IValueProvider, 
+    IValueWithReferences
+{
+    public string ValueExpression { get; }
+    public ValueTask<string?> GetValueAsync(CancellationToken cancellationToken = default);
+    IEnumerable<object> IValueWithReferences.References { get; }
+}
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+:::note
+在 TypeScript SDK 中，`BicepOutputReference` 和值提供程序接口以只读类型形式存在。用户使用这些类型（例如通过 `resource.getOutput("name")`），但不实现自定义值对象。
+:::
+
+</TabItem>
+</Tabs>
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp
+public static IResourceBuilder<T> WithEnvironment<T>(
+    this IResourceBuilder<T> builder,
+    string name,
+    BicepOutputReference bicepOutputReference)
+    where T : IResourceWithEnvironment
+{
+    return builder.WithAnnotation(
+      new EnvironmentVariableAnnotation(name, bicepOutputReference));
+}
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+:::note
+在 TypeScript SDK 中，`withEnvironment()` 直接处理值绑定，无需自定义注解类型。
+:::
+
+</TabItem>
+</Tabs>
+
+### 摘要表
+
+| 概念 | 模式 | 用途 |
+|--|--|--|
+| `IValueProvider` | `GetValueAsync(...)` | 推迟的运行时解析 |
+| `IManifestExpressionProvider` | `ValueExpression` | 结构化的发布时表达式 |
+| `IExpressionValue` | `IValueProvider` + `IManifestExpressionProvider` | 可复用的表达式支持值 |
+| `IValueWithReferences` _(可选)_ | `References` | 声明资源依赖关系 |
+| `WithEnvironment(...)` | `new("NAME", valueProvider)` | 附加结构化值而不扁平化 |

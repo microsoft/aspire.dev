@@ -1,0 +1,373 @@
+---
+title: 资源模型
+seoTitle: Aspire 资源模型与依赖 DAG 详解
+description: "了解 Aspire 的资源模型如何将分布式应用表示为 AppHost 中服务、容器、可执行文件和集成的有向无环图。"
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+
+Aspire 的 AppHost 表示一个资源集合，称为“资源模型”。该模型让开发者能够定义和管理构成应用程序的各个组件和服务，并提供在整个开发生命周期中与这些资源交互的统一方式。
+
+资源模型是一个**有向无环图 (<abbr title="Directed Acyclic Graph" data-tooltip-placement="top">DAG</abbr>)**，其中资源是节点，依赖关系是边。这种结构使 Aspire 能够管理资源之间的复杂关系，确保它们能以可预测的方式启动、停止和监视。
+
+## 基本示例
+
+一个展示基本用法的简单示例：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var db = builder.AddPostgres("pg").AddDatabase("appdata");
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj").WithReference(db);
+var web = builder.AddJavaScriptApp("web", "../web").WithReference(api);
+
+builder.Build().Run();
+```
+
+前面的 `AppHost` 代码定义了一个包含三个资源的架构：
+
+```mermaid
+architecture-beta
+
+  service db(logos:postgresql)[pq]
+  service api(logos:dotnet)[api]
+  service frontend(logos:react)[web]
+
+  api:R --> L:db
+  frontend:R --> L:api
+```
+
+<Steps>
+
+1. 使用 `.AddXyz(...)` 帮助器方法添加并声明资源（例如 `.AddPostgres(...)`、`.AddDotnetProject(...)`）。
+1. 使用 `.WithReference(...)`（或类似方法）表示资源之间的显式依赖关系。
+1. 调用 `Build().Run()` —— Aspire 会构建应用模型（图）并执行它，处理以下事项：
+
+   - 端口分配
+   - 环境变量
+   - 启动顺序
+
+</Steps>
+
+<LearnMore>
+更喜欢用 TypeScript 编写 AppHost？请从[构建你的第一个 Aspire 应用](/zh-cn/get-started/first-app/?lang=typescript)开始。
+</LearnMore>
+
+## 资源基础知识
+
+在 Aspire 中，**资源**是用于建模分布式应用程序的基本单元。资源表示服务、基础结构元素或支持性组件，它们共同组成一个分布式系统。
+
+Aspire 中的资源实现 `IResource` 接口，大多数内置资源派生自基类 `Resource`。
+
+- 资源**默认是惰性的** —— 它们是**纯数据对象**，用于描述能力、配置和关系。它们**不管理自己的生命周期**（例如启动、停止、检查健康状况）。资源生命周期由编排器和生命周期钩子在外部协调。
+- 资源通过其在应用程序图中的**唯一名称**来标识。该名称是引用、连接和可视化资源的基础。
+
+### 注解
+
+资源元数据通过**注解**表达，注解是实现 `IResourceAnnotation` 接口的强类型对象。
+
+注解允许在不修改资源核心类的情况下，向资源附加额外的结构化信息。它们是 Aspire 中的**主要扩展机制**，可用于：
+
+- 核心系统行为（例如服务发现、连接字符串、健康探测）。
+- 自定义扩展和第三方集成。
+- 对可选能力进行分层，而无需继承或紧密耦合。
+
+<Aside type="tip">
+  资源可能带有环境变量、终结点信息或服务发现元数据的注解，这些是其他资源所需要的。
+</Aside>
+
+<LearnMore>
+  有关注解的更多信息，请参阅[资源 API 模式：注解](/zh-cn/architecture/resource-api-patterns/#注解)。
+</LearnMore>
+
+### 流式扩展方法
+
+资源通常使用流式**扩展方法**添加，例如 `.AddRedis(...)`、`.AddDotnetProject(...)` 或 `.AddPostgres(...)`。扩展方法封装了：
+
+- 资源对象的**构造**。
+- **注解附加**，用于描述默认值、发现提示或运行时行为。
+- **关系**，例如连接依赖关系（通过 `.WithReference(...)`）。
+
+此模式通过以下方式改善开发者体验：
+
+- 自动设置**合理的默认值**。
+- 让**必需配置显而易见且易于发现**。
+- 让添加基础结构拥有**产品般的体验**。
+
+<Aside type="note">
+  如果没有扩展方法，手动添加资源就需要直接构造它、手动设置注解，并记得手工连接关系。
+</Aside>
+
+### 添加资源并连接依赖关系
+
+延续上一个示例，以下演示如何在 `AppHost` 中添加资源并将它们连接起来：
+
+```csharp '.WithReference' title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var db = builder.AddPostgres("pg").AddDatabase("appdata");
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj").WithReference(db);
+var web = builder.AddJavaScriptApp("web", "../web").WithReference(api);
+
+builder.Build().Run();
+```
+
+前面的示例：
+
+- 创建并配置一个 PostgreSQL 服务器（`pg`），其中包含名为 `appdata` 的数据库。
+- 创建后端服务（`api`），并将其连接到数据库。
+- 创建前端应用（`web`），并将流量反向代理到后端。
+
+每个资源都以被动方式参与应用程序图，依赖关系通过引用表达。
+
+### 要点
+
+资源**描述**能力，而不是直接控制能力。**注解**为资源提供了丰富且可扩展的元数据系统，而**流式扩展方法**引导开发者做出正确且完整的配置。**名称**充当连接和依赖关系解析在整个应用程序图中的标识锚点。
+
+## 内置资源与生命周期
+
+在 Aspire 中，许多常见的基础结构和应用程序模式都以**内置资源类型**提供。内置资源通过提供现成的构建基块来简化对真实系统的建模，这些基块会自动与 Aspire 运行时、生命周期管理、健康跟踪和仪表板可视化集成。
+
+内置资源：
+
+- 自动处理**生命周期转换**。
+- 引发**生命周期事件**（例如启动和就绪信号）。
+- 向系统推送**状态更新**，以实现实时编排和监视。
+- 公开依赖资源所需的**终结点、环境变量和元数据**。
+
+它们帮助开发者**一致地**表达分布式应用程序，而无需手动编排启动、关闭和依赖关系连接。
+
+### 已知资源状态
+
+添加到应用程序图中的所有 Aspire 资源都从 `Unknown` 状态开始。这确保在任何执行、依赖关系解析或发布发生之前，**资源图可以被完整构建**。
+
+| 状态 | 含义 |
+|--|--|
+| `Exited` | 执行完成（通常用于短时运行的任务、迁移、一次性任务）。 |
+| `FailedToStart` | 在启动初始化期间失败。 |
+| `Finished` | 运行至成功完成（用于批处理工作负载或脚本）。 |
+| `Hidden` | 存在于模型中，但被有意从仪表板 UI 中隐藏（例如基础结构辅助资源）。 |
+| `NotStarted` | 已定义但尚未计划启动。 |
+| `Running` | 已成功启动；可能另有应用程序级的健康探测。 |
+| `RuntimeUnhealthy` | 容器或主机运行时环境（例如 Docker 守护进程）不可用，导致无法启动。 |
+| `Starting` | 正在启动；就绪状态尚未确认。 |
+| `Stopping` | 资源正在正常关闭。 |
+| `Unknown` | 首次添加到图中时的默认状态。尚未计划执行。 |
+| `TerminalStates` | 终态列表（例如 `Finished`、`Exited`、`FailedToStart`）。 |
+| `Waiting` | 等待依赖项就绪（例如使用 `.WaitFor(...)`）。 |
+
+资源状态驱动：
+
+- **就绪检查**，用于解除依赖资源的阻塞。
+- **仪表板可视化**和状态着色。
+- 启动和关闭的**编排顺序**。
+- 运行时的**健康监视**。
+
+### 内置类型
+
+Aspire 提供了一组基础的内置资源类型，作为建模执行单元的基础：
+
+| 类型                 | 用途                                                 |
+|----------------------|---------------------------------------------------------|
+| `ContainerResource`  | 将 Docker 容器作为资源运行。                    |
+| `ExecutableResource` | 启动任意可执行文件或脚本作为资源。 |
+| `ParameterResource`  | 表示参数或配置值。          |
+
+这些类型是**面向基础结构的基元**。它们建模代码和应用程序如何打包与执行。语言集成构建在它们之上；例如，来自 `Aspire.Hosting.Dotnet` 的 `DotnetProjectResource` 是一个构建并启动 .NET 项目的 `ExecutableResource`。
+
+<Aside type="note">
+  Redis、Postgres 或 RabbitMQ 等专用服务**并不是** Aspire 核心中真正的“内置”资源类型 —— 它们通常由构建在 `ContainerResource` 或自定义资源类型之上的外部包或扩展提供。
+</Aside>
+
+内置类型：
+
+- 自动参与资源编排。
+- 无需人工干预即可引发标准生命周期事件。
+- 报告健康和就绪状态。
+- 为依赖服务公开连接终结点。
+
+自定义资源必须**手动选择加入**这些行为。
+
+### 已知的生命周期事件
+
+Aspire 以以下顺序定义了用于编排资源生命周期的标准事件：
+
+<Steps>
+
+1. `InitializeResourceEvent`：资源首次创建时触发，以启动资源的生命周期。
+1. `ConnectionStringAvailableEvent`：连接字符串就绪时触发，使依赖资源能够根据资源的输出动态连接自身。
+1. `ResourceEndpointsAllocatedEvent`：终结点已分配且可以成功求值时触发。
+1. `BeforeResourceStartedEvent`：在资源开始执行之前立即触发，作为最后的动态设置或验证点。
+1. `ResourceReadyEvent`：资源被视为“就绪”时触发，解除等待该资源的依赖项的阻塞。
+
+</Steps>
+
+生命周期事件允许：
+
+- 在启动前进行动态重新配置。
+- 根据就绪状态激活依赖资源。
+- 根据运行时生成的输出连接服务。
+
+<Aside type="caution">
+  事件发布是**同步且阻塞的** —— 事件处理程序可能延迟后续执行。
+</Aside>
+
+### 状态报告
+
+除事件之外，Aspire 还使用**异步状态快照**来持续报告资源状态。
+
+- `ResourceNotificationService` 负责快照更新。
+- 状态更新包括：
+  1. 接收上一个不可变快照。
+  2. 修改为表示更新后状态的新快照。
+  3. 将新快照发布到仪表板和编排器。
+
+快照：
+
+- 始终反映**最新已知状态**。
+- 是**非阻塞的**，不会延迟编排。
+- 驱动**仪表板可视化**和编排决策。
+
+<Aside type="note">
+  事件表示**某一刻的动作**。快照表示**持续的状态**。
+</Aside>
+
+### 资源健康
+
+Aspire 与 .NET 健康检查集成，以在资源启动后监视其状态。健康检查机制与资源生命周期相关联：
+
+<Steps>
+
+1. 当资源转换为 `Running` 状态时，Aspire 会检查它是否有任何关联的健康检查注解（通常通过 `.WithHealthCheck(...)` 添加）。
+1. **如果配置了健康检查：** Aspire 开始定期执行这些检查。只有当健康检查成功通过后，资源才被视为完全“就绪”。一旦健康，Aspire 会自动发布 `ResourceReadyEvent`。
+1. **如果未配置健康检查：** 资源一旦进入 `Running` 状态就被视为“就绪”。在这种情况下，Aspire 会立即自动发布 `ResourceReadyEvent`。
+
+</Steps>
+
+这种自动处理确保依赖资源（使用 `.WaitFor(...)` 等机制）只有在目标资源真正就绪时才继续，无论是仅凭运行还是通过其定义的健康检查。
+
+<Aside type="danger">
+  开发者**不应**手动发布 `ResourceReadyEvent`。Aspire 会根据健康检查是否存在及其结果来管理到就绪状态的转换。手动触发此事件可能会干扰编排逻辑。
+</Aside>
+
+### 资源日志记录
+
+Aspire 支持按资源记录日志输出，这些输出会显示在控制台窗口中，并可呈现到仪表板。此日志流对于实时监视资源正在做什么特别有用。
+
+对于内置资源，Aspire 会捕获并转发来自以下位置输出：
+
+- 容器（例如 Docker）的 `stdout` 和 `stderr`。
+- 可执行文件或 .NET 项目的进程输出。
+
+对于自定义资源，开发者可以使用 `ResourceLoggerService` 直接写入资源的日志。
+
+该服务提供一个作用域限定为单个资源实例的 `ILogger`，从而实现人类可读的上下文日志记录。
+
+```csharp
+var logger = resourceLoggerService.GetLogger(myResource);
+logger.LogInformation("Starting provisioning…");
+```
+
+<Aside type="note">
+使用 Talking Clock 资源演示自定义资源日志记录的完整示例可在[完整示例](/zh-cn/architecture/resource-examples/)部分找到。
+</Aside>
+
+#### 常用资源日志记录 API
+
+处理资源日志记录时可能会用到以下 API：
+
+| API                                          | 描述                 |
+|----------------------------------------------|-----------------------------|
+| `ResourceLoggerService.GetLogger(IResource)` | 返回作用域内的 `ILogger`。 |
+| `ResourceLoggerService.WatchAsync`           | 流式传输日志行。           |
+
+资源日志旨在便于人类阅读，并提供对资源行为、状态变化和执行期间遇到的任何问题的见解。请使用 `ResourceNotificationService` 发布结构化状态更改。
+
+## 标准接口
+
+Aspire 定义了一组**可选标准接口**，使资源能够以结构化、可发现的方式声明其能力。实现这些接口可实现**动态连接、发布、服务发现和编排**，而无需硬编码类型知识。
+
+这些接口是 Aspire 多态行为的基础 —— 使工具、发布器和运行时能够根据资源*能做什么*而不是*它是什么*来统一对待资源。
+
+### 标准接口的优势
+
+- **动态发现：** 工具和运行时系统可以根据资源能力自动调整。
+- **松散耦合：** 行为（例如环境连接、服务发现或连接共享）都是选择加入的。
+- **可扩展性：** 新的资源类型可以通过实现一个或多个接口无缝集成到 Aspire 生态系统中。
+
+### 常见接口
+
+| 接口 | 用途 |
+|-----------|---------|
+| `IResourceWithArgs` | 启动项目或可执行文件时提供额外的 CLI 参数。 |
+| `IResourceWithConnectionString` | 为使用方提供用于连接资源的连接字符串输出。 |
+| `IResourceWithEndpoints` | 公开其他资源可以使用的端口、URL 或连接点。 |
+| `IResourceWithEnvironment` | 支持为资源设置环境变量。 |
+| `IResourceWithServiceDiscovery` | 注册服务主机名和元数据，以供其他资源发现。 |
+| `IResourceWithWaitSupport` | 此资源可以等待其他资源。 |
+| `IResourceWithWithoutLifetime` | 此资源没有生命周期（例如连接字符串、参数）。 |
+
+### 各接口的示例
+
+**`IResourceWithEnvironment`**
+
+```csharp
+builder.WithEnvironment("MY_SETTING", "value");
+```
+
+允许设置资源启动时传递给它的环境变量。
+
+**`IResourceWithServiceDiscovery`**
+
+```csharp
+builder.WithReference(myResourceWithDiscovery);
+```
+
+通过 DNS 风格的服务发现公开资源。下游资源可以通过逻辑名称引用它。
+
+**`IResourceWithEndpoints`**
+
+```csharp
+builder.GetEndpoint("http");
+```
+
+当资源实现 `IResourceWithEndpoints` 时，它允许引用特定终结点（例如 `http`、`tcp`），用于反向代理或连接目标。
+
+**`IResourceWithConnectionString`**
+
+```csharp
+builder.WithReference(myDatabaseResource);
+```
+
+允许将数据库连接字符串连接到环境变量、配置或 CLI 参数中。
+
+**`IResourceWithArgs`**
+
+```csharp
+builder.WithArgs("2", "--url", endpoint);
+```
+
+允许在资源上设置命令行参数。
+
+**`IResourceWithWaitSupport`**
+
+```csharp
+builder.WaitFor(otherResource)
+```
+
+此资源可以等待其他资源。`ParameterResource` 就是无法等待的资源示例。
+
+<Aside type="note">
+这些 API 和行为在 [📦 Aspire.Hosting](https://www.nuget.org/packages/Aspire.Hosting) 包中定义。
+</Aside>
+
+### 多态的重要性
+
+通过接口而非具体类型来建模行为，Aspire 能够实现：
+
+- **工具灵活性**：发布器可以通用地连接环境变量、终结点和参数。
+- **运行时一致性**：仪表板和编排器根据能力而非类型特定的逻辑来对待资源。
+- **生态系统可扩展性**：新的资源类型可以插入系统而无需修改核心代码。
+
+随着新的服务类型、平台和部署目标不断涌现，接口使 Aspire 保持**开放、灵活且具有适应性**。
