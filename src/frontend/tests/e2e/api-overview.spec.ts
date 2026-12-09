@@ -47,11 +47,15 @@ test.describe('API reference overview', () => {
 
   test('uses the standard topic sidebar width', async ({ page }) => {
     await expect(page.locator('.topics-sidebar[data-api-lang="overview"]')).toBeAttached();
-    expect(
-      await page.evaluate(() =>
-        getComputedStyle(document.documentElement).getPropertyValue('--sl-sidebar-width').trim()
-      )
-    ).toBe('20.625rem');
+    const widths = await page.evaluate(() => {
+      const style = getComputedStyle(document.documentElement);
+      return {
+        sidebar: style.getPropertyValue('--sl-sidebar-width').trim(),
+        standard: style.getPropertyValue('--aspire-sidebar-width').trim(),
+      };
+    });
+    expect(widths.standard).not.toBe('');
+    expect(widths.sidebar).toBe(widths.standard);
   });
 
   test('does not scroll horizontally', async ({ page }) => {
