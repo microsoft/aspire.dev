@@ -1,0 +1,155 @@
+---
+title: C# AppHost 项目配置
+description: 了解 C# AppHost 项目如何使用 Microsoft.NET.Sdk、Aspire.Hosting.AppHost 与 Aspire.Hosting.Dotnet 包，以及 Aspire CLI 捆绑包。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+
+C# [AppHost](/zh-cn/get-started/app-host/) 是一个使用 `Microsoft.NET.Sdk` 的标准 .NET 应用。有两个包可将它变成 AppHost：
+
+- [📦 Aspire.Hosting.AppHost](https://www.nuget.org/packages/Aspire.Hosting.AppHost) 提供 AppHost API 和生成目标。
+- [📦 Aspire.Hosting.Dotnet](https://www.nuget.org/packages/Aspire.Hosting.Dotnet) 提供 `AddDotnetProject`，用于将 .NET 项目和基于文件的应用添加为资源。
+
+以附加包的形式添加其他托管集成，例如 Redis 或 PostgreSQL。
+
+<Tabs syncKey='sdk'>
+
+<TabItem label='项目文件'>
+
+```xml title='MyApp.AppHost.csproj'
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net10.0</TargetFramework>
+        <!-- Omitted for brevity -->
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Aspire.Hosting.AppHost" Version="%ASPIRE_VERSION%" />
+        <PackageReference Include="Aspire.Hosting.Dotnet" Version="%ASPIRE_VERSION%" />
+    </ItemGroup>
+
+</Project>
+```
+
+</TabItem>
+<TabItem label="基于文件的应用">
+
+```csharp title='apphost.cs'
+#:package Aspire.Hosting.AppHost@%ASPIRE_VERSION%
+#:package Aspire.Hosting.Dotnet@%ASPIRE_VERSION%
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Omitted for brevity
+```
+
+</TabItem>
+
+</Tabs>
+
+:::note[升级到 Aspire 17？]
+`Aspire.AppHost.Sdk` 在 Aspire 17 中已过时，并会报告警告 [`ASPIRE012`](/zh-cn/diagnostics/aspire012/)。请用此处所示的包替换它；请参阅[删除已过时的 AppHost SDK](/zh-cn/integrations/dotnet/migrate-dotnet-project-resource/#remove-the-obsolete-apphost-sdk)。
+:::
+
+## 引用 .NET 项目
+
+使用 `AddDotnetProject` 以及项目或基于文件的应用的路径，将 .NET 项目添加到 AppHost。AppHost 不需要对它运行的服务使用 `ProjectReference`，因此生成 AppHost 不会生成这些服务。请将这些服务保留在你的解决方案和 CI 生成中。
+
+<LearnMore>
+有关详细信息，请参阅 [.NET 托管](/zh-cn/integrations/frameworks/dotnet/dotnet-host/)。
+</LearnMore>
+
+### 生成的项目元数据
+
+```xml title="MyApp.AppHost.csproj"
+<ItemGroup>
+  <ProjectReference Include="..\MyService\MyService.csproj"
+                    IsAspireProjectResource="true"
+                    ReferenceOutputAssembly="false" />
+</ItemGroup>
+```
+
+生成的类名基于项目名称。若要自定义它（例如当两个项目同名时），请设置 `AspireProjectMetadataTypeName`：
+
+```xml title="MyApp.AppHost.csproj"
+<ItemGroup>
+  <ProjectReference Include="..\Microservice1\Presentation.Api\Presentation.Api.csproj"
+                    IsAspireProjectResource="true"
+                    ReferenceOutputAssembly="false"
+                    AspireProjectMetadataTypeName="MicroService1" />
+  <ProjectReference Include="..\Microservice2\Presentation.Api\Presentation.Api.csproj"
+                    IsAspireProjectResource="true"
+                    ReferenceOutputAssembly="false"
+                    AspireProjectMetadataTypeName="MicroService2" />
+</ItemGroup>
+```
+
+这会生成 `Projects.MicroService1` 和 `Projects.MicroService2`。不带 `IsAspireProjectResource="true"` 的 `ProjectReference` 是普通引用，例如共享库。
+
+## AppHost 生成功能
+
+### 协调器依赖项
+
+AppHost 依赖于 [Aspire 仪表板](/zh-cn/dashboard/overview/) 以及其他协调依赖项，例如开发人员控制平面 (DCP) 包。这些依赖项特定于生成 AppHost 的平台。
+
+当 AppHost 项目运行时，协调器依赖这些依赖项为 AppHost 提供所需的功能。有关详细信息，请参阅 [Aspire 协调概述](/zh-cn/get-started/app-host/)。
+
+### 使用 Aspire CLI 捆绑包提供协调依赖项
+
+AppHost 生成会从安装的 **Aspire CLI 捆绑包**中获取这些依赖项的二进制文件。当你通过 [`aspire update --self`](/zh-cn/reference/cli/commands/aspire-update/) 更新 Aspire CLI 时，这些二进制文件也会更新。
+
+C# AppHost 需要 Aspire CLI 捆绑包，因此在生成或运行它们之前，请[安装 Aspire CLI](/zh-cn/get-started/install-cli/)。如果 `AspireUseCliBundle` 被设置为 `false`（无论是在项目中、在 `Directory.Build.props` 中，还是通过环境变量设置），生成会失败并报出错误 [`ASPIRE013`](/zh-cn/diagnostics/aspire013/)，该错误无法被抑制。请删除该设置或将其设置为 `true`。在 17.0 之前的 Aspire 版本中，所有 AppHost 的 `AspireUseCliBundle` 都默认为 `false`，因此请将其设置为 `true` 以使用捆绑包。
+
+使用 CLI 捆绑包时：
+
+- 你的 AppHost 使用随 Aspire CLI 安装的 DCP 和仪表板版本。
+- AppHost 生成按如下方式选择用于启动 AppHost 的可执行文件：
+  1. 显式的 `AspireCliPath` 始终具有权威性。
+  2. 当 `AspireCliInvocationMode` 设置为 `Dnx` 或 `DnxPinned` 时，生成会选择一个可用的 `dnx` 主机。
+  3. 否则，默认的 `Path` 模式会在 `PATH` 上选择一个兼容的 `aspire`，然后回退到通过 DNX 与 `Aspire.Hosting.AppHost` 配对的 Aspire CLI 包。
+- `AspireCliBundlePath` 不是可执行文件候选项。它显式标识用于解析 DCP 和仪表板的捆绑包布局。
+- 如果解析出的 Aspire CLI 具有尚未解压的捆绑包，生成会通过所选的 `aspire` 或配对的 DNX 调用运行 `aspire setup` 来解压它，然后再次解析捆绑包。这样一来，即使 CLI 安装程序没有运行发布版安装脚本，AppHost 也可以从 IDE 生成并启动。
+- 如果无法解析所需的捆绑包布局，生成会发出错误 [`ASPIRE009`](/zh-cn/diagnostics/aspire009/)。无效的显式 `AspireCliPath` 和 `AspireCliBundlePath` 值仍具有权威性，并可能产生此错误。
+- 如果 `Dnx` 或 `DnxPinned` 模式找不到 `dnx`，运行预检在准备启动命令时会发出错误 [`ASPIRE011`](/zh-cn/diagnostics/aspire011/)。常规生成不会发出此诊断。
+
+:::note[高级场景：覆盖捆绑包路径]
+大多数应用不需要设置这两个路径。`AspireCliPath` 为调用和捆绑包发现选择一个显式的 `aspire` 可执行文件。`AspireCliBundlePath` 为 DCP 和仪表板解析提供显式的已解压捆绑包布局，但它不会选择用于启动 AppHost 的可执行文件：
+
+```xml title="MyApp.AppHost.csproj"
+<PropertyGroup>
+  <!-- Select an explicit aspire executable: -->
+  <AspireCliPath>/usr/local/bin/aspire</AspireCliPath>
+  <!-- Or identify an explicit unpacked bundle layout: -->
+  <!-- <AspireCliBundlePath>/path/to/aspire/bundle</AspireCliBundlePath> -->
+</PropertyGroup>
+```
+:::
+
+#### 使用 aspire run 或 aspire start 运行
+
+当你使用 `aspire run` 或 `aspire start` 启动 AppHost 时，CLI 会自动通过 `ASPIRE_DCP_PATH` 和 `ASPIRE_DASHBOARD_PATH` 环境变量传递解析出的捆绑包路径。
+
+#### 使用 dotnet run 运行
+
+当你使用 `dotnet run` 而不是 `aspire run` 启动 AppHost 时，AppHost 会自行解析并调用 Aspire CLI。设置 `AspireCliInvocationMode` 来控制该调用的进行方式：
+
+- **`Path`**（默认）— 从 `AspireCliPath`（如果已设置）或 `PATH` 中解析兼容的 `aspire` 命令。如果未找到兼容的命令，则回退到通过 [`dnx`](https://learn.microsoft.com/dotnet/core/tools/dotnet-tool-exec) 调用与 `Aspire.Hosting.AppHost` 配对的 `Aspire.Cli` 版本。
+- **`Dnx`** — 始终通过 `dnx` 调用 Aspire CLI，使用不带版本的 `Aspire.Cli` 包。如果作用域内的 [.NET 本地工具清单](https://learn.microsoft.com/dotnet/core/tools/local-tools-how-to-use#create-a-manifest-file)（`.config/dotnet-tools.json`）固定了 `Aspire.Cli`，则遵循该清单；如果没有适用的清单，则解析最新发布的包。
+- **`DnxPinned`** — 始终通过 `dnx` 调用 Aspire CLI，使用固定到与 `Aspire.Hosting.AppHost` 配对的精确 `Aspire.Cli` 版本的 `Aspire.Cli@<version>`。当 CLI 必须与 AppHost 包版本完全一致且忽略任何本地工具清单时，请使用此项。
+
+在 AppHost 的 `.csproj` 中设置 `AspireCliInvocationMode`：
+
+```xml title="MyApp.AppHost.csproj"
+<PropertyGroup>
+  <AspireCliInvocationMode>Dnx</AspireCliInvocationMode>
+</PropertyGroup>
+```
+
+:::note
+`dotnet run` 是非交互式的，因此 `dnx` 会在不提示确认的情况下还原并执行，并使用你配置的 NuGet 源。还原或探测失败会显式失败，而不会回退到不完整的直接启动。如果在配置了 `Dnx` 或 `DnxPinned` 模式时在 `PATH` 上找不到 `dnx`，运行预检在准备启动命令时会发出错误 `ASPIRE011`。请安装或使用 .NET SDK 10.0 或更高版本，将 `AspireCliInvocationMode` 设置为 `Path` 以使用全局 `aspire` 命令，或将 `AspireCliPath` 设置为显式的 Aspire CLI 可执行文件。
+:::
+
+`dotnet run` 会将 AppHost 交给 `aspire run`，因此只能用它来在本地运行 AppHost。若要生成部署产物，请改用 [`aspire publish`](/zh-cn/reference/cli/commands/aspire-publish/)，而不是 `dotnet run --operation publish`。以此方式在发布模式下启动的 AppHost 会失败，并给出指向 `aspire publish` 的错误。有关详细信息，请参阅[`dotnet run --operation publish` 在发布模式下失败](/zh-cn/get-started/troubleshooting/#dotnet-run---operation-publish-在发布模式下失败)。

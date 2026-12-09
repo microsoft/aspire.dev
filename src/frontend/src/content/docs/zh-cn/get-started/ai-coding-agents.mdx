@@ -1,0 +1,186 @@
+---
+title: 将 AI 编码代理与 Aspire 可观测性结合使用
+description: 设置 Aspire 技能，使编码代理可以检查应用程序日志、跟踪和资源运行状况，诊断本地故障，并使用运行时证据验证修复。
+---
+
+import { Aside, Steps, TabItem, Tabs } from '@astrojs/starlight/components';
+import AsciinemaPlayer from '@components/AsciinemaPlayer.astro';
+import LearnMore from '@components/LearnMore.astro';
+import LoopingVideo from '@components/LoopingVideo.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+运行 `aspire agent init` 可在代理的设置中配置插件和技能目录。默认情况下，安装程序会启用 Aspire 技能，这些技能教会你的代理使用 CLI、检查本地服务以及处理 TypeScript 或 C# AppHost。在 Copilot 代理环境中，Aspire 插件还提供用于环境检查、AppHost 资源和接线建议的[画布](/zh-cn/get-started/aspire-skills/#copilot-画布扩展)。
+
+你的 [`skillSources`](/zh-cn/reference/cli/configuration/#配置-ai-代理插件和技能源) 配置可以添加其他源或排除 Aspire 的源。运行时 MCP 服务器是可选的。
+
+## 为什么编码代理需要 Aspire
+
+Aspire 让编码代理可以访问你在 [Aspire 仪表板](/zh-cn/dashboard/overview/)中检查的资源状态、运行状况检查、应用程序日志和分布式跟踪。从 [Aspire 技能](/zh-cn/get-started/aspire-skills/)和 [Aspire CLI](/zh-cn/get-started/install-cli/) 开始；如果你希望通过 MCP 公开运行时工具，请添加 [Aspire MCP 服务器](/zh-cn/get-started/aspire-mcp-server/)。两条路径都能让代理像开发人员一样调查相同的请求证据。
+
+Aspire CLI 专为代理驱动的工作流而构建 — 命令支持非交互式执行以避免被提示阻塞，许多命令支持 `--format Json` 以输出结构化的纯文本。关键命令包括 `aspire start`（后台执行）、`aspire start --isolated`（并行工作树）、`aspire wait`（阻塞直到运行正常）、`aspire describe`、`aspire logs` 和 `aspire docs search`。
+
+Aspire 工作流技能会教会代理这些模式。
+
+<LearnMore>
+  有关插件设置、其他技能源、配套工具和完整的技能列表，请参阅
+  [Aspire 技能](/zh-cn/get-started/aspire-skills/)。
+</LearnMore>
+
+## 入门
+
+当你使用 `aspire new` 或 `aspire init` 创建新的 Aspire 项目时，系统会提示你配置 AI 代理环境。你也可以随时运行 `aspire agent init` 来设置或更新配置。
+
+<Steps>
+
+1. 在你的 Aspire 项目目录（包含 AppHost 的文件夹）中打开终端。
+
+1. 运行以下命令：
+
+   ```bash title="Aspire CLI"
+   aspire agent init
+   ```
+
+1. 选择你的代理、`aspire` 以及任何配套工具。选择项目作用域或全局作用域。
+
+   <LearnMore>
+     有关插件、工作流技能、Playwright CLI 和 dotnet-inspect 的详细信息，
+     请参阅 [Aspire 技能](/zh-cn/get-started/aspire-skills/)。
+   </LearnMore>
+
+</Steps>
+
+若要启用 MCP，请在独立设置期间选择它，或传递 `--mcp`。`aspire new` 和 `aspire init` 命令会跳过 MCP 设置。
+
+## 会配置哪些内容
+
+CLI 会检测代理环境，并为你选择的代理编辑设置。即使 `PATH` 上没有独立的 Copilot CLI，它也能识别 GitHub Copilot 应用。
+
+### 代理插件和技能目录
+
+在没有 `skillSources` 设置的情况下，CLI 会添加 `microsoft/aspire-skills` 市场，并在 GitHub Copilot 和 Claude Code 设置中启用 `aspire` 插件。对于 OpenCode，它会将 Aspire 目录添加到 `skills` 设置中。每个代理会下载并加载其插件或技能。
+
+当配置了 `skillSources` 时，选择 `aspire` 会应用所有已启用的源。添加自定义源不会排除内置的 `default` 源。若要排除它，请将 `skillSources.default.enabled` 设置为 `false`。选择 `aspire` 会遵循该排除设置。
+
+<LearnMore>
+  有关工作流技能和设置细节，请参阅
+  [Aspire 技能](/zh-cn/get-started/aspire-skills/)。
+</LearnMore>
+
+### Aspire MCP 服务器
+
+可选的 MCP 服务器为你的 AI 代理提供对你正在运行的 Aspire 应用程序的直接运行时访问 — 资源状态、日志、跟踪和命令。CLI 技能已经可以在没有 MCP 的情况下查询运行时数据。有关配置详情、可用工具和安全模型，请参阅 [Aspire MCP 服务器](/zh-cn/get-started/aspire-mcp-server/)。
+
+## 通过 VS Code 控制和调试 AppHost
+
+使用 [Aspire VS Code 扩展](/zh-cn/get-started/aspire-vscode-extension/#让编码代理使用-aspire-语言模型工具)，代理可以使用 `#aspireStartAppHost` 和 `#aspireStopAppHost` 通过编辑器控制已发现的 AppHost。启动支持 `run` 和 `debug` 模式，这两种工具都要求工作区受信任并获得用户确认。它还提供将调试器附加到 Go 或 C# 资源、检查 AppHost 和资源状态、解释启动失败、检查是否启用了 C# 热重载，以及打开仪表板或 VS Code 输出面板的工具。
+
+> 使用 #aspireStartAppHost 以调试模式启动我的 AppHost，然后检查资源状态。
+
+启动工具还可以选择启动配置文件，或请求隔离的端口和用户机密。当代理省略隔离选项时，链接的 Git 工作树会自动隔离启动，以避免与主检出发生冲突。
+
+该扩展在启动前会检查是否存在现有的 AppHost 会话，因此代理无需启动第二个 CLI 进程。VS Code 扩展工具与可选的运行时 MCP 工具是分开的。两者都可以检查资源，但 MCP 工具还提供对应用遥测的访问。如果某个工具无法提供某些数据或功能，请尽可能优先使用 CLI 调用，而不是 MCP。
+
+当你的代理在 VS Code 之外运行，或无法访问该扩展的工具时，请使用 Aspire CLI 工作流。
+
+## 从 AGENTS.md 迁移
+
+如果 `AGENTS.md` 包含生成的 Aspire 指导，请改用插件的工作流技能：
+
+<Steps>
+
+1. 运行 `aspire agent init`，选择你的代理，然后选择 `aspire`。
+
+2. 查看本地 Aspire 技能文件。除非你打算覆盖插件指导，否则请删除重复的副本。
+
+3. 将项目特定的说明保留在 `AGENTS.md` 中，并删除重复的 Aspire 指导。
+
+</Steps>
+
+## 你的第一批提示词
+
+配置完成后，启动你偏好的 AI 编码环境。尝试向你的代理提出：
+
+> “启动 Aspire 应用并向我显示资源状态。”
+
+> “分析我的 API 的 HTTP 请求性能。”
+
+> “使用跟踪 ID 和相关日志调查这个失败的请求。修复后，重复该请求并验证响应和新的跟踪。”
+
+> “向我的 AppHost 添加 Redis 缓存。”
+
+有关在仪表板和 CLI 中使用相同证据进行完整调查的示例，请参阅[使用 AI 编码代理调试应用程序故障](/zh-cn/dashboard/ai-coding-agents/)。仅通过资源运行状况检查并不能证明失败的请求已修复。
+
+<Tabs>
+  <TabItem label="VS Code" id="demo-vscode">
+    <LoopingVideo
+      aria-label="使用 Aspire MCP 列出资源的 VS Code 与 GitHub Copilot"
+      controls={true}
+      sources={[
+        {
+          src: '/mcp-vscode-list-resources.mp4',
+          type: 'video/mp4',
+          title:
+            '演示 GitHub Copilot 中 Aspire MCP 集成的 VS Code',
+        },
+      ]}
+    />
+  </TabItem>
+  <TabItem label="Claude Code" id="demo-claude">
+    <AsciinemaPlayer
+      src="/casts/mcp-claudecode-cli.cast"
+      poster="npt:0:27"
+      autoPlay={false}
+      preload={false}
+      loop={false}
+      cols={256}
+      rows={28}
+    />
+  </TabItem>
+  <TabItem label="Copilot CLI" id="demo-copilot">
+    <AsciinemaPlayer
+      src="/casts/mcp-copilot-cli.cast"
+      poster="npt:0:22"
+      autoPlay={false}
+      preload={false}
+      loop={false}
+      cols={256}
+      rows={28}
+    />
+  </TabItem>
+  <TabItem label="OpenCode" id="demo-opencode">
+    <AsciinemaPlayer
+      src="/casts/mcp-opencode-cli.cast"
+      poster="npt:0:14"
+      autoPlay={false}
+      preload={false}
+      loop={false}
+      cols={256}
+      rows={28}
+    />
+  </TabItem>
+</Tabs>
+
+## 支持的 AI 助手
+
+`aspire agent init` 命令支持以下 AI 助手：
+
+- [VS Code](https://code.visualstudio.com/docs/copilot/customization/mcp-servers) 与 GitHub Copilot
+- [Copilot CLI](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-copilot-cli#add-an-mcp-server)
+- [Claude Code](https://docs.claude.com/en/docs/claude-code/mcp)
+- [OpenCode](https://opencode.ai/docs/mcp-servers/)
+
+<Aside type="note">
+  Aspire MCP 服务器使用 STDIO 传输协议，可能也适用于支持此 MCP 通信协议的其他代理编码环境。
+</Aside>
+
+## 另请参阅
+
+- [Aspire 技能](/zh-cn/get-started/aspire-skills/) — 技能安装和内容
+- [Aspire MCP 服务器](/zh-cn/get-started/aspire-mcp-server/) — MCP 服务器的工具、安全性和疑难解答
+- [资源 MCP 服务器](/zh-cn/get-started/resource-mcp-servers/) — 可选的特定资源工具
+- [aspire agent 命令](/zh-cn/reference/cli/commands/aspire-agent/)
+- [aspire agent init 命令](/zh-cn/reference/cli/commands/aspire-agent-init/)
+- [aspire agent mcp 命令](/zh-cn/reference/cli/commands/aspire-agent-mcp/)
+- [仪表板安全注意事项](/zh-cn/dashboard/security-considerations/)
+- [仪表板与 AI 编码代理](/zh-cn/dashboard/ai-coding-agents/)
+- [代理式开发的愿景](https://devblogs.microsoft.com/aspire/agentic-dev-aspirations/) — Aspire 面向代理的开发模式的背景

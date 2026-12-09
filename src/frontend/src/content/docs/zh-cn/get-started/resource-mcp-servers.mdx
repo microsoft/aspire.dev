@@ -1,0 +1,140 @@
+---
+title: 资源 MCP 服务器
+seoTitle: AppHost 仪表板中的 Aspire 资源 MCP 服务器
+description: 从 Aspire 资源公开 MCP 工具，并使用 Aspire CLI 与它们交互 — 将 AI 编码代理连接到数据库、缓存和自定义应用程序接口。
+---
+
+import { Aside, Code, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+import ContainerImages from '@components/ContainerImages.astro';
+import LearnMore from '@components/LearnMore.astro';
+
+Aspire 资源可以公开它们自己的 <abbr title="Model Context Protocol" data-tooltip-placement="top">MCP</abbr>（模型上下文协议）服务器，使 AI 编码代理能够直接与数据库、API 和其他服务交互。例如，PostgreSQL 资源可以公开 SQL 查询工具，让代理无需离开对话即可运行查询。
+
+## 工作原理
+
+当资源在 AppHost 中使用 <ApiReference name="Aspire.Hosting.McpServerResourceBuilderExtensions.WithMcpServer" /> 进行注解时，Aspire 会发现 MCP 终结点，并以两种方式提供其工具：
+
+- **通过 Aspire MCP 服务器** — 资源工具会与内置的 [Aspire MCP 服务器](/zh-cn/get-started/aspire-mcp-server/)工具一起自动代理。AI 代理无需任何额外配置即可在其工具列表中看到它们。
+- **通过 CLI** — 使用 `aspire mcp tools` 和 `aspire mcp call` 直接从终端发现并调用资源工具。
+
+## 向资源添加 MCP 服务器
+
+对于 PostgreSQL，使用 <ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.WithPostgresMcp" /> 为数据库公开 MCP 工具：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREPOSTGRES001
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var db = builder.AddPostgres("db")
+    .AddDatabase("appdata");
+
+// Expose PostgreSQL MCP tools (SQL queries, schema inspection, etc.)
+db.WithPostgresMcp();
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const db = await builder
+  .addPostgres("db")
+  .addDatabase("appdata");
+
+// Expose PostgreSQL MCP tools (SQL queries, schema inspection, etc.)
+await db.withPostgresMcp();
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+PostgreSQL MCP 集成是实验性的。请抑制 `ASPIREPOSTGRES001` 诊断以使用它。`WithMcpServer` 终结点声明帮助器是稳定的，不再需要抑制 `ASPIREMCP001`。
+</Aside>
+
+<ContainerImages package="Aspire.Hosting.PostgreSQL" only="Postgres MCP" />
+
+## 发现可用的工具
+
+使用 `aspire mcp tools` 列出正在运行的资源公开的所有 MCP 工具：
+
+```bash title="Aspire CLI"
+aspire mcp tools
+```
+
+如需包含输入架构的机器可读输出：
+
+```bash title="Aspire CLI — JSON output"
+aspire mcp tools --format Json
+```
+
+## 调用工具
+
+使用 `aspire mcp call` 在资源上调用特定工具：
+
+```bash title="Aspire CLI"
+aspire mcp call <resource> <tool> --input '{"key": "value"}'
+```
+
+例如，要在 PostgreSQL 资源上运行 SQL 查询：
+
+```bash title="Aspire CLI — Query example"
+aspire mcp call appdata query --input '{"sql": "SELECT * FROM users LIMIT 5"}'
+```
+
+## 自定义 MCP 服务器资源
+
+你可以将任何实现 MCP 协议的容器添加为启用了 MCP 的资源。使用其 MCP 终结点的位置对容器进行注解：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add a custom MCP server container
+var myMcpServer = builder.AddContainer("my-mcp", "myregistry/my-mcp-server")
+    .WithHttpEndpoint(targetPort: 8080)
+    .WithMcpServer("/mcp");
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Add a custom MCP server container
+const myMcpServer = await builder
+  .addContainer("my-mcp", { image: "myregistry/my-mcp-server", tag: "latest" })
+  .withHttpEndpoint({ targetPort: 8080 })
+  .withMcpServer("/mcp");
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+`WithMcpServer` 声明资源上已存在的 MCP 服务器。它会添加 Aspire 工具用于发现和代理的元数据；它不会创建终结点、启动服务器，也不会配置传输或身份验证。服务器必须在声明的 URL 上实现 MCP。
+
+该方法接受可选的路径和终结点名称：
+
+- 不带参数时，如果存在 `https` 终结点则使用它，否则使用 `http` 终结点，路径为 `/mcp`。终结点名称以不区分大小写的方式匹配，与声明顺序无关。
+- 若要使用任何其他终结点，请使用 `endpointName` 传递其名称，即使它使用 HTTPS。
+- 不带前导斜杠的路径会自动添加一个。null 或空路径使用终结点的基 URL，末尾斜杠会保留。
+- 缺少终结点选择会在解析器使用该声明时失败，而不是在你调用 `WithMcpServer` 时失败。
+
+## 另请参阅
+
+- [使用 AI 编码代理](/zh-cn/get-started/ai-coding-agents/) — 为 AI 代理设置你的项目
+- [Aspire MCP 服务器](/zh-cn/get-started/aspire-mcp-server/) — 内置的 MCP 服务器工具
+- [ASPIREPOSTGRES001 诊断](/zh-cn/diagnostics/aspirepostgres001/) — 实验性 PostgreSQL MCP 警告
