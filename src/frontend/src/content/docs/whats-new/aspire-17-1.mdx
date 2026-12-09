@@ -1,7 +1,7 @@
 ---
 title: "What's new in Aspire 17.1"
-seoTitle: "What's new in Aspire 17.1: dashboard, AppHost, CLI"
-description: "Aspire 17.1 adds a health-focused dashboard, stable AppHost ports, new CLI wait and stop commands, and expanded Azure, Kafka, MySQL, and Redis support."
+seoTitle: "What's new in Aspire 17.1: AppHost, CLI, and dashboard"
+description: "Aspire 17.1 keeps AppHost ports stable across restarts, adds CLI options to wait for resources and confirm teardown, and expands dashboard and integration support."
 sidebar:
   label: Aspire 17.1
   order: 0
@@ -10,39 +10,41 @@ tableOfContents:
   maxHeadingLevel: 2
 ---
 
-import { Aside, Icon, Steps } from '@astrojs/starlight/components';
+import { Icon, Steps } from '@astrojs/starlight/components';
 import LearnMore from '@components/LearnMore.astro';
+import ReleaseCommunity from '@components/ReleaseCommunity.astro';
 
 {/* Provisional draft: Aspire 17.1 has no published release or release tag yet.
-    Add publishDate and verified light/dark release screenshots after publication. */}
+    Confirm contributor credits and add publishDate and verified light/dark screenshots before publication. */}
 
-Aspire 17.1 makes it easier to coordinate app startup and diagnosis. The **dashboard resource table** puts health and URLs first, **CLI wait and stop commands** coordinate startup and teardown, and **generated endpoint ports** stay stable between AppHost restarts.
-
-We'd love to hear what you think. Join the conversation on [<Icon name="discord" class="d-inline" /> Discord](https://aka.ms/aspire-discord) or share feedback on [<Icon name="github" class="d-inline" /> GitHub](https://github.com/microsoft/aspire/issues).
+Aspire 17.1 keeps **generated endpoint ports** stable when you restart your AppHost, so you can reuse the same URLs. With `aspire wait --all` and `aspire stop --wait`, scripts can wait for resources to be ready or confirm that teardown finished before starting another run. In the dashboard, you can see which parameters are blocking startup and open traces directly from the **Live activity** chart.
 
 This release introduces:
 
-- The dashboard puts resource health and URLs first, then links activity intervals to relevant traces.
-- The CLI adds multi-resource waits, teardown confirmation, telemetry-aware tests, and agent setup.
-- AppHosts preserve generated endpoint ports and isolate linked Git worktrees.
-- Deployment adds external Docker Compose networks and supported WSLc image operations on Windows.
-- The VS Code extension opens resource source and pauses idle polling when its UI is not in use.
-- Integration updates add a local Azure SQL Database emulator and new capabilities across Azure, Kafka, MySQL, Redis, and Foundry.
-- Community contributors shipped improvements across Aspire.
-- Breaking-change notes explain the migration steps for affected APIs, telemetry, and artifacts.
-- …and much more.
+- Upgrade guidance for your CLI and Aspire packages.
+- Dashboard updates that show why resources are waiting and link activity spikes to traces.
+- CLI options to wait on multiple resources, confirm teardown, and run experimental resource-bound tests.
+- AppHost updates for stable endpoint ports, Git worktree isolation, and coordinated .NET builds.
+- A Visual Studio Code action that opens the source for a resource.
+- Deployment support for named external Docker Compose networks and selected WSLc image operations.
+- Integration updates including a local Azure SQL Database emulator and a Kafka Schema Registry.
+- Acknowledgments for the contributors who helped build this release.
+- Migration guidance for changes to AppHost APIs, telemetry, and published artifacts.
+
+We'd love to hear what you think. Drop by [<Icon name="discord" class='d-inline' /> Discord](https://aka.ms/aspire-discord) to chat with the team and the community, or file feedback and issues on [<Icon name="github" class='d-inline' /> GitHub](https://github.com/microsoft/aspire/issues).
 
 ## 🆙 Upgrade to Aspire 17.1
 
 <span id="upgrade-to-aspire-17-1"></span>
+<br />
 
-<Aside type="caution">
-Aspire 17.1 includes breaking changes. Review the [Breaking changes](#breaking-changes) section before upgrading.
-</Aside>
+:::caution
+Review the [Breaking changes](#breaking-changes) before upgrading.
+:::
 
 For general upgrade guidance, see [Upgrade Aspire](/whats-new/upgrade-aspire/).
 
-Use the [`aspire update` command](/reference/cli/commands/aspire-update/) to upgrade:
+To upgrade to Aspire 17.1, use the [`aspire update` command](/reference/cli/commands/aspire-update/):
 
 <Steps>
 
@@ -64,152 +66,209 @@ Use the [`aspire update` command](/reference/cli/commands/aspire-update/) to upg
   For installation instructions, see [Install the CLI](/get-started/install-cli/).
 </LearnMore>
 
-## 📊 Dashboard improvements
+## 📊 Dashboard updates
 
-The dashboard opens directly to a simplified resource table that puts health and endpoint URLs first. Resource views show parameter values and sources, active Azure provisioning, and dedicated terminals. The standalone dashboard adds an overview of its telemetry sources, and the Live activity chart links failed intervals to their traces.
+### See what's holding up startup
 
-<LearnMore>
-  For details, see [Explore the dashboard](/dashboard/explore/) and [the standalone dashboard](/dashboard/standalone/).
-</LearnMore>
-
-## 🛠️ CLI enhancements
-
-`aspire wait` accepts multiple resource names or `--all`, and `aspire stop --wait` waits until the AppHost's resources are torn down. The new resource-bound `aspire test` command can collect live telemetry during tests; it is experimental. `aspire update --dry-run` validates channel updates before applying them.
-
-Agent setup now writes an `AGENTS.md` start flow, and configuration-source selection and diagnostics are clearer. Set `ASPIRE_PRESERVE_TEMP_FILES=true` to keep temporary files for troubleshooting; the default remains automatic cleanup.
+The resource table puts health and endpoint URLs first. If a resource can't start because a parameter value is missing, its overview shows **Unresolved parameters** and names the missing parameters. The expanded resource table shows each parameter's configuration key and value, with secrets masked by default. Azure resources also show when provisioning is in progress.
 
 <LearnMore>
-  See the [`aspire wait` command](/reference/cli/commands/aspire-wait/), [`aspire stop`](/reference/cli/commands/aspire-stop/), [`aspire agent init`](/reference/cli/commands/aspire-agent-init/), and [AppHost configuration](/app-host/configuration/) references.
+  See [Resource details](/dashboard/explore/#resource-details) for how to inspect a resource and its dependencies.
 </LearnMore>
 
-## 🧩 App model and AppHost
+### Open traces from the activity chart
 
-Generated public endpoint ports are saved under `.aspire/state`, so they stay stable across restarts. Linked Git worktrees can be isolated, and `WithDotnetBuildEnvironment` keeps environment variables and matching MSBuild properties aligned across coordinated .NET project builds. `AspireDnxCliVersion` lets AppHosts using DNX mode pin an exact CLI version.
+Select a populated column in the **Live activity** chart to open **Traces** for that 30-second interval. The dashboard keeps your resource selection, so you can inspect a traffic spike without reapplying filters. Time filters in **Traces** and **Structured logs** also use indexes to skip unrelated telemetry.
 
-HTTPS certificate selection, process-backed resource commands, resource lifetime APIs, and container shell execution are now stable. On Windows, an unchanged running AppHost can also be published without stopping it first.
+### More dashboard updates
 
-Output-diffing extensions are available from the standard `Aspire.Hosting` namespace.
+- Expand a resource's terminal to give it a dedicated page with a pop-out action, sizing controls, and a color palette. The resource overview keeps the compact preview.
+- The [standalone dashboard](/dashboard/standalone/) opens on **All sources**. You can see which services are sending telemetry, review recent errors and failed traces, or select a service to inspect its resource attributes.
+
+## 🛠️ CLI updates
+
+### Wait for readiness and teardown
+
+Pass several names to `aspire wait` when a script depends on specific resources. Use `--all` to wait for the resources the AppHost starts. One-shot resources, such as migrations, count as complete if they exit successfully. Resources that require a manual start are skipped by `--all` unless they're starting or already running.
+
+```bash title="Wait for all AppHost resources"
+aspire wait --all
+```
+
+Use `aspire stop --wait` before starting another run that uses the same resources. Without `--wait`, the command returns after the AppHost stops, even if container and network cleanup is still running. With `--wait`, the CLI waits up to 120 seconds by default and reports an error if it can't confirm teardown.
 
 <LearnMore>
-  For resource lifetime APIs, see [Resource lifetimes](/app-host/resource-lifetimes/). For pipeline output comparison, see [Output diffing](/deployment/output-diffing/).
+  See the [`aspire wait`](/reference/cli/commands/aspire-wait/) and [`aspire stop`](/reference/cli/commands/aspire-stop/) command references.
 </LearnMore>
 
-## 🚢 Deployment
+### Run tests with AppHost resources (experimental)
 
-Docker Compose deployments can name an existing external network, including through an environment variable. On Windows, publish and deploy workflows support the WSLc container runtime for supported image operations and report unsupported operations instead of silently falling back. Kubernetes publishing also provides clearer errors.
+`aspire test` keeps supporting services available while test resources run. You can mark a resource with `WithTesting` and optionally register a collector for test results. Use `--format json` in scripts or `--keep-alive` to inspect resources after the tests finish.
+
+The command is off by default. Enable it with `aspire config set features.testCommandEnabled true`.
+
+### More CLI improvements
+
+- Test a channel update with [`aspire update --dry-run`](/reference/cli/commands/aspire-update/). The CLI validates package restore and restores the original source files afterward.
+- Start apps from generated `AGENTS.md` instructions with `aspire start` followed by `aspire wait --all`. [`aspire agent init`](/reference/cli/commands/aspire-agent-init/) and `aspire new` generate this guidance.
+- Use [`aspire doctor`](/reference/cli/commands/aspire-doctor/) to see the machine configuration source and whether your AppHost uses it, opts out, or still needs a selection.
+- Set `ASPIRE_PRESERVE_TEMP_FILES=true` to keep temporary files for troubleshooting. Aspire cleans them up automatically by default.
+
+## 🧩 AppHost updates
+
+### Keep public endpoint ports across restarts
+
+Aspire stores generated public ports under `.aspire/state` so you can keep using the same endpoint URLs after restarting the AppHost. Aspire migrates existing port allocations from user secrets the first time it reads them. Executable target ports still use transient allocations.
+
+Set `features.gitWorktreeIsolationEnabled` to run AppHosts in linked Git worktrees in isolated mode by default. An explicit `--isolated` value takes precedence. Isolated runs don't persist generated ports unless you also set `portAllocation.persistInIsolatedMode` to `true`.
 
 <LearnMore>
-  For deployment guides, see [Deploy with Docker Compose](/deployment/docker-compose/) and [Kubernetes publishing](/deployment/kubernetes/).
+  See [AppHost configuration](/app-host/configuration/) for where to set AppHost options.
 </LearnMore>
 
-## 🧰 VS Code extension
+### Configure coordinated .NET builds
 
-The extension adds an **Open resource source** action and stops polling when neither its panel nor an AppHost editor is visible. Aspire 17.1 requires VS Code 1.101.0 or later.
+Use `WithDotnetBuildEnvironment` to supply environment variables and matching MSBuild global properties to coordinated .NET project builds. This lets targets that check those properties behave the same way as they do in the outer build. For AppHosts that invoke the CLI in DNX mode, set the `AspireDnxCliVersion` MSBuild property to select an exact CLI package version.
+
+### APIs now stable
+
+You no longer need an experimental diagnostic suppression to select HTTPS certificates, define process-backed resource commands, configure resource lifetimes, or use container shell execution.
 
 <LearnMore>
-  For setup and usage, see [Aspire in VS Code](/get-started/aspire-vscode-extension/).
+  See [Resource lifetimes](/app-host/resource-lifetimes/) for the available lifetime modes.
 </LearnMore>
+
+## 🧰 Visual Studio Code extension
+
+Use **Open resource source** in a resource's context menu to open its source file in the editor. The action appears for resources that have a source location. The extension also pauses status and resource polling when neither the Aspire panel nor an AppHost editor is visible and no other feature needs updates.
+
+The extension requires Visual Studio Code 1.101.0 or later.
+
+<LearnMore>
+  See [Aspire in Visual Studio Code](/get-started/aspire-vscode-extension/) for setup and resource commands.
+</LearnMore>
+
+## 🚀 Deployment updates
+
+### Reuse an external Docker Compose network
+
+Set `ExternalName` on a Docker Compose network definition to attach services to an existing network. The generated Compose file keeps a local network identifier and adds a separate `name` field. The external name can come from an environment variable, so each deployment can choose its own network without changing service definitions.
+
+<LearnMore>
+  See [Customize the Docker Compose file](/deployment/docker-compose/#customize-the-docker-compose-file).
+</LearnMore>
+
+### Use WSLc for image operations on Windows
+
+When you select WSLc as your container runtime, Aspire can build local Dockerfile images and tag or push them. Single-platform .NET SDK publishing to the WSLc image store requires a .NET SDK with WSLc support. WSLc doesn't support Docker Compose deployment or Dockerfile builds that select a target platform. Aspire reports these limits without switching to another runtime.
+
+### More deployment improvements
+
+- Publish an unchanged AppHost on Windows without stopping the running instance first.
+- Get more detail when [publishing to Kubernetes](/deployment/kubernetes/) fails or when `aspire publish`, `aspire deploy`, or `aspire do` can't start the AppHost.
+- Use [output diffing](/deployment/output-diffing/) with extensions from the `Aspire.Hosting` namespace.
 
 ## 📦 Integration updates
 
-Run an Azure SQL Database server as a local emulator with `RunAsEmulator()`. The preview emulator uses the `mcr.microsoft.com/mssql/azure-sql-db-server:latest` image. Kafka can now run a Schema Registry alongside its broker, using `confluentinc/cp-schema-registry:8.4.0`.
+### Run the Azure SQL Database emulator locally
 
-Workloads can reference an Azure Container Registry with `WithReference`, including in run mode, and receive its connection details and default `AcrPull` access for their identity. Existing registries can also appear in run mode without Azure provisioning. Azure network security perimeter rules now accept service tags as sources, and associations in Enforced mode default to `SecuredByPerimeter`. MySQL, Redis, Azure Web PubSub, and Azure API Management also have updates, including breaking API or telemetry changes listed below. Foundry agent- and model-scoped Responses client methods may require suppressing the `AAIP002` evaluation-API diagnostic.
+Use `RunAsEmulator` on an Azure SQL server resource to run the Azure SQL Database engine in a local container instead of SQL Server. The emulator image, `mcr.microsoft.com/mssql/azure-sql-db-server:latest`, is in preview. The emulator changes local runs only; publishing still provisions Azure SQL Database.
 
 <LearnMore>
-  See [Azure Container Registry](/integrations/cloud/azure/azure-container-registry/azure-container-registry-host/),
-  [Azure SQL Database](/integrations/cloud/azure/azure-sql-database/azure-sql-database-host/),
-  [Azure API Management](/integrations/cloud/azure/azure-api-management/azure-api-management-apis/),
-  [Azure Functions](/integrations/cloud/azure/azure-functions/azure-functions-host/),
-  [Apache Kafka](/integrations/messaging/apache-kafka/apache-kafka-host/),
-  [MySQL](/integrations/databases/mysql/mysql-host/),
-  [Redis](/integrations/caching/redis/redis-host/),
-  [Azure networking](/integrations/cloud/azure/azure-virtual-network/),
-  [Azure Web PubSub](/integrations/cloud/azure/azure-web-pubsub/azure-web-pubsub-host/), and
-  [Foundry](/integrations/ai/foundry/foundry-connect/).
+  See [Azure SQL Database hosting](/integrations/cloud/azure/azure-sql-database/azure-sql-database-host/) for how to add a server and database to your AppHost.
 </LearnMore>
 
-## 🙏 Community contributions
+### Add a Schema Registry to Kafka
 
-Thank you to everyone who contributed to Aspire 17.1:
+Run a Schema Registry alongside your [Kafka broker](/integrations/messaging/apache-kafka/apache-kafka-host/) so producers and consumers can use the same schema registry in local development. Aspire uses the `confluentinc/cp-schema-registry:8.4.0` image by default. If you monitor Kafka in production, check the [telemetry migration](#kafka-telemetry-uses-new-metric-names) before upgrading.
 
-- [@afscrome](https://github.com/afscrome) pinned DNX CLI versions, hid completed JavaScript and Python installer resources, and fixed Microsoft.Testing.Platform projects using the AppHost package.
-- [@danie-guenter-memx](https://github.com/danie-guenter-memx) added external network names to Docker Compose publishing.
-- [@JanProvaznik](https://github.com/JanProvaznik) enabled multithreaded MSBuild execution for AppHost builds.
-- [@MattKotsenas](https://github.com/MattKotsenas) made output-diffing extensions available through standard AppHost usings.
-- [@pcbeingused33](https://github.com/pcbeingused33) fixed Rust `ReferenceExpression` serialization.
-- [@javiercn](https://github.com/javiercn) fixed hosted Blazor startup from a clean checkout before the first restore.
-- [@erenemrearik](https://github.com/erenemrearik) corrected user-secrets deployment state messages.
-- [@MustafaSabur](https://github.com/MustafaSabur) fixed resource registration in polyglot callbacks and empty collection handling in the Go SDK.
-- [@thomhurst](https://github.com/thomhurst) improved loopback port detection and PostgreSQL startup and database-creation reliability.
-- [@anandt1201](https://github.com/anandt1201) improved `aspire ps` labels, AppHost monitoring, and generated Go collection getters.
-- [@gabisonia](https://github.com/gabisonia) improved AppHost discovery, `--no-build` behavior, Azure Front Door outputs, and Durable Task emulator links.
-- [@4dwaffle](https://github.com/4dwaffle) added compressed dashboard requests, faster startup, trace links from activity charts, and fingerprinted asset caching.
-- [@thimok](https://github.com/thimok) improved dashboard URL display and interface polish.
-- [@MuhammadBilal64](https://github.com/MuhammadBilal64) improved paused-capture timestamps and dashboard toolbar layout.
-- [@GISWLH](https://github.com/GISWLH) made the UTC timestamps option conditional on showing timestamps.
-- [@devbasilmartin](https://github.com/devbasilmartin) fixed a dashboard disconnect when sorting resources by type.
-- [@tahakocal](https://github.com/tahakocal) made malformed OTLP trace and span IDs return a clear 400 response.
-- [@sammychinedu2ky](https://github.com/sammychinedu2ky) fixed trace filtering performance with large datasets.
-- [@SankeerthNara](https://github.com/SankeerthNara) prevented the VS Code extension from offering workspace initialization when an AppHost already exists.
-- [@IsmailHassani](https://github.com/IsmailHassani) fixed orphaned CLI follow processes when the VS Code host exits.
-- [@jfversluis](https://github.com/jfversluis) added MAUI device selection and actionable prerequisite checks.
-- [@flojon](https://github.com/flojon) added opt-in HTTPS for Spring Boot and Quarkus apps.
-- [@TheRubble](https://github.com/TheRubble) added Kafka Schema Registry support.
-- [@tekgiant](https://github.com/tekgiant) added expanded health checks with child-check details.
-- [@Guillermo-Santos](https://github.com/Guillermo-Santos) added ADO.NET invariant configuration for Orleans.
-- [@PlaySkyHD](https://github.com/PlaySkyHD) added health-check options for Azure Key Vault.
-- [@bart-vmware](https://github.com/bart-vmware) moved the MySQL EF Core integration to the maintained Microting provider.
-- [@axies20](https://github.com/axies20) isolated EF migration environment callbacks.
+### More integration updates
 
-We're always excited to [see community contributions](/community/contributors/). If you'd like to get involved, check out our [contributing guide](/community/contributor-guide/).
+- Reference an [Azure Container Registry](/integrations/cloud/azure/azure-container-registry/azure-container-registry-host/) from a workload to pass the registry login server to it. Aspire grants `AcrPull` to the workload identity when deploying and to the development principal during local runs. To use an existing registry locally without provisioning it, configure its endpoint with `WithRunMode`.
+- Use Azure service tags as sources in [network security perimeter rules](/integrations/cloud/azure/azure-virtual-network/). Resources associated with a perimeter in Enforced mode default to `SecuredByPerimeter` for public network access.
+- The SDK can report `AAIP002` when you create an agent- or model-scoped Responses client with [Foundry](/integrations/ai/foundry/foundry-connect/). If you intend to use those evaluation APIs, suppress the diagnostic at the call site.
+
+## 🙏 Community
+
+<span id="community-contributions"></span>
+
+Thank you to everyone who helped build Aspire 17.1, from reporting issues and reviewing changes to submitting pull requests.
+
+<ReleaseCommunity version="17.1" />
 
 ## ⚠️ Breaking changes
 
 <span id="breaking-changes"></span>
 
-Aspire 17.1 includes breaking changes. Review the affected APIs, telemetry, and generated artifacts before upgrading.
+| Change | Migration |
+| --- | --- |
+| [.NET container archive filenames](#net-container-archive-filenames-changed) | Update scripts to read `<LocalImageName>.tar` or set an explicit output filename. |
+| [Resource tag trait](#the-resource-tag-trait-was-renamed) | Read `Aspire_Tag` instead of `Aspire_Dashboard_Tag` in resource snapshots. |
+| [.NET CLI tool APIs](#legacy-net-cli-tool-apis-are-obsolete) | Migrate to `AddDotnetCliTool` in `Aspire.Hosting.Dotnet`. |
+| [Generated Go SDK](#generated-go-sdk-types-changed) | Regenerate the SDK and update callers that depend on the old types or obsolete members. |
+| [Kafka metrics](#kafka-telemetry-uses-new-metric-names) | Update dashboards and alerts to use the new OpenTelemetry metrics. |
+| [MySQL driver](#mysqlconnector-30-changes-telemetry-and-driver-behavior) | Update telemetry queries and review driver changes that affect your app. |
+| [MySQL EF Core provider](#mysql-ef-core-uses-the-microting-provider) | Switch to the Microting package, settings type, and configuration key. |
+| [Redis TLS ports](#redis-tls-uses-container-port-6380) | Update hard-coded container ports when TLS is enabled. |
+| [Preview Azure API Management APIs](#azure-api-management-uses-options-and-duration-types) | Move API settings into the options object and update circuit-breaker durations. |
+| [Preview Azure Function tools](#azure-function-tools-use-an-options-object) | Move positional arguments into `AzureFunctionToolOptions`. |
+| [Azure Web PubSub hub provisioning](#azure-web-pubsub-hubs-deploy-separately) | Customize hubs on the hub builder and read the separate published modules. |
 
-#### .NET container archive paths
+### .NET container archive filenames changed
 
-When using archive mode with a directory `OutputPath`, .NET project archives now use `<LocalImageName>.tar`. Registry-qualified image names are flattened into a filename, so `team/program` becomes `team-program.tar`. The archive is an uncompressed tar even when the path ends in `.tar.gz` or `.tgz`; a warning explains the mismatch. Update scripts and deployment steps that expect the previous SDK or Aspire filenames. Docker OCI archive output requires Docker Engine 25 or later.
+When `ContainerImageDestination.Archive` is selected and `OutputPath` is a directory, Aspire writes `<LocalImageName>.tar`. This applies whether or not you add files to the container image. Image names that contain a path are flattened into one filename: `team/program` becomes `team-program.tar`.
 
-#### `WithTags` resource trait
+Update scripts that expect `<LocalImageName>.tar.gz` from the SDK or `<LocalImageName>-<tag>.tar` from a layered build. You can also set `OutputPath` to an explicit filename. Aspire uses that filename as-is but logs a warning for `.tar.gz` or `.tgz`, because the archive is uncompressed. Exporting an OCI archive with layered container files requires Docker Engine 25 or later.
 
-The reserved trait name changes from `Aspire_Dashboard_Tag` to `Aspire_Tag`. Update tools that read resource snapshots, such as `aspire describe --format json`, to use `resource.trait.Aspire_Tag`.
+### The resource tag trait was renamed
 
-#### .NET CLI tool APIs
+`WithTags` now uses the reserved trait name `Aspire_Tag`. If your tools read `aspire describe --format json` or other resource snapshots, read `resource.trait.Aspire_Tag` instead of `resource.trait.Aspire_Dashboard_Tag`.
 
-The canonical tool API is `AddDotnetCliTool` in `Aspire.Hosting.Dotnet`. Add that package and migrate explicitly typed builders, subclasses, annotation queries, and model queries to the independent `DotnetCliToolResource` and `DotnetCliToolAnnotation` types. The new API is experimental and uses `ASPIREDOTNETCLITOOL001`. Legacy APIs remain source- and binary-compatible, but now produce deprecation diagnostics; projects treating warnings as errors may need a targeted `CS0618` suppression while migrating.
+### Legacy .NET CLI tool APIs are obsolete
 
-#### Kafka telemetry
+Add `Aspire.Hosting.Dotnet` and use the experimental `AddDotnetCliTool` API, which reports `ASPIREDOTNETCLITOOL001`. When you migrate, update explicitly typed builders, subclasses, and queries to use the new `DotnetCliToolResource` and `DotnetCliToolAnnotation` types.
 
-Confluent Kafka instrumentation adopts newer messaging semantic conventions. Replace `messaging.publish.duration` and `messaging.receive.duration` with `messaging.client.operation.duration`, filtering by `messaging.operation.name=send` or `poll` when you need separate latency series. Message counters are now `messaging.client.sent.messages` and `messaging.client.consumed.messages`.
+The legacy APIs still work for existing source and binaries, but report `CS0618` when you compile. If your project treats warnings as errors, a targeted suppression can keep existing calls compiling while you migrate.
 
-#### Azure API Management options
+### Generated Go SDK types changed
 
-API creation now takes `AzureApiManagementApiOptions` instead of separate optional display-name and subscription parameters. Circuit-breaker settings use `TimeSpan` properties named `FailureInterval` and `TripDuration`; update API Management call sites to the options type and new property names.
+Regenerate your Go AppHost SDK. Generated APIs now preserve the schema's numeric types rather than mapping every number to `float64`. Update code that relies on the old numeric types or on obsolete members that are no longer generated.
 
-#### MySQL driver telemetry and behavior
+Variadic options now take `XxxOption` interfaces. You can still pass a `*XxxOptions` value, but if you build an options slice and expand it at the call site, change its type from `[]*XxxOptions` to `[]XxxOption`.
 
-MySqlConnector 3.0 replaces the legacy `db.system` and `db.statement` telemetry attributes with `db.system.name` and `db.query.text`. Update telemetry queries that use the old names. The driver also changes GUID reads for `VARBINARY(16)` and XA isolation defaults; review the [MySqlConnector 3.0 release notes](https://github.com/mysql-net/MySqlConnector/releases/tag/3.0.0) if your application relies on those behaviors.
+### Kafka telemetry uses new metric names
 
-#### MySQL EF Core provider
+Update dashboards and alerts that use metrics from Confluent Kafka instrumentation:
 
-Replace `Aspire.Pomelo.EntityFrameworkCore.MySql` with `Aspire.Microting.EntityFrameworkCore.MySql`. Rename `PomeloEntityFrameworkCoreMySqlSettings` to `MicrotingEntityFrameworkCoreMySqlSettings`, move configuration to `Aspire:Microting:EntityFrameworkCore:MySql`, and update direct provider references from `Pomelo.EntityFrameworkCore.MySql.*` to `Microting.EntityFrameworkCore.MySql.*`.
+| Previous metric | Replacement |
+| --- | --- |
+| `messaging.publish.duration` | `messaging.client.operation.duration` with `messaging.operation.name=send` |
+| `messaging.receive.duration` | `messaging.client.operation.duration` with `messaging.operation.name=poll` |
 
-#### Azure Function tools
+Use `messaging.client.sent.messages` and `messaging.client.consumed.messages` to count sent and consumed messages.
 
-`AddAzureFunctionTool` now takes an `AzureFunctionToolOptions` object instead of positional arguments. Update both former preview overloads to pass the function definition and queue bindings through the options type.
+### MySqlConnector 3.0 changes telemetry and driver behavior
 
-#### Redis TLS ports
+Update queries that use `db.system` or `db.statement` to use `db.system.name` or `db.query.text`, respectively. If your app reads GUIDs from `VARBINARY(16)` columns or relies on XA transaction isolation defaults, see the [MySqlConnector 3.0 release notes](https://github.com/mysql-net/MySqlConnector/releases/tag/3.0.0) before upgrading.
 
-With TLS enabled, the primary Redis endpoint now targets container port `6380`; the secondary non-TLS endpoint targets `6379`. Update any configuration that hard-codes those container ports. Endpoint names, host-port settings, connection-string selection, and publish behavior are unchanged.
+### MySQL EF Core uses the Microting provider
 
-#### Generated Go SDK APIs
+Replace `Aspire.Pomelo.EntityFrameworkCore.MySql` with `Aspire.Microting.EntityFrameworkCore.MySql` and rename `PomeloEntityFrameworkCoreMySqlSettings` to `MicrotingEntityFrameworkCoreMySqlSettings`. Move your configuration to `Aspire:Microting:EntityFrameworkCore:MySql` and update direct provider references to use `Microting.EntityFrameworkCore.MySql` instead of `Pomelo.EntityFrameworkCore.MySql`.
 
-Generated Go APIs now use the numeric types described by their schemas and sealed `XxxOption` interfaces instead of pointer-heavy variadic options. Regenerate Go AppHosts and update callers that depend on the old numeric types or removed obsolete members. Existing `*XxxOptions` values remain supported for compatibility.
+### Redis TLS uses container port 6380
 
-#### Azure Web PubSub hub resources
+When you enable TLS, the primary endpoint now targets container port `6380`, and the secondary non-TLS endpoint targets `6379`. Update scripts or configuration that hard-code the container ports. Endpoint names, host-port settings, connection-string selection, and publish behavior don't change.
 
-Web PubSub hubs are now separate provisioned resources and no longer appear in the parent service's `ConfigureInfrastructure` resources. Move hub customization to the hub builder and update tooling that reads published manifests or Bicep output to inspect the separate hub modules.
+### Azure API Management uses options and duration types
+
+If you used the preview [Azure API Management APIs](/integrations/cloud/azure/azure-api-management/azure-api-management-apis/), move display-name and subscription settings into `AzureApiManagementApiOptions` when creating APIs.
+
+For circuit breakers, replace `FailureIntervalSeconds` and `TripDurationSeconds` with `FailureInterval` and `TripDuration`. In C#, pass `TimeSpan` values. In TypeScript, pass milliseconds, using a whole number of seconds and a minimum of one second.
+
+### Azure Function tools use an options object
+
+Replace either preview `AddAzureFunctionTool` overload with a call that passes an `AzureFunctionToolOptions` object after the tool name. Move the function definition and input and output queue bindings into the options. If your C# code passed a `BinaryData` schema, supply the schema's JSON text in `ParametersJson`.
+
+### Azure Web PubSub hubs deploy separately
+
+[Azure Web PubSub hubs](/integrations/cloud/azure/azure-web-pubsub/azure-web-pubsub-host/) deploy in separate modules so a hub can wait for the app that hosts its event handlers. Move hub customization from the parent service's `ConfigureInfrastructure` callback to the hub builder. If you inspect published manifests or Bicep output, read the separate hub modules instead of the parent module.
