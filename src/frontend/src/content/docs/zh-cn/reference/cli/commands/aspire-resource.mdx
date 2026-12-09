@@ -1,0 +1,258 @@
+---
+title: aspire resource 命令
+description: 了解 aspire resource 命令及其用法。此命令在正在运行的 AppHost 中针对资源执行命令。
+---
+
+import Include from '@components/Include.astro';
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+## 名称
+
+`aspire resource` - 在资源上执行命令。
+
+## 语法
+
+```bash title="Aspire CLI"
+aspire resource <resource> <command> [command-options] [options]
+aspire resource <resource> <command> -- [command-options]
+```
+
+## 描述
+
+`aspire resource` 命令会执行正在运行的 AppHost 中某个资源公开的命令。使用它可以在不打开仪表板的情况下触发 `start`、`stop` 或 `restart` 之类的操作。
+
+可用的命令名称取决于所选资源。如果某个资源未公开你指定的命令，Aspire 会返回错误。
+
+<Aside type="note">
+`aspire resource` 不会在 `--help` 中公开一组固定的 CLI 子命令。相反，`<command>` 是一个位置参数，其有效值来自运行时选定的资源。这就是 CLI 参考将 `aspire resource` 记录为单个命令页，而不是 `aspire resource start` 这类单独页面的原因。
+</Aside>
+
+### 将命令参数作为命名选项
+
+当资源命令定义了参数时，这些参数通过命令行上的**命名选项**传递。命名选项让你更容易只提供需要的参数、跳过可选参数，并以任意顺序传递值。
+
+要查看特定命令接受哪些参数，请使用该命令专属的 `--help` 标志：
+
+```bash title="Aspire CLI"
+aspire resource <resource> <command> --help
+```
+
+帮助输出会列出每个参数及其类型、是否必需、默认值（如果有），以及选项类参数的允许值集合。例如：
+
+```console
+Echo a message with text, number, boolean, choice, and secret command arguments.
+
+Usage:
+  aspire resource <resource> <command> [command-options] [options]
+  aspire resource <resource> <command> -- [command-options]
+
+Command options:
+  --message   Text value to echo. Required.
+  --repeat    How many times to echo the message. Default: 1.
+  --shout     Uppercase the echoed message. Default: false.
+  --flavor    The message flavor. Allowed values: vanilla, chocolate, strawberry. Default: vanilla.
+  --secret    Secret text command argument. The command only returns its length.
+
+Options:
+  --apphost   The path to the Aspire AppHost file or a directory to search
+  -?, -h, --help   Show help and usage information
+```
+
+#### 处理选项名称冲突
+
+如果命令参数名称与 Aspire CLI 选项（如 `--apphost`）冲突，请使用 `--` 将 Aspire CLI 选项与命令专属选项分隔开：
+
+```bash title="Aspire CLI"
+aspire resource <resource> <command> --apphost './MyApp.AppHost.cs' -- --apphost myvalue
+```
+
+`--` 之后的所有内容都被视为命令参数选项，而不会作为 Aspire CLI 标志进行解析。
+
+### 发现可用的资源命令
+
+使用特定资源名称运行 `aspire resource <resource> --help` 会查询正在运行的 AppHost，并在帮助输出中追加一个 **可用资源命令** 部分。这样，你无需打开仪表板即可发现某个资源支持哪些命令。
+
+```text title="Example output"
+Available resource commands:
+  restart    Restart the resource.
+  start      Start the resource.
+  stop       Stop the resource.
+```
+
+如果在没有显式 `--apphost` 的情况下无法确定单个范围内的 AppHost，则显示资源范围的帮助，但不包含命令部分，而不会提示选择 AppHost。
+
+要将 `--help` 作为参数传递给资源命令本身（而非作为 CLI 帮助标志），请使用 `--` 将其分隔：
+
+```bash title="Aspire CLI"
+aspire resource myresource mycommand -- --help
+```
+
+### AppHost 选择
+
+在没有 `--apphost` 选项的情况下执行时，该命令会：
+
+<Steps>
+
+1. 扫描所有正在运行的 AppHost 进程。
+2. 如果当前目录范围内有多个 AppHost 正在运行，则提示你选择要作为目标的那一个。
+3. 如果范围内只有一个 AppHost 正在运行，则直接连接到它。
+4. 如果未找到范围内的 AppHost，但存在范围外的 AppHost，则显示所有正在运行的 AppHost 供你选择。
+
+</Steps>
+
+## 参数
+
+- **`<resource>`**
+
+  要对其执行命令的资源名称。
+
+- **`<command>`**
+
+  要执行的资源命令名称，例如 `start`、`stop`、`restart`、`set-parameter` 或 `delete-parameter`。
+
+## 内置参数命令
+
+Aspire 提供两个内置资源命令，用于在运行时管理参数资源。这些命令接受命名选项，并且可以非交互式使用（例如在脚本或自动化中）。本节示例假设存在一个名为 `mydb-password` 的 AppHost 参数资源；有关定义参数资源的详细信息，请参阅[外部参数](/zh-cn/fundamentals/external-parameters/)。
+
+这些命令的布尔选项需要显式的 `true` 或 `false` 值。例如，`--save-to-user-secrets true` 表示请求将该值保存到用户机密。
+
+- **`set-parameter`** — 设置参数资源的值。也接受旧名称 `parameter-set`。
+
+  | 选项 | 描述 |
+  | --- | --- |
+  | `--value <value>` | 必需。要赋给参数的值。 |
+  | `--save-to-user-secrets [true\|false]` | 可选。除正在运行的 AppHost 外，还将值保存到 .NET 用户机密存储。默认为保留任何现有的已保存状态。 |
+
+  ```bash title="Aspire CLI"
+  aspire resource mydb-password set-parameter --value "MyStr0ngP@ssword"
+  aspire resource mydb-password set-parameter --value "MyStr0ngP@ssword" --save-to-user-secrets true
+  ```
+
+- **`delete-parameter`** — 删除参数资源的当前值。也接受旧名称 `parameter-delete`。
+
+  | 选项 | 描述 |
+  | --- | --- |
+  | `--delete-from-user-secrets [true\|false]` | 可选。同时从 .NET 用户机密存储中移除该值。仅当此选项设为 `true` 时才会移除该值。 |
+
+  ```bash title="Aspire CLI"
+  aspire resource mydb-password delete-parameter
+  aspire resource mydb-password delete-parameter --delete-from-user-secrets true
+  ```
+
+  要查看参数命令的当前选项，请使用命令专属帮助：
+
+  ```bash title="Aspire CLI"
+  aspire resource mydb-password set-parameter --help
+  ```
+
+<Aside type="note">
+规范命令名称在 Aspire 13.4 中发生了变化。`parameter-set` 已重命名为 `set-parameter`，`parameter-delete` 已重命名为 `delete-parameter`。旧名称作为别名仍被接受并可继续使用。
+</Aside>
+
+### Azure 资源位置命令
+
+本地预配的 Azure 资源还会公开一个 `change-location` 命令，用于将现有资源移动到其他 Azure 区域。某些 Azure 资源类型的位置不可变，因此更改其位置需要 Aspire 删除并重新创建实际资源——这可能会永久丢失该资源持有的任何数据。在 Aspire 继续操作之前，请传递 `--confirm-delete true` 以确认这一点：
+
+```bash title="Aspire CLI"
+aspire resource my-storage change-location --location westus2 --confirm-delete true
+```
+
+如果没有 `--confirm-delete true`，该命令会在发生任何删除、覆盖持久化、重置或重新预配之前失败。有关详细信息，请参阅[更改资源的 Azure 位置](/zh-cn/integrations/cloud/azure/local-provisioning/#change-a-resources-azure-location)。
+
+## 选项
+
+以下选项可用：
+
+- **`--apphost <apphost>`**
+
+  Aspire AppHost 文件的路径或要搜索的目录。
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-help.md" />
+
+- **`--include-hidden`**
+
+  包含标记为隐藏的资源命令。默认情况下，隐藏的命令不会显示在帮助输出中，也不会被执行。使用此选项可以公开并运行有意从默认命令列表中隐藏的命令。
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-log-level.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-non-interactive.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-nologo.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-banner.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-wait.md" />
+
+## 示例
+
+- 在当前的 AppHost 中重启某个资源：
+
+  ```bash title="Aspire CLI"
+  aspire resource cache restart
+  ```
+
+- 停止特定资源：
+
+  ```bash title="Aspire CLI"
+  aspire resource worker stop
+  ```
+
+- 以特定 AppHost 文件为目标：
+
+  ```bash title="Aspire CLI"
+  # C# AppHost
+  aspire resource api restart --apphost './apphost.cs'
+
+  # TypeScript AppHost
+  aspire resource api restart --apphost './apphost.mts'
+  ```
+
+- 列出特定资源的可用命令：
+
+  ```bash title="Aspire CLI"
+  # C# AppHost
+  aspire resource myapi --help --apphost './apphost.cs'
+
+  # TypeScript AppHost
+  aspire resource myapi --help --apphost './apphost.mts'
+  ```
+
+- 在列出可用命令时包含隐藏命令：
+
+  ```bash title="Aspire CLI"
+  # C# AppHost
+  aspire resource myapi --help --include-hidden --apphost './apphost.cs'
+
+  # TypeScript AppHost
+  aspire resource myapi --help --include-hidden --apphost './apphost.mts'
+  ```
+
+- 显示带参数的资源命令的命令专属帮助：
+
+  ```bash title="Aspire CLI"
+  aspire resource my-resource echo-message --help
+  ```
+
+- 使用命名参数执行资源命令：
+
+  ```bash title="Aspire CLI"
+  aspire resource my-resource echo-message --message "hello" --repeat 3 --shout true
+  ```
+
+- 仅提供部分可选的命令参数（跳过其他参数）：
+
+  ```bash title="Aspire CLI"
+  aspire resource my-resource echo-message --message "hello" --flavor chocolate
+  ```
+
+- 使用 `--` 避免与名为 `--apphost` 的 Aspire CLI 选项冲突：
+
+  ```bash title="Aspire CLI"
+  aspire resource my-resource custom-cmd --apphost './apphost.mts' -- --apphost myvalue
+  ```
+
+## 另请参阅
+
+- [aspire describe](../aspire-describe/)
+- [aspire logs](../aspire-logs/)
+- [aspire wait](../aspire-wait/)

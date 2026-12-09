@@ -1,0 +1,117 @@
+---
+title: aspire export 命令
+description: 了解 aspire export 命令及其用法。此命令将遥测和资源数据导出到 zip 文件。
+---
+
+import Include from '@components/Include.astro';
+import { Steps } from '@astrojs/starlight/components';
+
+## 名称
+
+`aspire export` - 将遥测和资源数据导出到 zip 文件。
+
+## 语法
+
+```bash title="Aspire CLI"
+aspire export [<resource>] [options]
+```
+
+## 描述
+
+`aspire export` 命令将正在运行的 AppHost 中的遥测和资源数据打包到 zip 文件。当你需要收集诊断信息以进行故障排除、与队友共享运行时状态，或保留正在运行的应用中的数据以便日后分析时，请使用此命令。默认情况下，隐藏的资源不会包含在导出中；使用 `--include-hidden` 选项可包含其数据。
+
+提供资源名称时，导出仅限于该资源的数据。
+
+在没有 `--apphost` 选项的情况下执行时，该命令会：
+
+<Steps>
+
+1. 扫描所有正在运行的 AppHost 进程。
+2. 如果当前目录范围内有多个 AppHost 正在运行，则提示你选择要作为目标的那一个。
+3. 如果范围内只有一个 AppHost 正在运行，则直接连接到它。
+4. 如果未找到范围内的 AppHost，但存在范围外的 AppHost，则显示所有正在运行的 AppHost 供你选择。
+
+</Steps>
+
+## 参数
+
+- **`<resource>`**
+
+  仅导出指定资源的数据。
+
+## 选项
+
+以下选项可用：
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-project.md" />
+
+- **`-o, --output <output>`**
+
+  导出 zip 文件的输出文件路径。
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-include-hidden.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-help.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-log-level.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-non-interactive.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-nologo.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-banner.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-wait.md" />
+
+## zip 文件内容
+
+导出的 zip 归档（默认名称为 `aspire-export-<timestamp>.zip`）最多可包含四个目录，具体取决于可用的数据：
+
+- **`resources/`** — 每个资源一个 JSON 文件，包含名称、类型、状态、终结点和环境变量等资源详细信息。
+- **`consolelogs/`** — 每个资源一个纯文本 `*.txt` 文件，包含原始控制台输出行。
+- **`structuredlogs/`** — 每个资源一个 JSON 文件，包含以 [OTLP 格式](https://opentelemetry.io/docs/specs/otlp/)序列化的结构化日志条目。
+- **`traces/`** — 每个资源一个 JSON 文件，包含以 [OTLP 格式](https://opentelemetry.io/docs/specs/otlp/)序列化的分布式跟踪和跨度。
+
+提供资源名称时，归档中仅包含该资源的数据。未指定资源时，将导出所有可见资源的数据。
+
+:::tip
+分析导出内容时，请先从 `resources/` 目录开始了解资源状态概览，然后深入查看 `consolelogs/`、`structuredlogs/` 和 `traces/` 以获取详细诊断信息。
+:::
+
+## 示例
+
+- 导出当前 AppHost 的诊断信息：
+
+  ```bash title="Aspire CLI"
+  aspire export
+  ```
+
+- 导出特定资源的数据：
+
+  ```bash title="Aspire CLI"
+  aspire export webfrontend
+  ```
+
+- 将导出内容写入特定文件：
+
+  ```bash title="Aspire CLI"
+  aspire export --output './artifacts/aspire-export.zip'
+  ```
+
+- 导出特定 AppHost 项目的数据：
+
+  ```bash title="Aspire CLI"
+  aspire export --apphost './src/MyApp.AppHost/MyApp.AppHost.csproj'
+  ```
+
+- 导出包含隐藏资源的诊断信息：
+
+  ```bash title="Aspire CLI"
+  aspire export --include-hidden
+  ```
+
+## 另请参阅
+
+- [aspire describe 命令](../aspire-describe/)
+- [aspire logs 命令](../aspire-logs/)
+- [aspire otel 命令](../aspire-otel/)

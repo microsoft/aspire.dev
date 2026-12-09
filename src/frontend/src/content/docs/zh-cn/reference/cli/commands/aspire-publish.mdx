@@ -1,0 +1,121 @@
+---
+title: aspire publish 命令
+description: 了解 aspire publish 命令及其用法。此命令调用 AppHost 声明的资源发布器，将资源序列化到磁盘。
+sidebar:
+  badge: Preview
+---
+
+import Include from '@components/Include.astro';
+
+## 名称
+
+`aspire publish` - 为 Aspire AppHost 项目生成部署产物。
+
+## 语法
+
+```bash title="Aspire CLI"
+aspire publish [options] [[--] <additional arguments>...]
+```
+
+## 描述
+
+`aspire publish` 命令通过将资源序列化到磁盘来发布资源。运行此命令时，Aspire 会执行已在应用模型中注册的发布管道步骤（例如由环境资源注册的步骤）。这些步骤会序列化资源，以便部署工具可以使用它们。
+
+<Include relativePath="zh-cn/reference/cli/includes/project-search-logic-description.md" />
+
+该命令执行以下步骤来运行 Aspire AppHost：
+
+- 创建或更新带根的 `aspire.config.json` 文件，并在其中记录所选的 AppHost。在迁移期间仍会读取旧的 `.aspire/settings.json` 文件。
+- 安装或验证 Aspire 的本地托管证书已安装并受信任。
+- 生成 AppHost 项目及其资源。
+- 启动 AppHost 及其资源。
+- 执行应用模型中注册的所有发布管道步骤。
+
+该命令只生成文件。若要在生成的文件与输出目录中已有的文件不同时失败，请参阅[检测生成的管道输出中的漂移](/zh-cn/deployment/output-diffing/)。
+
+## 管道摘要输出
+
+管道完成后，`aspire publish` 会打印结果摘要和分步明细。摘要显示有多少个步骤成功、管道总时长，以及一个 `Steps Summary:` 表格。
+
+`Steps Summary:` 表格按执行层次结构列出管道步骤。顶级步骤出现在步骤名称列的最左边缘，子步骤缩进在其父步骤下。每一行包含步骤持续时间、最终状态、步骤名称，以及（当终端足够宽时）显示该步骤相对于整个管道何时开始和结束的时间线条。
+
+```text title="Output"
+------------------------------------------------------------
+✅ 5/5 steps succeeded • Total time: 0.43s
+
+Steps Summary:
+                Step timeline:                 0s                       0.41s
+                                               │───────┬──────┬─────┬───────│
+      0.57ms  ✓ validate-compute-environments  │╴                           │
+      0.16ms  ✓   before-start                 │╴                           │
+       0.41s  ✓ pipeline-execution             │╶──────────────────────────╴│
+       0.41s  ✓ custom-publish-prereq          │╶──────────────────────────╴│
+      0.55ms  ✓   publish                      │                           ╴│
+
+✅ Pipeline succeeded
+------------------------------------------------------------
+```
+
+`Step timeline:` 表头显示整个管道持续时间的开始和结束。标尺将该持续时间划分为相等的间隔，每个步骤行使用一个条显示该步骤的相对开始和结束时间。非常短的步骤可能显示为单个点标记（`╴`）。如果终端不够宽以保持步骤名称可读，Aspire 会省略时间线列并保留分层步骤列表。
+
+## 选项
+
+以下选项可用：
+
+- **`--`**
+
+  分隔 `aspire publish` 的参数与 AppHost 的参数。此分隔符之后的所有参数都会传递给 AppHost。
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-project.md" />
+
+- **`-o, --output-path`**
+
+  生成的产物的输出路径。如果未指定，默认为 AppHost 目录中的 `aspire-output` 文件夹。
+
+- **`--pipeline-log-level`**
+
+  设置管道日志记录的最低日志级别。有效值为：`trace`、`debug`、`information`、`warning`、`error`、`critical`。默认值为 `information`。
+
+- **`-e, --environment`**
+
+  要用于操作的环境。默认值为 `Production`。
+
+- **`--include-exception-details`**
+
+  在管道日志中包含异常详细信息（堆栈跟踪）。
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-list-steps.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-no-build.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-help.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-log-level.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-non-interactive.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-nologo.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-banner.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-wait.md" />
+
+## 示例
+
+- 搜索当前目录结构以查找要生成并发布的 AppHost 项目：
+
+  ```bash title="Aspire CLI"
+  aspire publish
+  ```
+
+- 发布特定的 AppHost 项目：
+
+  ```bash title="Aspire CLI"
+  aspire publish --apphost './projects/apphost/orchestration.AppHost.csproj'
+  ```
+
+- 使用参数发布特定的 AppHost 项目：
+
+  ```bash title="Aspire CLI"
+  aspire publish --apphost './projects/apphost/orchestration.AppHost.csproj' -- -fast
+  ```

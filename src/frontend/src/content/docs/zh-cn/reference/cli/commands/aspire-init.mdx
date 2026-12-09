@@ -1,0 +1,208 @@
+---
+title: aspire init 命令
+seoTitle: Aspire CLI 的 aspire init 命令参考
+description: 了解 aspire init 命令，以及它如何使用 aspireify 代理技能在现有代码库中配置 Aspire 支持。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import Include from '@components/Include.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+## 名称
+
+`aspire init` - 使用 C#、TypeScript 或 Go AppHost 在现有代码库中初始化 Aspire 支持。
+
+## 语法
+
+```bash title="Aspire CLI"
+aspire init [options]
+```
+
+## 描述
+
+`aspire init` 命令会在现有代码库中搭建一个最小的 AppHost 和 `aspire.config.json`。随后，它可以编辑 AI 代理设置以启用插件和技能目录。默认的 Aspire 插件包含 **`aspireify`**，它会引导你的代理完成应用的连接配置。
+
+此命令默认为**交互式**模式。在未提供任何选项的情况下执行时，如果有多条路径可用，命令会提示你选择 AppHost 语言。
+
+<Aside type="note">
+  `--source` 和 `--version` 选项已弃用，不再影响
+  `aspire init`。为了向后兼容，仍会接受它们，但它们将在未来的
+  版本中移除。
+</Aside>
+
+### AppHost 检测
+
+命令会根据所发现的仓库进行调整：
+
+- **C# 基于文件的 AppHost**（交互式选择时）—— 使用 `#:package` 指令创建 `apphost.cs`，作为轻量级的单文件编排器。
+- **TypeScript AppHost**（交互式选择时）—— 创建 `apphost.mts` 以及生成的 `.aspire/modules/` 文件夹。如果仓库已有根 `package.json`，则 AppHost 会作为嵌套的 `aspire-apphost/` 包创建，并且根 `aspire.config.json` 指向 `aspire-apphost/apphost.mts`。
+- **Go AppHost**（交互式选择时）：创建 `apphost.go`、指向所生成 SDK 的 `go.mod`，以及生成的 `.aspire/modules/` 文件夹。如果仓库已有根 `go.mod`，则 AppHost 会作为独立的 `aspire-apphost/` 模块创建，并带有自己的 `go.work` 文件，根 `aspire.config.json` 指向 `aspire-apphost/apphost.go`。你现有的 `go.mod`、`go.work` 和源文件不会被更改。
+
+:::note
+当存在 `.sln` 或 `.slnx` 时，C# 选项会改为创建**基于项目的 AppHost** —— 添加到解决方案中的 `AppHost.csproj`。
+:::
+
+在所有情况下，AppHost 语言都不限制你可以编排的内容 —— C#、JavaScript、Python、Go、Rust、Java、容器等都可以在同一应用程序模型中建模。
+
+### 默认托管包
+
+对于非 C# AppHost，`aspire init` 会在 AppHost 的 `aspire.config.json` 中记录适用于你所用语言的托管包，因此无需先运行 `aspire add` 即可使用其资源 API。这些包会连同语言支持包一起还原并生成代码，并使用 AppHost 的有效 SDK 版本；如果未配置，则回退到 CLI 的 SDK 版本。`aspire.config.json` 中已存在的条目会保留。
+
+| 语言 | 默认托管包 |
+| -------- | ------------------------ |
+| TypeScript | `Aspire.Hosting.JavaScript` |
+| Python | `Aspire.Hosting.Python` |
+| Go | `Aspire.Hosting.Go` |
+| Java、Rust | 无，因为 `Aspire.Hosting.Java` 和 `Aspire.Hosting.Rust` 处于预览阶段。当这些包发布稳定版本时，`aspire init` 将列出它们。 |
+
+基于文件的 C# AppHost 改用 `#:package` 指令引用其包。基于项目的 C# AppHost 则在项目文件中使用 `PackageReference` 项。使用 `aspire new` 创建的空 AppHost 会获得相同的默认值。
+
+### 使用 --file-based 跳过解决方案发现
+
+仓库可能包含并非用于支撑 AppHost 的偶然 `.sln` 或 `.slnx` 文件 —— 它们会导致 `aspire init` 提示选择解决方案，或搭建基于项目的 AppHost，即使你只想要仓库根目录下的一个最小化、基于文件的 AppHost。
+
+传递 `--file-based` 可完全绕过 .NET 解决方案发现，无论存在哪些 `.sln` 或 `.slnx` 文件，始终在当前目录中创建单文件 `apphost.cs` 脚手架。
+
+`--file-based` 要求使用 C#。如果选择了其他语言 —— 通过 `--language` 显式选择、通过现有的 `aspire.config.json` 配置，或在交互式语言提示中选择 —— 命令会在搭建脚手架或持久化语言选择之前报错失败。省略 `--file-based`（或传递 `--file-based false`）会为所有语言保留正常的初始化行为。现有文件保护和代理技能设置不受此选项影响。
+
+```bash title="Aspire CLI"
+aspire init --file-based --language csharp
+```
+
+### aspire.config.json 中的通道持久化
+
+当 `aspire init` 使用显式的非稳定通道（例如 `daily` 或 `staging`）运行时，它会将顶层 `channel` 键写入生成的 `aspire.config.json`。这样可确保后续命令 —— `aspire add`、`aspire update` 等 —— 针对初始化项目时所用的同一通道解析包和模板，而不是回退到隐式的 stable 默认值。
+
+例如，运行 daily CLI 构建会生成：
+
+```json title="aspire.config.json" {5}
+{
+  "appHost": {
+    "path": "apphost.cs"
+  },
+  "channel": "daily",
+  "profiles": {
+    "https": {
+      "applicationUrl": "https://localhost:17055;http://localhost:15013",
+      "environmentVariables": {
+        "ASPIRE_DASHBOARD_OTLP_GRPC_ENDPOINT_URL": "https://localhost:16168",
+        "ASPIRE_RESOURCE_SERVICE_ENDPOINT_URL": "https://localhost:22043"
+      }
+    },
+    "http": {
+      "applicationUrl": "http://localhost:15013",
+      "environmentVariables": {
+        "ASPIRE_DASHBOARD_OTLP_GRPC_ENDPOINT_URL": "http://localhost:19147",
+        "ASPIRE_RESOURCE_SERVICE_ENDPOINT_URL": "http://localhost:20216",
+        "ASPIRE_ALLOW_UNSECURED_TRANSPORT": "true"
+      }
+    }
+  }
+}
+```
+
+如果 `aspire.config.json` 已包含 `channel` 值（例如，因为你手动编辑过它或从较旧的项目迁移而来），该值会被保留，不会被覆盖。
+
+只有已在打包服务中注册为*显式*的通道才会被持久化，但有一个例外：`stable` 通道被视为可移植的默认值，有意不进行固定。
+
+### aspireify 技能
+
+搭建脚手架后，`aspire init` 会使用 [`aspire agent init` 设置流程](../aspire-agent-init/) 来编辑代理设置。内置的 Aspire 源提供 `aspireify` 来指导资源接线。你的 [`skillSources`](/zh-cn/reference/cli/configuration/#配置-ai-代理插件和技能源) 配置可以添加其他源或排除内置源。
+
+该技能指示代理：
+
+- 扫描仓库并发现现有的项目、服务和容器
+- 在做出决定之前向你提出澄清问题 —— 例如，要编排哪些服务、硬编码端口是否有意义，以及是映射现有的环境变量还是改用 Aspire 的服务发现
+- 使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" />、<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitFor" />、终结点和卷将资源接入 AppHost
+- 可选地配置 OpenTelemetry
+- 使用冒烟测试 `aspire start` 验证连接
+
+:::caution[只使用你信任的源]
+配置源所选择的内容可能会在你的计算机上运行代码，或影响代理的操作。CLI 在提供源时会显示信任警告，即使你传递了 `--use-config-source`。在接受之前，请查看该源及其引用的内容。请参阅[配置源](/zh-cn/extensibility/config-sources/)。
+:::
+
+## 选项
+
+以下选项可用：
+
+- **`--language`**
+
+  要搭建的 AppHost 语言（`csharp`、`typescript`、`go`）。
+
+- **`--file-based`**
+
+  在当前目录中创建 `apphost.cs`，跳过 .NET 解决方案发现。要求使用 C#：如果通过显式方式、配置或语言提示选择了其他语言，则会报错。
+
+- **`--use-config-source [true|false]`**
+
+  选择在初始化应用时是否应用所提供的[配置源](/zh-cn/extensibility/config-sources/)。传递 `--use-config-source` 或 `--use-config-source true` 表示接受，传递 `--use-config-source false` 表示拒绝并保存应用本地退出选项。
+
+  如果源可用，省略此选项时交互式初始化会提示选择；非交互式初始化需要显式选择。在没有可用源时请求接受会出错。现有的应用本地源绑定或退出选项会被保留。
+
+- **`--agents <agents>`**
+
+  逗号分隔的代理 ID：`copilot`、`claude` 或 `opencode`。使用 `all` 配置所有受支持的代理，或使用 `none` 跳过代理配置。有关选择默认值，请参阅 [`aspire agent init` 命令参考](../aspire-agent-init/#选项)。
+
+- **`--scope <project|global>`**
+
+  在项目或用户范围写入代理配置和配套技能文件。非交互式设置默认为 `project`。
+
+- **`--skills <skills>`**
+
+  逗号分隔的选择：`aspire`、`playwright-cli` 或 `dotnet-inspect`。使用 `all` 表示所有适用的选择，或使用 `none` 跳过它们。默认为 `aspire`，它会应用所有已启用的技能源。有关详细信息，请参阅 [`aspire agent init` 命令参考](../aspire-agent-init/#选项)。
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-help.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-log-level.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-non-interactive.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-nologo.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-banner.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-wait.md" />
+
+## 示例
+
+- 以交互方式在当前仓库中初始化 Aspire 支持：
+
+  ```bash title="Aspire CLI"
+  aspire init
+  ```
+
+- 使用 TypeScript AppHost 初始化 Aspire 支持：
+
+  ```bash title="Aspire CLI"
+  aspire init --language typescript
+  ```
+
+- 使用 Go AppHost 初始化 Aspire 支持：
+
+  ```bash title="Aspire CLI"
+  aspire init --language go
+  ```
+
+- 在仓库根目录初始化一个空的 C# AppHost，忽略任何偶然的 `.sln` 或 `.slnx` 文件：
+
+  ```bash title="Aspire CLI"
+  aspire init --file-based --language csharp
+  ```
+
+- 在不配置代理的情况下以非交互方式初始化 Aspire 支持：
+
+  ```bash title="Aspire CLI"
+  aspire init --non-interactive --agents none
+  ```
+
+- 以非交互方式初始化 Aspire 支持，并拒绝可用的配置源：
+
+  ```bash title="Aspire CLI"
+  aspire init --language csharp --agents none --use-config-source false --non-interactive
+  ```
+
+- 初始化 Aspire 支持并为 GitHub Copilot 启用技能源，且不出现提示：
+
+  ```bash title="Aspire CLI"
+  aspire init --non-interactive --language csharp --agents copilot --skills aspire --scope project
+  ```

@@ -1,0 +1,354 @@
+---
+title: aspire new 命令
+seoTitle: Aspire CLI 的 aspire new 命令参考
+description: 了解 aspire new 命令及其用法。此命令创建新的 Aspire 项目或解决方案。
+---
+
+import Include from '@components/Include.astro';
+import LearnMore from '@components/LearnMore.astro';
+import { Aside } from '@astrojs/starlight/components';
+
+## 名称
+
+`aspire new` - 创建新的 Aspire 项目或解决方案。
+
+## 语法
+
+```bash title="Aspire CLI"
+aspire new [command] [options]
+```
+
+## 描述
+
+`aspire new` 命令是基于 Aspire 模板创建 Aspire 项目、应用或解决方案的驱动程序。每个命令指定要使用的模板，而驱动程序的选项指定模板的选项。
+
+此命令默认为**交互式**模式。在没有任何选项的情况下执行时，命令会提示你输入项目模板和版本、名称以及输出文件夹。提供 `--name`、`--output` 和 `--version` 选项时，命令以**非交互式**方式运行，并根据命令模板生成文件。
+
+### 默认输出目录
+
+未提供 `--output` 时，默认输出目录由**模板名称**派生。例如，在不带 `--output` 的情况下运行 `aspire new aspire-starter`，会在当前工作目录中创建名为 `./aspire-starter` 的目录。
+
+如果该目录已存在且非空，命令会自动追加数字后缀以找到唯一的名称（例如 `./aspire-starter-2`、`./aspire-starter-3` 等）。
+
+### 输出路径验证
+
+`--output` 选项在创建项目之前验证提供的路径：
+
+- 包含**无效字符**（例如 null 字节）的路径会被拒绝并报错。
+- 指向**已存在的非空目录**的路径会被拒绝，并给出明确的错误消息。请使用其他输出路径或空目录。
+
+<Aside type="note">
+  如果在非交互式项目创建期间有可用的配置源，请传递 `--use-config-source` 以接受它，或传递 `--use-config-source false` 以拒绝。请提前配置 Git 凭据；无人值守操作无法等待身份验证提示。
+</Aside>
+
+## 交互式提示
+
+在交互式模式下运行 `aspire new` 时，命令会在生成项目之前提出一个或多个问题。可用的提示取决于你提供的模板和选项。
+
+### 选择模板
+
+在交互式终端中运行 `aspire new` 时，初始模板选择器会列出内置模板以及来自已配置[模板源](#配置模板源)的模板。当至少配置了一个模板源时，选择器会将其条目分组在不可选择的标题下。内置模板显示在**内置模板**下，每个已配置的源显示在自己的标题下。每个源都没有单独的子菜单或搜索操作。
+
+每个终端条目以 `Template Name (Template Description)` 的形式显示。如果模板没有描述，则仅显示名称。在分组终端选择器中，长条目和标题会被省略号截断以适应终端宽度。键入内容搜索模板时，选择会移动到匹配的条目，而不是筛选列表。在分组终端选择器中，搜索仅匹配条目的可见文本。
+
+如果未配置任何模板源，或者你传递了 `--source`、`--version`、`--channel` 或 `--language`，选择器会显示内置模板的平铺列表，不带标题或截断。这些选项会跳过对已配置模板源的发现，因此来自已配置源的模板无法与它们结合使用。
+
+<Aside type="note">
+  当 `aspire new` 通过适用于 VS Code 的 Aspire 扩展运行时，选择器是不带标题的平铺列表。来自已配置源的每个模板都会以 `Template Name (short-name) - source-name` 的形式标记。
+</Aside>
+
+#### 配置模板源
+
+模板源是包含模板的具名 Git 仓库或本地目录。使用 `aspire template source add` 添加的源存储在全局 Aspire 配置中，并应用于计算机上的每个项目。已接受的[配置源](#配置源和模板发现)也可以为当前调用提供模板源，而不会将它们全局保存。请使用 `aspire template source` 命令管理全局源，而不是直接编辑配置文件：
+
+```bash title="Aspire CLI"
+aspire template source add company --repository https://github.com/example/templates
+```
+
+<LearnMore>
+  [命令参考：`aspire template source add`](../aspire-template-source-add/)
+  和 [`aspire template source remove`](../aspire-template-source-remove/)
+</LearnMore>
+
+### 使用 \*.dev.localhost URL 吗？
+
+在项目创建期间，你可能会看到以下提示：
+
+> **使用 \*.dev.localhost URL 吗？**
+
+此提示决定生成的启动配置文件是将你的 Aspire 服务配置为可通过 `*.dev.localhost` 通配符子域 URL（例如 `https://myservice.dev.localhost`）访问，还是使用带端口号的标准 `http://localhost`。
+
+#### 什么是 \*.dev.localhost URL？
+
+`*.dev.localhost` 是一个通配符子域模式，在大多数现代浏览器中无需额外 DNS 配置即可解析到你的本地计算机（`127.0.0.1` 或 `::1`）。这种解析是浏览器特性——非浏览器 HTTP 客户端（例如 `curl`、`HttpClient` 或其他命令行工具）不会自动解析 `*.dev.localhost` 子域，可能需要 **hosts** 文件条目才能访问它们。
+
+Aspire 开发人员证书信任 `*.dev.localhost` 子域，因此在证书受信任时，浏览器会接受发往任何子域的 HTTPS 连接。
+
+#### 是：使用 \*.dev.localhost URL
+
+选择**是**会将生成的项目配置为每个服务获得唯一的子域 URL，例如 `https://myservice.dev.localhost`。此选项：
+
+- 从一开始就为所有服务启用 HTTPS，并利用 Aspire 开发人员证书。
+- 为每个服务提供自己的源，从而防止同一台计算机上运行的服务之间发生 Cookie 和身份验证令牌冲突。
+- 更接近服务托管在独立域或子域上的生产环境设置。
+
+**先决条件：** 必须在你计算机上信任 Aspire 开发人员证书。如果尚未执行此操作，请运行：
+
+```bash title="Aspire CLI"
+aspire certs trust
+```
+
+<LearnMore>
+  [命令参考：`aspire certs trust`](../aspire-certs-trust/)
+</LearnMore>
+
+<Aside type="note">
+  macOS 上的 Safari 默认不会将 `*.dev.localhost` 子域解析到 `127.0.0.1`。如果使用 Safari，请选择**否**，或将条目添加到 **hosts** 文件（例如 `127.0.0.1 myservice.dev.localhost`）。
+</Aside>
+
+#### 否：使用标准 localhost URL（默认）
+
+选择**否**（默认值）会使用标准 `http://localhost:<port>` 地址配置服务。此选项无需设置证书，可在所有浏览器和工具中工作，而无需额外配置。
+
+:::caution[只使用你信任的源]
+来自配置源、模板仓库和包源的内容可能会在你的计算机上运行代码，或影响代理的操作。当 CLI 提供配置源、使用模板仓库或被授予 nuget.org 以外的包源时，它会显示信任警告。传递 `--use-config-source` 不会抑制该警告。在使用每个源及其引用的内容之前，请先查看它们。请参阅[配置源](/zh-cn/extensibility/config-sources/)。
+:::
+
+## 选项
+
+以下选项可用：
+
+- **`-n, --name`**
+
+  要创建的项目名称。
+
+- **`-o, --output`**
+
+  项目的输出路径。
+
+- **`-s, --source`**
+
+  用于项目模板的 NuGet 源。
+
+- **`-v, --version`**
+
+  要使用的项目模板版本。
+
+- **`--channel`**
+
+  用于模板的通道（`stable`、`staging`、`daily`）。如果未指定 `--version`，`aspire new` 会从该通道选择模板包，并优先选择与当前安装的 CLI/SDK 匹配的版本。对于显式预发布通道（例如 `staging` 和 `daily`），当源否则会选择较新的预发布包时，它会将模板固定到已安装的 CLI/SDK 版本。例如，使用 `--channel daily` 的 `13.4` CLI 不会拉取 `13.5` 预览模板，即使 daily 源包含这些模板。如果指定 `--version`，则该模板版本会与所选通道一起使用。
+
+  未指定 `--channel` 时，`aspire new` 会自动使用正在运行的 CLI 的*身份通道*——与已安装的 CLI 生成版本匹配的通道（例如，夜间生成版本对应 `daily`，候选发布生成版本对应 `staging`，拉取请求生成版本对应 `pr-<N>` 通道）。这可确保使用正确的包源来解析 `Aspire.ProjectTemplates`，而无需显式标志。
+
+  如果 CLI 的身份与任何已注册的显式通道不匹配（例如在稳定版本或本地生成的 CLI 上），`aspire new` 会回退到环境中的 NuGet 配置（隐式的 nuget.org 通道）。
+
+  显式请求 `--channel staging` 仅在 `stable` 或 `staging` 的 Aspire CLI 生成版本上可解析。daily、本地和每个 PR 的生成版本没有确定性的 staging 源，因此它们会拒绝该请求，并在错误中注明正在运行的 CLI 身份，同时指向恢复选项：安装 staging 或 stable 的 Aspire CLI，或设置 [`overrideStagingFeed`](/zh-cn/reference/cli/configuration/#aspire-config-展示的设置) 以指向你要使用的 staging 源。
+
+- **`--language`**
+
+  AppHost 的编程语言，例如 `csharp`、`typescript` 或 `go`。未传递模板时，`aspire new` 仅提供支持该语言的模板。
+
+- **`--template-path <path>`**
+
+  已解包的 .NET 模板包目录的路径。当你同时指定 `--template-repository` 时，该路径相对于仓库根目录，默认值为根目录。你不能将此选项与模板命令、`--source`、`--version`、`--channel` 或 `--language` 结合使用。
+
+- **`--template-repository <repository>`**
+
+  克隆包含模板的 Git 仓库，并从中选择模板，而无需注册[模板源](#配置模板源)。需要 `PATH` 上有 Git。适用与 `--template-path` 相同的限制。
+
+- **`--template-repository-ref <ref>`**
+
+  要使用的模板仓库的分支、标签或完整提交 SHA。需要 `--template-repository`。默认为仓库的默认分支。
+
+- **`--use-config-source [true|false]`**
+
+  选择在创建项目期间是否使用所提供的[配置源](/zh-cn/extensibility/config-sources/)。传递 `--use-config-source` 或 `--use-config-source true` 表示接受，传递 `--use-config-source false` 表示拒绝并保存应用本地退出选项。
+
+  如果有可用的源且省略此选项，CLI 会以交互方式请求同意。非交互式创建需要显式选择。在没有可用源时请求接受会报错。
+
+- **`--suppress-agent-init`**
+
+  在创建项目后跳过 AI 代理设置。要配置 MCP，请使用独立的 `aspire agent init` 命令。
+
+- **`--agents <agents>`**
+
+  逗号分隔的代理 ID：`copilot`、`claude` 或 `opencode`。使用 `all` 配置所有受支持的代理，或使用 `none` 跳过代理配置。有关选择默认值，请参阅 [`aspire agent init` 命令参考](../aspire-agent-init/#选项)。
+
+- **`--scope <project|global>`**
+
+  在项目范围或用户范围写入代理配置和配套技能文件。非交互式设置默认为 `project`。
+
+- **`--skills <skills>`**
+
+  逗号分隔的选择：`aspire`、`playwright-cli` 或 `dotnet-inspect`。使用 `all` 表示所有适用的选择，或使用 `none` 跳过它们。默认为 `aspire`，它会应用所有已启用的技能源。有关详细信息，请参阅 [`aspire agent init` 命令参考](../aspire-agent-init/#选项)。
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-help.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-log-level.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-non-interactive.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-nologo.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-banner.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-wait.md" />
+
+## 命令
+
+每个命令代表一个模板。向模板命令传递 `--help` 参数可打印该模板可用的选项。
+
+| 命令 | 模板 |
+| ---------------------- | ---------------------------------------- |
+| `aspire-starter`       | 入门应用（ASP.NET Core/Blazor）        |
+| `aspire-ts-cs-starter` | 入门应用（ASP.NET Core/React）         |
+| `aspire-py-starter`   | 入门应用（FastAPI/React）              |
+| `aspire-ts-starter`   | 入门应用（Express/React）              |
+| `aspire-go-starter`   | 入门应用（Go API/React、Go AppHost） |
+| `aspire-empty`         | 空模板（C# AppHost）                     |
+| `aspire-ts-empty`      | 空模板（TypeScript AppHost）             |
+| `aspire-go-empty`      | 空模板（Go AppHost）                     |
+
+### aspire-py-starter 选项
+
+`aspire-py-starter` 模板接受以下附加选项：
+
+- **`--use-redis-cache`**
+
+  在 TypeScript AppHost 中使用可选的 Redis 缓存资源搭建模板。接受 `true` 或 `false`。默认为交互式提示。
+
+  ```bash title="Aspire CLI"
+  aspire new aspire-py-starter --use-redis-cache true
+  ```
+
+### aspire-go-starter 选项
+
+`aspire-go-starter` 模板搭建一个 Go API（`api/`）、一个 Vite 和 React 前端（`frontend/`）以及一个 Go AppHost（`apphost.go`）。它接受以下附加选项：
+
+- **`--use-redis-cache`**
+
+  使用可选的 Redis 缓存搭建模板。接受 `true` 或 `false`。交互式搭建会提示是否使用 Redis，默认为使用。除非指定 `--use-redis-cache true`，否则非交互式搭建不包含 Redis。
+
+  ```bash title="Aspire CLI"
+  aspire new aspire-go-starter --non-interactive --use-redis-cache true
+  ```
+
+## 配置源和模板发现
+
+当显式配置了 `ASPIRE_INIT_SOURCE_URL` 并且你接受该源时，交互式 `aspire new` 模板选择器可以将其模板与来自全局源的模板一起包含。拒绝该源会将其模板源排除在发现之外。
+
+如果全局模板源与继承的源同名，则全局源的整个定义优先。源名称以不区分大小写的方式进行比较。模板发现会忽略在应用的本地配置中定义的 `templateSources`。
+
+使用 `aspire template source list` 列出具名模板源而不发现模板。它会将全局模板源与该调用中来自已接受配置源的源合并。它不会将继承的源全局保存或保存在应用中。
+
+对于 JSON 输出，命令默认列出全局源而不查询配置源。传递 `--use-config-source` 以接受所提供的源并包含其模板源：
+
+```bash title="List template sources as JSON"
+aspire template source list --format json --use-config-source
+```
+
+在表格输出中，命令会以交互方式提供可用的源。传递 `--use-config-source false` 以拒绝。即使 `--use-config-source` 提供了选择，CLI 也会显示信任警告。
+
+## 示例
+
+- 基于模板创建 Aspire 解决方案。由于已选择模板（`aspire-starter`），系统会提示你输入名称、输出文件夹和模板版本。
+
+  ```bash title="Aspire CLI"
+  aspire new aspire-starter
+  ```
+
+- 基于 **%ASPIRE_VERSION%** 模板创建名为 `aspireapp` 的 AppHost 项目，并将输出放在名为 `dev` 的文件夹中。
+
+  ```bash title="Aspire CLI"
+  aspire new aspire-empty --version %ASPIRE_VERSION% --name aspireapp --output ./dev
+  ```
+
+- 使用 `daily` 通道中的模板创建 Aspire 入门应用，以获取最新的预发布模板。
+
+  ```bash title="Aspire CLI"
+  aspire new aspire-starter --channel daily
+  ```
+
+- 以非交互方式创建新项目，不配置代理：
+
+  ```bash title="Aspire CLI"
+  aspire new aspire-starter --name myapp --agents none --non-interactive
+  ```
+
+- 以非交互方式创建新项目，并接受可用的配置源：
+
+  ```bash title="Aspire CLI"
+  aspire new aspire-starter --name myapp --agents none --use-config-source --non-interactive
+  ```
+
+- 以非交互方式创建新项目，并在项目范围配置所有受支持的代理：
+
+  ```bash title="Aspire CLI"
+  aspire new aspire-starter --name myapp --agents all --skills aspire --scope project --non-interactive
+  ```
+
+- 从本地已解包的模板包目录中的模板创建项目：
+
+  ```bash title="Aspire CLI"
+  aspire new --template-path ./my-templates
+  ```
+
+- 从 Git 仓库中的模板创建项目：
+
+  ```bash title="Aspire CLI"
+  aspire new --template-repository https://github.com/Azure/aspire-templates
+  ```
+
+- 从 Git 仓库特定分支的子目录中的模板创建项目：
+
+  ```bash title="Aspire CLI"
+  aspire new --template-repository https://github.com/example-org/aspire-templates --template-repository-ref custom-starter --template-path templates
+  ```
+
+## 疑难解答
+
+### 找不到语言支持
+
+当 `aspire new` 运行需要代码生成的模板（例如 TypeScript 或 Python AppHost 模板）时，它会使用由 apphost 服务器加载的语言支持和代码生成器程序集。如果这些程序集无法加载其类型，命令可能会失败并显示类似以下内容的错误：
+
+```
+No language support found for: typescript/nodejs. Available languages: go, java, python, rust.
+```
+
+或者，当根本没有发现任何语言支持实现时：
+
+```
+No language support found for: typescript/nodejs. No language support implementations were discovered in any loaded assembly.
+This usually indicates a binary mismatch between the bundled apphost server and the integration assemblies on disk;
+check the apphost server log for 'LoaderExceptions' Warnings.
+```
+
+这些错误意味着磁盘上的集成程序集与捆绑的 apphost 服务器不兼容。这通常发生在 NuGet 缓存部分更新、CLI 与集成包之间的版本偏差，或还原中断之后。
+
+**解决方法：**
+
+1. 清除 Aspire CLI 缓存以移除过时的缓存程序集：
+
+   ```bash title="Aspire CLI"
+   aspire cache clear
+   ```
+
+2. 重新运行 `aspire new` 以触发集成包的全新还原。
+
+如果错误仍然存在，请检查 apphost 服务器日志中是否包含 `LoaderExceptions` 或提及共享程序集版本不匹配（例如 `Aspire.TypeSystem` 的捆绑版本与磁盘上的版本）的 `Warning` 条目。这些日志条目会指出有问题的程序集并描述不匹配情况，从而更容易确定哪个包版本不同步。
+
+<Aside type="tip">
+  使用 `--log-level Debug`（或 `--log-level Trace`）运行 `aspire new`，以写入详细日志文件。打开日志并搜索 `LoaderExceptions` 或 `version mismatch`，以确定冲突的程序集。
+</Aside>
+
+### 由 Git 支持的配置源或模板失败
+
+当 `aspire new` 获取由 Git 支持的配置源或模板时，CLI 会将 Git 的 `stdout` 和 `stderr` 输出作为 `Git stdout:` 和 `Git stderr:` 条目记录到 CLI 日志文件中。即使不使用 `--debug`，这些条目也会写入日志文件。使用 `--debug` 或 `--log-level Debug` 时，它们还会显示在控制台上。
+
+Git 操作在五分钟后超时，这为浏览器登录、多重身份验证和凭据助手提示留出了时间。如果获取配置源失败且存在 README URL，错误消息会包含第二行，链接到该源的设置说明。
+
+若要捕获 Git 输出以进行故障排查，请指定日志文件：
+
+```bash title="Aspire CLI"
+aspire new --log-file ./aspire-new.log
+```
