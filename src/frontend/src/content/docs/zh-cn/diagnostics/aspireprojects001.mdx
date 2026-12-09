@@ -1,0 +1,63 @@
+---
+title: 编译器警告 ASPIREPROJECTS001
+seoTitle: "ASPIREPROJECTS001：项目启动默认值 API 仅供评估使用"
+description: 了解 Aspire 编译器警告 ASPIREPROJECTS001 的成因，以及如何修复它，使 AppHost 能够顺利生成。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge
+  text="Version introduced: 13.5"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> Project launch defaults types and members are for evaluation purposes only and are subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+在 Aspire 中使用实验性的项目启动默认值 API 时，会报告此诊断警告，包括：
+
+- `WithProjectDefaults<T>` 扩展方法
+- `ProjectLaunchDefaultsAnnotation`
+- `ProjectLaunchArgsOverrideAnnotation`
+
+这些 API 让资源可以选择采用与 Aspire 应用于 <ApiReference name="Aspire.Hosting.ProjectResourceBuilderExtensions.AddProject" /> 资源相同的启动配置文件、Kestrel 终结点和 `ASPNETCORE_URLS` 接线方式。该资源必须带有 `IProjectMetadata`。它们的存在主要是为了让语言集成包（例如 `Aspire.Hosting.Dotnet`）能够为通过 .NET SDK 启动的资源复用此行为。
+
+## 示例
+
+以下代码会生成 `ASPIREPROJECTS001`：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+var options = new ProjectResourceOptions();
+
+builder.AddResource(new MyDotnetResource("resource"))
+    .WithProjectDefaults(options);
+```
+
+## 更正此警告
+
+可通过以下任一方法抑制此警告：
+
+- 在 _.editorconfig_ 文件中设置规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREPROJECTS001.severity = none
+  ```
+
+  有关编辑器配置文件的详细信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREPROJECTS001</NoWarn>
+  </PropertyGroup>
+  ```
+
+## 另请参阅
+
+- [ASPIREEXTENSION001](/zh-cn/diagnostics/aspireextension001/) - 相关的实验性调试支持 API
+- [自定义托管集成](/zh-cn/integrations/custom-integrations/hosting-integrations/) - 了解如何创建自定义集成

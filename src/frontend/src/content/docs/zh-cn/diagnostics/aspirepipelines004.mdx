@@ -1,0 +1,82 @@
+---
+title: 已停用的编译器警告 ASPIREPIPELINES004
+seoTitle: "ASPIREPIPELINES004 在 Aspire 17.0 中已停用"
+description: ASPIREPIPELINES004 在管道输出服务 API 变为稳定后于 Aspire 17.0 中停用。了解如果你仍然看到此警告时该怎么做。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 13.1"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+:::note[Aspire 17.0 中已停用]
+从 Aspire 17.0 开始，`IPipelineOutputService` 和 `PipelineOutputService` 已稳定，不再报告 `ASPIREPIPELINES004`。升级后，请从 _.editorconfig_ 文件、项目文件和 `#pragma warning` 指令中移除所有 `ASPIREPIPELINES004` 抑制。本页其余部分描述该诊断在更早版本中的适用情况。
+:::
+
+> Pipeline output service types and members are for evaluation purposes only and are subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+此诊断警告在使用实验性 `IPipelineOutputService` 接口和 `PipelineOutputService` 实现时报告。这些 API 属于 Aspire 管道基础结构的一部分，用于在部署操作期间管理输出目录和临时目录。
+
+`IPipelineOutputService` 接口为 Aspire 部署管道提供目录管理功能：
+
+- **输出目录**：管理部署产物的写入位置
+- **临时目录**：为构建操作提供隔离的临时存储
+- **资源特定的路径**：为各个资源创建子目录
+
+此 API 之所以是实验性的，是因为管道基础结构仍在积极开发中，目录管理策略可能会根据部署场景的需求而演变。
+
+## 示例
+
+以下代码会生成 `ASPIREPIPELINES004`：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Using IPipelineOutputService
+var outputService = builder.Services.BuildServiceProvider().GetRequiredService<IPipelineOutputService>();
+var outputDir = outputService.GetOutputDirectory();
+var tempDir = outputService.GetTempDirectory();
+```
+
+### 相关类型
+
+- **`IPipelineOutputService`**：用于管理管道输出目录和临时目录的服务
+- **`PipelineOutputService`**：管理已配置路径和默认路径的默认实现
+- **`GetOutputDirectory()`**：获取部署产物的基础输出目录
+- **`GetOutputDirectory(IResource)`**：获取资源特定的输出子目录
+- **`GetTempDirectory()`**：获取构建产物的基础临时目录
+- **`GetTempDirectory(IResource)`**：获取资源特定的临时子目录
+
+## 更正此警告
+
+可通过以下任一方法抑制此警告：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREPIPELINES004.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREPIPELINES004</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 使用 `#pragma warning disable ASPIREPIPELINES004` 指令在代码中抑制：
+
+  ```csharp title="Suppressing the warning"
+  #pragma warning disable ASPIREPIPELINES004
+  var outputService = builder.Services.BuildServiceProvider().GetRequiredService<IPipelineOutputService>();
+  var outputDir = outputService.GetOutputDirectory();
+  #pragma warning restore ASPIREPIPELINES004
+  ```

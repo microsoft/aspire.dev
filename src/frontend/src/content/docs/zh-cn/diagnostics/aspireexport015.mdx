@@ -1,0 +1,92 @@
+---
+title: 编译器错误 ASPIREEXPORT015
+seoTitle: 'ASPIREEXPORT015：AspireExport Description 应使用 XML 文档'
+description: 了解导致 Aspire 编译器错误 ASPIREEXPORT015 的原因 —— AspireExport Description 是兼容性元数据 —— 以及如何修复它。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 13.4"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> AspireExport Description is compatibility metadata. Use XML documentation with ATS tags such as `<ats-summary>` for generated polyglot SDK documentation.
+
+当新的 `[AspireExport]` 特性设置 `Description` 属性时，会报告此诊断错误。从 Aspire 13.4 开始，ATS 扫描器使用 XML 文档注释作为生成的多语言 SDK 文档的主要来源。`Description` 属性仅作为兼容性回退受到支持，不应在新的导出中使用。
+
+## 示例
+
+以下代码会生成 `ASPIREEXPORT015`：
+
+```csharp title="Integration.cs"
+[AspireExport("addRedis", Description = "Adds a Redis container resource")]
+public static IResourceBuilder<RedisResource> AddRedis(
+    this IDistributedApplicationBuilder builder,
+    string name)
+{
+    // ...
+}
+```
+
+## 更正此警告
+
+用 XML 文档注释替换 `Description` 属性。当标准 C# 文档包含无法很好地转换为多语言 SDK 的 C# 特定构造（例如指向 C# 类型的 `<see cref="..."/>` 链接）时，可使用 `<ats-summary>`、`<ats-param>` 和 `<ats-returns>` 覆盖标记：
+
+```csharp title="Integration.cs (corrected)"
+/// <summary>Adds a Redis container resource.</summary>
+/// <param name="builder">The distributed application builder.</param>
+/// <param name="name">The Redis resource name.</param>
+/// <returns>The Redis resource builder.</returns>
+[AspireExport("addRedis")]
+public static IResourceBuilder<RedisResource> AddRedis(
+    this IDistributedApplicationBuilder builder,
+    string name)
+{
+    // ...
+}
+```
+
+当标准 `<summary>` 引用 C# 特定类型时，使用 `<ats-summary>` 为生成的 SDK 提供语言中立的描述，同时保留原始 `<summary>` 供 C# 工具使用：
+
+```csharp title="Using ats-summary override"
+/// <ats-summary>Adds a Redis container resource.</ats-summary>
+/// <summary>
+/// Adds a <see cref="RedisResource"/> to the <see cref="IDistributedApplicationBuilder"/>.
+/// </summary>
+/// <param name="builder">The distributed application builder.</param>
+/// <param name="name">The Redis resource name.</param>
+/// <returns>The Redis resource builder.</returns>
+[AspireExport("addRedis")]
+public static IResourceBuilder<RedisResource> AddRedis(
+    this IDistributedApplicationBuilder builder,
+    string name)
+{
+    // ...
+}
+```
+
+有关为多语言 SDK 记录导出的更多详细信息，请参阅[多语言集成](/zh-cn/extensibility/multi-language-integration-authoring/#为导出的内容编写文档)。
+
+## 抑制错误
+
+可通过以下方法之一抑制此错误：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREEXPORT015.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREEXPORT015</NoWarn>
+  </PropertyGroup>
+  ```

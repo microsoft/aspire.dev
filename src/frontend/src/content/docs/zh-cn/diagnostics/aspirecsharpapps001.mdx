@@ -1,0 +1,69 @@
+---
+title: 已停用的编译器错误 ASPIRECSHARPAPPS001
+seoTitle: "ASPIRECSHARPAPPS001 在 Aspire 17.0 中已停用"
+description: ASPIRECSHARPAPPS001 在 Aspire 17.0 中停用，当时 AddCSharpApp 被标记为过时。了解如果你仍然看到此错误时该怎么做。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge
+  text="Version introduced: 13.0"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+:::note[Aspire 17.0 中已停用]
+从 Aspire 17.0 开始，<ApiReference name="Aspire.Hosting.ProjectResourceBuilderExtensions.AddCSharpApp" />（以及多语言 `addCSharpApp` 导出）被标记为 `[Obsolete]` 而非实验性，因此调用会报告 `CS0618` 编译器警告，而不是 `ASPIRECSHARPAPPS001`。
+
+升级后，请从 _.editorconfig_ 文件、项目文件和 `#pragma warning` 指令中移除任何 `ASPIRECSHARPAPPS001` 抑制。本页其余部分描述该诊断在更早版本中的适用情况。
+:::
+
+> <ApiReference name="Aspire.Hosting.ProjectResourceBuilderExtensions.AddCSharpApp" /> is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+Aspire 提供了一种通过 `AddCSharpApp` 扩展向 Aspire AppHost 添加 C# 应用资源的方式。这使你能够直接引用 C# 基于文件的应用文件（.cs）、项目文件（.csproj）或项目目录（包含 .csproj 文件的目录），而无需从 AppHost 项目向 C# 应用程序添加 `ProjectReference`。由于此 API 的形态预计在未来会发生变化，因此它属于实验性功能。
+
+:::note[Aspire 17 及更高版本]
+从 Aspire 17 开始，`AddCSharpApp` 已过时，会报告 `CS0618` 编译器警告而不是 `ASPIRECSHARPAPPS001`。与其抑制其中任一诊断，不如将该调用替换为 `AddDotnetProject`。请参阅[迁移到新的 DotnetProjectResource](/zh-cn/integrations/dotnet/migrate-dotnet-project-resource/)。
+:::
+
+本文其余部分适用于 Aspire 17 之前的版本。
+
+## 示例
+
+以下代码会生成 `ASPIRECSHARPAPPS001`：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddRedis("cache");
+
+builder.AddCSharpApp("worker", "../worker/Program.cs")
+    .WithReference(cache);
+
+builder.Build().Run();
+```
+
+## 更正此错误
+
+可通过以下任一方法抑制此错误：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIRECSHARPAPPS001.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIRECSHARPAPPS001</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 使用 `#pragma warning disable ASPIRECSHARPAPPS001` 指令在代码中抑制。

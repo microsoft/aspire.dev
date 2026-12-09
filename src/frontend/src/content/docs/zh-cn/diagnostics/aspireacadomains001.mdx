@@ -1,0 +1,70 @@
+---
+title: 编译器错误 ASPIREACADOMAINS001
+seoTitle: 'Aspire 13.5 之前的 ASPIREACADOMAINS001'
+description: 了解导致 Aspire 编译器错误 ASPIREACADOMAINS001 的原因，以及如何修复它，使你的 AppHost 能够干净构建。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge
+  text="Version introduced: 9.0"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> Before Aspire 13.5, ConfigureCustomDomain was experimental and subject to change or removal in future updates, and using it required suppressing this diagnostic.
+
+Aspire 9.0 引入了使用以下任一扩展方法自定义容器应用资源的能力：
+
+- `Aspire.Hosting.AzureContainerAppProjectExtensions.PublishAsAzureContainerApp`
+- `Aspire.Hosting.AzureContainerAppContainerExtensions.PublishAsAzureContainerApp`
+- `Aspire.Hosting.AzureContainerAppExecutableExtensions.PublishAsAzureContainerApp`
+
+当你使用其中一种方法时，Azure Developer CLI（`azd`）将无法再保留自定义域。请改用 `Aspire.Hosting.ContainerAppExtensions.ConfigureCustomDomain` 方法在 Aspire AppHost 中配置自定义域。
+
+:::note
+<ApiReference name="Aspire.Hosting.ContainerAppExtensions.ConfigureCustomDomain" /> 已从实验性状态毕业，不再需要抑制此诊断。
+:::
+
+## 示例
+
+在 Aspire 13.5 之前，以下代码会生成 `ASPIREACADOMAINS001`：
+
+```csharp title="AppHost.cs"
+var customDomain = builder.AddParameter("customDomain");
+var certificateName = builder.AddParameter("certificateName");
+
+builder.AddProject<Projects.AzureContainerApps_ApiService>("api")
+       .WithExternalHttpEndpoints()
+       .PublishAsAzureContainerApp((infra, app) =>
+       {
+           app.ConfigureCustomDomain(customDomain, certificateName);
+       });
+```
+
+## 更正此错误
+
+如果你使用 Aspire 13.5 或更高版本，则无需抑制此诊断，并且可以移除任何现有的 `ASPIREACADOMAINS001` 抑制。
+
+如果你使用早于 13.5 的 Aspire 版本，请通过以下任一方法抑制该诊断：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREACADOMAINS001.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREACADOMAINS001</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 使用 `#pragma warning disable ASPIREACADOMAINS001` 指令在代码中抑制。

@@ -1,0 +1,82 @@
+---
+title: 编译器警告 ASPIRECONTAINERRUNTIME001
+seoTitle: "ASPIRECONTAINERRUNTIME001：容器运行时 API 属于实验性功能"
+description: 了解导致 Aspire 编译器警告 ASPIRECONTAINERRUNTIME001 的原因——容器运行时 API 属于实验性功能，可能会发生变化。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 13.1"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> Container runtime types and members are for evaluation purposes only and are subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+当使用实验性的 `IContainerRuntime` 接口以及相关的容器运行时实现时，会报告此诊断警告。这些 API 为 Docker 和 Podman 等容器运行时提供抽象，用于在部署期间构建、标记、推送和管理容器映像。
+
+`IContainerRuntime` 接口提供了用于与容器运行时交互的统一抽象：
+
+- **运行时检测**：检查 Docker 或 Podman 是否正在运行且可用
+- **映像构建**：使用生成参数和机密从 Dockerfile 构建容器映像
+- **映像管理**：标记、推送和移除容器映像
+- **注册表操作**：登录容器注册表进行身份验证
+
+此 API 属于实验性功能，因为容器运行时抽象层正根据部署场景的需求进行完善，该接口可能会演进以支持其他容器运行时功能或优化。
+
+## 示例
+
+以下代码会生成 `ASPIRECONTAINERRUNTIME001`：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Using IContainerRuntime
+var containerRuntime = builder.Services.BuildServiceProvider().GetRequiredService<IContainerRuntime>();
+var isRunning = await containerRuntime.CheckIfRunningAsync(cancellationToken);
+var runtimeName = containerRuntime.Name;
+```
+
+### 相关类型
+
+- **`IContainerRuntime`**：表示容器运行时（Docker、Podman）的接口
+- **`DockerContainerRuntime`**：Docker 运行时的实现
+- **`PodmanContainerRuntime`**：Podman 运行时的实现
+- **`CheckIfRunningAsync()`**：验证容器运行时是否可用
+- **`BuildImageAsync()`**：从 Dockerfile 构建容器映像
+- **`TagImageAsync()`**：使用新名称标记容器映像
+- **`PushImageAsync()`**：将容器映像推送到注册表
+- **`RemoveImageAsync()`**：移除容器映像
+- **`LoginToRegistryAsync()`**：使用容器注册表进行身份验证
+
+## 更正此警告
+
+可通过以下任一方法抑制此警告：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIRECONTAINERRUNTIME001.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIRECONTAINERRUNTIME001</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 使用 `#pragma warning disable ASPIRECONTAINERRUNTIME001` 指令在代码中抑制：
+
+  ```csharp title="Suppressing the warning"
+  #pragma warning disable ASPIRECONTAINERRUNTIME001
+  var containerRuntime = builder.Services.BuildServiceProvider().GetRequiredService<IContainerRuntime>();
+  var isRunning = await containerRuntime.CheckIfRunningAsync(cancellationToken);
+  #pragma warning restore ASPIRECONTAINERRUNTIME001
+  ```

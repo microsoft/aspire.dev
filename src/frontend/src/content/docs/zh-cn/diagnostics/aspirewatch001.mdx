@@ -1,0 +1,85 @@
+---
+title: 编译器警告 ASPIREWATCH001
+seoTitle: "ASPIREWATCH001：实验性运行模式配置 API"
+description: 了解 Aspire 编译器警告 ASPIREWATCH001 的成因，以及如何修复它，使你的 AppHost 能够顺利生成。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 13.5"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> Run mode configuration types and members are for evaluation purposes only and are subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+当在 Aspire 中使用实验性运行模式配置 API 时，会报告此诊断警告，包括：
+
+- `RunConfiguration` 类
+- `DistributedApplicationExecutionContext.RunConfiguration` 属性
+- `DistributedApplicationExecutionContextOptions.RunConfiguration` 属性
+
+这些 API 使集成能够根据所执行的运行类型改变其资源的启动方式，而无需更改核心托管行为。在发布模式下，`RunConfiguration` 上的每个属性都保留其默认值。
+
+## 示例
+
+以下代码会生成 `ASPIREWATCH001`：
+
+```csharp title="Reading run mode configuration"
+var builder = DistributedApplication.CreateBuilder(args);
+
+if (builder.ExecutionContext.IsRunMode)
+{
+    var runConfiguration = builder.ExecutionContext.RunConfiguration;
+
+    if (runConfiguration.WatchEnabled)
+    {
+        // Launch resources so source changes are hot-reloaded.
+    }
+}
+
+builder.Build().Run();
+```
+
+## 了解运行模式配置
+
+`RunConfiguration` 保存仅在 AppHost 以[运行模式](/zh-cn/app-host/resource-lifetimes/)（而非发布模式）运行时适用的设置。集成使用它来改变其资源的启动方式，而无需更改核心托管行为。
+
+### `WatchEnabled`
+
+指示资源在能够的情况下应以监视模式启动。支持监视的集成可以启动其资源，以便在源代码更改时进行热重载。这是一个提示：无法监视其资源的集成应按常规方式启动它们。
+
+## 抑制此警告
+
+使用以下任一方法抑制此警告：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREWATCH001.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREWATCH001</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 在代码中使用 `#pragma warning disable ASPIREWATCH001` 指令抑制：
+
+  ```csharp title="Suppressing the warning"
+  var builder = DistributedApplication.CreateBuilder(args);
+
+  #pragma warning disable ASPIREWATCH001
+  var runConfiguration = builder.ExecutionContext.RunConfiguration;
+  #pragma warning restore ASPIREWATCH001
+
+  builder.Build().Run();
+  ```

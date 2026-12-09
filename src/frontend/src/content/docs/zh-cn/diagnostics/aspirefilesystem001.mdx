@@ -1,0 +1,112 @@
+---
+title: 已停用的编译器警告 ASPIREFILESYSTEM001
+seoTitle: "ASPIREFILESYSTEM001 在 Aspire 17.0 中已停用"
+description: 当文件系统服务 API 变为稳定后，ASPIREFILESYSTEM001 在 Aspire 17.0 中已停用。了解如果你仍然看到此警告时该怎么做。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 13.1"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+:::note[Aspire 17.0 中已停用]
+从 Aspire 17.0 开始，`IFileSystemService`、`ITempFileSystemService`、`TempDirectory`、`TempFile` 和 `IDistributedApplicationBuilder.FileSystemService` 已稳定，不再报告 `ASPIREFILESYSTEM001`。升级后，请从 _.editorconfig_ 文件、项目文件和 `#pragma warning` 指令中移除所有 `ASPIREFILESYSTEM001` 抑制。本页其余部分描述该诊断在更早版本中的适用情况。
+:::
+
+> File system service types and members are for evaluation purposes only and are subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+当在 Aspire 中使用实验性的文件系统服务 API 时，会报告此诊断警告，包括：
+
+- `IFileSystemService` 接口
+- `ITempFileSystemService` 接口
+- `TempDirectory` 类
+- `TempFile` 类
+
+这些 API 提供了一种集中管理 Aspire 所使用的临时目录和文件的方式，从而提升整个平台的可测试性和一致性。
+
+## 示例
+
+以下代码会生成 `ASPIREFILESYSTEM001`：
+
+```csharp title="Using IFileSystemService"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var fileSystemService = builder.Services
+    .BuildServiceProvider()
+    .GetRequiredService<IFileSystemService>();
+
+// Create a temporary subdirectory
+using var tempDir = fileSystemService.TempDirectory.CreateTempSubdirectory("aspire");
+Console.WriteLine($"Temp directory: {tempDir.Path}");
+
+// Create a temporary file
+using var tempFile = fileSystemService.TempDirectory.CreateTempFile("config.json");
+Console.WriteLine($"Temp file: {tempFile.Path}");
+```
+
+## 了解文件系统服务
+
+`IFileSystemService` 提供了一个标准化接口，用于在 Aspire 中管理临时文件和目录。此抽象可实现：
+
+- **一致的临时文件管理** —— 集中处理临时资源
+- **自动清理** —— 可释放模式确保资源得到正确清理
+- **可测试性** —— 更易于模拟和测试文件系统操作
+- **命名文件** —— 能够创建具有特定名称的临时文件
+
+### 关键接口和类
+
+**`IFileSystemService`**
+
+- 主要服务接口，提供对临时目录操作的访问
+- 通过 `TempDirectory` 属性访问
+
+**`ITempFileSystemService`**
+
+- 提供创建临时子目录和临时文件的方法
+- `CreateTempSubdirectory(string? prefix)` —— 创建临时子目录
+- `CreateTempFile(string? fileName)` —— 创建临时文件
+
+**`TempDirectory`**
+
+- 表示释放时会自动删除的临时目录
+- `Path` 属性提供该目录的完整路径
+
+**`TempFile`**
+
+- 表示释放时会自动删除的临时文件
+- `Path` 属性提供该文件的完整路径
+
+## 抑制此警告
+
+可通过以下任一方法抑制此警告：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREFILESYSTEM001.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREFILESYSTEM001</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 使用 `#pragma warning disable ASPIREFILESYSTEM001` 指令在代码中抑制：
+
+  ```csharp title="Suppressing the warning"
+  #pragma warning disable ASPIREFILESYSTEM001
+  var fileSystemService = builder.Services
+      .BuildServiceProvider()
+      .GetRequiredService<IFileSystemService>();
+  #pragma warning restore ASPIREFILESYSTEM001
+  ```

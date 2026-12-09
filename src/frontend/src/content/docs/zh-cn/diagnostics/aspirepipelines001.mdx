@@ -1,0 +1,64 @@
+---
+title: 已停用的编译器错误 ASPIREPIPELINES001
+seoTitle: "ASPIREPIPELINES001 在 Aspire 17.0 中已停用"
+description: 当核心管道 API 变为稳定后，ASPIREPIPELINES001 在 Aspire 17.0 中已停用。了解如果你仍然看到此错误时该怎么做。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 13.0"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+:::note[Aspire 17.0 中已停用]
+从 Aspire 17.0 开始，[受影响的 API](#受影响的-api) 下列出的管道 API（包括 `IDistributedApplicationPipeline`、`PipelineStep`、`PipelineContext`、`PipelineStepContext`、`IPipelineActivityReporter` 和 `IReportingStep`）已稳定，不再报告 `ASPIREPIPELINES001`。此次停用并不意味着所有与管道相关的 API 都已稳定：容器映像构建 API 仍为实验性，仍会报告 [`ASPIREPIPELINES003`](/zh-cn/diagnostics/aspirepipelines003/)。升级后，请从 _.editorconfig_ 文件、项目文件和 `#pragma warning` 指令中移除所有 `ASPIREPIPELINES001` 抑制。本页其余部分描述该诊断在更早版本中的适用情况。
+:::
+
+> Pipeline infrastructure APIs are for evaluation purposes only and are subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+Aspire 从版本 9.2 开始引入管道基础结构 API。这些 API 提供构建部署管道的核心功能，包括用于管道活动报告、步骤管理以及管道执行上下文的接口和类型。管道基础结构使你能够创建自定义部署工作流并跟踪其执行。
+
+管道基础结构 API 被视为实验性功能，预计在未来更新中会发生变化。
+
+## 受影响的 API
+
+此诊断适用于以下管道基础结构 API：
+
+- `IDistributedApplicationPipeline` —— 用于配置管道步骤的接口
+- `PipelineStep` —— 定义管道操作及其依赖项的类
+- `PipelineContext` 和 `PipelineStepContext` —— 管道执行期间提供的上下文
+- `IPipelineActivityReporter` —— 用于报告管道活动的接口
+- `IReportingStep` —— 用于管理管道步骤的接口
+- `IReportingTask` —— 用于管理步骤内任务的接口
+- `WellKnownPipelineSteps` 和 `WellKnownPipelineTags` —— 标准步骤和标签的常量
+- 相关的扩展方法和实现
+
+:::note
+在 Aspire 13.5 中，`CompletionState` 枚举已从实验性状态毕业，不再触发此诊断。上面列出的 API 仍为实验性，仍需抑制 `ASPIREPIPELINES001`。
+:::
+
+## 更正此错误
+
+可通过以下方法之一抑制此错误：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREPIPELINES001.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREPIPELINES001</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 使用 `#pragma warning disable ASPIREPIPELINES001` 指令在代码中抑制。

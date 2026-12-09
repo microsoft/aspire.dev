@@ -1,0 +1,89 @@
+---
+title: 编译器警告 ASPIREINTERACTION001
+seoTitle: "ASPIREINTERACTION001：交互服务类型和成员"
+description: 了解导致 Aspire 编译器警告 ASPIREINTERACTION001 的原因，以及如何修复它，使你的 AppHost 能够干净构建。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge text="Version introduced: 13.0" variant="note" size="large" class:list={'mb-1'} />
+
+> Interaction service types and members are for evaluation purposes only and are subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+当使用实验性的 `IInteractionService` 接口及相关交互 API 时，会发出此诊断警告。这些 API 能够在发布和部署操作期间，在 Aspire 仪表板或 CLI 中提示用户输入、请求确认并显示消息。
+
+## 生成诊断的示例
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Using IInteractionService from an IServiceProvider instance
+var interactionService = serviceProvider.GetRequiredService<IInteractionService>();
+if (interactionService.IsAvailable)
+{
+    var result = await interactionService.PromptConfirmationAsync(
+        title: "Confirmation",
+        message: "Are you sure you want to proceed?");
+}
+```
+
+之所以触发此诊断，是因为 `IInteractionService` 标有 `[Experimental("ASPIREINTERACTION001")]` 特性。
+
+## 了解此诊断
+
+`IInteractionService` 接口为 Aspire 应用程序提供用户交互功能：
+
+- **消息显示**：在仪表板中显示对话框和通知
+- **用户确认**：在执行破坏性操作前请求确认
+- **输入收集**：提示用户输入单个或多个值
+- **上下文感知**：在仪表板 UI 和 CLI 上下文中均可使用
+
+此 API 属于实验性功能，因为交互模式和 API 表面可能会根据使用模式以及来自部署场景的反馈而演变。
+
+### 相关类型
+
+- **`IInteractionService`**：用于提示用户和显示消息的接口
+- **`InteractionInput`**：定义用户提示的输入字段
+- **`InputType`**：输入字段类型的枚举（Text、SecretText、Choice、Boolean、Number）
+- **`InputLoadOptions`**：动态输入加载的配置
+- **`MessageBoxInteractionOptions`**：消息框对话框的选项
+- **`NotificationInteractionOptions`**：通知消息的选项
+- **`PromptMessageBoxAsync()`**：显示模态对话框
+- **`PromptNotificationAsync()`**：显示非模态通知
+- **`PromptConfirmationAsync()`**：提示用户确认
+- **`PromptInputAsync()`**：提示输入单个值
+- **`PromptInputsAsync()`**：提示输入多个值
+
+## 抑制此诊断
+
+可通过以下方法之一抑制此诊断：
+
+### 在 .editorconfig 中抑制
+
+```ini title=".editorconfig"
+[*.{cs,vb}]
+dotnet_diagnostic.ASPIREINTERACTION001.severity = none
+```
+
+### 在项目文件中抑制
+
+```xml title="YourProject.csproj"
+<PropertyGroup>
+    <NoWarn>$(NoWarn);ASPIREINTERACTION001</NoWarn>
+</PropertyGroup>
+```
+
+### 在源代码中抑制
+
+```csharp title="Suppressing the warning"
+#pragma warning disable ASPIREINTERACTION001
+var interactionService = serviceProvider.GetRequiredService<IInteractionService>();
+var result = await interactionService.PromptConfirmationAsync(
+    title: "Confirmation",
+    message: "Are you sure?");
+#pragma warning restore ASPIREINTERACTION001
+```
+
+## 另请参阅
+
+- [交互服务](/zh-cn/extensibility/interaction-service/) - 了解如何使用交互服务

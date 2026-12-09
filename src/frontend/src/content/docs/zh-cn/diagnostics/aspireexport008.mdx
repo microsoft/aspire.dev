@@ -1,0 +1,80 @@
+---
+title: 编译器警告 ASPIREEXPORT008
+seoTitle: "ASPIREEXPORT008：已导出类型上的公共扩展方法缺少 [AspireExport] 或 [AspireExportIgnore]"
+description: 了解导致 Aspire 编译器警告 ASPIREEXPORT008 的原因 —— 已导出类型上的公共扩展方法缺少 [AspireExport] 或 [AspireExportIgnore]。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 13.2"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> Extension method '{0}' on exported type is missing [AspireExport] or [AspireExportIgnore]: {1}
+
+当公共静态扩展方法扩展了参与 ATS（Aspire 类型规范）导出的类型，但该扩展方法本身未标注 `[AspireExport]` 或 `[AspireExportIgnore]` 时，会报告此诊断警告。已导出类型上的每个公共扩展方法都应显式标记，以便 ATS 代码生成器知道是将其包含在生成的 API 表面中还是从中排除。
+
+## 示例
+
+以下代码会生成 `ASPIREEXPORT008`：
+
+```csharp title="Integration.cs"
+// RedisResource participates in ATS exports, but this extension method
+// is missing [AspireExport] or [AspireExportIgnore]
+public static IResourceBuilder<RedisResource> WithCustomConfig(
+    this IResourceBuilder<RedisResource> builder,
+    string configPath)
+{
+    return builder.WithBindMount(configPath, "/usr/local/etc/redis/redis.conf");
+}
+```
+
+## 更正此警告
+
+如果该扩展方法应可供其他语言运行时使用，请用 `[AspireExport]` 标注它；如果应将其排除，则用 `[AspireExportIgnore]` 标注（并说明理由）：
+
+```csharp title="Integration.cs"
+// Export the method to other language runtimes
+[AspireExport("withCustomConfig")]
+public static IResourceBuilder<RedisResource> WithCustomConfig(
+    this IResourceBuilder<RedisResource> builder,
+    string configPath)
+{
+    return builder.WithBindMount(configPath, "/usr/local/etc/redis/redis.conf");
+}
+```
+
+```csharp title="Integration.cs"
+// Or explicitly exclude it from ATS exports
+[AspireExportIgnore("This method uses C#-specific binding patterns not representable in ATS.")]
+public static IResourceBuilder<RedisResource> WithCustomConfig(
+    this IResourceBuilder<RedisResource> builder,
+    string configPath)
+{
+    return builder.WithBindMount(configPath, "/usr/local/etc/redis/redis.conf");
+}
+```
+
+## 抑制警告
+
+可通过以下方法之一抑制此警告：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREEXPORT008.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREEXPORT008</NoWarn>
+  </PropertyGroup>
+  ```
