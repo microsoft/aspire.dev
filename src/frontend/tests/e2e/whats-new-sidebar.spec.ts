@@ -14,12 +14,14 @@ test('shows the current release above collapsed previous major-version groups', 
   });
   await whatsNew.locator(':scope > summary').click();
   const items = whatsNew.locator(':scope > ul > li');
-  await expect(items).toHaveCount(3);
-  await expect(items.nth(0).getByRole('link')).toHaveText('Aspire 17.0');
-  await expect(items.nth(0).getByRole('link')).toHaveAttribute('href', '/whats-new/aspire-17/');
-  await expect(items.nth(2).getByRole('link')).toHaveText('Upgrade Aspire');
+  await expect(items).toHaveCount(4);
+  await expect(items.nth(0).getByRole('link')).toHaveText('Aspire 17.1');
+  await expect(items.nth(0).getByRole('link')).toHaveAttribute('href', '/whats-new/aspire-17-1/');
+  await expect(items.nth(1).getByRole('link')).toHaveText('Aspire 17.0');
+  await expect(items.nth(1).getByRole('link')).toHaveAttribute('href', '/whats-new/aspire-17/');
+  await expect(items.nth(3).getByRole('link')).toHaveText('Upgrade Aspire');
 
-  const previous = items.nth(1).locator(':scope > details');
+  const previous = items.nth(2).locator(':scope > details');
   await expect(previous).not.toHaveAttribute('open');
   await previous.locator(':scope > summary').click();
   const majors = previous.locator(':scope > ul > li > details');
