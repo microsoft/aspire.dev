@@ -1,5 +1,5 @@
-export const currentAspireMajorMinorVersion = '17.0';
-export const currentAspireVersion = '17.0.0';
+export const currentAspireMajorMinorVersion = '17.1';
+export const currentAspireVersion = '17.1.0';
 // Stable install commands are unpinned, so keep this version and date in sync with
 // the stable installer channel as part of every public release.
 export const latestAspireReleaseVersion = '17.0.0';
