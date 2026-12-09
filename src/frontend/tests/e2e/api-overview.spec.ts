@@ -45,8 +45,12 @@ test.describe('API reference overview', () => {
     }
   });
 
-  test('uses the standard topic sidebar width', async ({ page }) => {
-    await expect(page.locator('.topics-sidebar[data-api-lang="overview"]')).toBeAttached();
+  test('uses the Reference topic sidebar with Overview selected', async ({ page }) => {
+    await expect(page.locator('.topics-sidebar[data-topic-nav]')).toBeAttached();
+    await expect(page.locator('.topics-sidebar[data-api-ref]')).toHaveCount(0);
+    await expect(
+      page.locator('.topics-sidebar a[href="/reference/api/"][aria-current="page"]')
+    ).toBeAttached();
     const widths = await page.evaluate(() => {
       const style = getComputedStyle(document.documentElement);
       return {
