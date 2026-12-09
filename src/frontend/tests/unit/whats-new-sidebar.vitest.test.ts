@@ -18,28 +18,23 @@ function findGroup(items: SidebarItem[], label: string) {
   return group;
 }
 
-test('keeps Aspire 17.1 first and groups previous releases by major version', () => {
+test('lists current major releases first and groups older major versions', () => {
   const whatsNew = findGroup(docsTopics.items, "What's new");
-  expect(whatsNew.items).toHaveLength(3);
-  expect(whatsNew.items[0]).toEqual({
-    label: 'Aspire 17.1',
-    slug: 'whats-new/aspire-17-1',
-  });
-  expect(whatsNew.items[2]).toMatchObject({
-    label: 'Upgrade Aspire',
-    slug: 'whats-new/upgrade-aspire',
-  });
+  expect(whatsNew.items).toMatchObject([
+    { label: 'Aspire 17.1', slug: 'whats-new/aspire-17-1' },
+    { label: 'Aspire 17.0', slug: 'whats-new/aspire-17' },
+    { label: 'Previous versions' },
+    { label: 'Upgrade Aspire', slug: 'whats-new/upgrade-aspire' },
+  ]);
 
   const previous = findGroup(whatsNew.items, 'Previous versions');
   expect(previous.collapsed).toBe(true);
   expect(previous.items).toMatchObject([
-    { label: 'Aspire 17.x', collapsed: true },
     { label: 'Aspire 13.x', collapsed: true },
     { label: 'Aspire 9.x', collapsed: true },
   ]);
 
   for (const [major, latestMinor] of [
-    [17, 0],
     [13, 6],
     [9, 5],
   ]) {

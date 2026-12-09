@@ -95,6 +95,10 @@ export const docsTopics = {
           slug: 'whats-new/aspire-17-1',
         },
         {
+          label: 'Aspire 17.0',
+          slug: 'whats-new/aspire-17',
+        },
+        {
           label: 'Previous versions',
           collapsed: true,
           translations: {
@@ -115,11 +119,6 @@ export const docsTopics = {
             'zh-CN': '以前的版本',
           },
           items: [
-            {
-              label: 'Aspire 17.x',
-              collapsed: true,
-              items: [{ label: 'Aspire 17.0', slug: 'whats-new/aspire-17' }],
-            },
             {
               label: 'Aspire 13.x',
               collapsed: true,
