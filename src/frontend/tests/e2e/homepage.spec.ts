@@ -243,7 +243,8 @@ test('renders a complete semantic landing page without horizontal overflow', asy
         footerRect !== undefined &&
         footerRect.left >= 0 &&
         footerRect.right <= window.innerWidth &&
-        footerRect.width <= 1080,
+        // Matches the landing .home-shell column (84rem).
+        footerRect.width <= 1344,
       desktopProductEntersViewport:
         window.innerWidth < desktopEdge ||
         (productRect !== undefined && productRect.top < window.innerHeight),
@@ -333,9 +334,12 @@ test('uses concise section copy and a compact editorial rhythm', async ({ page }
 
     return {
       width: window.innerWidth,
-      // Release announcements vary independently of the homepage's editorial spacing.
-      pageHeight: document.documentElement.scrollHeight -
-        (document.querySelector('[data-aspire-banner]')?.getBoundingClientRect().height ?? 0),
+      // Release announcements and the decorative footer banner vary independently of the
+      // homepage's editorial spacing.
+      pageHeight:
+        document.documentElement.scrollHeight -
+        (document.querySelector('[data-aspire-banner]')?.getBoundingClientRect().height ?? 0) -
+        (document.querySelector('[data-pixel-banner]')?.getBoundingClientRect().height ?? 0),
       headingLines,
       modelHeadingOffset:
         sectionIndex && sectionHeading
