@@ -1,0 +1,743 @@
+---
+title: 编写你的第一个测试
+category: tutorial
+seoTitle: 使用 xUnit 编写你的第一个 Aspire 集成测试
+description: 使用 xUnit.net、NUnit 或 MSTest 测试 Aspire 解决方案 —— 配置 DistributedApplicationTestingBuilder，启动 AppHost，并在测试中对资源进行断言。
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import PivotSelector from '@components/PivotSelector.astro';
+import Pivot from '@components/Pivot.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+<PivotSelector
+    title="选择你的测试框架"
+    key="testing-framework"
+    options={[
+        { id: "xunit", title: "xUnit.net" },
+        { id: "mstest", title: "MSTest" },
+        { id: "nunit", title: "NUnit" },
+    ]}
+/>
+
+本文介绍如何为 Aspire 解决方案创建测试项目、编写 C# 测试并运行它们。这些不是单元测试 —— 它们是功能测试和集成测试，用于验证分布式应用程序的各个组件如何协同工作。Aspire 为 xUnit.net、MSTest 和 NUnit 框架提供了测试项目模板，每个模板都包含一个示例测试，帮助你快速上手。
+
+## 构思分布式应用测试
+
+在开始测试 Aspire 解决方案之前，你需要 [📦 Aspire.Hosting.Testing](https://www.nuget.org/packages/Aspire.Hosting.Testing) NuGet 包。这个功能强大的包提供 `DistributedApplicationTestingBuilder` 类 —— 它是你为分布式应用程序创建测试宿主的入口。
+
+可以将 `DistributedApplicationTestingBuilder` 视为一个测试装置，它会在启动你的 AppHost 项目时内置插桩。这让你可以精确控制，在整个生命周期中访问和操作宿主。你将使用熟悉的 Aspire 类型（如 `IDistributedApplicationBuilder` 和 `DistributedApplication`）来构建并启动 [AppHost](/zh-cn/get-started/app-host/)，使测试自然而直观。
+
+## 创建测试项目
+
+要创建 Aspire 测试项目，请使用测试项目模板。在创建新的 Aspire 项目时，IDE 和 CLI 工具会在某些模板中提示你创建测试项目。要向现有的 Aspire 解决方案添加测试项目，请使用 [`dotnet new`](https://learn.microsoft.com/dotnet/core/tools/dotnet-new) 命令：
+
+<Pivot id="xunit">
+
+```bash
+dotnet new aspire-xunit -o xUnit.Tests
+```
+
+</Pivot>
+<Pivot id="mstest">
+
+```bash
+dotnet new aspire-mstest -o MSTest.Tests
+```
+
+</Pivot>
+<Pivot id="nunit">
+
+```bash
+dotnet new aspire-nunit -o NUnit.Tests
+```
+
+</Pivot>
+
+将目录切换到新创建的测试项目：
+
+<Pivot id="xunit">
+
+```bash
+cd xUnit.Tests
+```
+
+</Pivot>
+<Pivot id="mstest">
+
+```bash
+cd MSTest.Tests
+```
+
+</Pivot>
+<Pivot id="nunit">
+
+```bash
+cd NUnit.Tests
+```
+
+</Pivot>
+
+将测试项目添加到 Aspire 解决方案后，请添加对目标 AppHost 的项目引用。例如，如果你的 Aspire 解决方案包含名为 `AspireApp.AppHost` 的 AppHost 项目，请从测试项目添加对它的项目引用：
+
+<Pivot id="xunit">
+
+```bash
+dotnet reference add ../AspireApp.AppHost/AspireApp.AppHost.csproj --project xUnit.Tests.csproj
+```
+
+</Pivot>
+<Pivot id="mstest">
+
+```bash
+dotnet reference add ../AspireApp.AppHost/AspireApp.AppHost.csproj --project MSTest.Tests.csproj
+```
+
+</Pivot>
+<Pivot id="nunit">
+
+```bash
+dotnet reference add ../AspireApp.AppHost/AspireApp.AppHost.csproj --project NUnit.Tests.csproj
+```
+
+</Pivot>
+
+最后，你可以取消注释测试项目中的 `IntegrationTest1.cs` 文件，以查看示例测试。
+
+## 探索测试项目
+
+下面的示例测试项目是作为 **Blazor 与 Minimal API 入门**模板的一部分创建的。如果你不熟悉它，请参阅[构建你的第一个应用 —— C#](/zh-cn/get-started/first-app/?lang=csharp)。Aspire 测试项目对目标 AppHost 具有项目引用依赖关系。请看下面的模板项目：
+
+<Pivot id="xunit">
+
+```xml title="xUnit.Tests.csproj"
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.Testing" Version="%ASPIRE_VERSION%" />
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AspireApp.AppHost\AspireApp.AppHost.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="System.Net" />
+    <Using Include="Microsoft.Extensions.DependencyInjection" />
+    <Using Include="Aspire.Hosting.ApplicationModel" />
+    <Using Include="Aspire.Hosting.Testing" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>
+```
+
+</Pivot>
+<Pivot id="mstest">
+
+```xml title="MSTest.Tests.csproj"
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <EnableMSTestRunner>true</EnableMSTestRunner>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.Testing" Version="%ASPIRE_VERSION%" />
+    <PackageReference Include="MSTest" Version="3.10.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AspireApp.AppHost\AspireApp.AppHost.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="System.Net" />
+    <Using Include="Microsoft.Extensions.DependencyInjection" />
+    <Using Include="Aspire.Hosting.ApplicationModel" />
+    <Using Include="Aspire.Hosting.Testing" />
+    <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
+  </ItemGroup>
+
+</Project>
+```
+
+</Pivot>
+<Pivot id="nunit">
+
+```xml title="NUnit.Tests.csproj"
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.Testing" Version="%ASPIRE_VERSION%" />
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="NUnit" Version="4.4.0" />
+    <PackageReference Include="NUnit.Analyzers" Version="4.10.0" />
+    <PackageReference Include="NUnit3TestAdapter" Version="4.6.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AspireApp.AppHost\AspireApp.AppHost.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="System.Net" />
+    <Using Include="Microsoft.Extensions.DependencyInjection" />
+    <Using Include="Aspire.Hosting.ApplicationModel" />
+    <Using Include="Aspire.Hosting.Testing" />
+    <Using Include="NUnit.Framework" />
+  </ItemGroup>
+
+</Project>
+```
+
+</Pivot>
+
+前面的项目文件相当标准。其中包含对 [📦 Aspire.Hosting.Testing](https://www.nuget.org/packages/Aspire.Hosting.Testing) NuGet 包的 `PackageReference`，该包包含为 Aspire 项目编写测试所需的类型。
+
+模板测试项目包含一个 `IntegrationTest1` 类，其中只有一个测试。该测试验证以下场景：
+
+- AppHost 被成功创建并启动。
+- `webfrontend` 资源可用且正在运行。
+- 可以向 `webfrontend` 资源发出 HTTP 请求，并返回成功的响应（HTTP 200 OK）。
+
+请看下面的测试类：
+
+
+<Pivot id="xunit">
+
+```csharp title="IntegrationTest1.cs"
+using Microsoft.Extensions.Logging;
+
+namespace xUnit.Tests.Tests;
+
+public class IntegrationTest1
+{
+    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(30);
+
+    [Fact]
+    public async Task GetWebResourceRootReturnsOkStatusCode()
+    {
+        // Arrange
+        var cancellationToken = CancellationToken.None;
+        var appHost = await DistributedApplicationTestingBuilder
+            .CreateAsync<Projects.AspireApp_AppHost>(cancellationToken);
+        appHost.Services.AddLogging(logging =>
+        {
+            logging.SetMinimumLevel(LogLevel.Debug);
+            // Override the logging filters from the app's configuration
+            logging.AddFilter(appHost.Environment.ApplicationName, LogLevel.Debug);
+            logging.AddFilter("Aspire.", LogLevel.Debug);
+        });
+        appHost.Services.ConfigureHttpClientDefaults(clientBuilder =>
+        {
+            clientBuilder.AddStandardResilienceHandler();
+        });
+    
+        await using var app = await appHost.BuildAsync(cancellationToken)
+            .WaitAsync(DefaultTimeout, cancellationToken);
+        await app.StartAsync(cancellationToken)
+            .WaitAsync(DefaultTimeout, cancellationToken);
+    
+        // Act
+        using var httpClient = app.CreateHttpClient("webfrontend");
+        await app.ResourceNotifications.WaitForResourceHealthyAsync(
+            "webfrontend", cancellationToken)
+            .WaitAsync(DefaultTimeout, cancellationToken);
+        using var response = await httpClient.GetAsync("/", cancellationToken);
+    
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+}
+```
+
+</Pivot>
+<Pivot id="mstest">
+
+```csharp title="IntegrationTest1.cs"
+using Microsoft.Extensions.Logging;
+
+namespace MSTest.Tests;
+
+[TestClass]
+public class IntegrationTest1
+{
+    public TestContext TestContext { get; set; }
+
+    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(30);
+
+    [TestMethod]
+    public async Task GetWebResourceRootReturnsOkStatusCode()
+    {
+        // Arrange
+        var cancellationToken = TestContext.CancellationTokenSource.Token;
+        var appHost = await DistributedApplicationTestingBuilder
+            .CreateAsync<Projects.AspireApp_AppHost>();
+        appHost.Services.AddLogging(logging =>
+        {
+            logging.SetMinimumLevel(LogLevel.Debug);
+            // Override the logging filters from the app's configuration
+            logging.AddFilter(appHost.Environment.ApplicationName, LogLevel.Debug);
+            logging.AddFilter("Aspire.", LogLevel.Debug);
+        });
+        appHost.Services.ConfigureHttpClientDefaults(clientBuilder =>
+        {
+            clientBuilder.AddStandardResilienceHandler();
+        });
+    
+        await using var app = await appHost.BuildAsync(cancellationToken)
+            .WaitAsync(DefaultTimeout, cancellationToken);
+        await app.StartAsync(cancellationToken)
+            .WaitAsync(DefaultTimeout, cancellationToken);
+    
+        // Act
+        using var httpClient = app.CreateHttpClient("webfrontend");
+        await app.ResourceNotifications.WaitForResourceHealthyAsync(
+            "webfrontend", cancellationToken)
+            .WaitAsync(DefaultTimeout, cancellationToken);
+        using var response = await httpClient.GetAsync("/", cancellationToken);
+    
+        // Assert
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+    }
+}
+```
+
+</Pivot>
+<Pivot id="nunit">
+
+```csharp title="IntegrationTest1.cs"
+using Microsoft.Extensions.Logging;
+
+namespace NUnit.Tests;
+
+public class IntegrationTest1
+{
+    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(30);
+
+    [Test]
+    public async Task GetWebResourceRootReturnsOkStatusCode()
+    {
+        // Arrange
+        using var cts = new CancellationTokenSource(DefaultTimeout);
+        var cancellationToken = cts.Token;
+        var appHost = await DistributedApplicationTestingBuilder
+            .CreateAsync<Projects.AspireApp_AppHost>();
+        appHost.Services.AddLogging(logging =>
+        {
+            logging.SetMinimumLevel(LogLevel.Debug);
+            // Override the logging filters from the app's configuration
+            logging.AddFilter(appHost.Environment.ApplicationName, LogLevel.Debug);
+            logging.AddFilter("Aspire.", LogLevel.Debug);
+        });
+        appHost.Services.ConfigureHttpClientDefaults(clientBuilder =>
+        {
+            clientBuilder.AddStandardResilienceHandler();
+        });
+    
+        await using var app = await appHost.BuildAsync(cancellationToken)
+            .WaitAsync(DefaultTimeout, cancellationToken);
+        await app.StartAsync(cancellationToken)
+            .WaitAsync(DefaultTimeout, cancellationToken);
+    
+        // Act
+        using var httpClient = app.CreateHttpClient("webfrontend");
+        await app.ResourceNotifications.WaitForResourceHealthyAsync(
+            "webfrontend", cancellationToken)
+            .WaitAsync(DefaultTimeout, cancellationToken);
+        using var response = await httpClient.GetAsync("/", cancellationToken);
+    
+        // Assert
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+    }
+}
+```
+
+</Pivot>
+
+前面的代码：
+
+- 依赖 `DistributedApplicationTestingBuilder.CreateAsync` API 以异步方式创建 AppHost。
+- `appHost` 是 `IDistributedApplicationTestingBuilder` 的实例，表示 AppHost。
+- `appHost` 实例的服务集合配置了日志记录和标准 HTTP 韧性处理程序。有关详细信息，请参阅[构建有韧性的 HTTP 应用：关键开发模式](https://learn.microsoft.com/dotnet/core/resilience/http-resilience)。
+- 对 `appHost` 调用 `BuildAsync` 方法，该方法将 `DistributedApplication` 实例作为 `app` 返回。
+- `app` 以异步方式启动。
+- 通过调用 `app.CreateHttpClient` 为 `webfrontend` 资源创建 `HttpClient`。
+- 使用 `app.ResourceNotifications` 等待 `webfrontend` 资源变为健康状态。
+- 向 `webfrontend` 资源的根发出一个简单的 HTTP GET 请求。
+- 测试断言响应状态码为 `OK`。
+
+## 测试资源环境变量
+
+要进一步测试 Aspire 解决方案中的资源及其表达的依赖关系，你可以断言环境变量被正确注入。下面的示例演示如何测试 `webfrontend` 资源具有一个解析到 `apiservice` 资源的 HTTPS 环境变量：
+
+<Pivot id="xunit">
+
+```csharp title="EnvVarTests.cs"
+using Aspire.Hosting;
+using Aspire.Hosting.Dotnet;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Tests;
+
+public class EnvVarTests
+{
+    [Fact]
+    public async Task WebResourceEnvVarsResolveToApiService()
+    {
+        // Arrange
+        var builder = await DistributedApplicationTestingBuilder
+            .CreateAsync<Projects.AspireApp_AppHost>();
+
+        var frontend = builder.CreateResourceBuilder<DotnetProjectResource>("webfrontend");
+
+        // Act
+        var executionConfiguration = await ExecutionConfigurationBuilder.Create(frontend.Resource)
+            .WithEnvironmentVariablesConfig()
+            .BuildAsync(new(DistributedApplicationOperation.Publish), NullLogger.Instance, CancellationToken.None)
+            .ConfigureAwait(true);
+
+        var envVars = executionConfiguration.EnvironmentVariables.ToDictionary();
+
+        // Assert
+        Assert.Contains(envVars, static (kvp) =>
+        {
+            var (key, value) = kvp;
+
+            return key is "APISERVICE_HTTPS"
+                && value is "{apiservice.bindings.https.url}";
+        });
+    }
+}
+```
+
+</Pivot>
+<Pivot id="mstest">
+
+```csharp title="EnvVarTests.cs"
+using Aspire.Hosting;
+using Aspire.Hosting.Dotnet;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Tests;
+
+[TestClass]
+public class EnvVarTests
+{
+    [TestMethod]
+    public async Task WebResourceEnvVarsResolveToApiService()
+    {
+        // Arrange
+        var builder = await DistributedApplicationTestingBuilder
+            .CreateAsync<Projects.AspireApp_AppHost>();
+
+        var frontend = builder.CreateResourceBuilder<DotnetProjectResource>("webfrontend");
+
+        // Act
+        var executionConfiguration = await ExecutionConfigurationBuilder.Create(frontend.Resource)
+            .WithEnvironmentVariablesConfig()
+            .BuildAsync(new(DistributedApplicationOperation.Publish), NullLogger.Instance, CancellationToken.None)
+            .ConfigureAwait(true);
+
+        var envVars = executionConfiguration.EnvironmentVariables.ToDictionary();
+
+        // Assert
+        CollectionAssert.Contains(envVars,
+            new KeyValuePair<string, string>(
+                key: "APISERVICE_HTTPS",
+                value: "{apiservice.bindings.https.url}"));
+    }
+}
+```
+
+</Pivot>
+<Pivot id="nunit">
+
+```csharp title="EnvVarTests.cs"
+using Aspire.Hosting;
+using Aspire.Hosting.Dotnet;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Tests;
+
+public class EnvVarTests
+{
+    [Test]
+    public async Task WebResourceEnvVarsResolveToApiService()
+    {
+        // Arrange
+        var builder = await DistributedApplicationTestingBuilder
+            .CreateAsync<Projects.AspireApp_AppHost>();
+
+        var frontend = builder.CreateResourceBuilder<DotnetProjectResource>("webfrontend");
+
+        // Act
+        var executionConfiguration = await ExecutionConfigurationBuilder.Create(frontend.Resource)
+            .WithEnvironmentVariablesConfig()
+            .BuildAsync(new(DistributedApplicationOperation.Publish), NullLogger.Instance, CancellationToken.None)
+            .ConfigureAwait(true);
+
+        var envVars = executionConfiguration.EnvironmentVariables.ToDictionary();
+
+        // Assert
+        Assert.That(envVars, Does.Contain(
+            new KeyValuePair<string, string>(
+                key: "APISERVICE_HTTPS",
+                value: "{apiservice.bindings.https.url}")));
+    }
+}
+```
+
+</Pivot>
+
+前面的代码：
+
+- 依赖 `DistributedApplicationTestingBuilder.CreateAsync` API 以异步方式创建 AppHost。
+- 使用 `builder` 实例从 `Resources` 属性中检索名为 "webfrontend" 的 `IResourceWithEnvironment` 实例。
+- 使用 `ExecutionConfigurationBuilder` 为 `webfrontend` 资源构建 `ExecutionConfiguration`，并通过 <ApiReference name="Aspire.Hosting.ApplicationModel.ExecutionConfigurationBuilderExtensions.WithEnvironmentVariablesConfig" /> 显式启用环境变量配置。
+- 使用 `DistributedApplicationOperation.Publish` 调用 `BuildAsync`，以生成将针对该资源发布的环境变量，其中包括未解析的绑定表达式。
+- 使用返回的环境变量，测试断言 `webfrontend` 资源具有一个解析到 `apiservice` 资源的 HTTPS 环境变量。
+
+## 从测试中捕获日志
+
+为 Aspire 解决方案编写测试时，你可能希望捕获并查看日志，以帮助调试和监视测试执行。`DistributedApplicationTestingBuilder` 提供对服务集合的访问，允许你为测试场景配置日志记录。
+
+### 配置日志记录提供程序
+
+要从测试中捕获日志，请使用 `builder.Services` 上的 `AddLogging` 方法配置特定于你的测试框架的日志记录提供程序：
+
+<Pivot id="xunit">
+
+```csharp title="LoggingTest.cs"
+using Microsoft.Extensions.Logging;
+
+namespace Tests;
+
+public class LoggingTest
+{
+    [Fact]
+    public async Task GetWebResourceRootReturnsOkStatusCodeWithLogging()
+    {
+        // Arrange
+        var builder = await DistributedApplicationTestingBuilder
+            .CreateAsync<Projects.AspireApp_AppHost>();
+
+        builder.Services.ConfigureHttpClientDefaults(clientBuilder =>
+        {
+            clientBuilder.AddStandardResilienceHandler();
+        });
+
+        // Configure logging to capture test execution logs
+        builder.Services.AddLogging(logging => logging
+            .AddConsole() // Outputs logs to console
+            .AddFilter("Default", LogLevel.Information)
+            .AddFilter("Microsoft.AspNetCore", LogLevel.Warning)
+            .AddFilter("Aspire.Hosting.Dcp", LogLevel.Warning));
+
+        await using var app = await builder.BuildAsync();
+
+        await app.StartAsync();
+
+        // Act
+        var httpClient = app.CreateHttpClient("webfrontend");
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await app.ResourceNotifications.WaitForResourceHealthyAsync(
+            "webfrontend",
+            cts.Token);
+
+        var response = await httpClient.GetAsync("/");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+}
+```
+
+</Pivot>
+<Pivot id="mstest">
+
+```csharp title="LoggingTest.cs"
+using Microsoft.Extensions.Logging;
+
+namespace Tests;
+
+[TestClass]
+public class LoggingTest
+{
+    [TestMethod]
+    public async Task GetWebResourceRootReturnsOkStatusCodeWithLogging()
+    {
+        // Arrange
+        var builder = await DistributedApplicationTestingBuilder
+            .CreateAsync<Projects.AspireApp_AppHost>();
+
+        builder.Services.ConfigureHttpClientDefaults(clientBuilder =>
+        {
+            clientBuilder.AddStandardResilienceHandler();
+        });
+
+        // Configure logging to capture test execution logs
+        builder.Services.AddLogging(logging => logging
+            .AddConsole() // Outputs logs to console
+            .AddFilter("Default", LogLevel.Information)
+            .AddFilter("Microsoft.AspNetCore", LogLevel.Warning)
+            .AddFilter("Aspire.Hosting.Dcp", LogLevel.Warning));
+
+        await using var app = await builder.BuildAsync();
+
+        await app.StartAsync();
+
+        // Act
+        var httpClient = app.CreateHttpClient("webfrontend");
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await app.ResourceNotifications.WaitForResourceHealthyAsync(
+            "webfrontend",
+            cts.Token);
+
+        var response = await httpClient.GetAsync("/");
+
+        // Assert
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+    }
+}
+```
+
+</Pivot>
+<Pivot id="nunit">
+
+```csharp title="LoggingTest.cs"
+using Microsoft.Extensions.Logging;
+
+namespace Tests;
+
+public class LoggingTest
+{
+    [Test]
+    public async Task GetWebResourceRootReturnsOkStatusCodeWithLogging()
+    {
+        // Arrange
+        var builder = await DistributedApplicationTestingBuilder
+            .CreateAsync<Projects.AspireApp_AppHost>();
+
+        builder.Services.ConfigureHttpClientDefaults(clientBuilder =>
+        {
+            clientBuilder.AddStandardResilienceHandler();
+        });
+
+        // Configure logging to capture test execution logs
+        builder.Services.AddLogging(logging => logging
+            .AddConsole() // Outputs logs to console
+            .AddFilter("Default", LogLevel.Information)
+            .AddFilter("Microsoft.AspNetCore", LogLevel.Warning)
+            .AddFilter("Aspire.Hosting.Dcp", LogLevel.Warning));
+
+        await using var app = await builder.BuildAsync();
+
+        await app.StartAsync();
+
+        // Act
+        var httpClient = app.CreateHttpClient("webfrontend");
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await app.ResourceNotifications.WaitForResourceHealthyAsync(
+                "webfrontend",
+                cts.Token);
+
+        var response = await httpClient.GetAsync("/");
+
+        // Assert
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+    }
+}
+```
+
+</Pivot>
+
+
+### 配置日志筛选器
+
+由于应用程序的 _appsettings.json_ 配置不会自动复制到测试项目中，因此你需要显式配置日志筛选器。这一点很重要，可以避免基础结构组件产生过多日志以致淹没测试输出。下面的片段显式配置了日志筛选器：
+
+```csharp
+builder.Services.AddLogging(logging => logging
+    .AddFilter("Default", LogLevel.Information)
+    .AddFilter("Microsoft.AspNetCore", LogLevel.Warning)
+    .AddFilter("Aspire.Hosting.Dcp", LogLevel.Warning));
+```
+
+前面的配置：
+
+- 将大多数应用程序日志的默认日志级别设为 `Information`。
+- 将 ASP.NET Core 基础结构的日志级别设为 `Warning` 以减少噪音。
+- 将 Aspire 托管基础结构的日志限制为 `Warning` 级别，以关注应用程序特定的日志。
+
+### 常用的日志记录包
+
+不同的测试框架提供不同的日志记录提供程序包，可用于在测试执行期间管理日志记录：
+
+<Pivot id="xunit">
+
+xUnit.net 不会将测试的日志输出捕获为测试输出。测试必须[使用 `ITestOutputHelper` 接口](https://xunit.net/docs/capturing-output)才能做到这一点。
+
+对于 xUnit.net，请考虑使用以下日志记录包之一：
+
+- [📦 MartinCostello.Logging.XUnit](https://www.nuget.org/packages/MartinCostello.Logging.XUnit) —— 将 `ILogger` 日志输出到 `ITestOutputHelper` 输出。
+- [📦 Xunit.DependencyInjection.Logging](https://www.nuget.org/packages/Xunit.DependencyInjection.Logging) —— 与 xUnit.net 的依赖注入集成。
+- [📦 Serilog.Extensions.Logging.File](https://www.nuget.org/packages/Serilog.Extensions.Logging.File) —— 将日志写入文件。
+- [📦 Microsoft.Extensions.Logging.Console](https://www.nuget.org/packages/Microsoft.Extensions.Logging.Console) —— 将日志输出到控制台。
+
+</Pivot>
+<Pivot id="mstest">
+
+对于 MSTest，请考虑使用以下日志记录包之一：
+
+- [📦 Serilog.Extensions.Logging.File](https://www.nuget.org/packages/Serilog.Extensions.Logging.File) —— 将日志写入文件。
+- [📦 Microsoft.Extensions.Logging.Console](https://www.nuget.org/packages/Microsoft.Extensions.Logging.Console) —— 将日志输出到控制台。
+
+</Pivot>
+<Pivot id="nunit">
+
+对于 NUnit，请考虑使用以下日志记录包之一：
+
+- [📦 Extensions.Logging.NUnit](https://www.nuget.org/packages/Extensions.Logging.NUnit) —— 与 NUnit 框架集成。
+- [📦 Serilog.Extensions.Logging.File](https://www.nuget.org/packages/Serilog.Extensions.Logging.File) —— 将日志写入文件。
+- [📦 Microsoft.Extensions.Logging.Console](https://www.nuget.org/packages/Microsoft.Extensions.Logging.Console) —— 将日志输出到控制台。
+
+</Pivot>
+
+## 摘要
+
+Aspire 测试项目模板让为 Aspire 解决方案创建测试项目变得更加容易。该模板项目包含一个示例测试，你可以将其用作测试的起点。`DistributedApplicationTestingBuilder` 遵循与 ASP.NET Core 中 `WebApplicationFactory<T>` 类似的模式。它允许你为分布式应用程序创建测试宿主，并针对它运行测试。
+
+最后，使用 `DistributedApplicationTestingBuilder` 时，所有资源日志默认都会重定向到 `DistributedApplication`。资源日志的重定向使你能够断言某个资源的日志记录是否正确。

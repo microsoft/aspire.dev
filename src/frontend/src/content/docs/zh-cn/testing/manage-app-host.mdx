@@ -1,0 +1,220 @@
+---
+title: 在测试中管理 AppHost
+seoTitle: 在集成测试中管理 Aspire AppHost 生命周期
+description: 在测试中管理 Aspire AppHost 生命周期 —— 启动、释放并配置 DistributedApplicationTestingBuilder，实现快速、可重复的集成测试运行。
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import PivotSelector from '@components/PivotSelector.astro';
+import Pivot from '@components/Pivot.astro';
+
+<PivotSelector
+    title="选择你的测试框架"
+    key="testing-framework"
+    options={[
+        { id: "xunit", title: "xUnit.net" },
+        { id: "mstest", title: "MSTest" },
+        { id: "nunit", title: "NUnit" },
+    ]}
+/>
+
+使用 Aspire 编写功能测试或集成测试时，高效管理 [AppHost](/zh-cn/get-started/app-host/) 实例至关重要。AppHost 表示完整的应用程序环境，创建和销毁的代价可能很高。本文介绍如何在 Aspire 测试中管理 AppHost 实例。
+
+编写 Aspire 测试时，你使用 [Aspire.Hosting.Testing](https://www.nuget.org/packages/Aspire.Hosting.Testing) NuGet 包，它包含一些辅助类，用于在测试中管理 AppHost 实例。
+
+## 使用 `DistributedApplicationTestingBuilder` 类
+
+在[编写第一个测试的教程](/zh-cn/testing/write-your-first-test/)中，你了解了可用于创建 AppHost 实例的 `DistributedApplicationTestingBuilder` 类：
+
+```csharp
+var appHost = await DistributedApplicationTestingBuilder
+    .CreateAsync<Projects.AspireApp_AppHost>();
+```
+
+`DistributedApplicationTestingBuilder.CreateAsync<T>` 方法将 AppHost 项目类型作为泛型参数来创建 AppHost 实例。虽然该方法在每个测试开始时执行，但随着测试套件的增长，只创建一次 AppHost 实例并在测试之间共享会更高效。
+
+<Pivot id="xunit">
+
+使用 xUnit 时，你在测试类上实现 [IAsyncLifetime](https://github.com/xunit/xunit/blob/master/src/xunit.core/IAsyncLifetime.cs) 接口，以支持 AppHost 实例的异步初始化和释放。`InitializeAsync` 方法用于在测试运行之前创建 AppHost 实例，`DisposeAsync` 方法在测试完成后释放 AppHost。
+
+```csharp
+public class WebTests : IAsyncLifetime
+{
+    private DistributedApplication _app;
+
+    public async Task InitializeAsync()
+    {
+        var appHost = await DistributedApplicationTestingBuilder
+            .CreateAsync<Projects.AspireApp_AppHost>();
+
+        _app = await appHost.BuildAsync();
+    }
+
+    public async Task DisposeAsync() => await _app.DisposeAsync();
+
+    [Fact]
+    public async Task GetWebResourceRootReturnsOkStatusCode()
+    {
+        // test code here
+    }
+}
+```
+
+</Pivot>
+<Pivot id="mstest">
+
+使用 MSTest 时，你在测试类的静态方法上使用 `ClassInitializeAttribute` 和 `ClassCleanupAttribute` 来提供 AppHost 实例的初始化和清理。`ClassInitialize` 方法用于在测试运行之前创建 AppHost 实例，`ClassCleanup` 方法在测试完成后释放 AppHost 实例。
+
+```csharp
+[TestClass]
+public class WebTests
+{
+    private static DistributedApplication _app;
+
+    [ClassInitialize]
+    public static async Task ClassInitialize(TestContext context)
+    {
+       var appHost = await DistributedApplicationTestingBuilder
+            .CreateAsync<Projects.AspireApp_AppHost>();
+
+        _app = await appHost.BuildAsync();
+    }
+
+    [ClassCleanup]
+    public static async Task ClassCleanup() => await _app.DisposeAsync();
+
+    [TestMethod]
+    public async Task GetWebResourceRootReturnsOkStatusCode()
+    {
+        // test code here
+    }
+}
+```
+
+</Pivot>
+<Pivot id="nunit">
+
+使用 NUnit 时，你在测试类的方法上使用 [OneTimeSetUp](https://docs.nunit.org/articles/nunit/writing-tests/attributes/onetimesetup.html) 和 [OneTimeTearDown](https://docs.nunit.org/articles/nunit/writing-tests/attributes/onetimeteardown.html) 特性来提供 AppHost 实例的设置和清理。`OneTimeSetUp` 方法用于在测试运行之前创建 AppHost 实例，`OneTimeTearDown` 方法在测试完成后释放 AppHost 实例。
+
+```csharp
+public class WebTests
+{
+    private DistributedApplication _app;
+
+    [OneTimeSetUp]
+    public async Task OneTimeSetup()
+    {
+       var appHost = await DistributedApplicationTestingBuilder
+            .CreateAsync<Projects.AspireApp_AppHost>();
+
+        _app = await appHost.BuildAsync();
+    }
+
+    [OneTimeTearDown]
+    public async Task OneTimeTearDown() => await _app.DisposeAsync();
+
+    [Test]
+    public async Task GetWebResourceRootReturnsOkStatusCode()
+    {
+        // test code here
+    }
+}
+```
+
+</Pivot>
+
+通过在测试运行开始时将 AppHost 捕获到字段中，你可以在每个测试中访问它而无需重新创建，从而缩短测试运行时间。然后，当测试运行完成时，AppHost 被释放，从而清理测试运行期间创建的任何资源（例如容器）。
+
+## 向 AppHost 传递参数
+
+你可以通过 `args` 参数访问 AppHost 的参数。参数也会传递给 [.NET 的配置系统](https://learn.microsoft.com/dotnet/core/extensions/configuration)，因此你可以通过这种方式覆盖许多配置设置。在下面的示例中，你将[环境](https://learn.microsoft.com/aspnet/core/fundamentals/environments)指定为命令行选项来覆盖它：
+
+```csharp
+var builder = await DistributedApplicationTestingBuilder
+    .CreateAsync<Projects.MyAppHost>(
+    [
+        "--environment=Testing"
+    ]);
+```
+
+其他参数可以传递给 AppHost 的 `Program` 并在 AppHost 中使用。在下一个示例中，你向 AppHost 传递一个参数，并用它控制是否为 Postgres 实例添加数据卷。
+
+在 AppHost 的 `Program` 中，你使用配置来支持启用或禁用卷：
+
+```csharp
+var postgres = builder.AddPostgres("postgres1");
+if (builder.Configuration.GetValue("UseVolumes", true))
+{
+    postgres.WithDataVolume();
+}
+```
+
+在测试代码中，你在传给 AppHost 的 `args` 中传递 `"UseVolumes=false"`：
+
+```csharp
+public async Task DisableVolumesFromTest()
+{
+    // Disable volumes in the test builder via arguments:
+    using var builder = await DistributedApplicationTestingBuilder
+        .CreateAsync<Projects.TestingAppHost1_AppHost>(
+        [
+            "UseVolumes=false"
+        ]);
+
+    // The container will have no volume annotation since we disabled volumes by passing UseVolumes=false
+    var postgres = builder.Resources.Single(r => r.Name == "postgres1");
+
+    Assert.Empty(postgres.Annotations.OfType<ContainerMountAnnotation>());
+}
+```
+
+## 使用 `DistributedApplicationFactory` 类
+
+`DistributedApplicationTestingBuilder` 类在许多场景下很有用，但有时你可能希望更精细地控制 AppHost 的启动，例如在创建构建器之前或 AppHost 生成之后执行代码。在这些情况下，你可以实现自己的 `DistributedApplicationFactory` 类版本。这也正是 `DistributedApplicationTestingBuilder` 内部使用的机制。
+
+```csharp
+public class TestingAspireAppHost()
+    : DistributedApplicationFactory(typeof(Projects.AspireApp_AppHost))
+{
+    // override methods here
+}
+```
+
+构造函数要求将 AppHost 项目引用作为参数传入。你也可以选择向底层宿主应用程序构建器提供参数。这些参数控制 AppHost 的启动方式，并为 _AppHost.cs_ 文件用于启动 AppHost 实例的 args 变量提供值。
+
+## 生命周期方法
+
+`DistributionApplicationFactory` 类提供若干生命周期方法，可以重写它们以便在 AppHost 的准备和创建全过程中提供自定义行为。可用的方法有 `OnBuilderCreating`、`OnBuilderCreated`、`OnBuilding` 和 `OnBuilt`。
+
+例如，我们可以使用 `OnBuilderCreating` 方法在创建 AppHost 并预配任何依赖的 Azure 资源之前设置配置（例如 Azure 的订阅和资源组信息），从而使测试使用正确的 Azure 环境。
+
+```csharp
+public class TestingAspireAppHost() 
+    : DistributedApplicationFactory(typeof(Projects.AspireApp_AppHost))
+{
+    protected override void OnBuilderCreating(
+        DistributedApplicationOptions applicationOptions,
+        HostApplicationBuilderSettings hostOptions)
+    {
+        hostOptions.Configuration ??= new();
+        hostOptions.Configuration["environment"] = "Development";
+        hostOptions.Configuration["AZURE_SUBSCRIPTION_ID"] = "00000000-0000-0000-0000-000000000000";
+        hostOptions.Configuration["AZURE_RESOURCE_GROUP"] = "my-resource-group";
+    }
+}
+```
+
+由于 .NET 配置系统的优先级顺序，环境变量将优先于 _appsettings.json_ 或 _secrets.json_ 文件中的任何内容。
+
+你可能希望在生命周期中使用的另一个场景是配置 AppHost 使用的服务。在下面的示例中，考虑一个场景：你重写 `OnBuilderCreated` API，为 `HttpClient` 添加韧性：
+
+```csharp
+protected override void OnBuilderCreated(
+    DistributedApplicationBuilder applicationBuilder)
+{
+    applicationBuilder.Services.ConfigureHttpClientDefaults(clientBuilder =>
+    {
+        clientBuilder.AddStandardResilienceHandler();
+    });
+}
+```

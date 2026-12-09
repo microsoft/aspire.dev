@@ -1,0 +1,321 @@
+---
+title: 在 CI/CD 管道中测试
+seoTitle: 使用 xUnit 在 CI/CD 管道中测试 Aspire AppHost 项目
+description: 在 CI/CD 中可靠地运行 Aspire 集成测试 —— GitHub Actions、Azure DevOps、容器运行时、端口分配，以及管理分布式应用程序测试的不稳定性。
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+
+本文介绍如何在持续集成 (CI) 和持续部署 (CD) 环境中可靠地运行 Aspire 集成测试，并解决测试超时、Azure 身份验证和容器要求等常见挑战。
+
+## 容器要求
+
+Aspire 集成测试通常会在测试运行期间启动容器，例如数据库、缓存和其他服务。你的 CI 环境必须提供容器运行时。
+
+- **GitHub Actions**：对于基于 Linux 的 Aspire 测试容器，请使用 `ubuntu-*` 运行器，它们默认提供 Docker。GitHub 托管的 `windows-*` 和 `macos-*` 运行器不提供适合运行 Linux 容器的 Docker 引擎；如果你需要针对这些操作系统，请使用配置了容器运行时的自托管运行器。
+- **Azure DevOps**：Microsoft 托管的代理（`ubuntu-latest`、`windows-latest`）上提供 Docker。请确保代理池支持 Docker。
+- **自托管运行器**：在运行测试之前，安装并启动 Docker 或其他兼容的容器运行时（例如 Podman）。
+
+<Aside type="caution">
+某些 CI 环境会限制容器网络、特权容器或某些 Docker 功能。如果你在 CI 中遇到容器启动失败，请检查运行器的 Docker 能力和网络配置。
+</Aside>
+
+## 配置超时以避免测试挂起
+
+在 CI 中运行 Aspire 测试时最常见的问题之一是，测试无限挂起，因为资源从未达到预期状态。请始终为资源等待和测试执行配置明确的超时。
+
+### 为资源等待设置超时
+
+`WaitForResourceAsync` 和 `WaitForResourceHealthyAsync` 方法接受 `CancellationToken`。请始终传递带超时的令牌，以避免无限等待：
+
+```csharp title="IntegrationTest.cs"
+using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+
+await app.ResourceNotifications.WaitForResourceHealthyAsync(
+    "webfrontend",
+    cts.Token);
+```
+
+### 为 `BuildAsync` 和 `StartAsync` 设置超时
+
+使用 `WaitAsync` 为 `BuildAsync` 和 `StartAsync` 操作应用超时：
+
+```csharp title="IntegrationTest.cs"
+var timeout = TimeSpan.FromMinutes(5);
+var cancellationToken = CancellationToken.None;
+
+await using var app = await appHost.BuildAsync(cancellationToken)
+    .WaitAsync(timeout, cancellationToken);
+
+await app.StartAsync(cancellationToken)
+    .WaitAsync(timeout, cancellationToken);
+```
+
+### 在 CI 中使用更长的超时
+
+由于拉取容器映像时的网络延迟、受限的 CPU 和内存，以及并行测试执行，CI 环境通常比本地开发机更慢。请考虑使用能感知环境的超时：
+
+```csharp title="IntegrationTest.cs"
+private static readonly TimeSpan DefaultTimeout = 
+    Environment.GetEnvironmentVariable("CI") is not null
+        ? TimeSpan.FromMinutes(5)   // Longer timeout in CI
+        : TimeSpan.FromSeconds(30); // Shorter timeout locally
+
+[Fact]
+public async Task GetWebResourceRootReturnsOkStatusCode()
+{
+    var appHost = await DistributedApplicationTestingBuilder
+        .CreateAsync<Projects.MyAppHost>();
+
+    await using var app = await appHost.BuildAsync()
+        .WaitAsync(DefaultTimeout);
+    await app.StartAsync().WaitAsync(DefaultTimeout);
+
+    using var cts = new CancellationTokenSource(DefaultTimeout);
+    await app.ResourceNotifications.WaitForResourceHealthyAsync(
+        "webfrontend", cts.Token);
+
+    using var httpClient = app.CreateHttpClient("webfrontend");
+    using var response = await httpClient.GetAsync("/");
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+}
+```
+
+## 在 CI 中配置 Azure 身份验证
+
+在运行涉及 Azure 资源的测试时（例如 Azure Cosmos DB、Azure Service Bus 或 Azure 存储），你必须为 CI 环境正确配置 Azure 身份验证。
+
+### 本地身份验证与 CI 身份验证
+
+在本地开发中，Aspire 通过 `DefaultAzureCredential` 使用你的开发人员身份，它会依次尝试 Visual Studio、Azure CLI 和其他来源。在 CI 中，没有可用的开发人员身份，因此你必须配置**服务主体**或**托管标识**。
+
+CI 身份验证配置错误的常见症状是出现如下错误：
+
+```
+The principal type 'User' is not allowed. Expected 'ServicePrincipal'.
+```
+
+当你的 Aspire AppHost 中的角色分配配置为 `principalType: "User"`，但 CI 管道以服务主体身份运行时，就会出现此错误。
+
+### 结合环境变量使用 `DefaultAzureCredential`
+
+推荐的方法是配置服务主体，并在 CI 管道中设置标准的 Azure SDK 环境变量。`DefaultAzureCredential` 会自动读取这些环境变量：
+
+| 环境变量 | 描述 |
+|----------------------|-------------|
+| `AZURE_CLIENT_ID` | 服务主体的应用程序（客户端）ID |
+| `AZURE_TENANT_ID` | 你的 Azure Active Directory 租户 ID |
+| `AZURE_CLIENT_SECRET` | 服务主体的客户端密码 |
+
+<Aside type="note">
+部署到 Azure Container Apps 或 Azure App Service 时，Aspire 13.0 会自动设置 `AZURE_TOKEN_CREDENTIALS=managedidentity`，使 `DefaultAzureCredential` 只使用 `ManagedIdentityCredential`。这不会影响测试环境，但如果你的测试还会演练部署路径，了解这一点很重要。有关详细信息，请参阅 [Azure 部署中的 DefaultAzureCredential 行为](/zh-cn/whats-new/aspire-13/#azure-部署中的-defaultazurecredential-行为)。
+</Aside>
+
+<Tabs syncKey="ci-provider">
+<TabItem label="GitHub Actions">
+
+```yaml title=".github/workflows/tests.yml"
+- name: Run Aspire integration tests
+  env:
+    AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+    AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+    AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+    AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+  run: dotnet test --no-build
+```
+
+</TabItem>
+<TabItem label="Azure DevOps">
+
+```yaml title="azure-pipelines.yml"
+- task: DotNetCoreCLI@2
+  displayName: Run Aspire integration tests
+  inputs:
+    command: test
+    projects: '**/*.Tests.csproj'
+  env:
+    AZURE_CLIENT_ID: $(AZURE_CLIENT_ID)
+    AZURE_TENANT_ID: $(AZURE_TENANT_ID)
+    AZURE_CLIENT_SECRET: $(AZURE_CLIENT_SECRET)
+    AZURE_SUBSCRIPTION_ID: $(AZURE_SUBSCRIPTION_ID)
+```
+
+</TabItem>
+</Tabs>
+
+### 在 AppHost 工厂中配置 Azure 凭据
+
+你也可以使用 `DistributedApplicationFactory` 在测试设置中以编程方式设置 Azure 凭据：
+
+```csharp title="CiAppHostFactory.cs"
+public class CiAppHostFactory()
+    : DistributedApplicationFactory(typeof(Projects.MyAppHost))
+{
+    protected override void OnBuilderCreating(
+        DistributedApplicationOptions applicationOptions,
+        HostApplicationBuilderSettings hostOptions)
+    {
+        hostOptions.Configuration ??= new();
+
+        // Read credentials from environment and forward to AppHost configuration
+        if (Environment.GetEnvironmentVariable("AZURE_CLIENT_ID") is { } clientId)
+        {
+            hostOptions.Configuration["AZURE_CLIENT_ID"] = clientId;
+        }
+
+        if (Environment.GetEnvironmentVariable("AZURE_TENANT_ID") is { } tenantId)
+        {
+            hostOptions.Configuration["AZURE_TENANT_ID"] = tenantId;
+        }
+
+        if (Environment.GetEnvironmentVariable("AZURE_CLIENT_SECRET") is { } clientSecret)
+        {
+            hostOptions.Configuration["AZURE_CLIENT_SECRET"] = clientSecret;
+        }
+
+        if (Environment.GetEnvironmentVariable("AZURE_SUBSCRIPTION_ID") is { } subscriptionId)
+        {
+            hostOptions.Configuration["AZURE_SUBSCRIPTION_ID"] = subscriptionId;
+        }
+    }
+}
+```
+
+### 在凭据不可用时跳过 Azure 测试
+
+未配置 Azure 凭据时，你可能希望跳过需要 Azure 资源的测试，而不是让它们失败。请在测试的开头或基类中使用防护判断：
+
+```csharp title="IntegrationTest.cs"
+[Fact]
+public async Task TestWithAzureCosmosDb()
+{
+    if (Environment.GetEnvironmentVariable("AZURE_CLIENT_ID") is null
+        || Environment.GetEnvironmentVariable("AZURE_SUBSCRIPTION_ID") is null)
+    {
+        // Skip when Azure credentials are not available
+        throw new Xunit.Sdk.SkipException("""
+            Azure credentials not configured; skipping test.
+            """);
+    }
+
+    var appHost = await DistributedApplicationTestingBuilder
+        .CreateAsync<Projects.MyAppHost>();
+
+    // ... rest of test
+}
+```
+
+<Aside type="tip">
+考虑使用测试类别或特征将需要 Azure 凭据的测试与完全在本地容器上运行的测试区分开来。这样 CI 管道就可以根据可用的凭据选择要运行哪些测试。
+</Aside>
+
+## 并行运行测试
+
+Aspire 测试默认使用随机端口分配，这允许多个测试实例并发运行而不会出现端口冲突。这由 `DcpPublisher:RandomizePorts` 设置控制，在测试构建器中默认启用。
+
+对于并行运行多个测试类的 CI 环境，随机端口有助于避免因端口冲突而导致的失败。如果你已禁用随机端口（例如为了在健康检查 URL 中匹配特定端口），请为 CI 重新启用它们：
+
+```csharp title="IntegrationTest.cs"
+var appHost = await DistributedApplicationTestingBuilder
+    .CreateAsync<Projects.MyAppHost>(
+    [
+        "DcpPublisher:RandomizePorts=true"
+    ]);
+```
+
+<LearnMore>
+有关禁用端口随机化的信息，请参阅[测试概述：禁用端口随机化](/zh-cn/testing/overview/#禁用端口随机化)。
+</LearnMore>
+
+## CI 工作流示例
+
+下面是用于运行 Aspire 集成测试的完整 GitHub Actions 工作流：
+
+<Aside type="note">
+GitHub Actions 会为所有工作流运行自动将 `CI` 环境变量设置为 `true`。前面[在 CI 中使用更长的超时](#在-ci-中使用更长的超时)一节的测试代码会检查该变量以应用延长的超时。其他 CI 平台（如 Azure DevOps、CircleCI 等）也会默认设置 `CI=true`。
+</Aside>
+
+```yaml title=".github/workflows/integration-tests.yml"
+name: Integration Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.x'
+
+      - name: Restore dependencies
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --no-restore
+
+      - name: Run integration tests
+        env:
+          # Azure credentials (optional—skip Azure tests if not set)
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        run: dotnet test --no-build --verbosity normal
+        timeout-minutes: 30
+```
+
+<Aside type="tip">
+请始终为测试作业设置 `timeout-minutes`，以防卡住的测试无限消耗 CI 分钟数。
+</Aside>
+
+## 排查常见的 CI 失败
+
+### 测试挂起或超时
+
+**原因**：资源未能启动，或未在预期时间内变为健康状态。
+
+**解决方案**：
+- 增加测试中的超时值。
+- 添加日志记录以捕获资源启动输出。
+- 检查 CI 代理上是否有可用的、正在运行的 Docker。
+- 验证容器映像能否被拉取（网络访问、映像名称和标记）。
+
+### 容器拉取失败
+
+**原因**：CI 环境无法拉取所需的容器映像。
+
+**解决方案**：
+- 检查 CI 运行器是否有访问 Docker Hub 或你的容器注册表的网络权限。
+- 在构建步骤中预先拉取常用映像。
+- 如果 Docker Hub 速率限制成为问题，请使用私有注册表镜像。
+
+### Azure 身份验证错误
+
+**原因**：Azure 服务主体凭据缺失或不正确。
+
+**解决方案**：
+- 确保 `AZURE_CLIENT_ID`、`AZURE_TENANT_ID` 和 `AZURE_CLIENT_SECRET` 已设置为 CI 机密。
+- 验证服务主体在 Azure 中具有所需的角色分配。
+- 检查在预配 Azure 资源时是否设置了 `AZURE_SUBSCRIPTION_ID`。
+
+### 端口冲突
+
+**原因**：多个测试实例使用相同的固定端口。
+
+**解决方案**：并行运行测试时，确保 `DcpPublisher:RandomizePorts` 未被显式设置为 `false`。
+
+## 另请参阅
+
+- [测试概述](/zh-cn/testing/overview/)
+- [在测试中管理 AppHost](/zh-cn/testing/manage-app-host/)
+- [高级测试场景](/zh-cn/testing/advanced-scenarios/)
