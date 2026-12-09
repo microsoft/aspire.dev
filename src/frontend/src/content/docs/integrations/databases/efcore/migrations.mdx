@@ -509,6 +509,9 @@ Create a dedicated migration service for each database. This approach provides b
     <TabItem id="csharp" label="C#">
 
     ```csharp title="AppHost.cs"
+    var sqlServer = builder.AddSqlServer("sqlserver");
+    var postgres = builder.AddPostgres("postgres");
+
     var firstDb = sqlServer.AddDatabase("firstdb");
     var secondDb = postgres.AddDatabase("seconddb");
 
@@ -532,6 +535,9 @@ Create a dedicated migration service for each database. This approach provides b
     <TabItem id="typescript" label="TypeScript">
 
     ```typescript title="apphost.mts"
+    const sqlServer = await builder.addSqlServer('sqlserver');
+    const postgres = await builder.addPostgres('postgres');
+
     const firstDb = await sqlServer.addDatabase('firstdb');
     const secondDb = await postgres.addDatabase('seconddb');
 
@@ -555,6 +561,9 @@ Create a dedicated migration service for each database. This approach provides b
     <TabItem id="go" label="Go">
 
     ```go title="apphost.go"
+    sqlServer := builder.AddSqlServer("sqlserver")
+    postgres := builder.AddPostgres("postgres")
+
     firstDb := sqlServer.AddDatabase("firstdb")
     secondDb := postgres.AddDatabase("seconddb")
 
@@ -672,7 +681,7 @@ The [Aspire Shop](https://learn.microsoft.com/samples/microsoft/aspire-samples/a
 
 In addition to creating a dedicated worker service as described above, Aspire provides a first-class AppHost API for managing EF Core migrations: <ApiReference name="Aspire.Hosting.EFResourceBuilderExtensions.AddEFMigrations" />. This API integrates migration execution directly into the AppHost orchestration and the Aspire publishing pipeline, without requiring a separate migration service project.
 
-This section describes the API. For C# and TypeScript AppHost examples that apply migrations on startup, from a dashboard command, and during deployment, see [Aspire database patterns](/fundamentals/database-patterns/?orm=efcore#modify-a-database-schema).
+This section describes the API. For more C# and TypeScript AppHost examples that apply migrations on startup, from a dashboard command, and during deployment, see [Aspire database patterns](/fundamentals/database-patterns/?orm=efcore#modify-a-database-schema). That page doesn't have Go examples, but the Go API follows the same pattern as the Go examples in this section.
 
 ### Add the package
 
@@ -870,7 +879,7 @@ Both methods add pipeline steps that run during [`aspire publish`](/reference/cl
 
 ### Publish the migration bundle as a container image
 
-Pass `publishContainer: true` to `PublishAsMigrationBundle` to wrap the generated bundle in a container image. The migration resource becomes a compute resource that each compute environment (Docker Compose, Azure Container Apps, Kubernetes, and so on) deploys like any other container:
+Set the `publishContainer` option of `PublishAsMigrationBundle` to `true` to wrap the generated bundle in a container image. The migration resource becomes a compute resource that each compute environment (Docker Compose, Azure Container Apps, Kubernetes, and so on) deploys like any other container:
 
 <Tabs syncKey="aspire-lang">
 <TabItem id="csharp" label="C#">
@@ -922,8 +931,10 @@ When generating the container's Dockerfile or bundle environment variables, Aspi
 
 Key behaviors:
 
-- Use the `baseImage` argument to specify a custom base image for the generated container.
-- The `targetRuntime` argument defaults to `linux-x64` when `publishContainer: true`; set it explicitly for other architectures (for example, `linux-arm64`).
+- Use the `baseImage` option to specify a custom base image for the generated container.
+- The `targetRuntime` option defaults to `linux-x64` when `publishContainer` is `true`. Set it explicitly for other architectures (for example, `linux-arm64`).
+- In Go, set these options with `aspire.PublishAsMigrationBundlePublishContainer`, `aspire.PublishAsMigrationBundleBaseImage`, and `aspire.PublishAsMigrationBundleTargetRuntime`.
+- The container image is generated only when your AppHost has a compute environment, such as the Azure Container Apps and Docker Compose environments in the following examples. Without one, `aspire publish` produces only the bundle.
 - Local run mode ([`aspire run`](/reference/cli/commands/aspire-run/)) is unaffected — no container image is built, and the migration resource still appears in the dashboard with its tool commands.
 
 #### Preventing container restarts per environment
@@ -933,12 +944,14 @@ A migration bundle is idempotent (running it twice is safe), but different compu
 <Tabs syncKey="deploy-target">
 <TabItem label="Azure Container Apps">
 
-Publish the migration resource as an [Azure Container App Job](https://learn.microsoft.com/azure/container-apps/jobs) so it runs once and stops:
+Add an Azure Container Apps environment to your AppHost, and publish the migration resource as an [Azure Container App Job](https://learn.microsoft.com/azure/container-apps/jobs) so it runs once and stops. Without the environment, `aspire publish` fails:
 
 <Tabs syncKey="aspire-lang">
 <TabItem id="csharp" label="C#">
 
 ```csharp title="AppHost.cs"
+builder.AddAzureContainerAppEnvironment("aca");
+
 var apiMigrations = api.AddEFMigrations("api-migrations")
     .WithReference(db)
     .WaitFor(db)
@@ -950,6 +963,8 @@ var apiMigrations = api.AddEFMigrations("api-migrations")
 <TabItem id="typescript" label="TypeScript">
 
 ```typescript title="apphost.mts"
+await builder.addAzureContainerAppEnvironment('aca');
+
 const apiMigrations = await api.addEFMigrations('api-migrations')
     .withReference(db)
     .waitFor(db)
@@ -961,6 +976,8 @@ const apiMigrations = await api.addEFMigrations('api-migrations')
 <TabItem id="go" label="Go">
 
 ```go title="apphost.go"
+builder.AddAzureContainerAppEnvironment("aca")
+
 api.AddEFMigrations("api-migrations").
 	WithReference(db).
 	WaitFor(db).
@@ -974,12 +991,14 @@ api.AddEFMigrations("api-migrations").
 </TabItem>
 <TabItem label="Docker Compose">
 
-Tell Compose not to restart the container after it exits:
+Add a Docker Compose environment to your AppHost, and tell Compose not to restart the container after it exits. Without the environment, `aspire publish` fails:
 
 <Tabs syncKey="aspire-lang">
 <TabItem id="csharp" label="C#">
 
 ```csharp title="AppHost.cs"
+builder.AddDockerComposeEnvironment("compose");
+
 var apiMigrations = api.AddEFMigrations("api-migrations")
     .WithReference(db)
     .WaitFor(db)
@@ -991,6 +1010,8 @@ var apiMigrations = api.AddEFMigrations("api-migrations")
 <TabItem id="typescript" label="TypeScript">
 
 ```typescript title="apphost.mts"
+await builder.addDockerComposeEnvironment('compose');
+
 const apiMigrations = await api.addEFMigrations('api-migrations')
     .withReference(db)
     .waitFor(db)
@@ -1004,6 +1025,8 @@ const apiMigrations = await api.addEFMigrations('api-migrations')
 <TabItem id="go" label="Go">
 
 ```go title="apphost.go"
+builder.AddDockerComposeEnvironment("compose")
+
 api.AddEFMigrations("api-migrations").
 	WithReference(db).
 	WaitFor(db).
