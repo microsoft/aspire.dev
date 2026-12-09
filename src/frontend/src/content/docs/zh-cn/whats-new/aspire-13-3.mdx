@@ -1,0 +1,1281 @@
+---
+title: "Aspire 13.3 中的新增功能"
+description: "探索 Aspire 13.3：aspire destroy、基于 Helm 的 Kubernetes 部署、浏览器屏幕截图捕获、JavaScript 发布、默认容器隧道，以及 Azure 更新。"
+sidebar:
+  label: Aspire 13.3
+  order: 0
+tableOfContents:
+  minHeadingLevel: 2
+  maxHeadingLevel: 2
+publishDate: 2026-05-07
+resourceImage: ~/assets/whats-new/aspire-13.3/notification-center-open.png
+---
+
+import {
+  Steps,
+  Aside,
+  Icon,
+  Tabs,
+  TabItem,
+} from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+import { Image } from 'astro:assets';
+import ReleaseCommunity from '@components/ReleaseCommunity.astro';
+import LearnMore from '@components/LearnMore.astro';
+import OsAwareTabs from '@components/OsAwareTabs.astro';
+import azureFrontDoorIcon from '@assets/icons/azure-front-door-icon.png';
+import notificationCenterBell from '@assets/whats-new/aspire-13.3/notification-center-bell.png';
+import notificationCenterOpen from '@assets/whats-new/aspire-13.3/notification-center-open.png';
+import extensionSidebar from '@assets/get-started/code-extension-sidebar.png';
+import extensionSidebarLight from '@assets/get-started/code-extension-sidebar-light.png';
+import ThemeImage from '@components/ThemeImage.astro';
+
+Aspire 13.3 通过 `aspire destroy`、浏览器遥测和屏幕截图、借助 Helm 引擎的预览版 Kubernetes 部署，以及一流的 JavaScript 发布支持，扩展了部署和可观测性功能。它还默认启用容器隧道，并让 TypeScript AppHost 更接近与 C# 的对等功能。
+
+我们很乐意听取你的想法。欢迎加入 [<Icon name="discord" class='d-inline' /> Discord](https://aka.ms/aspire-discord) 与团队和社区交流，或在 [<Icon name="github" class='d-inline' /> GitHub](https://github.com/microsoft/aspire/issues) 上提交反馈和问题。
+
+此版本引入了：
+
+- 新的 `aspire destroy` 命令可拆除 Azure、Kubernetes 和 Compose 中预配的资源，而 `aspire dashboard` 可独立运行仪表板。Aspire CLI 现在还可以作为 `dotnet tool` 使用。
+- 新的 `Aspire.Hosting.Browsers` 集成会捕获前端控制台日志、网络请求和屏幕截图，并将它们与服务器端遥测一起显示在仪表板中。
+- 对 `aspire deploy` 部署到 Kubernetes 的预览支持会从 <ApiReference name="Aspire.Hosting.KubernetesEnvironmentExtensions.AddKubernetesEnvironment" /> 生成 Helm 图表并运行端到端部署管道。新的 Ingress 和 Gateway API 路由资源可在 AppHost 级别描述流量。
+- 预览版 JavaScript 发布方法为静态 SPA、SSR Node 服务器和基于 npm 脚本的部署提供统一的 `PublishAs*` 系列，此外还有新的 <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddNextJsApp" /> 辅助方法，以及对 Bun、Yarn 和 pnpm 的一流支持。
+- 容器隧道默认启用，在 Docker Desktop、Docker Engine 和 Podman 之间提供统一的主机连接。
+- TypeScript AppHost 的改进缩小了与 C# AppHost 之间的大部分剩余差距。
+- 预览版 `aspire init` 命令借助新的 `aspireify` 代理技能，将 AppHost 引导到现有仓库中。
+- 新的托管集成支持 Azure Front Door、Network Security Perimeter 和 Azure Kubernetes Service (AKS)。此版本还添加了对 Foundry Prompt Agent 的支持。
+- ……以及更多内容。
+
+## 🆙 升级到 Aspire 13.3
+
+<span id="upgrade-to-aspire-13-3"></span>
+<br />
+
+<Aside type="caution">
+  Aspire 13.3 包含多项重大更改——最值得注意的是将 `--log-level` 重命名为
+  `--pipeline-log-level`、移除仪表板 MCP 服务器，以及 Azure 网络资源和 AKS
+  SKU API 中的重命名。请在升级前查看[重大更改](#breaking-changes)部分。
+</Aside>
+
+如果你的 Aspire CLI 版本低于 13，请先[安装最新的稳定版本](/zh-cn/get-started/install-cli/)。
+
+有关通用的升级指南，请参阅[升级 Aspire](/zh-cn/whats-new/upgrade-aspire/)。
+
+升级到 Aspire 13.3 最简单的方法是使用 [`aspire update` 命令](/zh-cn/reference/cli/commands/aspire-update/)：
+
+<Steps>
+
+1. 更新 Aspire CLI 本身：
+
+   ```bash title="Aspire CLI — Update the CLI"
+   aspire update --self
+   ```
+
+1. 更新你的项目（在仓库根目录运行）：
+
+   ```bash title="Aspire CLI — Update all Aspire packages"
+   aspire update
+   ```
+
+</Steps>
+
+或者从零安装 CLI：
+
+<OsAwareTabs>
+  <Fragment slot="unix">
+
+    ```bash title="Aspire CLI — Install Aspire CLI"
+    curl -sSL https://aspire.dev/install.sh | bash
+    ```
+
+  </Fragment>
+  <Fragment slot="windows">
+
+    ```powershell title="Aspire CLI — Install Aspire CLI"
+    irm https://aspire.dev/install.ps1 | iex
+    ```
+
+  </Fragment>
+</OsAwareTabs>
+
+<LearnMore>
+  有关安装 Aspire CLI 的更多详细信息，请参阅[安装 CLI](/zh-cn/get-started/install-cli/)。
+</LearnMore>
+
+## 🛠️ CLI 增强功能
+
+### Aspire CLI 作为 NativeAOT dotnet 工具
+
+Aspire 13.3 将 Aspire CLI 作为 NativeAOT .NET 全局工具发布。CLI 一直以 `dotnet tool` 形式提供，但在 13.3 中它利用了 .NET 10 对分发 NativeAOT 编译工具的新支持——这意味着无需 JIT 或运行时预热即可即时启动，并且工具包中没有托管运行时依赖项。如果你已安装 .NET 10，则无需使用 curl/PowerShell 安装程序即可安装 CLI：
+
+```bash title="Install via dotnet tool"
+dotnet tool install -g Aspire.Cli
+```
+
+<LearnMore>
+  有关更多详细信息，请参阅[安装 Aspire CLI](/zh-cn/get-started/install-cli/)。
+</LearnMore>
+
+### 用于独立仪表板的 `aspire dashboard`
+
+新的 `aspire dashboard` 命令以独立模式（不使用 AppHost）运行 Aspire 仪表板，从而轻松使用来自任何发出 OTLP 的应用程序的遥测——你自己的服务、第三方工具或运行在 Aspire 应用模型之外的应用程序。
+
+以前，在 AppHost 之外运行仪表板的唯一方法是拉取[独立容器映像](/zh-cn/dashboard/standalone/)并手动配置端口、证书和 OTLP 终结点。使用 `aspire dashboard run` 后，CLI 会使用随 SDK 提供的同一仪表板二进制文件为你处理所有这些工作——无需 Docker 或容器运行时。
+
+```bash title="Aspire CLI — Run the standalone dashboard"
+aspire dashboard run
+```
+
+```text frame="terminal" title="Output"
+   Dashboard:  http://localhost:18888/login?t=a360442eeb99c38fe60954dc4f045acc
+
+   OTLP/gRPC:  http://localhost:4317
+
+   OTLP/HTTP:  http://localhost:4318
+
+        Logs:  ~/.aspire/logs/cli_20260506T065505_02e43b93.log
+```
+
+该命令是交互式且阻塞的——仪表板运行期间它会一直停留在前台。在浏览器中打开仪表板 URL，然后将任何兼容 OTLP 的应用程序指向 OTLP/gRPC 或 OTLP/HTTP 终结点，你的日志、跟踪和指标便会实时显示。对于无法运行 CLI 的环境，仍可使用容器映像。
+
+<LearnMore>
+  命令参考：[`aspire
+  dashboard`](/zh-cn/reference/cli/commands/aspire-dashboard/) 和[独立仪表板](/zh-cn/dashboard/standalone/)。
+</LearnMore>
+
+### `aspire docs api` — 从 CLI 搜索 API 参考
+
+直接在终端中搜索和阅读 Aspire API 参考：
+
+```bash title="Aspire CLI — Search and view API docs"
+aspire docs api list typescript
+aspire docs api search "WithReference"
+aspire docs api get typescript/aspire.hosting/withreference
+```
+
+<LearnMore>
+  命令参考：[`aspire docs api
+  list`](/zh-cn/reference/cli/commands/aspire-docs-api-list/)、[`aspire docs api
+  search`](/zh-cn/reference/cli/commands/aspire-docs-api-search/) 和 [`aspire docs
+  api get`](/zh-cn/reference/cli/commands/aspire-docs-api-get/)。
+</LearnMore>
+
+### 将 CLI 连接到独立仪表板
+
+`aspire otel logs` 和 `aspire otel traces` 命令现在接受 `--dashboard-url` 和 `--api-key` 选项，因此你可以从[独立仪表板](/zh-cn/dashboard/standalone/)查询遥测，而无需启动 AppHost。
+
+可以先使用 `aspire dashboard run` 启动仪表板，或从仪表板的容器映像运行仪表板，然后将 CLI 指向它：
+
+```bash title="Aspire CLI — Query a standalone dashboard"
+# Stream structured logs from a standalone dashboard
+aspire otel logs --dashboard-url https://localhost:18888/login?t=TOKEN -f
+
+# Search recent traces in a standalone dashboard
+aspire otel traces --dashboard-url https://localhost:18888/login?t=TOKEN
+```
+
+`--dashboard-url` 接受仪表板的基础 URL 或登录 URL——登录 URL 会自动规范化。
+
+### `aspire init` 安装 `aspireify` 代理技能
+
+<Aside type="note">新的 `aspire init` 流程在 13.3 中为**预览版**。</Aside>
+
+`aspire init` 现在会将一个最小 AppHost 骨架和 `aspire.config.json` 文件放入现有仓库，并在其旁边安装 aspireify 代理技能。`aspire init` 本身不会连接资源、项目或集成——你需要通过所选的 AI 代理（GitHub Copilot CLI、Claude Code 等）调用 `aspireify` 技能来完成连接。
+
+<Aside type="caution">
+  这是与先前版本相比的行为变更——`aspire init` 不再自行完整连接你的
+  AppHost。有关新流程，请参阅 [`aspire
+  init`](/zh-cn/reference/cli/commands/aspire-init/)。
+</Aside>
+
+### 默认筛选隐藏资源
+
+`aspire ps`、`aspire describe` 及其他 CLI 命令现在会隐藏 AppHost 中标记为隐藏的资源（例如代理、辅助容器和迁移）。使用 `--include-hidden` 可将它们包含在内。
+
+### 管道步骤摘要
+
+在 `aspire do`、`aspire publish`、`aspire deploy` 和 `aspire destroy` 运行结束时，CLI 现在会打印管道执行步骤的摘要，显示哪些步骤运行了、其持续时间以及成功或失败。
+
+这样可以轻松识别瓶颈、在多步骤管道中定位失败的步骤，并一眼了解整体执行流程——在 CI/CD 环境中尤其有用，因为你需要快速分诊部署失败，而无需翻阅冗长的日志。
+
+```text title="Output"
+------------------------------------------------------------
+✅ 5/5 steps succeeded • Total time: 0.43s
+
+Steps Summary:
+                Step timeline:                 0s                       0.41s
+                                               │───────┬──────┬─────┬───────│
+      0.73ms  ✓ validate-compute-environments  │╴                           │
+      0.21ms  ✓   before-start                 │╴                           │
+       0.41s  ✓ pipeline-execution             │╶──────────────────────────╴│
+       0.41s  ✓ custom-deploy-prereq           │╶──────────────────────────╴│
+      0.33ms  ✓   deploy                       │                           ╴│
+
+✅ Pipeline succeeded
+------------------------------------------------------------
+```
+
+### `aspire do` 改进
+
+- `--list-steps` 会打印 `aspire do`、`aspire publish`、`aspire deploy` 或 `aspire destroy` 将运行的管道步骤，而不执行它们。
+- 内置的 `check-container-runtime` 管道步骤在没有可用容器运行时时快速失败，防止后期构建或发布失败。
+- 独立步骤在兄弟步骤失败时会继续执行，因此单个失败的步骤不再阻塞同一管道运行中的无关工作。
+
+### 改进的 AI 代理初始化
+
+`aspire agent init` 新增了位置选择步骤，现在会安装更新后的标准技能集：
+
+- `aspire` 技能通过 CLI 编排 Aspire 应用：启动和停止 AppHost、检查资源、查看日志和遥测，以及添加集成。
+- `aspireify` 技能在 `aspire init` 将骨架放入现有仓库后，完成一次性的 AppHost 连接。
+- 将这些技能与 `playwright-cli` 和 `dotnet-inspect` 配合使用，可进行浏览器测试和 .NET API 发现。
+
+使用 `--skills aspire,aspireify,...` 选择要安装的技能，或以交互方式运行 `aspire agent init`。
+
+### CLI 易用性改进
+
+- CLI 的全局配置现在会验证 AppHost 路径，以防止意外指向错误的项目。
+- 在 `aspire deploy` 之前会运行容器运行时运行状况检查，以便及早发现缺失或损坏的 Docker 和 Podman 配置。
+- `aspire ps` 会在运行中的 AppHost 旁边显示仪表板 URL。
+- 许多 CLI 命令新增了选项，以改善对 `--non-interactive` 的支持。
+
+## 🚢 部署改进
+
+### 新增 `aspire destroy` 命令
+
+`aspire destroy` 是 `aspire deploy` 的逆向操作——它使用 AppHost 中声明的相同计算环境，拆除 `aspire deploy` 预配的内容。这意味着单个命令可适用于每个部署目标：
+
+- Azure 资源通过 Azure Resource Manager 删除。
+- 部署期间创建的 Kubernetes Helm 发行版和命名空间会被卸载。
+- 已发布的 Docker Compose 栈会被停止并移除。
+
+这对于 CI 环境、临时预览部署和开发沙盒特别有用——你可以干净地回收资源，而无需手动跟踪部署了哪些内容。
+
+```bash title="Aspire CLI — Tear down a deployment"
+aspire destroy
+```
+
+<LearnMore>
+  命令参考：[`aspire
+  destroy`](/zh-cn/reference/cli/commands/aspire-destroy/)。
+</LearnMore>
+
+## 🐳 容器、Kubernetes 和 Compose
+
+### 🔗 默认启用容器隧道
+
+Aspire 13.3 默认启用 Aspire 容器隧道，无论使用哪种容器编排器，都能提供统一的容器到主机连接。
+
+容器隧道最初在 Aspire 13.0 中作为选择加入的实验性功能引入，它允许容器与基于主机的服务（例如 Aspire 仪表板、OTEL 收集器和其他项目）可靠通信。在此更改之前，Docker Desktop 用户受益于内置的主机连接（`host.docker.internal`），而 Linux 上的 Docker Engine 或 Podman 等其他容器运行时则需要手动变通方法。
+
+默认启用隧道后，所有受支持的容器编排器现在无需任何额外配置即可表现一致。
+
+<Aside type="note" title="启动延迟">
+  引用基于主机的终结点的容器会比以前稍晚启动（约 3–4 秒），因为隧道代理
+  容器必须先启动并分配终结点。这是每次应用程序运行的一次性开销，在未来的
+  版本中引入持久隧道支持后将得到改善。
+</Aside>
+
+#### 停用容器隧道
+
+如果需要选择退出，请在启动 AppHost 之前将 `ASPIRE_ENABLE_CONTAINER_TUNNEL` 环境变量设置为 `false`：
+
+<OsAwareTabs>
+  <Fragment slot="unix">
+
+    ```bash title="Disable container tunnel"
+    # Set the env var only for this aspire run invocation, then start the AppHost.
+    ASPIRE_ENABLE_CONTAINER_TUNNEL=false aspire run
+    ```
+
+  </Fragment>
+  <Fragment slot="windows">
+
+    ```powershell title="Disable container tunnel"
+    # Set the env var only for this aspire run invocation, then start the AppHost.
+    $env:ASPIRE_ENABLE_CONTAINER_TUNNEL = "false"; aspire run
+    ```
+
+  </Fragment>
+</OsAwareTabs>
+
+你也可以通过将变量添加到现有的 AppHost 启动配置文件，在 `launchSettings.json` 中停用它：
+
+```json title="launchSettings.json"
+{
+  "profiles": {
+    "https": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "ASPIRE_ENABLE_CONTAINER_TUNNEL": "false"
+      }
+    }
+  }
+}
+```
+
+<LearnMore>
+  有关容器网络的更多详细信息，请参阅[内循环网络
+  概述](/zh-cn/fundamentals/networking-overview/)。
+</LearnMore>
+
+### 使用 Helm 引擎的 Kubernetes 部署
+
+<Aside type="note">
+  原生 Kubernetes 部署（以及下面的新 Ingress / Gateway 路由资源）在 13.3 中为
+  **预览版**。
+</Aside>
+
+Aspire 13.3 附带了基于 Helm 的 Kubernetes 部署引擎。在 AppHost 中声明 Kubernetes 环境，运行 `aspire deploy`，Aspire 便会生成完整的 Helm 图表并将其端到端应用到你的群集——无需单独执行 `helm install`、`kustomize` 或手工编写清单。`aspire destroy` 会干净地移除 Helm 发行版和命名空间。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='AppHost.cs'>
+
+```csharp title="AppHost.cs"
+// Declare a Kubernetes environment. Aspire generates a Helm chart for it.
+var k8s = builder.AddKubernetesEnvironment("k8s");
+
+// Bind a project to the Kubernetes environment so it deploys there.
+builder.AddProject<Projects.Api>("api")
+    .WithComputeEnvironment(k8s);
+```
+
+</TabItem>
+<TabItem id='typescript' label='apphost.mts'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Declare a Kubernetes environment. Aspire generates a Helm chart for it.
+const k8s = await builder.addKubernetesEnvironment('k8s');
+
+// Bind a project to the Kubernetes environment so it deploys there.
+const api = await builder.addProject('api', '../Api/Api.csproj');
+await api.withComputeEnvironment(k8s);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  有关更多详细信息，请参阅[部署到
+  Kubernetes](/zh-cn/deployment/kubernetes/clusters/)。
+</LearnMore>
+
+### Kubernetes Ingress 和 Gateway API 路由
+
+新的一流 Ingress 和 Gateway API 路由资源让你可以直接从 AppHost 声明流量如何进入 Kubernetes 群集。Aspire 会生成相应的 Ingress、IngressClass、Gateway、HTTPRoute 以及（在适用时）cert-manager `Certificate` 资源。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='AppHost.cs'>
+
+```csharp title="Ingress with cert-manager"
+// Declare a Kubernetes environment.
+var k8s = builder.AddKubernetesEnvironment("k8s");
+
+// Project that will be served behind the ingress.
+var api = builder.AddProject<Projects.Api>("api")
+    .WithComputeEnvironment(k8s);
+
+// Add an ingress fronted by the nginx ingress class with a TLS cert.
+var ingress = k8s.AddIngress("public")
+    .WithIngressClass("nginx")
+    .WithHostname("api.example.com")
+    .WithTls("api-cert");
+
+// Route requests at "/" to the project's HTTP endpoint.
+ingress.WithRoute("/", api.GetEndpoint("http"));
+```
+
+</TabItem>
+<TabItem id='typescript' label='apphost.mts'>
+
+```typescript title="Ingress with cert-manager"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Declare a Kubernetes environment.
+const k8s = await builder.addKubernetesEnvironment('k8s');
+
+// Add an ingress with a TLS cert.
+const ingress = await k8s.addIngress('public');
+await ingress.withHostname('api.example.com');
+await ingress.withTls('api-cert');
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  有关更多详细信息，请参阅 [Kubernetes Ingress
+  路由](/zh-cn/deployment/kubernetes-ingress/)和 [AKS Gateway API
+  路由](/zh-cn/deployment/kubernetes-gateway-aks/)。
+</LearnMore>
+
+### Docker Compose 的 Podman 支持
+
+Docker Compose 部署引擎现在开箱即支持 Podman 作为容器运行时，无需手动变通方法。Aspire 会检测 Podman、生成与 `podman-compose` 兼容的 Compose 文件，并公开与 Docker 相同的生命周期命令。
+
+### Docker Compose 发布的特权模式
+
+现在，在面向 Docker Compose 时，你可以发布启用了 `privileged` 标志的容器，某些工作负载（例如低级网络实用工具、嵌套容器）需要这样做。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='AppHost.cs'>
+
+```csharp title="Privileged Docker Compose service"
+// Add a netshoot diagnostics container and publish it to Docker Compose
+// with privileged mode enabled (required for low-level network tooling).
+builder.AddContainer("netshoot", "nicolaka/netshoot")
+    .PublishAsDockerComposeService((resource, service) =>
+    {
+        service.Privileged = true;
+    });
+```
+
+</TabItem>
+<TabItem id='typescript' label='apphost.mts'>
+
+```typescript title="Privileged Docker Compose service"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Add a netshoot diagnostics container and publish it to Docker Compose
+// with privileged mode enabled (required for low-level network tooling).
+await builder
+  .addContainer('netshoot', 'nicolaka/netshoot')
+  .publishAsDockerComposeService(async (resource, service) => {
+    await service.privileged.set(true);
+  });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+### 适用于 TypeScript AppHost 的 Dockerfile 生成器 API
+
+TypeScript AppHost 现在可以使用 `WithDockerfileBuilder` / `AddDockerfileBuilder` 以编程方式生成 Dockerfile，与 C# 的 `WithDockerfile` 扩展相对应。诊断 [`ASPIREDOCKERFILEBUILDER001`](/zh-cn/diagnostics/aspiredockerfilebuilder001/) 涵盖了实验性警告。
+
+<LearnMore>
+  有关更多详细信息，请参阅[自定义 Dockerfile
+  生成](/zh-cn/app-host/withdockerfile/)。
+</LearnMore>
+
+## 🧩 应用模型和 AppHost
+
+### HTTP 命令结果模式
+
+`HttpCommand` 现在支持一种结果模式，可将响应正文返回到仪表板的通知中心，因此 HTTP 触发的命令可以返回结构化负载，而不仅仅是成功或失败：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='AppHost.cs'>
+
+```csharp title="HTTP command with result body"
+// Expose POST /admin/sync as a dashboard command. ResultMode = Auto sends the
+// HTTP response body back to the dashboard's notification center.
+builder.AddProject<Projects.Api>("api")
+    .WithHttpCommand("/admin/sync", "Sync now", commandOptions: new()
+    {
+        ResultMode = HttpCommandResultMode.Auto
+    });
+```
+
+</TabItem>
+<TabItem id='typescript' label='apphost.mts'>
+
+```typescript title="HTTP command with result body"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Expose POST /admin/sync as a dashboard command. resultMode "Auto" sends
+// the HTTP response body back to the dashboard's notification center.
+const api = await builder.addProject('api', '../Api/Api.csproj');
+await api.withHttpCommand('/admin/sync', 'Sync now', { resultMode: 'Auto' });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+`HttpCommandResultMode` 接受 `None`、`Auto`（根据响应内容类型推断）、`Json` 或 `Text`。
+
+<LearnMore>
+  有关更多详细信息，请参阅 [HTTP 命令](/zh-cn/fundamentals/http-commands/)。
+</LearnMore>
+
+### 资源命令返回结构化结果
+
+自定义资源命令现在可以返回带有结构化 `Data` 负载（`Text`、`Json` 或 `Markdown`）的 `ExecuteCommandResult`，仪表板会通过通知中心的“查看响应”操作呈现这些负载。`CommandResults.Success(string, CommandResultData)` 重载可以轻松返回 Markdown 表格和其他丰富输出。`ExecuteCommandContext` 上新增的 `Logger` 属性允许命令实现直接写入资源的日志流。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='AppHost.cs'>
+
+```csharp title="Issue an access token from a resource command"
+using System.Security.Cryptography;
+using Aspire.Hosting.ApplicationModel;
+
+builder.AddProject<Projects.MyService>("myservice")
+    .WithCommand(
+        name: "issue-access-token",
+        displayName: "Issue Access Token",
+        executeCommand: context =>
+        {
+            var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+
+            return Task.FromResult(CommandResults.Success(
+                message: "Access token issued.",
+                result: token,
+                resultFormat: CommandResultFormat.Text));
+        });
+```
+
+</TabItem>
+<TabItem id='typescript' label='apphost.mts'>
+
+```typescript title="Issue an access token from a resource command"
+import {
+  createBuilder,
+  CommandResultFormat,
+  type ExecuteCommandContext,
+  type ExecuteCommandResult,
+} from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder
+  .addNodeApp('myservice', './myservice', 'src/server.ts')
+  .withCommand(
+    'issue-access-token',
+    'Issue Access Token',
+    async (_context: ExecuteCommandContext): Promise<ExecuteCommandResult> => {
+      const token = crypto.randomUUID().replace(/-/g, '');
+
+      return {
+        success: true,
+        message: 'Access token issued.',
+        data: {
+          value: token,
+          format: CommandResultFormat.Text,
+        },
+      };
+    }
+  );
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+仪表板会在成功 toast 上显示“查看响应”操作，CLI 会将状态消息拆分到 `stderr`、将负载拆分到 `stdout`，因此可以安全地传递管道（`aspire resource myservice issue-access-token | pbcopy`）。
+
+<LearnMore>
+  有关更多详细信息，请参阅[自定义资源
+  命令](/zh-cn/fundamentals/custom-resource-commands/)。
+</LearnMore>
+
+### BeforeStart 管道步骤
+
+新的 BeforeStart 管道阶段取代了 Kubernetes、Docker Compose 和 AKS 部署引擎所使用的定制事件订阅类。计算环境的作者现在可以通过标准管道步骤（而不是自定义订阅者）添加有序的启动逻辑。
+
+### 生命周期事件的 Subscribe 扩展
+
+生命周期事件订阅使用每种事件对应的类型化 API。在 C# 中，`OnBeforeStart` 是构建器级的便捷方法，而 `AfterResourcesCreatedEvent` 使用较低级别的事件 API：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='AppHost.cs'>
+
+```csharp title="Subscribe to lifecycle events"
+// Run a callback right before the AppHost begins starting resources.
+builder.OnBeforeStart(async (e, ct) => { /* ... */ });
+// Run a callback once all resources have been created.
+builder.Eventing.Subscribe<AfterResourcesCreatedEvent>(
+    async (e, ct) => { /* ... */ });
+```
+
+</TabItem>
+<TabItem id='typescript' label='apphost.mts'>
+
+```typescript title="Subscribe to lifecycle events"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Run a callback right before the AppHost begins starting resources.
+await builder.subscribeBeforeStart(async (e) => {
+  /* ... */
+});
+// Run a callback once all resources have been created.
+await builder.subscribeAfterResourcesCreated(async (e) => {
+  /* ... */
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+感谢社区贡献者 [@afscrome](https://github.com/afscrome) 添加了此功能。
+
+<LearnMore>有关更多详细信息，请参阅[事件](/zh-cn/app-host/eventing/)。</LearnMore>
+
+### `WithEndpoint` 更新现有终结点
+
+<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEndpoint" /> 在具有相同名称的终结点已存在时不再抛出异常。第二次调用会更新现有终结点——从而可以更轻松地在多个扩展方法之间叠加终结点配置。
+
+### 从 `WithReference()` 中排除管理终结点
+
+终结点注解现在有一个 `ExcludeReferenceEndpoint` 标志。将它设置为 `true` 会将终结点（例如管理或健康终结点）从默认的 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 注入中排除，这样使用方就不会意外收到管理 URL：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='AppHost.cs'>
+
+```csharp title="Exclude an endpoint from WithReference"
+// Mark the "admin" endpoint so it isn't injected into consumers via WithReference().
+builder.AddProject<Projects.Api>("api")
+    .WithEndpoint("admin", e => e.ExcludeReferenceEndpoint = true);
+```
+
+</TabItem>
+<TabItem id='typescript' label='apphost.mts'>
+
+```typescript title="Exclude an endpoint from withReference"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Mark the "admin" endpoint so it isn't injected into consumers via withReference().
+const api = await builder.addProject('api', '../Api/Api.csproj');
+await api.withEndpoint('admin', { excludeReferenceEndpoint: true });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+### `ASPIRE_ENVIRONMENT` 变量
+
+AppHost 现在支持顶层 `ASPIRE_ENVIRONMENT` 环境变量，用于选择特定环境的配置文件，从而控制加载哪个 `appsettings.{environment}.json`，以及仪表板遥测中报告哪个环境。
+
+### Aspire 受信任的开发人员证书在所有位置使用
+
+Aspire 受信任的开发人员证书现在用于更多位置——包括 Windows 上的 Microsoft Developer Control Plane (DCP)，取代了 DCP 之前生成的临时证书。如有需要，请设置 `ASPIRE_DCP_USE_DEVELOPER_CERTIFICATE` 以选择退出。
+
+## 🌐 TypeScript AppHost 对等
+
+Aspire 13.3 弥合了 C# AppHost 与 TypeScript AppHost SDK 之间剩余的大部分功能差距：
+
+- 统一的 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> API 可处理所有类型的环境变量值，包括终结点、参数、连接字符串和表达式。使用早期按类型划分的辅助方法的应用必须迁移到统一方法。
+- 终结点属性表达式（`endpoint.url`、`endpoint.host`、`endpoint.port`）现在可以在 TypeScript AppHost 表达式中使用。
+- 与 <ApiReference name="Aspire.Hosting.DockerComposeServiceExtensions.PublishAsDockerComposeService" /> 等效的挂钩和后处理提供了 Docker Compose API 对等。
+- Azure Container Apps 自定义域配置现在已在 TypeScript AppHost SDK 中公开。
+- 统一的 YARP TypeScript 路由辅助方法 `addRoute(...)` 和 `addCatchAllRoute(...)` 取代了若干早期的临时辅助方法。
+- `WithAdminDeploymentScriptSubnet` 现在为 TypeScript AppHost 导出。
+- 镜像推送选项、终结点变更回调、`ConfigureEnvFile` 和构建器管道 API 都与 TypeScript 实现对等。
+- 新的 `[AspireValue]` 特性和预定义目录（例如 `FoundryModels.OpenAI.Gpt41Mini`）使从 TypeScript AppHost 引用已知值更加容易。
+- 诊断 [`ASPIREEXPORT013`](/zh-cn/diagnostics/aspireexport013/) 在构建时检测重复的导出功能 ID。
+
+### 统一的 `withEnvironment` API
+
+Aspire 13.3 为非 C# AppHost（TypeScript、Java、Python、Go、Rust）引入了统一的 `withEnvironment(name, value)` API。公共 TypeScript API 接受普通字符串、引用表达式、终结点引用、参数资源、公开连接字符串的受支持资源、表达式值以及受支持值的可等待形式：
+
+```typescript title="apphost.mts"
+const primaryEndpoint = await cache.primaryEndpoint();
+const api = await builder.addProject('api', '../Api/Api.csproj');
+await api
+  .withEnvironment('SERVICE_URL', primaryEndpoint)
+  .withEnvironment('API_KEY', apiKeyParam)
+  .withEnvironment('DB', database);
+```
+
+13.3 TypeScript SDK 不会生成早期的按类型划分的辅助方法别名。升级时，请将每个现有调用点更新为 `withEnvironment(name, value)`。
+
+<LearnMore>
+  有关更多详细信息，请参阅[编写多语言
+  集成](/zh-cn/extensibility/multi-language-integration-authoring/)。
+</LearnMore>
+
+## 🟨 JavaScript 和 TypeScript 应用
+
+Aspire 13.3 为 C# 和 TypeScript AppHost 带来了一流的 JavaScript 发布功能。新的 `PublishAs*` 扩展方法系列取代了针对最常见 JS 部署形态的手写 `Dockerfile` 管道：
+
+- <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.PublishAsStaticWebsite" />（预览版）将以由 YARP 镜像提供的静态网站形式发布 JS 应用，并可选择将 API 反向代理到后端资源。它适用于 Vite 和普通 Next.js 导出等 SPA。
+- <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.PublishAsNodeServer" /> 发布自包含的 Node 入口点（例如 `server.js`），运行时无需复制 `node_modules`。它适用于预打包的 Node 服务器。
+- `PublishAsNpmScript` 发布一个在运行时运行 npm 脚本（`start` 或 `serve`）的 Node 应用，并复制 `package.json` 和生产依赖项。它适用于完整的 Nitro Next.js、Remix 和 Astro SSR 应用。
+
+Aspire 13.3 还新增了 `AddNextJsApp` 作为一流的 Next.js 辅助方法，与现有的 <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddViteApp" /> 和 <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddNodeApp" /> 并列，并在 TypeScript AppHost 中提供对 Bun、Yarn 和 pnpm 的一流支持（npm 仍是默认值）。
+
+<Aside type="caution">
+  `PublishAsStaticWebsite` 方法在 13.3 中是实验性的。使用诊断代码
+  [`ASPIREJAVASCRIPT001`](/zh-cn/diagnostics/aspirejavascript001/) 来抑制实验性
+  警告。Next.js、Vite 和 Node 应用辅助方法本身是稳定的。
+</Aside>
+
+### Next.js
+
+`AddNextJsApp` 在开发时运行 Next.js，并自动配置 Next.js _standalone_ 发布——无需显式调用 `PublishAs*`。确保你的 `next.config.js` 设置了 `output: "standalone"`，以便构建生成 standalone 服务器。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id='csharp' label='AppHost.cs'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddNextJsApp("web", "./web");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='apphost.mts'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addNextJsApp('web', './web');
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+### Vite
+
+`AddViteApp` 在开发时运行 Vite；`PublishAsStaticWebsite` 会将生产构建作为由 YARP 提供的静态网站发布，并可选地将 API 反向代理到后端资源，从而使相同的 `/api` 路径在开发和生产中都能正常工作。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id='csharp' label='AppHost.cs'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREEXTENSION001
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddProject<Projects.Api>("api");
+
+builder.AddViteApp("web", "./web")
+    .WithReference(api)
+    .PublishAsStaticWebsite(apiPath: "/api", apiTarget: api);
+
+builder.Build().Run();
+#pragma warning restore ASPIREEXTENSION001
+```
+
+</TabItem>
+<TabItem id='typescript' label='apphost.mts'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addProject('api', '../Api/Api.csproj');
+
+await builder
+  .addViteApp('web', './web')
+  .withReference(api)
+  .publishAsStaticWebsite({ apiPath: '/api', apiTarget: api });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+### TanStack Start (SSR)
+
+对于 [TanStack Start](https://tanstack.com/start) 和 SvelteKit 等会打包为 Node 入口点的 SSR 框架，请将 `AddViteApp`（用于开发）与 `PublishAsNodeServer` 搭配使用，以将构建出的 `.output/server/index.mjs` 作为精简的运行时容器发布，而无需复制 `node_modules`。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id='csharp' label='AppHost.cs'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddViteApp("web", "./web")
+    .PublishAsNodeServer(entryPoint: ".output/server/index.mjs",
+        outputPath: ".output");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='apphost.mts'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder
+  .addViteApp('web', './web')
+  .publishAsNodeServer('.output/server/index.mjs', {
+    outputPath: '.output',
+  });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+对于运行时需要 `node_modules` 的 SSR 框架（包括 Nuxt、Remix、Astro SSR 和 Qwik），请改用 `PublishAsNpmScript`。它会复制 `package.json` 并运行 `npm start`。
+
+<LearnMore>
+  有关更多详细信息，请参阅[JavaScript/TypeScript
+  应用](/zh-cn/integrations/frameworks/javascript/)、[发布 JavaScript
+  应用](/zh-cn/deployment/javascript-apps/)以及 [TypeScript
+  AppHost](/zh-cn/app-host/typescript-apphost/)。
+</LearnMore>
+
+## 📊 仪表板改进
+
+### 命令结果通知中心
+
+仪表板现在有一个通知中心，无需你翻查日志面板即可呈现资源命令和生命周期事件的结果。命令会返回[结构化结果](#资源命令返回结构化结果)，仪表板会内联呈现这些结果。
+
+通知中心可通过标题栏右上角的铃铛图标访问。当有未读通知时，图标上会显示带有未读计数的徽章。
+
+<Image
+  src={notificationCenterBell}
+  alt="显示 Aspire 仪表板右上角带有徽章的通知铃铛图标"
+/>
+
+选择铃铛图标会打开“通知”对话框，其中列出了所有通知。从这里你可以查看命令响应。
+
+<Image
+  src={notificationCenterOpen}
+  alt="Aspire 仪表板通知面板已打开，显示带有“查看响应”按钮的“重新生成成功”通知"
+/>
+
+### 重新生成资源命令
+
+仪表板现在为容器和项目资源内置了“重新生成”命令。触发后，它会重新生成资源镜像并重启资源，从而可以更快地采用代码或 Dockerfile 更改，而无需停止并重启整个 AppHost。结果（成功或失败）会显示在通知中心。
+
+<Aside type="caution">
+  Aspire 13.3 移除了仪表板内的 GitHub Copilot UI。升级前请查看
+  [重大更改](#breaking-changes)部分。
+</Aside>
+
+## 🧰 VS Code 扩展
+
+### 在 VS Code Simple Browser 中打开仪表板
+
+从 VS Code 启动 Aspire 应用时，仪表板现在默认在 VS Code 的 Simple Browser 中打开，而不是弹出外部浏览器窗口。此行为由 `aspire.dashboardBrowser` 设置控制。
+
+### AppHost CodeLens 和装订线装饰
+
+扩展现在会在编辑器中呈现实时资源状态。每个资源定义上方的 CodeLens 提供一键 `Start`、`Stop`、`Restart` 和 `View Logs` 操作，而左侧边距的装订线装饰会反映每个资源的当前健康状态。Aspire 活动栏中资源旁边也会显示相同的健康感知图标。
+
+<ThemeImage
+  dark={extensionSidebar}
+  light={extensionSidebarLight}
+  alt="VS Code 中的 Aspire 视图，显示资源树以及反映每个资源状态的健康感知图标。"
+/>
+
+### 其他扩展更改
+
+- 设置 `aspire.enableAutoRestore` 可让扩展在工作区打开或其配置更改时自动运行 `aspire restore`。
+- 启动配置现在可以为 AppHost 指定 `env` 和 `args`，就像常规 .NET 启动配置一样。
+- 从*正在运行的 AppHost* 视图打开 AppHost 源代码。
+- 从 VS Code 命令面板打开 Aspire 仪表板。
+- 使用资源终结点 URL 上的右键单击上下文菜单来打开或复制它们。
+- 演练已更新，以涵盖 TypeScript AppHost。
+- 即使 Aspire CLI 不在 `PATH` 中，扩展也会在默认安装路径中自动检测它。
+
+<LearnMore>
+  有关更多详细信息，请参阅 [Aspire VS Code
+  扩展](/zh-cn/get-started/aspire-vscode-extension/)。
+</LearnMore>
+
+## 📦 集成更新
+
+### 🔍 浏览器日志和屏幕截图
+
+新的 `Aspire.Hosting.Browsers` 集成可在开发期间从前端资源捕获浏览器控制台日志、网络请求和屏幕截图，并将它们与服务器端遥测一起呈现在仪表板中。将 <ApiReference name="Aspire.Hosting.BrowserLogsBuilderExtensions.WithBrowserLogs" /> 添加到任何前端资源即可启用它。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='AppHost.cs'>
+
+```csharp title="AppHost.cs"
+// Capture browser console logs, network requests, and screenshots from
+// this Vite frontend; they show up in the dashboard alongside server telemetry.
+builder.AddViteApp("frontend")
+    .WithBrowserLogs();
+```
+
+</TabItem>
+<TabItem id='typescript' label='apphost.mts'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Capture browser console logs, network requests, and screenshots from
+// this Vite frontend; they show up in the dashboard alongside server telemetry.
+const frontend = await builder.addViteApp('frontend', './frontend');
+await frontend.withBrowserLogs();
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="caution">
+  此集成在 13.3 中是实验性的。使用诊断代码
+  [`ASPIREBROWSERLOGS001`](/zh-cn/diagnostics/aspirebrowserlogs001/) 来抑制实验性
+  警告。
+</Aside>
+
+<LearnMore>
+  有关更多详细信息，请参阅[浏览器日志](/zh-cn/integrations/devtools/browser-logs/)。
+</LearnMore>
+
+### 适用于 Azure Functions 的 Durable Task Scheduler
+
+Azure Functions 现在可以直接从 AppHost 声明 Durable Task Scheduler 依赖项，并完全支持本地和 Azure 部署。这些 API 以实验性形式发布，位于 [`ASPIREDURABLETASK001`](/zh-cn/diagnostics/aspiredurabletask001/) 下。
+
+<LearnMore>
+  有关更多详细信息，请参阅 [Azure Functions
+  托管](/zh-cn/integrations/cloud/azure/azure-functions/azure-functions-host/)。
+</LearnMore>
+
+### 带有发布者和订阅者跟踪的 RabbitMQ v7
+
+RabbitMQ 客户端集成已更新以支持 RabbitMQ.Client v7，并为发布者和订阅者提供 OpenTelemetry 跟踪。
+
+### `Aspire.Microsoft.Azure.StackExchangeRedis` 已稳定
+
+[📦 Aspire.Microsoft.Azure.StackExchangeRedis](https://www.nuget.org/packages/Aspire.Microsoft.Azure.StackExchangeRedis) 包不再处于预览状态。将其用于经 Entra 身份验证的 Azure Cache for Redis 和 Azure Managed Redis 访问。
+
+### Npgsql 指标与 .NET 10 保持一致
+
+Npgsql 客户端集成发出的 OpenTelemetry 指标与 .NET 10 指标命名规范保持一致。
+
+## ☁️ Azure 改进
+
+### Azure Front Door 集成 — 一次 API 调用实现全球边缘网络
+
+<Image
+  src={azureFrontDoorIcon}
+  alt="Azure Front Door 徽标"
+  height={80}
+  width={80}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+你不再需要拼凑 ARM 模板或点击门户边栏来为应用前置 CDN。Aspire 13.3 为 [Azure Front Door](https://learn.microsoft.com/azure/frontdoor/) 新增了托管集成，它是 Microsoft 的全球边缘网络，可为 Web 应用提供快速、安全且高度可用的体验。使用 <ApiReference name="Aspire.Hosting.AzureFrontDoorExtensions.AddAzureFrontDoor" /> 在后端前面添加 Front Door 配置文件，并使用 <ApiReference name="Aspire.Hosting.AzureFrontDoorExtensions.WithOrigin" /> 附加源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='AppHost.cs'>
+
+```csharp title="AppHost.cs"
+// Two backend projects exposed as external HTTP endpoints.
+var api = builder.AddProject<Projects.Api>("api")
+    .WithExternalHttpEndpoints();
+
+var web = builder.AddProject<Projects.Web>("web")
+    .WithExternalHttpEndpoints();
+
+// Provision an Azure Front Door profile and attach each backend as an origin.
+// Each WithOrigin call creates its own endpoint, origin group, origin, and route.
+builder.AddAzureFrontDoor("frontdoor")
+    .WithOrigin(api)
+    .WithOrigin(web);
+```
+
+</TabItem>
+<TabItem id='typescript' label='apphost.mts'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Two backend projects exposed as external HTTP endpoints.
+const api = await builder.addProject('api', '../Api/Api.csproj');
+await api.withExternalHttpEndpoints();
+
+const web = await builder.addProject('web', '../Web/Web.csproj');
+await web.withExternalHttpEndpoints();
+
+// Provision an Azure Front Door profile and attach each backend as an origin.
+// Each withOrigin call creates its own endpoint, origin group, origin, and route.
+const frontDoor = await builder.addAzureFrontDoor('frontdoor');
+await frontDoor.withOrigin(api);
+await frontDoor.withOrigin(web);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+每次 `withOrigin` 调用都会预配自己的 Front Door 终结点、源组、源和路由，因此每个后端都可以通过其自己的 `*.azurefd.net` 主机名独立路由。该集成默认以标准 SKU 预配 Front Door；使用 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> 自定义 Front Door，例如更改 SKU、附加 Web 应用程序防火墙 (WAF) 策略、启用缓存等。
+
+<LearnMore>
+  有关更多详细信息，请参阅 [Azure Front Door
+  集成](/zh-cn/integrations/cloud/azure/azure-front-door/)。
+</LearnMore>
+
+### 🌐 Azure 网络安全边界支持
+
+Aspire 13.3 新增对 [Azure 网络安全边界 (NSP)](https://learn.microsoft.com/azure/private-link/network-security-perimeter-concepts) 的支持，它为 Azure PaaS 服务提供逻辑安全边界。NSP 在 PaaS 层运行，补充了现有的虚拟网络和专用终结点支持——将存储、Key Vault、Cosmos DB 和 SQL 等资源分组，使它们可以相互通信，同时通过访问规则限制公共访问。
+
+#### 创建边界并关联资源
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='AppHost.cs'>
+
+```csharp title="AppHost.cs"
+// Declare a Network Security Perimeter and add an inbound access rule.
+var nsp = builder.AddNetworkSecurityPerimeter("my-nsp")
+    .WithAccessRule(new AzureNspAccessRule
+    {
+        Name = "allow-my-ip",
+        Direction = NetworkSecurityPerimeterAccessRuleDirection.Inbound,
+        AddressPrefixes = { "203.0.113.0/24" }
+    });
+
+// Associate Azure resources with the perimeter — they remain reachable from each
+// other but become subject to the perimeter's access rules for outside traffic.
+var storage = builder.AddAzureStorage("storage")
+    .WithNetworkSecurityPerimeter(nsp);
+var keyVault = builder.AddAzureKeyVault("kv")
+    .WithNetworkSecurityPerimeter(nsp);
+```
+
+</TabItem>
+<TabItem id='typescript' label='apphost.mts'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+import { NetworkSecurityPerimeterAccessRuleDirection } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Declare a Network Security Perimeter and add an inbound access rule.
+const nsp = await builder.addNetworkSecurityPerimeter('my-nsp');
+await nsp.withAccessRule({
+  name: 'allow-my-ip',
+  direction: NetworkSecurityPerimeterAccessRuleDirection.Inbound,
+  addressPrefixes: ['203.0.113.0/24'],
+});
+
+// Associate Azure resources with the perimeter — they remain reachable from each
+// other but become subject to the perimeter's access rules for outside traffic.
+const storage = await builder.addAzureStorage('storage');
+await storage.withNetworkSecurityPerimeter(nsp);
+const keyVault = await builder.addAzureKeyVault('kv');
+await keyVault.withNetworkSecurityPerimeter(nsp);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+NSP 支持 **强制**模式（阻止违反规则的流量）和 **学习**模式（记录违规而不阻止），从而可以轻松地在锁定访问之前审核流量。
+
+<LearnMore>
+  有关更多详细信息，请参阅 [Azure 虚拟网络
+  集成](/zh-cn/integrations/cloud/azure/azure-virtual-network/#add-a-network-security-perimeter)。
+</LearnMore>
+
+### Azure Kubernetes 服务 (AKS) 托管集成 — 无需 YAML 的 Kubernetes
+
+<Aside type="note">
+  AKS 托管集成处于**预览版**，在标记为稳定之前可能会发生变化。
+</Aside>
+
+Aspire 13.3 新增了对 Azure Kubernetes 服务的一流支持，无需手写清单即可预配和部署。使用 <ApiReference name="Aspire.Hosting.AzureKubernetesEnvironmentExtensions.AddAzureKubernetesEnvironment" /> 声明 AKS 环境、自定义节点池，并从 AppHost 生成类型安全的 Bicep 和 Helm 部署管道。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='AppHost.cs'>
+
+```csharp title="AppHost.cs"
+// Declare an AKS environment and customize its system node pool.
+var aks = builder.AddAzureKubernetesEnvironment("aks")
+    .WithSystemNodePool("Standard_D2s_v5", minCount: 1, maxCount: 3);
+
+// Bind a project to the AKS environment so it deploys there.
+builder.AddProject<Projects.Api>("api")
+    .WithComputeEnvironment(aks);
+```
+
+</TabItem>
+<TabItem id='typescript' label='apphost.mts'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Declare an AKS environment and customize its system node pool.
+const aks = await builder.addAzureKubernetesEnvironment('aks');
+await aks.withSystemNodePool('Standard_D2s_v5', { minCount: 1, maxCount: 3 });
+
+// Bind a project to the AKS environment so it deploys there.
+const api = await builder.addProject('api', '../Api/Api.csproj');
+await api.withComputeEnvironment(aks);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<ApiReference name="Aspire.Hosting.AzureKubernetesEnvironmentExtensions.WithSystemNodePool" /> 允许你自定义系统节点池的 VM 大小和自动缩放边界。默认情况下，AKS 群集使用 **Free** 控制平面 SKU；`AksSkuTier` 枚举不再是公共 API 的一部分。
+
+<LearnMore>
+  有关更多详细信息，请参阅 [Azure Kubernetes 服务
+  集成](/zh-cn/integrations/cloud/azure/aks/)和[将 Aspire 应用部署到
+  AKS](/zh-cn/deployment/kubernetes/aks/)。
+</LearnMore>
+
+### Azure 容器注册表、OpenAI 和 Foundry 的专用终结点支持
+
+`WithPrivateEndpoint` 现在支持更多 Azure 资源，允许你在虚拟网络上预配并连接 Azure 容器注册表、Azure OpenAI 和 Azure AI Foundry 资源，而无需公开它们。
+
+### Azure AI Foundry 提示代理
+
+Aspire 13.3 通过 <ApiReference name="Aspire.Hosting.PromptAgentBuilderExtensions.AddPromptAgent" /> 提供了 Azure AI Foundry 提示代理支持的全新可用实现。以前的 `AddAndPublishPromptAgent` API 以及 `AzurePromptAgentResource` 的原始形态（从未端到端正常工作）已被取代。`AddPromptAgent` 现在返回可用的 `AzurePromptAgentResource`。
+
+Foundry 模型目录还新增了两个模型：GPT-5.4 和 Qwen3 VL。
+
+<LearnMore>
+  有关更多详细信息，请参阅 [Azure AI Foundry
+  集成](/zh-cn/integrations/ai/foundry/foundry-get-started/)。
+</LearnMore>
+
+### Azure 应用服务的自动 HTTPS 升级
+
+部署到 Azure 应用服务环境的终结点现在会自动升级到 HTTPS，无需在服务中手动配置 HTTP 到 HTTPS 的重定向。
+
+### 可配置的 Azure 凭据进程超时
+
+新的 `Azure:CredentialProcessTimeoutSeconds` 配置值允许你调整部署期间获取 Azure 凭据的超时时间——对于身份验证往返可能比默认值更长的环境很有用。
+
+```json title="appsettings.json"
+{
+  "Azure": {
+    "CredentialProcessTimeoutSeconds": 60
+  }
+}
+```
+
+### Azure 部署体验改进
+
+- 部署摘要现在包含指向 Azure 门户的可单击链接，用于刚刚预配的资源。
+- 多环境部署现在需要显式绑定计算环境。每个资源都必须指定它部署到哪个环境，从而防止意外的跨环境泄漏。
+
+## 🏗️ 模板
+
+### 🐍 Python 入门模板迁移到 TypeScript AppHost
+
+`aspire-py-starter` 模板（包含 FastAPI 和 React 的入门应用）已从 `dotnet new` 模板系统迁移到 Aspire CLI 模板系统，并且现在使用 TypeScript AppHost 而不是 C# AppHost。这使其与 `aspire-ts-starter` 模板采用相同的模式。
+
+对于此模板的用户：
+
+- 使用 `aspire new aspire-py-starter` 而不是 `dotnet new aspire-py-starter`。
+- AppHost 现在用 TypeScript 编写，因此搭建或运行 Python 入门模板**不再需要 .NET SDK**。
+- 生成的 TypeScript AppHost 使用 `addUvicornApp` 运行 FastAPI 后端。
+- 新增 `--use-redis-cache` 选项，可用于搭建带有可选 Redis 缓存资源的模板。
+
+```bash title="Aspire CLI"
+# Basic Python starter
+aspire new aspire-py-starter
+
+# Python starter with Redis cache
+aspire new aspire-py-starter --use-redis-cache true
+```
+
+<Aside type="caution" title="重大更改">
+  `dotnet new aspire-py-starter` 不再可用。使用旧模板创建的现有项目
+  仍可继续使用，但新项目今后应使用 `aspire new aspire-py-starter`。
+</Aside>
+
+<LearnMore>
+  有关 `aspire new` 命令和所有可用模板的详细信息，请参阅
+  [aspire new 命令](/zh-cn/reference/cli/commands/aspire-new/)。
+</LearnMore>
+
+## 🙏 社区
+
+Aspire 是在开放环境中构建的，如果没有你，这个版本就不会是现在这样。衷心感谢所有帮助实现 Aspire 13.3 的社区贡献者——包括 [@afscrome](https://github.com/afscrome) 提供的生命周期 Subscribe 扩展方法、[@spboyer](https://github.com/spboyer) 对文档和模板的打磨、[@holystix04](https://github.com/holystix04) 以及 [@tranhoangtu-it](https://github.com/tranhoangtu-it)。
+
+<ReleaseCommunity version="13.3" />
+
+## ⚠️ 重大更改
+
+<span id="breaking-changes"></span>
+
+| 更改 | 迁移 |
+| --- | --- |
+| `aspire publish` 和 `aspire deploy` 上的 `--log-level` 重命名为 `--pipeline-log-level` | 更新脚本/CI 以使用 `--pipeline-log-level`。 |
+| `package.json` 的 `engines.node` 不再用于为生成的 Dockerfile 选择 Node 镜像 | 通过 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithDockerfile" /> 或项目的 Dockerfile 基础镜像显式指定 Node 版本。 |
+| Azure 网络资源中的 `NameOutput` 重命名为 `NameOutputReference` | 将任何 `*.NameOutput` 用法替换为 `*.NameOutputReference`。 |
+| 移除了 `OtlpEndpointEnvironmentVariableName` 属性 | 删除引用；OTLP 终结点环境变量现在会自动管理。 |
+| **已移除仪表板 MCP 服务器**（以及 `ASPIRE_DASHBOARD_MCP_ENDPOINT_URL`） | 使用通过 `aspire agent init` 配置的 AppHost 级 MCP 服务器。 |
+| `AksSkuTier` 枚举不再是公共 AKS API 的一部分 | AKS 控制平面 SKU 层现在默认为 **Free**；删除对 `AksSkuTier` 的任何引用。 |
+| `ASPIREEXTENSION001` JavaScript 诊断 ID 已重命名 | 使用 [`ASPIREJAVASCRIPT001`](/zh-cn/diagnostics/aspirejavascript001/)。 |
+| Docker Swarm `UpdateConfig` 属性类型已更改 | 相应地更新生成/手写的 Compose 覆盖。 |
+| 移除了无功能的 `AddAndPublishPromptAgent` API 和原始 `AzurePromptAgentResource` 形态 | 使用新的 `AddPromptAgent` API（返回可用的 `AzurePromptAgentResource`）。 |
+| CLI 遥测 JSON 输出架构与 MCP 工具格式对齐 | 更新遥测相关 CLI 命令 `--format json` 的所有使用方。 |
+| `aspire init` 不再自行完整连接你的 AppHost | 在 `aspire init` 之后运行 `aspireify` 代理技能（例如通过 Copilot CLI）以完成连接。 |
+| Kubernetes Ingress 和 Gateway 路由类型移动了命名空间 | 如果你直接引用它们，请更新 `using` 指令。 |
+| 移除了 `dotnet new aspire-py-starter` | 从 Aspire CLI 使用 `aspire new aspire-py-starter`。 |
+| 移除了 TypeScript AppHost 按类型划分的 `withEnvironment*` 辅助方法 | 将每个按类型划分的辅助方法调用替换为统一的 `withEnvironment(name, value)` API。 |
+
+### 仪表板内 GitHub Copilot UI 被智能体开发取代
+
+<span id="dashboard-ghcp-replacement"></span>
+<br />
+
+以前内置于 Aspire 仪表板的 GitHub Copilot 聊天 UI 已被智能体开发模型取代。仪表板内的 Copilot 聊天已禁用，取而代之的是，AI 编码代理现在通过 CLI 和 MCP 工具连接到你的整个 Aspire 应用。这使代理能够获得跨结构化日志、分布式跟踪、资源状态、控制台输出和源代码的完整上下文。
+
+代理现在可以端到端诊断问题、在实际代码库中提出修复建议，并基于遥测采取行动，而不仅仅是显示遥测。旧的仪表板 UI 仅支持 Visual Studio 和 VS Code 中的 GitHub Copilot；新方法适用于 GitHub Copilot、Claude、Cursor 以及任何其他支持技能或 MCP 的 AI 编码代理。
+
+使用一条命令设置智能体开发：
+
+```bash title="Aspire CLI — Initialize AI agent configuration"
+aspire agent init
+```
+
+`aspire agent init` 命令会检测你的开发环境，并为受支持的 AI 编码代理配置技能和 MCP 工具。无论你如何启动应用，代理都会通过 CLI 连接到仪表板——因此无论你是使用 `aspire run`、VS Code 还是 Visual Studio 启动的，都能获得相同的 AI 驱动的调试体验。
+
+完整设置说明请参阅[使用 AI 编码代理](/zh-cn/get-started/ai-coding-agents/)和[仪表板与 AI 编码代理](/zh-cn/dashboard/ai-coding-agents/)。如果你依赖的某个 Copilot 仪表板场景未被新方法覆盖，请[在 GitHub 上提交问题](https://github.com/dotnet/aspire/issues)，以便团队对其进行优先级排序。
+
+### 从 Aspire 13.2 迁移到 13.3
+
+<Steps>
+
+1. 通过运行 `aspire update --self` 更新 CLI。
+2. 在仓库根目录运行 `aspire update` 更新你的项目。
+3. 审核 CI/CD 管道中的 `--log-level` 用法，并将其重命名为 `--pipeline-log-level`。
+4. 在 AppHost 代码中搜索 `NameOutput`、`AddAndPublishPromptAgent` 和 `AksSkuTier`，并根据上表更新它们。
+5. 对于任何新的 Python 入门项目，将 `dotnet new aspire-py-starter` 替换为 `aspire new aspire-py-starter`。
+6. 如果你以前依赖仪表板 MCP 服务器，请重新运行 `aspire agent init`。
+7. 如果你依赖 `package.json` 的 `engines.node` 进行镜像选择，请重新固定 Dockerfile 中的 Node 版本。
+
+</Steps>
+
+我们很乐意听取你使用 Aspire 13.3 的体验。在 [GitHub](https://github.com/microsoft/aspire/issues) 上分享你正在构建的内容，或加入我们的 [Discord](https://aka.ms/aspire-discord)。

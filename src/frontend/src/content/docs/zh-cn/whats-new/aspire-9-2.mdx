@@ -1,0 +1,529 @@
+---
+title: "Aspire 9.2 中的新增功能"
+resourceImage: ~/assets/whats-new/aspire-9.2/dashboard-resource-icons.png
+description: "了解 Aspire 9.2：仪表板基数限制、UTC 控制台日志、遥测暂停、资源图标，以及整个技术栈中更广泛的 AppHost 和集成更新。"
+tableOfContents:
+  maxHeadingLevel: 2
+publishDate: 2025-04-10
+---
+
+import { Image } from 'astro:assets';
+import { Aside } from '@astrojs/starlight/components';
+import ReleaseCommunity from '@components/ReleaseCommunity.astro';
+import dashboardCardinalityLimit from '@assets/whats-new/aspire-9.2/dashboard-cardinality-limit.png';
+import dashboardConsoleLogsUtc from '@assets/whats-new/aspire-9.2/dashboard-console-logs-utc.png';
+import dashboardPauseTelemetry from '@assets/whats-new/aspire-9.2/dashboard-pause-telemetry.png';
+import dashboardResourceIcons from '@assets/whats-new/aspire-9.2/dashboard-resource-icons.png';
+import ApiReference from '@components/ApiReference.astro';
+
+📢 Aspire 9.2 是 Aspire 的下一个次要版本；它支持：
+
+- .NET 8.0 长期支持 (LTS)
+- .NET 9.0 标准期限支持 (STS)
+
+如果你有反馈、问题或想为 Aspire 做贡献，请在 [GitHub](https://github.com/microsoft/aspire) 上与我们协作，或加入我们的 [Discord](https://discord.com/invite/h87kDAHQgJ) 与团队成员交流。
+
+需要注意，Aspire 的发布独立于 .NET 发布。虽然 Aspire 的主版本与 .NET 主版本保持一致，但次要版本的发布更加频繁。有关 .NET 和 Aspire 版本支持的更多详细信息，请参阅：
+
+- [.NET 支持策略](https://dotnet.microsoft.com/platform/support/policy)：LTS 和 STS 的定义。
+- [Aspire 支持策略](https://dotnet.microsoft.com/platform/support/policy/aspire)：重要的独特产品生命周期详细信息。
+
+## ⬆️ 升级到 Aspire 9.2
+
+<Aside type="caution">
+如果你使用 `azd` 部署 Azure PostgreSQL 或 Azure SQL Server，现在必须配置 Azure 托管标识。有关详细信息，请参阅 [🛡️ 改进的托管标识默认值](#improved-managed-identity-defaults)。
+</Aside>
+
+在 Aspire 的各次要版本之间升级很简单：
+
+1. 在你的 AppHost 项目文件（即 _MyApp.AppHost.csproj_）中，将 [📦 Aspire.AppHost.Sdk](https://www.nuget.org/packages/Aspire.AppHost.Sdk) NuGet 包更新到版本 `9.2.0`：
+
+    ```diff
+    <Project Sdk="Microsoft.NET.Sdk">
+
+        <Sdk Name="Aspire.AppHost.Sdk" Version="9.2.0" />
+
+        <PropertyGroup>
+            <OutputType>Exe</OutputType>
+            <TargetFramework>net9.0</TargetFramework>
+    -       <IsAspireHost>true</IsAspireHost>
+            <!-- Omitted for brevity -->
+        </PropertyGroup>
+
+        <ItemGroup>
+            <PackageReference Include="Aspire.Hosting.AppHost" Version="9.2.0" />
+        </ItemGroup>
+
+        <!-- Omitted for brevity -->
+    </Project>
+    ```
+
+    <Aside type="caution">
+    `IsAspireHost` 属性不再是项目文件所必需的。有关详细信息，请参阅 [🚧 项目文件变更](#project-file-changes)。
+    </Aside>
+
+    有关详细信息，请参阅 [Aspire SDK](/zh-cn/get-started/aspire-sdk/)。
+
+1. 检查是否有任何 NuGet 包更新，可以使用 Visual Studio 中的 NuGet 包管理器，或使用 VS Code 中的 **更新 NuGet 包** 命令。
+
+1. 运行以下 .NET 命令行，将 Aspire 模板更新到最新版本：
+
+    ```bash
+    dotnet new update
+    ```
+
+    <Aside type="caution">
+    `dotnet new update` 命令会将你所有的模板更新到最新版本。
+    </Aside>
+
+如果你的 AppHost 项目文件没有 `Aspire.AppHost.Sdk` 引用，你可能仍在使用 Aspire 8。若要升级到 9.0，请遵循[升级指南](/zh-cn/whats-new/upgrade-aspire/)。
+
+## 🖥️ AppHost 增强功能
+
+[AppHost](/zh-cn/get-started/app-host/)是 Aspire 的核心，为你的分布式应用程序提供本地宿主环境。在 Aspire 9.2 中，我们对 AppHost 做了多项改进：
+
+### 🚧 项目文件变更
+
+<span id='project-file-changes'></span>
+
+Aspire AppHost 项目文件不再需要 `IsAspireHost` 属性。此属性已移到 `Aspire.AppHost.Sdk` SDK 中，因此你可以从项目文件中删除它。有关详细信息，请参阅 [microsoft/aspire 问题 #8144](https://github.com/microsoft/aspire/pull/8144)。
+
+### 🔗 定义自定义资源 URL
+
+资源现在可以定义自定义 URL。这样可以更轻松地为你的资源构建自定义体验。例如，你可以为数据库资源定义一个自定义 URL，指向数据库管理控制台。这样可以更轻松地直接从仪表板访问管理控制台，甚至可以为其指定一个友好的名称。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var catalogDb = builder.AddPostgres("postgres")
+                       .WithDataVolume()
+                       .WithPgAdmin(resource =>
+                       {
+                           resource.WithUrlForEndpoint("http", u => u.DisplayText = "PG Admin");
+                       })
+                       .AddDatabase("catalogdb");
+```
+
+前面的代码将 `PG Admin` URL 的显示文本设置为 `PG Admin`。这样可以更轻松地直接从仪表板访问管理控制台。
+
+有关详细信息，请参阅[定义自定义资源 URL](/zh-cn/fundamentals/custom-resource-urls/)。
+
+## 🔧 仪表板用户体验改进
+
+Aspire 9.2 为[仪表板](/zh-cn/dashboard/overview/)添加了新功能，使其成为比以往更强大的开发人员工具。以下功能在 Aspire 9.2 中被添加到仪表板：
+
+### 🧩 资源图
+
+资源图是一种可视化应用中资源的新方式。它显示由关系链接的资源图。在资源页面上单击“图表”选项卡可查看资源图。请在 [Bluesky 上的 James](https://bsky.app/profile/james.newtonking.com/post/3lj7odu4re22p) 上查看其实际操作。
+
+有关详细信息，请参阅 [Aspire 仪表板：资源页面](/zh-cn/dashboard/explore/#资源页面)。
+
+### 🎨 资源图标
+
+我们向资源页面添加了资源图标。图标颜色与资源在结构化日志和跟踪中的遥测相匹配。
+
+<Image src={dashboardResourceIcons} alt="显示仪表板资源页面上新资源图标的屏幕截图。" />
+
+### ⏯️ 暂停和恢复遥测
+
+在 **控制台日志**、**结构化日志**、**跟踪** 和 **指标** 页面添加了用于暂停收集遥测的新按钮。再次单击暂停按钮可恢复收集遥测。
+
+此功能允许你在仪表板中暂停遥测，同时继续与你的应用交互。
+
+<Image src={dashboardPauseTelemetry} alt="显示仪表板中暂停按钮的屏幕截图。" />
+
+### ❤️🩹 指标健康警告
+
+现在，当指标超过配置的基数限制时，仪表板会发出警告。一旦超出，该指标便不再提供准确的信息。
+
+<Image src={dashboardCardinalityLimit} alt="显示带有基数限制警告的指标的屏幕截图。" />
+
+### 🕰️ UTC 控制台日志选项
+
+控制台日志现在支持 UTC 时间戳。可通过控制台日志选项按钮访问该设置。
+
+<Image src={dashboardConsoleLogsUtc} alt="显示控制台日志页面中 UTC 时间戳选项的屏幕截图。" />
+
+### 🔎 跟踪详细信息搜索文本框
+
+我们向跟踪详细信息添加了搜索文本框。现在你可以快速筛选大型跟踪，以找到所需的确切跨度。请在 [Bluesky](https://bsky.app/profile/james.newtonking.com/post/3llunn7fc4s2p) 上查看其实际操作。
+
+### 🌐 基于 HTTP 的资源命令功能
+
+[自定义资源命令](/zh-cn/fundamentals/custom-resource-commands/)现在通过新增 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpCommand" /> API 来支持基于 HTTP 的功能，使你能够为数据库迁移或重置等任务定义终结点。这些命令可以直接从 Aspire 仪表板运行。
+
+添加 WithHttpCommand()，它允许你定义资源命令，在开发期间向你的应用发送 HTTP 请求。可用于从仪表板触发种子或重置等终结点。
+
+```csharp
+if (builder.Environment.IsDevelopment())
+{
+    var resetDbKey = Guid.NewGuid().ToString();
+
+    catalogDbApp.WithEnvironment("DatabaseResetKey", resetDbKey)
+                .WithHttpCommand("/reset-db", "Reset Database",
+                    commandOptions: new()
+                    {
+                        Description = "Reset the catalog database to its initial state. This will delete and recreate the database.",
+                        ConfirmationMessage = "Are you sure you want to reset the catalog database?",
+                        IconName = "DatabaseLightning",
+                        PrepareRequest = requestContext =>
+                        {
+                            requestContext.Request.Headers.Add("Authorization", $"Key {resetDbKey}");
+                            return Task.CompletedTask;
+                        }
+                    });
+}
+```
+
+有关详细信息，请参阅 [Aspire 中的自定义 HTTP 命令](/zh-cn/fundamentals/http-commands/)。
+
+### 🗂️ 连接字符串资源类型
+
+我们引入了新的 `ConnectionStringResource` 类型，它可以更轻松地构建动态连接字符串，而无需定义单独的资源类型。这样可以更轻松地使用和构建动态参数化连接字符串。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var apiKey = builder.AddParameter("apiKey");
+var cs = builder.AddConnectionString("openai",
+    ReferenceExpression.Create($"Endpoint=https://api.openai.com/v1;AccessKey={apiKey};"));
+
+var api = builder.AddProject<Projects.Api>("api")
+                .WithReference(cs);
+```
+
+### 📥 容器资源现在可以指定映像拉取策略
+
+容器资源现在可以指定 `ImagePullPolicy` 来控制何时拉取映像。这对于频繁更新或映像大小较大的资源很有用。支持以下策略：
+
+- `Default`：默认行为（在 9.2 中与 `Missing` 相同）。
+- `Always`：始终拉取映像。
+- `Missing`：确保容器启动时始终拉取映像。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddRedis("cache")
+                   .WithImageTag("latest")
+                   .WithImagePullPolicy(ImagePullPolicy.Always)
+                   .WithRedisInsight();
+```
+
+`ImagePullPolicy` 设置为 `Always`，这意味着创建资源时将始终拉取映像。这对于频繁更新的资源很有用。
+
+### 📂 新的容器文件 API
+
+在 Aspire 9.2 中，我们添加了新的 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithContainerFiles" /> API，这是一种在运行时通过在代码中定义文件和文件夹来在容器内创建它们的方法。在底层，它使用 `docker cp` / `podman cp` 将文件复制进去。支持设置内容、权限和所有权——无需绑定装载或临时文件。
+
+## 🤝 集成更新
+
+集成是 Aspire 的关键部分，使你能够轻松地在应用中添加和配置服务。在 Aspire 9.2 中，我们对集成做了多项更新：
+
+### 🔐 Redis/Valkey/Garnet：默认启用密码支持
+
+Redis、Valkey 和 Garnet 容器默认启用密码身份验证。这是我们实现默认安全目标的一部分——通过合理的默认值保护开发环境，同时仍使其易于配置。可以显式设置密码，如果未提供密码，则会自动生成。
+
+### 💾 自动创建数据库支持
+
+围绕 <ApiReference name="Aspire.Hosting.SqlServerBuilderExtensions.AddDatabase" /> API 有[大量反馈和困惑](https://github.com/microsoft/aspire/issues/7101)。此名称暗示它会添加数据库，但它实际上并未创建数据库。在 Aspire 9.2 中，`AddDatabase` API 现在会为以下托管集成创建数据库：
+
+| 托管集成 | API 参考 |
+|--|--|
+| [📦 Aspire.Hosting.SqlServer](https://www.nuget.org/packages/Aspire.Hosting.SqlServer) | `AddDatabase` |
+| [📦 Aspire.Hosting.PostgreSql](https://www.nuget.org/packages/Aspire.Hosting.PostgreSql) | `AddDatabase` |
+
+Azure SQL 和 Azure PostgreSQL 托管集成也公开了 `AddDatabase` API，这些 API 与其各自的 `RunAsContainer` 方法配合使用。有关详细信息，请参阅[了解 Azure 集成 API](/zh-cn/integrations/cloud/azure/overview/#understand-azure-integration-apis)。
+
+默认情况下，如果数据库不存在，Aspire 将创建一个空数据库。你还可以选择提供自定义脚本，在创建期间运行该脚本，以进行高级设置或种子数据填充。
+
+使用 Postgres 的示例：
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("pg1");
+
+postgres.AddDatabase("todoapp")
+    .WithCreationScript($$"""
+        CREATE DATABASE {{databaseName}}
+            ENCODING = 'UTF8';
+        """);
+```
+
+有关使用 `AddDatabase` API 的更多信息和示例，请参阅：
+
+- [使用数据库脚本添加 PostgreSQL 资源](/zh-cn/integrations/databases/postgres/postgres-host/#add-postgresql-resource-with-database-scripts)
+- [使用数据库脚本添加 SQL Server 资源](/zh-cn/integrations/databases/sql-server/sql-server-host/#add-sql-server-resource-with-database-creation-script)
+
+以下托管集成目前不支持创建数据库：
+
+- [📦 Aspire.Hosting.MongoDb](https://www.nuget.org/packages/Aspire.Hosting.MongoDb)
+- [📦 Aspire.Hosting.MySql](https://www.nuget.org/packages/Aspire.Hosting.MySql)
+- [📦 Aspire.Hosting.Oracle](https://www.nuget.org/packages/Aspire.Hosting.Oracle)
+
+## ☁️ Azure 集成更新
+
+在 Aspire 9.2 中，我们对 Azure 集成做了重大更新，包括：
+
+### ⚙️ 配置 Azure Container Apps 环境
+
+Aspire 9.2 引入了 <ApiReference name="Aspire.Hosting.AzureContainerAppExtensions.AddAzureContainerAppEnvironment" />，允许你在应用模型中直接定义 Azure 容器应用环境。这会添加一个 `AzureContainerAppsEnvironmentResource`，让你可以使用 C# 和 Azure 预配 API 来配置环境及其支持的基础结构（如容器注册表和卷文件共享）——而无需依赖 `azd` 进行基础结构生成。
+
+<Aside type="caution">
+这使用的资源命名方案与 `azd` 不同。如果要升级现有部署，这可能会创建重复的资源。为避免这种情况，你可以选择启用 `azd` 的命名约定：
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureContainerAppEnvironment("my-env")
+       .WithAzdResourceNaming();
+```
+</Aside>
+
+有关详细信息，请参阅[配置 Azure Container Apps 环境](/zh-cn/integrations/cloud/azure/configure-container-apps/)。
+
+### 🆕 新的客户端集成：Azure PostgreSQL（Npgsql 和 EF Core）
+
+Aspire 9.2 添加了用于处理 **Azure Database for PostgreSQL** 的客户端集成，支持本地开发和安全的云部署。
+
+这些集成在云中以及默认情况下在本地开发期间自动使用 **托管标识 (Entra ID)**。如果在你的 AppHost 中进行了配置，它们还支持用户名/密码。在身份验证模型之间切换无需更改应用程序代码。
+
+- [📦 Aspire.Azure.Npgsql](https://www.nuget.org/packages/Aspire.Azure.Npgsql)
+- [📦 Aspire.Azure.Npgsql.EntityFrameworkCore.PostgreSQL](https://www.nuget.org/packages/Aspire.Azure.Npgsql.EntityFrameworkCore.PostgreSQL)
+
+**在 AppHost 中：**
+
+```csharp
+var postgres = builder.AddAzurePostgresFlexibleServer("pg")
+                      .AddDatabase("postgresdb");
+
+builder.AddProject<Projects.MyService>()
+       .WithReference(postgres);
+```
+
+**在 MyService 中：**
+
+```csharp
+builder.AddAzureNpgsqlDbContext<MyDbContext>("postgresdb");
+```
+
+### 🖇️ Cosmos DB、事件中心、服务总线和 OpenAI 的资源深层链接
+
+CosmosDB 数据库和容器、EventHub 中心、ServiceBus 队列/主题以及 Azure OpenAI 部署现在支持 **资源深层链接**。这允许连接信息以特定的子资源为目标——例如特定的 **Cosmos DB 容器**、**事件中心**或 **OpenAI 部署**——而不仅仅是顶级帐户或命名空间。
+
+托管集成在连接字符串中保留完整的资源层次结构，客户端集成可以解析并注入限定到这些特定资源的客户端。
+
+**AppHost：**
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cosmos = builder.AddAzureCosmosDB("cosmos")
+                    .RunAsPreviewEmulator(e => e.WithDataExplorer());
+
+var db = cosmos.AddCosmosDatabase("appdb");
+db.AddContainer("todos", partitionKey: "/userId");
+db.AddContainer("users", partitionKey: "/id");
+
+builder.AddProject<Projects.TodoApi>("api")
+       .WithReference(db);
+```
+
+**在 API 项目中：**
+
+```csharp
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddAzureCosmosDatabase("appdb")
+       .AddKeyedContainer("todos")
+       .AddKeyedContainer("users");
+
+app.MapPost("/todos", async ([FromKeyedServices("todos")] Container container, TodoItem todo) =>
+{
+    todo.Id = Guid.NewGuid().ToString();
+    await container.CreateItemAsync(todo, new PartitionKey(todo.UserId));
+    return Results.Created($"/todos/{todo.Id}", todo);
+});
+```
+
+这样可以轻松方便地使用 SDK 直接与特定资源交互——无需额外连接或手动配置。这对于处理多个容器或 Azure 服务的应用特别有用。
+
+### 🛡️ 改进的托管标识默认值
+
+<span id='improved-managed-identity-defaults'></span>
+
+从 **Aspire 9.2** 开始，每个 Azure 容器应用默认都会获得其**自己的专用托管标识**。与以前的版本相比，这是一个重大变化，以前所有应用共享一个高度特权的单一标识。
+
+此更改强化了 Aspire 的*默认安全*态势：
+
+- 每个应用只能访问其所需的 Azure 资源。
+- 它强制实施最低特权原则。
+- 它在多服务环境中提供更好的应用间隔离。
+
+通过单独分配标识，Aspire 现在可以更精确地限定角色分配的范围——从而提高安全性、可审核性以及与 Azure 最佳做法的一致性。
+
+这是一项 **行为中断性变更**，可能会影响使用以下各项的应用：
+
+- **Azure SQL Server** - Azure SQL 仅支持一个 Azure AD 管理员。在存在多个标识的情况下，默认情况下只有*最后部署的应用*会被授予管理员访问权限。其他应用将需要显式的用户和角色分配。
+- **Azure PostgreSQL** - 创建数据库的应用将成为所有者。其他应用（如运行迁移或执行数据操作的应用）将需要显式的 `GRANT` 权限才能正确访问数据库。
+
+这种新标识模型是朝着在 Aspire 中构建更安全、更可维护的应用程序迈出的重要一步。虽然它引入了一些设置注意事项（尤其是对于数据库集成），但它为全面改进默认安全奠定了坚实的基础。
+
+### 🔑 最低特权角色分配功能
+
+Aspire 现在支持在引用 Azure 资源时为**最低特权角色分配**建模的 API。这通过允许你准确定义每个应用针对特定 Azure 资源所需的角色，从而实现更安全的默认值。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.AddAzureStorage("storage")
+                     .RunAsEmulator(c => c.WithLifetime(ContainerLifetime.Persistent));
+
+var blobs = storage.AddBlobs("blobs");
+
+builder.AddProject<Projects.AzureContainerApps_ApiService>("api")
+       .WithExternalHttpEndpoints()
+       .WithReference(blobs)
+       .WithRoleAssignments(storage, StorageBuiltInRole.StorageBlobDataContributor);
+```
+
+在此示例中，仅为引用的存储帐户向 API 项目授予了 **存储 Blob 数据参与者** 角色。这可避免过度预配权限，并有助于强制实施最低特权原则。
+
+每个容器应用都会自动获得自己的**托管标识**，而且 Aspire 现在会为默认角色和每个引用角色生成必要的角色分配基础结构。当以现有 Azure 资源为目标时，会使用单独的 Bicep 资源正确限定角色分配的范围。
+
+### 1️⃣ 一流的 Azure Key Vault 机密支持
+
+Aspire 现在支持 `IAzureKeyVaultSecretReference`，这是一种用于直接在应用模型中为机密建模的新基元。它取代了 `BicepSecretOutputReference`，并在使用 `AzureBicepResource` 时对 Key Vault 创建提供更精细的控制。
+
+你现在可以：
+
+- 在 C# 中添加共享 Key Vault
+- 将支持密钥的服务（例如 Redis、Cosmos DB）配置为将密钥存储在那里
+- 在应用中将那些机密引用为环境变量，或通过 Key Vault 配置提供程序引用
+
+直接在“api”项目中使用 KeyVault：
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var vault = builder.AddAzureKeyVault("kv");
+
+var redis = builder.AddAzureRedis("redis")
+                   .WithAccessKeyAuthentication(vault);
+
+builder.AddProject<Projects.Api>("api")
+       .WithReference(vault);
+```
+
+让计算环境为你处理机密管理：
+
+```csharp
+var redis = builder.AddAzureRedis("redis")
+                   .WithAccessKeyAuthentication();
+
+builder.AddProject<Projects.Api>("api")
+       .WithReference(redis);
+```
+
+**以前的行为：**
+
+`azd` 使用每个资源的密钥保管库创建和管理机密输出，在应用模型中没有可见性。这些 Key Vault 资源是隐式处理的，无法在 C# 中自定义。
+
+**9.2 中的新行为：**
+
+现在，调用 `WithKeyAccessAuthentication` 或 <ApiReference name="Aspire.Hosting.AzurePostgresExtensions.WithPasswordAuthentication" /> 会创建实际的 `AzureKeyVaultResource`（或接受对它的引用），并在其中存储连接字符串。机密名称遵循 `connectionstrings--{resourcename}` 模式，以防止与其他保管库条目发生命名冲突。
+
+### 🔒 改进 Azure Key Vault 引用的默认权限
+
+在引用 Key Vault 时，Aspire 以前默认授予广泛的 **Key Vault 管理员** 角色。在 9.2 中，此角色已改为 **Key Vault 机密用户**，它提供对机密的只读访问权限——适用于大多数应用程序场景。
+
+此更新延续了此版本中以安全为重点的改进。
+
+## 🚀 部署改进
+
+我们很高兴地宣布 Aspire 9.2 中的几项新部署功能，包括：
+
+### 📦 发布器（预览版）
+
+发布器是 Aspire 中的新扩展点，允许你定义分布式应用程序如何转换为可部署资产。发布器不再依赖[中间清单格式](/zh-cn/deployment/azure/manifest-format/)，而是可以直接插入应用程序模型，以生成 Docker Compose 文件、Kubernetes 清单、Azure 资源或你的环境所需的任何其他内容。
+
+当 Aspire 发布时，它引入了一种部署清单格式——应用程序模型的序列化快照。尽管很有用，但它给部署工具带来了理解清单的负担，也给资源作者带来了确保准确序列化的负担。这种方法还使架构演变和目标特定的行为变得复杂。
+
+发布器通过直接在进程内处理完整应用程序模型来简化此过程，从而实现更丰富、更灵活且更易于维护的发布体验。
+
+以下 NuGet 包公开了预览版发布器：
+
+- [📦 Aspire.Hosting.Azure](https://www.nuget.org/packages/Aspire.Hosting.Azure)
+- [📦 Aspire.Hosting.Docker（预览版）](https://www.nuget.org/packages/Aspire.Hosting.Docker)
+- [📦 Aspire.Hosting.Kubernetes（预览版）](https://www.nuget.org/packages/Aspire.Hosting.Kubernetes)
+
+<Aside type="caution">
+Docker 和 Kubernetes 发布器由社区贡献者 [Dave Sekula](https://github.com/Prom3theu5) 贡献——这是社区挺身而出扩展模型的绝佳示例。💜 谢谢你，Dave！
+</Aside>
+
+要使用发布器，请将相应的 NuGet 包添加到你的 AppHost 项目文件，然后在 AppHost 生成器中调用 `Add[Name]Publisher()` 方法。
+
+```csharp
+builder.AddDockerComposePublisher();
+```
+
+<Aside type="tip">
+发布器注册方法遵循 `Add[Name]Publisher()` 约定。
+</Aside>
+
+你还可以通过实现发布 API 并调用你的自定义注册方法来构建自己的发布器。某些发布器仍处于预览阶段，API 可能会发生变化。目标是提供一种更灵活、更可扩展的方式来发布分布式应用程序，使其更容易适应不同的部署环境和场景。
+
+### 🆕 Aspire CLI（预览版）
+
+Aspire 9.2 引入了新的 **`aspire` CLI**，这是一个用于从命令行创建、运行和发布 Aspire 应用程序的工具。它为 Aspire 用户提供了丰富的交互式体验。
+
+CLI 以 .NET 工具形式提供，可通过以下方式安装：
+
+```bash
+dotnet tool install --global aspire.cli --prerelease
+```
+
+#### 用法示例：
+
+```bash
+aspire new
+aspire run
+aspire add redis
+aspire publish --publisher docker-compose
+```
+
+#### 可用命令：
+
+- `new <template>` – 创建新的 Aspire 示例项目
+- `run` – 在开发模式下运行 Aspire AppHost
+- `add <integration>` – 向项目添加集成
+- `publish` – 从 AppHost 生成部署项目
+
+🧪 CLI 目前为**预览版**。我们正在探索如何为 Aspire 用户提供一流体验——欢迎你的反馈！
+
+## 🧪 测试模板更新
+
+xUnit 测试项目模板现在支持版本选择器，允许用户选择以下任一版本：
+
+- `v2`：以前的 xUnit 测试体验。
+- `v3`：新的 xUnit 测试体验和模板。
+- `v3 with Microsoft Test Platform`：下一个 xUnit 测试体验、模板，并使用 [Microsoft Testing Platform](https://learn.microsoft.com/dotnet/core/testing/microsoft-testing-platform-intro)。
+
+默认情况下，使用 `v3` 体验。有关详细信息，请参阅：
+
+- [xUnit v.3 中的新增功能](https://xunit.net/docs/getting-started/v3/whats-new)
+- [xUnit.net v3 中的 Microsoft Testing Platform 支持](https://xunit.net/docs/getting-started/v3/microsoft-testing-platform)
+
+<Aside type="note">
+两个 `v3` 版本仅在 Aspire 9.2 或更高版本中受支持。
+</Aside>
+
+## 💔 中断性变更
+
+随着每个版本的发布，我们都努力使 Aspire 变得更好。但是，某些更改可能会破坏现有功能。
+
+## 🙏 社区
+
+Aspire 是公开构建的，如果没有你，这个版本就不会是现在的样子。非常感谢每一位帮助成就 Aspire 9.2 的人。
+
+<ReleaseCommunity version="9.2" />

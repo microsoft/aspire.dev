@@ -1,0 +1,1012 @@
+---
+title: "Aspire 13.6 中的新增功能"
+resourceImage:
+  light: ~/assets/whats-new/aspire-13.6.0/run-history-light.webp
+  dark: ~/assets/whats-new/aspire-13.6.0/run-history-dark.webp
+seoTitle: 'Aspire 13.6：持久遥测、Java 和 Rust 应用'
+description: '探索 Aspire 13.6 的仪表板运行历史、第一方 Java 和 Rust 托管、可移植卷路径、CLI 工作流、部署和集成更新。'
+sidebar:
+  label: Aspire 13.6
+  order: 0
+tableOfContents:
+  minHeadingLevel: 2
+  maxHeadingLevel: 2
+publishDate: 2026-09-29
+---
+
+import {
+  Aside,
+  Icon,
+  Steps,
+  TabItem,
+  Tabs,
+} from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+import LearnMore from '@components/LearnMore.astro';
+import ReleaseCommunity from '@components/ReleaseCommunity.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+import terminalDockDark from '@assets/whats-new/aspire-13.6.0/terminal-dock-dark.png';
+import terminalDockLight from '@assets/whats-new/aspire-13.6.0/terminal-dock-light.png';
+import terminalInteractionDark from '@assets/whats-new/aspire-13.6.0/terminal-interaction-dark.png';
+import terminalInteractionLight from '@assets/whats-new/aspire-13.6.0/terminal-interaction-light.png';
+import runHistoryLight from '@assets/whats-new/aspire-13.6.0/run-history-light.webp';
+import runHistoryDark from '@assets/whats-new/aspire-13.6.0/run-history-dark.webp';
+
+Aspire 13.6 让你可以借助 **由 SQLite 支持的遥测和运行历史** 重新查看已完成的应用程序运行，并可在不离开仪表板的情况下使用 **AppHost 拥有的终端**。它新增了 **第一方 Java 和 Rust 托管**、预览版 **Azure Connector Namespace** 支持，以及预览版 **Azure Container Apps Sandboxes**。可移植卷路径、协调的 .NET 构建和新的 CLI 工作流让本地开发与部署更加一致。
+
+我们很想听听你的想法。到 [<Icon name="discord" class='d-inline' /> Discord](https://aka.ms/aspire-discord) 与团队和社区交流，或在 [<Icon name="github" class='d-inline' /> GitHub](https://github.com/microsoft/aspire/issues) 上提交反馈和问题。
+
+此版本引入：
+
+- 持久化仪表板将资源快照和遥测数据存储在 SQLite 中，因此你可以重新查看最多十次已完成的运行、保留更多日志和跟踪，并停靠 AppHost 拥有的终端——这一切都基于新的 Native AOT 仪表板和焕新的 Fluent UI v5 界面。
+- 第一方 Java 和 Rust 托管、预览版 Azure Connector Namespace 支持，以及作为部署目标的实验性 Azure Container Apps Sandboxes。
+- 更灵活的 AppHost：协调的 .NET 项目构建、在本地和容器中行为一致的可移植卷路径，以及从 `appsettings.json` 加载的 TypeScript AppHost 配置。
+- 更强大的 CLI：固定仓库本地版本、选择启动配置文件、导出 TypeScript API 数据，并脚本化终端。
+- 可驱动 AppHost 的 Visual Studio Code 扩展：可通过编码代理操作 AppHost，在 Aspire 窗格中运行部署和管道操作，并处理多根工作区和 git 工作树。
+- 更可预测的部署：从多语言 AppHost 自定义 Azure 基础设施、隔离部署状态，并保留 Kubernetes 主机名和参数值。
+- 集成更新：包括停靠的数据库和缓存 REPL、Deno 托管、MongoDB 副本集、Foundry Toolboxes、远程 Foundry Local 服务，以及 Blazor WebAssembly 调试。
+- 更新后的模拟器映像，包括 Azure App Configuration `1.2.0` 和作为新默认值的基于 Linux 的 vNext Cosmos DB 模拟器。
+- ……以及更多内容。
+
+## 🆙 升级到 Aspire 13.6
+
+<span id="upgrade-to-aspire-13-6"></span>
+<br />
+
+<Aside type="caution">
+  升级前请查看[中断性变更](#breaking-changes)，尤其是
+  在使用 MongoDB、Cosmos DB 模拟器、Azure Front Door、自定义连接字符串使用方
+  或实验性终端 API 时。
+</Aside>
+
+有关通用的升级指南，请参阅[升级 Aspire](/zh-cn/whats-new/upgrade-aspire/)。
+
+要升级到 Aspire 13.6，请使用 [`aspire update` 命令](/zh-cn/reference/cli/commands/aspire-update/)：
+
+<Steps>
+
+1. 更新 Aspire CLI 本身：
+
+   ```bash title="Aspire CLI — Update the CLI"
+   aspire update --self
+   ```
+
+1. 从仓库根目录更新你的项目：
+
+   ```bash title="Aspire CLI — Update all Aspire packages"
+   aspire update
+   ```
+
+</Steps>
+
+<LearnMore>
+  有关安装 Aspire CLI 的更多详细信息，请参阅[安装
+  CLI](/zh-cn/get-started/install-cli/)。
+</LearnMore>
+
+## 📊 仪表板持久化与运行历史
+
+Aspire 仪表板现在将资源快照和遥测数据存储在一个带版本号的 SQLite 数据库中。由 AppHost 启动的仪表板默认使用 **Run** 持久化模式，每个应用程序最多保留十次运行，并在标题栏中添加一个选择器，用于在实时运行和已完成的运行之间切换。历史运行是只读的，因此你可以在不更改早先应用程序状态的情况下比较资源、日志、跟踪和指标。
+
+<ThemeImage
+  light={runHistoryLight}
+  dark={runHistoryDark}
+  alt="Aspire 13.6 仪表板显示了来自较早运行的持久化演示结账日志，运行选择器处于打开状态。"
+  label="重新查看较早运行的持久化遥测数据"
+/>
+
+独立仪表板仍默认使用临时 **None** 持久化模式。若要在重启后保留同一个独立仪表板数据库，请为其指定稳定的应用程序名称，并选择 **恢复**：
+
+```bash title="Aspire CLI — Resume a standalone dashboard"
+aspire dashboard run --application-name my-app --persistence Resume
+```
+
+在容器中运行仪表板时，请从持久化存储挂载 `ASPIRE_DASHBOARD_DATA_DIRECTORY`，并复用相同的应用程序名称、目录和持久化模式。
+
+筛选、搜索、分页和聚合都作用于持久化遥测数据，因此你可以使用与实时运行相同的工具来调查较早的运行。
+
+<Aside type="caution" title="保护持久化遥测数据">
+  SQLite 数据库可能包含敏感的资源值和遥测值。它
+  没有独立的加密或授权层。Aspire 在 Unix 上将
+  应用程序数据目录限制为其所有者，但不会设置或验证
+  Windows ACL。请相应地保护数据目录、备份和副本。
+</Aside>
+
+#### AppHost 终端与自动化
+
+AppHost 可以通过实验性 `TerminalService` API 为安装工具、交互式命令和其他工作流创建终端。终端可以显示在可调整大小的仪表板停靠区、交互对话框中或单独的窗口中。AppHost 代码可以发送输入、读取快照并等待文本，而不必依赖固定延迟来自动化终端。
+
+<ThemeImage
+  dark={terminalDockDark}
+  light={terminalDockLight}
+  alt="Aspire 13.6 资源页面，停靠区中显示着 AppHost 拥有的 Workspace 和 Catalog 检查终端标签页。"
+/>
+
+终端交互将安装工作流带入一个专注的对话框：
+
+<ThemeImage
+  dark={terminalInteractionDark}
+  light={terminalInteractionLight}
+  alt="Aspire 13.6 终端交互对话框正在运行并完成一个本地配置工作流。"
+/>
+
+这些 API 使用 `ASPIRETERMINAL001`。AppHost 拥有的终端归其创建者所有：关闭查看器并不能普遍替代释放终端，停止 AppHost 会停止其拥有的终端。使用 <ApiReference name="Aspire.Hosting.TerminalResourceBuilderExtensions.WithTerminal" /> 配置的资源终端与 AppHost 拥有的停靠标签页保持分离。例如，以下 AppHost 为 Python REPL 提供了自己的资源终端：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder
+  .addExecutable('repl', 'python3', '.', ['-i', '-q'])
+  .withTerminal();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIRETERMINAL001
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddExecutable("repl", "python3", ".", "-i", "-q")
+    .WithTerminal();
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+#### 数据库和缓存 REPL
+
+在 [PostgreSQL](/zh-cn/integrations/databases/postgres/postgres-host/#open-an-interactive-repl)、[MySQL](/zh-cn/integrations/databases/mysql/mysql-host/#open-an-interactive-repl)、[MongoDB](/zh-cn/integrations/databases/mongodb/mongodb-host/#open-an-interactive-repl)、[SQL Server](/zh-cn/integrations/databases/sql-server/sql-server-host/#open-an-interactive-repl)、[Redis](/zh-cn/integrations/caching/redis/redis-host/#open-an-interactive-repl) 或 [Valkey](/zh-cn/integrations/caching/valkey/valkey-host/#open-an-interactive-repl) 上选择加入 `WithRepl` / `withRepl`，即可从 **REPL** 仪表板命令打开容器捆绑的客户端。无需在本地安装数据库客户端。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addRedis('cache').withRepl();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddRedis("cache").WithRepl();
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+REPL 命令仅在运行时可用，并且除非你选择加入，否则处于禁用状态。它们使用资源的实际凭据，且并非只读，因此请仅对受信任的仪表板用户启用。在关闭终端标签页之前，请显式退出客户端；仅关闭查看器可能会让客户端进程继续在容器中运行。
+
+<LearnMore>
+  请参阅[资源终端](/zh-cn/app-host/with-terminal/)和[仪表板中的交互式
+  终端](/zh-cn/dashboard/explore/#interactive-terminals)。
+</LearnMore>
+
+#### 更多遥测数据与独立的仪表板会话
+
+控制台日志消息、结构化日志和跟踪的默认上限提高到 **各 100,000 条**。这些是有界保留限制，而非无限历史；超过限制时，仪表板会移除较旧的条目。
+
+身份验证和防伪造 Cookie 名称现在包含一个由 `Dashboard:ApplicationName` 派生的应用程序特定后缀。这避免了同一主机名上多个仪表板之间的 Cookie 冲突。更改应用程序名称需要重新登录；按应用程序名称限定作用域并不是安全边界。
+
+其他仪表板改进包括：
+
+- 仪表板以 Native AOT 发布并使用 Fluent UI v5。正常启动会自动选择打包的仪表板，无需新的配置开关。
+- 固定或取消固定历史运行会保持选择器打开，并保留当前选择。
+- 反引号键可打开和隐藏终端停靠区；仪表板标题栏和移动端导航不包含终端入口。空停靠区会显示 **没有停靠的终端** 和 **更多信息** 链接。
+- 管理 UI 集成会在其管理的资源上显示 **管理** 链接，减少查找单独管理容器的需要。
+- `azure-environment` 资源使用填充的云图标，而不是通用资源图标。
+- 跨源或格式错误的 `/_blazor` WebSocket 升级会在分配仪表板线路之前被拒绝。
+- 暂停遥测数据时，所有遥测页面会显示一致的警告。
+- 仪表板中的 Markdown 链接使用更严格的 URL 验证。
+- 数据库范围会解析到正确的数据库资源，多路径图标不再破坏图形视图。
+- 筛选控件禁用浏览器自动完成。
+- `azure-environment` 控制资源现在在资源页面上显示填充的云图标，而不是通用回退图标。
+- 对话框在滚动前会先扩展以使用可用的垂直空间，禁用的文本输入框、下拉框、数字输入框和复选框使用一致的深色主题外观。
+
+<LearnMore>
+  阅读[仪表板数据持久化](/zh-cn/dashboard/data-persistence/)和
+  [仪表板安全注意事项](/zh-cn/dashboard/security-considerations/)。
+</LearnMore>
+
+#### Native AOT 独立仪表板与焕新的 UI
+
+独立仪表板现在以 **Native AOT** 可执行文件的形式发布和运行，作为自包含的专用捆绑包提供，而不再通过托管 `dashboard` 子命令路由。现有的 `aspire dashboard run`、AppHost 启动和 CLI 配置文件捕获工作流会自动选择正确的仪表板，较旧的 AppHost 仍保留托管回退方案，因此无需更改命令行。
+
+仪表板还迁移到 **Fluent UI Blazor v5**。资源、控制台日志、结构化日志、跟踪和指标保持相同的工作流，桌面端导航变为可折叠的侧栏，你可以展开它以显示页面标签，或折叠为图标。你对模式的选择会在重新加载后保留。
+
+## ✨ 新集成
+
+Aspire 13.6 新增了针对 Java、Rust、Azure Connector Namespace 和 Azure Container Apps Sandboxes 的第一方托管集成。Java 和 Rust 基于最初源自 Aspire Community Toolkit 的实现。
+
+:::note[预发行包]
+`Aspire.Hosting.Java`、`Aspire.Hosting.Rust`、`Aspire.Hosting.Azure.ConnectorNamespace` 和 `Aspire.Hosting.Azure.Sandboxes` 在 Aspire 13.6 中以预发行（`-preview`）包的形式提供。它们的 API 可能会在未来的版本中更改。
+:::
+
+#### ☕ Java
+
+新的 `Aspire.Hosting.Java` 包支持可执行 JAR、Maven 和 Gradle 包装器、Spring Boot、Quarkus 以及预构建的 Java 容器映像。它可以从 Maven 或 Gradle 检测目标 Java 版本、生成用于发布的多阶段 Dockerfile、附加 OpenTelemetry Java 代理，并在 Visual Studio Code 调试器下运行 Java 资源和 Java AppHost。
+
+生成的容器路径使用仓库的 Maven 或 Gradle 包装器，而不是计算机全局工具；它会拒绝构建上下文之外的路径，并以非 root 用户身份运行应用程序。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const catalog = await builder.addSpringBootApp('catalog', '../catalog');
+await catalog.withExternalHttpEndpoints();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddSpringBootApp("catalog", "../catalog")
+    .WithExternalHttpEndpoints();
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+<ApiReference name="Aspire.Hosting.JavaHostingExtensions.AddSpringBootApp" /> 会从构建文件检测 Maven 或 Gradle、构建应用，并通过 `SERVER_PORT` 声明 HTTP 终结点。其他应用程序形态可使用 <ApiReference name="Aspire.Hosting.JavaHostingExtensions.AddJavaApp" />、<ApiReference name="Aspire.Hosting.JavaHostingExtensions.AddQuarkusApp" /> 或 <ApiReference name="Aspire.Hosting.JavaHostingExtensions.AddJavaContainer" />。
+
+<LearnMore>
+  请参阅 [Java 托管和 Toolkit
+  迁移](/zh-cn/integrations/frameworks/java/java-host/)。
+</LearnMore>
+
+#### 🦀 Rust
+
+新的 `Aspire.Hosting.Rust` 包通过 <ApiReference name="Aspire.Hosting.RustHostingExtensions.AddRustApp" /> 对 Cargo 应用程序建模。你可以独立于应用程序参数来配置 Cargo 二进制目标、参数和功能特性，然后让 Aspire 为发布和部署生成多阶段 Dockerfile。Visual Studio Code 可以发现、运行和调试 Rust 资源以及 `apphost.rs` AppHost。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder
+    .addRustApp('api', '../rust-api')
+    .withHttpEndpoint({ env: 'PORT' })
+    .withExternalHttpEndpoints();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddRustApp("api", "../rust-api")
+    .WithHttpEndpoint(env: "PORT")
+    .WithExternalHttpEndpoints();
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+第一方包目前尚不包含 Community Toolkit 集成中的 Bacon 支持。自定义构建映像和运行时映像仍需负责 ABI 和链接器兼容性。
+
+<LearnMore>
+  请参阅 [Rust 托管和 Toolkit 迁移](/zh-cn/integrations/frameworks/rust/rust-host/)。
+</LearnMore>
+
+#### 🔌 Azure Connector Namespace
+
+预览版 `Aspire.Hosting.Azure.ConnectorNamespace` 包允许你为外部服务建模连接，并通过托管的 MCP 服务器配置公开选定的操作。你可以在 AppHost 中配置显式操作允许列表和 Microsoft Entra 访问策略，而不必分别管理每个连接。
+
+该服务需要在你的 Azure 订阅和区域中具备预览访问权限。引用连接只提供连接信息，而非授权：你必须单独授予使用方标识访问权限，并完成任何所需的 OAuth 同意。从 AppHost 中移除连接或访问策略并不会撤销已部署的 Azure 资源；在停用访问时请显式删除该资源。
+
+<LearnMore>
+  请参阅 [Connector Namespace 集成
+  指南](/zh-cn/integrations/cloud/azure/azure-connector-namespace/)。
+</LearnMore>
+
+#### ☁️ Azure Container Apps Sandboxes
+
+预发行 `Aspire.Hosting.Azure.Sandboxes` 包将 Azure Container Apps Sandboxes 添加为部署目标。向 AppHost 添加沙盒组后，`aspire deploy` 会预配该组、一个 Azure 容器注册表以及该组所需的标识和角色分配。然后，它将你的项目、容器和 Dockerfile 资源作为隔离的沙盒运行。当沙盒组是唯一的计算环境时，Aspire 会自动将计算资源分配给它。
+
+当 AppHost 定义多个计算环境时，可使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithComputeEnvironment" /> 选择目标沙盒组。<ApiReference name="Aspire.Hosting.AzureSandboxesExtensions.PublishAsAzureSandbox" /> 会配置沙盒特定的运行时选项，且不接受沙盒组参数。
+
+使用 `PublishAsAzureSandbox` / `publishAsAzureSandbox` 从五个资源层级中选择一个，并配置自动暂停和自动删除：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import {
+    AzureSandboxAutoSuspendMode,
+    AzureSandboxTier,
+    createBuilder
+} from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addAzureSandboxGroup('sandboxes');
+
+await builder
+    .addDockerfile('web', './web')
+    .withHttpEndpoint({ port: 8080, targetPort: 8080, name: 'http' })
+    .withExternalHttpEndpoints()
+    .publishAsAzureSandbox({
+        tier: AzureSandboxTier.Small,
+        autoSuspendEnabled: true,
+        autoSuspendInterval: 900_000, // 15 minutes, in milliseconds
+        autoSuspendMode: AzureSandboxAutoSuspendMode.Disk
+    });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureSandboxGroup("sandboxes");
+
+builder.AddDockerfile("web", "./web")
+    .WithHttpEndpoint(port: 8080, targetPort: 8080, name: "http")
+    .WithExternalHttpEndpoints()
+    .PublishAsAzureSandbox(new AzureSandboxOptions
+    {
+        Tier = AzureSandboxTier.Small,
+        AutoSuspendEnabled = true,
+        AutoSuspendInterval = TimeSpan.FromMinutes(15),
+        AutoSuspendMode = AzureSandboxAutoSuspendMode.Disk
+    });
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+只有标记为外部的终结点才会获得公共 HTTPS URL。除非你为特定终结点选择启用匿名访问，否则这些 URL 需要 Microsoft Entra ID 身份验证。Aspire 会将映像解析为不可变的 Linux/amd64 摘要，并应用默认拒绝的出站策略。它还会在重新部署时以及执行 `aspire destroy` 时移除过期的沙盒和磁盘映像。有关设置、标识、终结点和生命周期的详细信息，请参阅[部署到 Azure Container Apps Sandboxes](/zh-cn/deployment/azure/sandboxes/)。
+
+<Aside type="caution" title="预览服务">
+  Azure Container Apps Sandboxes 需要在你的 Azure 订阅和区域中具备预览
+  访问权限，且其 Aspire 包仍为预发行版。
+  该集成尚不支持卷、TCP 端口、专用
+  服务发现，或 Windows 和 ARM64 映像。
+</Aside>
+
+<LearnMore>
+  请参阅 [Java 托管](/zh-cn/integrations/frameworks/java/java-host/)、[Rust
+  托管](/zh-cn/integrations/frameworks/rust/rust-host/)和[部署到 Azure
+  Container Apps Sandboxes](/zh-cn/deployment/azure/sandboxes/)。
+</LearnMore>
+
+## 🧩 应用模型和 AppHost
+
+#### 协调的 .NET 项目构建与发布
+
+<ApiReference name="Aspire.Hosting.DotnetProjectHostingExtensions.AddDotnetProject" /> API 现在会将兼容的项目协调到共享的还原和构建组中，避免对重叠的项目图重复还原。基于文件的 C# 应用使用序列化的直接构建。源更改后请使用资源的 **重新生成** 命令；**启动** 和 **重启** 会复用协调后的输出。
+
+这些资源还参与 .NET SDK 容器发布。你可以从任一 AppHost 语言中选择启动配置文件，并使用 <ApiReference name="Aspire.Hosting.DotnetProjectHostingExtensions.WithBuildEnvironment" /> 将 MSBuild 输入与运行时环境变量分开。基于文件的应用不支持仅用于构建的变量，且不得将其用于机密。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withBuildEnvironment('ContinuousIntegrationBuild', 'true');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithBuildEnvironment("ContinuousIntegrationBuild", "true");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+`AddDotnetProject`、`DotnetProjectResource` 以及相关的 `WithBuildEnvironment` 重载在 Aspire 13.6 中不再需要 [`ASPIREDOTNETPROJECT001`](/zh-cn/diagnostics/aspiredotnetproject001/) 抑制。此诊断对于 `Aspire.Hosting.Dotnet` 是不必要的，因为该包已经是预发行版。其 API 仍不稳定，可能会在未来的版本中更改。
+
+该诊断也已从 <ApiReference name="Aspire.Hosting.BlazorGatewayExtensions.AddDotnetProjectBlazorGateway" /> 及其在 `Aspire.Hosting.Blazor` 中的 `WithBlazorClientApp` 重载中移除。该包同样仍为预发行版，其 API 仍不稳定且可能会更改。单独的 [`ASPIREBLAZOR001`](/zh-cn/diagnostics/aspireblazor001/) 诊断仍适用于实验性 Blazor 托管类型。
+
+依赖按项目还原挂钩的项目可以通过 AppHost 配置中的 `Aspire:Dotnet:RestoreProjectsIndividually` 选择加入单独还原。
+
+当所选 SDK 支持时，Aspire 还会启用 MSBuild 的多线程任务执行（`-mt`）。项目和遍历构建需要 .NET SDK `11.0.100-rc.1` 或更高版本；基于文件的应用需要 `11.0.100-rtm.26473.104` 或稳定的 `11.0.100` 或更高版本。较旧或无法检测到的 SDK 保持现有行为。
+
+要将现有 AppHost 迁移到此模型，CLI 捆绑了一个 Project V2 迁移技能，可引导 AI 编码代理完成转换。
+
+<LearnMore>
+  请参阅[协调的构建和
+  还原](/zh-cn/integrations/frameworks/dotnet/dotnet-host/#coordinated-builds-and-restore)。
+</LearnMore>
+
+#### 可移植卷路径
+
+应用程序在本地进程执行期间通常需要主机文件系统路径，而在部署后需要容器内装载路径。项目和可执行文件卷装载上新增的 `env` 参数让应用程序在两种模式下都能使用同一个环境变量：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addProject('api', '../Api/Api.csproj');
+await api.withVolume('/data', 'data', 'DATA_PATH');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddProject<Projects.Api>("api")
+    .WithVolume("data", "/data", env: "DATA_PATH");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+在运行模式下，`DATA_PATH` 包含 AppHost 本地存储中一个确定性的、按工作负载限定作用域的目录。Docker Compose、Kubernetes、Azure Container Apps 和其他已发布的工作负载会收到 `/data`，因此应用程序代码不需要单独的本地路径和部署路径逻辑。
+
+此约定也适用于 Kubernetes 持久卷，通过 `WithPersistentVolume(..., env: ...)` 和 `withKubernetesPersistentVolumeMount(..., { env })`。
+
+<LearnMore>
+  请参阅[使用卷资源持久化数据](/zh-cn/fundamentals/persist-data-volumes/)。
+</LearnMore>
+
+#### TypeScript AppHost 配置
+
+TypeScript AppHost 现在从包含 `apphost.mts` 的目录加载标准配置堆栈。将 `appsettings.json` 和环境特定的文件放在 AppHost 旁边：
+
+```json title="appsettings.json"
+{
+  "Deployment": {
+    "Region": "westus"
+  }
+}
+```
+
+通过生成的构建器 API 读取该值：
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const configuration = await builder.getConfiguration();
+const region = await configuration.getConfigValue('Deployment:Region');
+```
+
+托管服务器保留其日志记录默认值，而应用程序设置可以覆盖它们。环境变量和命令行参数仍是配置堆栈的一部分。
+
+#### Deno 作为 TypeScript AppHost 运行时
+
+Deno 2 或更高版本现在可以运行 TypeScript AppHost 本身，独立于它编排的任何 Deno 访客应用程序。CLI 会从 `packageManager`、`deno.lock`、`deno.json` 或 `deno.jsonc` 检测 Deno，使用其原生类型检查和监视模式，并通过 `DENO_CERT` 配置证书信任。
+
+有关检测、权限和运行时要求，请参阅 [TypeScript AppHost 工具链](/zh-cn/app-host/typescript-apphost/#use-deno-as-the-apphost-runtime)。
+
+#### 测试、交互和扩展点
+
+- **启用仪表板的集成测试。** 设置 `DistributedApplicationTestingBuilderOptions.EnableDashboard` 并调用 `GetDashboardUrlAsync()`，以在动态环回终结点上启动仪表板，并在不将浏览器令牌写入日志的情况下获取经过身份验证的 URL。
+- **一致的文件上传限制。** 交互服务现在跨仪表板、CLI 和自定义客户端，对单文件提示强制一个文件、对多文件提示强制 100 个文件。服务器生成的临时名称和确定性清理可保护上传的内容。
+- **已解析的调试环境。** 扩展作者可以选择加入新的实验性 `WithDebugSupport` 重载，该重载接收 `LaunchConfigurationCallbackContext`，其中包括资源已解析的环境变量。现有的基于模式的重载保持其签名；请重新编译并确认绑定，因为同步重载现在具有 `OverloadResolutionPriority(-1)`。
+- **更可靠的本地编排。** DCP 启动在争用主机上获得具备就绪感知的超时，终端主机会清理孤立的套接字，代理的可执行文件目标端口使用 Aspire 的非临时范围以避免绑定竞争。
+- **项目与可执行文件到容器网络终结点的引用。** 项目和可执行文件现在可以解析属于自身或其他项目及可执行文件资源的 `KnownNetworkIdentifiers.DefaultAspireContainerNetwork` 终结点。启用容器隧道时，Aspire 会将引用的终结点注册到隧道；禁用时，Aspire 通过容器主机名解析该终结点。无论哪种情况，配置都会解析，而不是无限等待。
+- **更简洁的仅模拟器仪表板。** 当应用模型中的每个 Azure 资源都作为本地模拟器运行时，Aspire 会在仪表板中隐藏 `azure-environment` 资源，而不是显示其卡在 **未启动** 状态。添加任何需要预配的 Azure 资源都会使 `azure-environment` 保持可见。
+- **保留显式证书。** 当应用程序的环境已指定证书路径、密钥路径或主题时，项目默认值不再替换应用程序的 Kestrel 默认证书。
+
+<LearnMore>
+  请参阅[交互服务文件上传](/zh-cn/extensibility/interaction-service/)、
+  [`ASPIREEXTENSION001` 诊断](/zh-cn/diagnostics/aspireextension001/)、
+  [项目和可执行文件的容器网络
+  终结点](/zh-cn/fundamentals/container-networking/#container-network-endpoints-for-projects-and-executables)，
+  以及[本地模拟器](/zh-cn/integrations/cloud/azure/overview/#local-emulators)。
+</LearnMore>
+
+## 🛠️ Aspire CLI 增强功能
+
+#### 选择 AppHost 启动配置文件
+
+`aspire run` 和 `aspire start` 现在接受 `--launch-profile`，并提供 `-lp` 别名：
+
+```bash title="Aspire CLI — Select a launch profile"
+aspire run --launch-profile Development
+aspire start -lp Development
+```
+
+所选配置文件会流经直接 AppHost 启动、分离的子进程和 Visual Studio Code 委派。当 CLI 无法安全地重现 .NET 配置文件时，它会委派给 `dotnet run`，以便 .NET SDK 保留验证和诊断的职责。
+
+#### 导出规范的 TypeScript API 数据
+
+新的 `aspire sdk export` 命令以 JSON 形式发出确定性的 TypeScript API 参考。它默认导出运行中 CLI SDK 版本的 `Aspire.Hosting`，或通过 `--package` 提供确切的 `PackageName@Version`。导出器和生成的 TypeScript SDK 现在共享同一个投影器，防止可选参数、promise 包装器、DTO 和枚举在两种表示之间出现偏差。
+
+```bash title="Aspire CLI — Export TypeScript API data"
+aspire sdk export --language typescript
+```
+
+#### 仓库更新、基于文件的 AppHost 和证书
+
+`aspire update` 可以更新 npm 和 .NET 工具清单中的仓库本地 Aspire CLI 引用以及 AppHost 包，而不是替换全局安装的 CLI。对于轻量级 C# AppHost，`aspire init --language csharp --file-based` 会在当前目录中创建 `apphost.cs`，而不会发现或修改解决方案。
+
+启用 CLI 捆绑包（`AspireUseCliBundle=true`）的 C# AppHost 还可以通过 `AspireCliInvocationMode` 控制 `dotnet run` 启动哪个 CLI。使用 `Dnx` 时，AppHost 通过 DNX 运行 `Aspire.Cli` 而不指定版本，因此 DNX 会遵循范围内 `.config/dotnet-tools.json` 清单，或在没有适用清单时选择最新包。使用 `DnxPinned` 时，它会运行与 AppHost 的 `Aspire.AppHost.Sdk` 配对的 `Aspire.Cli` 版本，并忽略任何工具清单。
+
+`aspire new` 和 `aspire init` 的代理初始化也发生了变化。两者现在都会预选推荐的仓库本地技能，包括 `aspireify`，同时保持 Aspire MCP 服务器未选中。MCP 配置严格为选择加入。
+
+在 Linux 上，证书信任现在包括 Firefox NSS 数据库。当浏览器配置文件位于自动发现的位置之外时，请使用全局 `certificates.nssDbPaths` 设置。
+
+<LearnMore>
+  请参阅 [Aspire 证书配置](/zh-cn/app-host/certificate-configuration/)
+  以及[使用 `dotnet
+  run` 运行 AppHost](/zh-cn/get-started/aspire-sdk/#running-with-dotnet-run)。
+</LearnMore>
+
+#### 终端磁带回放
+
+`aspire terminal ps` 列出资源拥有和 AppHost 拥有的终端。新的 `aspire terminal tape play` 命令针对资源终端运行磁带，因此可重复的终端交互可以与应用程序一起脚本化。
+
+在 13.6 中，终端 CLI 命令不再需要 `features.terminalCommandsEnabled` 标志。AppHost 仍需要 `terminals.v1` 能力，终端托管 API 仍为实验性。磁带可以向真实进程发送输入；请只运行你信任的脚本。
+
+<LearnMore>
+  请参阅 [`aspire terminal`
+  命令](/zh-cn/reference/cli/commands/aspire-terminal/)。
+</LearnMore>
+
+#### 更可预测的更新和资源观察
+
+- **显式 MCP 设置。** `aspire agent init` 默认使用技能而不使用 MCP。独立交互式设置将 MCP 作为选择加入提供，或者你可以传递 `--mcp`；从 `aspire new` 和 `aspire init` 链接的设置不提供它。
+- **Project v2 迁移技能。** 七技能目录包含 `aspire-project-v2-migration`，它为符合条件的 13.6 AppHost 提供审批优先的迁移，而不升级其 Aspire 版本。
+- **GitHub Copilot 应用检测。** 即使独立 Copilot CLI 不在 `PATH` 中，代理设置也能识别已安装的 Copilot 应用。请参阅 [AI 编码代理](/zh-cn/get-started/ai-coding-agents/)。
+- **进程内 NuGet 操作。** 捆绑包搜索和还原不再启动 `aspire-managed`，并且现在会初始化已安装的凭据提供程序插件。请参阅[经过身份验证的源故障排除](/zh-cn/get-started/troubleshooting/#authenticated-feeds-return-401)。
+- **感知仓库的 DNX。** C# AppHost 可以选择加入遵循本地工具清单的 DNX 调用。由 `aspire init` 创建的新 C# 模板和基于文件的 AppHost 默认使用 CLI 捆绑包。有关仓库固定调用的信息，请参阅 [Aspire SDK](/zh-cn/get-started/aspire-sdk/)。
+
+- **感知通道的自我更新。** 从非稳定通道安装或更新的 CLI 会为后续自我更新保留该获取通道。
+- **完整的 `describe --follow` 启动。** 每个资源的当前状态都会立即发出，即使之后没有更新发生，然后再流式传输后续状态更改。
+- **更严格的 `wait` 失败。** 一旦资源进入 `FailedToStart`，`aspire wait` 就会以代码 `18` 退出，包括请求的目标状态为 `down` 时。
+- **更安全的资源描述。** `aspire describe` 会编辑掉资源自身的机密环境变量值以及传递给依赖项的机密。嵌入在较大连接字符串中的机密不会被自动检测。
+- **更清晰的终端输出。** `aspire ps` 为状态着色，并且在启用控制台日志记录时会抑制进度呈现。
+- **可选的卷清理。** `aspire stop --force` 默认继续保留持久卷。添加 `--volumes` 还会移除 Aspire 创建并拥有的卷：
+
+  ```bash title="Aspire CLI — Remove persistent volumes on stop"
+  aspire stop --force --volumes
+  ```
+
+  `--volumes` 需要 `--force`。仅移除 Aspire 拥有的命名卷。匿名卷和绑定装载不是 `--volumes` 的目标，但当 `--force` 移除持久容器时，与该容器关联的匿名卷可能会被移除。AppHost 启动之前已存在的卷将保持不变。
+
+<LearnMore>
+  请参阅 [`aspire run`](/zh-cn/reference/cli/commands/aspire-run/)、[`aspire
+  describe`](/zh-cn/reference/cli/commands/aspire-describe/)、[`aspire
+  wait`](/zh-cn/reference/cli/commands/aspire-wait/) 和 [`aspire
+  stop`](/zh-cn/reference/cli/commands/aspire-stop/) 命令参考。
+</LearnMore>
+
+## 🧰 Visual Studio Code 扩展
+
+Aspire 扩展将更多开发生命周期功能带入 Aspire 窗格，并使复杂工作区更可预测：
+
+- **代理驱动的 AppHost。** 编码代理可以通过扩展的生命周期工具启动和停止 AppHost，而不是启动无关的 CLI 进程。
+- **在你工作的地方执行部署操作。** AppHost 项在运行操作之外还公开 **部署**、**发布**、**运行管道步骤** 和 **调试管道步骤**。该窗格还新增了 **使用 Aspire 创建...**，用于创建应用或将 Aspire 添加到当前工作区。
+- **多根和工作树感知。** Aspire 窗格会从每个工作区根发现 AppHost。AppHost 生命周期操作的作用域为当前 git 工作树，启动参数在扩展委派后仍会保留。
+- **过时 CLI 警告。** 当扩展操作使用的 Aspire CLI 落后于其安装的发布通道时，扩展会显示一键 **更新 Aspire CLI** 操作，用于更新该确切的可执行文件。**不再显示** 会针对该特定路径和版本抑制此警告。
+- **更简洁的调试。** AppHost 日志在调试控制台中仅出现一次，并带有日志级别颜色；当资源缺少 Visual Studio Code 调试器扩展时，资源会显示设置指南。
+- **更少的干扰性提示。** C# Dev Kit 热重载建议每个工作区最多出现一次，并且可以禁用。重新加载 Visual Studio Code 不再强制 Aspire 视图获得焦点，也不会恢复已隐藏的活动栏条目。
+- **更可靠的会话。** 关闭窗口会停止扩展拥有的 CLI 进程，浏览器启动不再阻止启动完成，Azure Functions 和浏览器调试生命周期会准确报告退出情况。
+
+<LearnMore>
+  请参阅 [Aspire Visual Studio Code
+  扩展](/zh-cn/get-started/aspire-vscode-extension/)和 [AI 编码
+  代理](/zh-cn/get-started/ai-coding-agents/)。
+</LearnMore>
+
+## 🚢 部署
+
+#### 从多语言 AppHost 自定义 Azure 基础设施
+
+新的实验性 `Aspire.Hosting.Azure.Provisioning.*` 包向多语言 AppHost 公开 Azure Provisioning SDK 模型代理。为你需要的服务选择加入相应的包，然后使用 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> 自定义支持的资源属性并组合 Bicep 表达式。
+
+这些包扩展现有的托管集成；它们不是新的部署目标，安装托管包不会自动安装其预配代理。共享运行时会报告 `ASPIREAZUREPROVISIONING001`，并且投影的 SDK 表面具有已记录的排除项。
+
+<LearnMore>
+  请参阅[类型化 Azure 基础设施
+  自定义](/zh-cn/integrations/cloud/azure/customize-resources/#enable-typed-provisioning-proxies)。
+</LearnMore>
+
+#### 部署状态和输出改进
+
+部署状态和 Kubernetes 输出更加可移植且可预测：
+
+- **在 `ASPIRE_HOME` 下的隔离状态。** 部署状态现在位于 `<ASPIRE_HOME>/deployments/<AppHostSha>/<environment>.json` 下，从而使并行的 CLI 和 CI 运行不再使用共享的用户配置文件。同一目录中的同级单文件 AppHost 也会获得不同的状态标识。
+- **正确的主机名继承。** 没有显式主机的 Kubernetes Ingress 路径和 Gateway 路由会继承 `WithHostname(...)`；显式路径主机仍然优先，并且默认后端仍为通配。
+- **完整的 Helm 值。** 嵌入在环境表达式中的参数会作为各自的值发出，并在部署期间解析，而不是生成诸如 `http:///` 之类不完整的字符串。
+- **可移植卷路径。** 前面介绍的 AppHost 卷约定通过 Docker Compose、Kubernetes 和 Azure Container Apps 发布相同的环境变量契约。
+- **AKS 持久存储。** Azure Kubernetes Service 环境可以为需要数据在容器重启后仍存活的工作负载预配持久卷资源。
+- **内联 CSI 卷。** `CsiVolumeSourceV1` 和 `VolumeV1.Csi` 为临时的、Pod 作用域的 CSI 装载建模，包括机密和证书投影。这些不是持久卷声明；请参阅[内联 CSI 卷](/zh-cn/integrations/compute/kubernetes/#inline-ephemeral-csi-volumes)。
+- **可靠的 AKS 清理。** 销毁会获取目标群集凭据，并在移除 Azure 预配资源之前执行 Helm 清理。请参阅 [AKS 清理](/zh-cn/deployment/kubernetes/aks/#clean-up-a-deployment)。
+- **可移植的连接字符串名称。** Aspire 将连接字符串环境变量投影为目标更严格的部署平台所能接受的名称。更新后的客户端集成会先解析逻辑名称，然后回退到其可移植别名。直接使用者和较旧的客户端应查看[迁移指南](#可移植的连接字符串环境变量名称)。
+
+<LearnMore>
+  请参阅[部署状态缓存](/zh-cn/deployment/deployment-state-caching/)、
+  [Kubernetes 入口](/zh-cn/deployment/kubernetes-ingress/)以及 [Kubernetes
+  群集](/zh-cn/deployment/kubernetes/clusters/)。
+</LearnMore>
+
+#### Azure Container Apps Express 环境
+
+Azure Container Apps 环境可以通过 <ApiReference name="Aspire.Hosting.AzureContainerAppExtensions.AsExpress" /> 选择加入 Express 预览版。Express 提供快速预配和更少的基础设施设置，帮助你快速部署 HTTP API、Web 前端和 AI 后端。空闲时自动缩放到零、按需横向扩展以及优化的冷启动，使其非常适合具有间歇性或不可预测流量的应用。
+
+<Aside type="caution" title="实验性">
+  Express 支持为实验性功能，并会报告
+  [ASPIREACAEXPRESS001](/zh-cn/diagnostics/aspireacaexpress001/)，你必须
+  将其抑制才能生成。请查看 [Azure Container Apps Express
+  概述](https://learn.microsoft.com/azure/container-apps/express-overview)
+  了解当前的可用性和支持的功能。
+</Aside>
+
+<LearnMore>
+  请参阅 [Express
+  环境](/zh-cn/deployment/azure/container-apps/#express-environments)。
+</LearnMore>
+
+## 📦 集成更新
+
+现有集成新增了工作流和更安全的默认值：
+
+- **停靠的数据库和缓存 REPL。** 在 PostgreSQL、Redis、Valkey、MongoDB、MySQL 和 SQL Server 资源上选择加入 `WithRepl()` / `withRepl()`，即可在仪表板终端停靠区中为该资源打开交互式客户端，使用捆绑的客户端和资源配置的凭据。它仅在运行模式下可用，除非你启用它，否则现有应用保持不变。请参阅[数据库和缓存 REPL](#数据库和缓存-repl)。
+- **Deno 托管。** `Aspire.Hosting.JavaScript` 新增实验性 <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddDenoApp" />，它从应用目录运行脚本，支持任务和 serve 模式、权限控制以及运行时标志。这些 API 会报告 `ASPIREDENO001`，并且本地执行必须安装 Deno。第一方 API 与社区工具包的 [Deno 集成](/zh-cn/integrations/frameworks/deno/deno-host/)不同。
+- **MongoDB 副本集。** 实验性 <ApiReference name="Aspire.Hosting.MongoDBBuilderExtensions.WithReplicaSet" /> 会配置并初始化单成员副本集，在就绪后启用事务和更改流。单独的 <ApiReference name="Aspire.Hosting.MongoDBReplicaSetBuilderExtensions.AddMongoDBReplicaSet" /> API 支持多成员本地场景。这两种路径均仅限本地运行，并拒绝发布；请参阅 [MongoDB 副本集](/zh-cn/integrations/databases/mongodb/mongodb-host/#enable-transactions-and-change-streams-with-a-single-member-replica-set)。
+- **MongoDB 自动 TLS。** 本地 MongoDB 资源现在使用 Aspire 的共享证书配置，包括独立服务器。现有的纯文本客户端应查看 [TLS 迁移指南](#mongodb-现在在本地运行期间使用自动-tls)。
+- **Microsoft Foundry 工具箱。** <ApiReference name="Aspire.Hosting.FoundryToolboxBuilderExtensions.AddToolbox" /> 将工具捆绑在一个 MCP 终结点之后，并在工具配置更改时管理不可变版本。MCP 审批策略是发现元数据，使用方应用程序必须强制执行。请参阅[工具箱演练](/zh-cn/integrations/ai/foundry/foundry-host/#add-a-toolbox)。
+- **远程 Foundry Local 服务。** <ApiReference name="Aspire.Hosting.FoundryExtensions.RunAsFoundryLocal" /> 现在接受终结点，因此 AppHost（包括 WSL2 或 Linux 上的 AppHost）可以观察已在另一台主机（例如 Windows GPU 机器）上运行的 Foundry Local 服务，而无需在该主机上启动、停止或下载模型。该集成还支持较新的 `foundry server` CLI 版本。请参阅[连接到远程 Foundry Local 服务](/zh-cn/integrations/ai/foundry/foundry-host/#connect-to-a-remote-foundry-local-service)。
+- **Blazor WebAssembly 调试。** 独立和托管的 WebAssembly 应用可以在本地运行期间公开仪表板命令，用于启动和停止 Edge 或 Chrome 调试会话。相关的 Dotnet 项目网关 API 也提供给多语言 AppHost，并参与发布，但仍不稳定且可能更改。请参阅 [Blazor 网关托管](/zh-cn/integrations/dotnet/blazor-hosting/#add-a-blazor-gateway)。
+- **Dev Tunnel 发现和过期。** 隧道、inspect 和本地终结点 URL 会作为突出显示的资源属性出现，**显示隧道 URL** 命令会通过仪表板交互服务展示它们。<ApiReference name="Aspire.Hosting.DevTunnelsResourceBuilderExtensions.WithExpiration" /> 还会为新隧道或复用的隧道配置空闲过期时间，以整小时为单位，从一小时到 30 天。
+- **Radius 配方配置。** 实验性 API 可从 AppHost 全局或按资源配置配方参数和必需的机密。该集成现在推荐 [Radius v0.60.2](https://github.com/radius-project/radius/releases/tag/v0.60.2)；v0.60.0 仍是最低支持的控制平面版本。
+- **Radius 后备连接。** 使用方地址和凭据现在来自后备资源的已部署架构和配方输出，而不是本地终结点猜测。新的发布诊断可捕获不支持的终结点、数据库映射、凭据和机密冲突。升级前请查看 [Radius 部署指南](/zh-cn/deployment/radius/)。
+- **更安全的 Azure 位置更改。** 更改位置不可变的 Azure 资源需要显式确认，然后 Aspire 才会删除并重新创建它。CLI 会将此确认投影为 `--confirm-delete`。
+- **Azure 标识可靠性。** 角色分配 Bicep 会更准确地检测服务主体和联合工作负载标识凭据。
+- **Cosmos DB 客户端运行状况。** `AddAzureCosmosClient` 和 `AddKeyedAzureCosmosClient` 注册默认开启的运行状况检查，用于探测帐户可达性。设置 `DisableHealthChecks` 可选择退出。
+- **AI Inference 客户端运行状况。** 聊天补全和嵌入的运行状况检查现在针对 `/info` 调用 `GetModelInfoAsync`。没有此路由的终结点可能需要 `DisableHealthChecks`；这不会增加 Azure OpenAI 运行状况检查。请参阅 [AI Inference 运行状况检查](/zh-cn/integrations/cloud/azure/azure-ai-inference/azure-ai-inference-connect/#client-integration-health-checks)。
+- **Cosmos DB 模拟器遥测。** vNext 模拟器会自动将其自身的跟踪和指标导出到仪表板，与使用方应用程序的插桩分开。
+- **Cosmos DB 模拟器默认值。** <ApiReference name="Aspire.Hosting.AzureCosmosExtensions.RunAsEmulator" /> 现在使用基于 Linux 的 vNext 模拟器。使用 <ApiReference name="Aspire.Hosting.AzureCosmosExtensions.RunAsClassicEmulator" /> 保留经典模拟器，或在不抑制 `ASPIRECOSMOSDB001` 的情况下配置 vNext 数据资源管理器。请参阅 [Cosmos DB 模拟器指南](/zh-cn/integrations/cloud/azure/azure-cosmos-db/azure-cosmos-db-host/#run-as-emulator)和[迁移指南](#breaking-changes)。
+- **Foundry 模型刷新。** 生成的 Foundry 模型常量在整个发布周期中不断刷新，而未更改托管 API 形态。
+- **类型化的访客回调。** 具有 `Action<IResourceBuilder<T>>` 参数的回调会保留具体的资源标识，修复了此前接收到未包装句柄的 Python 回调方法。请参阅[多语言集成创作](/zh-cn/extensibility/multi-language-integration-authoring/)。
+- **Front Door 源标识。** 生成的源名称现在包含源的后端主机名，因此切换后端会创建不同的源，而不是复用前一个源的 Azure 标识。升级前请查看[中断性变更指南](#breaking-changes)。
+- **GitHub Models 集成已移除。** [GitHub Models 已于 2026 年 7 月 30 日对所有客户停用](https://github.blog/changelog/2026-07-30-github-models-is-now-retired/)。`Aspire.Hosting.GitHub.Models` 在 Aspire 13.5 中已弃用，其源代码、测试和 Playground 示例已在 13.6 中从仓库移除。最终的 `13.5.x` 包仍保持发布状态，供已引用它的应用使用。`Aspire.Hosting.GitHub.Models` 已从 `aspire add` 中隐藏。请迁移到 [Microsoft Foundry 集成](/zh-cn/integrations/ai/foundry/foundry-get-started/)。
+
+以下 AppHost 结合了其中两个新增项：一个只能访问一台主机的第一方 Deno 应用，以及一个由项目引用的 Foundry 工具箱：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import {
+  createBuilder,
+  DenoPermissionKind,
+} from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const deno = await builder.addDenoApp('deno-api', '../deno-api', 'main.ts');
+await deno.withDenoAllow(DenoPermissionKind.Net, ['api.example.com']);
+
+const foundry = await builder.addFoundry('foundry');
+const project = await foundry.addProject('project');
+const toolbox = await project.addToolbox('field-tools');
+await toolbox.withWebSearchTool({
+  name: 'web-search',
+  description: 'Search the public web.',
+});
+
+const api = await builder.addProject('api', '../Api/Api.csproj');
+await api.withReference(toolbox);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Foundry;
+using Aspire.Hosting.JavaScript;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+#pragma warning disable ASPIREDENO001
+builder.AddDenoApp("deno-api", "../deno-api", "main.ts")
+    .WithDenoAllow(DenoPermissionKind.Net, "api.example.com");
+#pragma warning restore ASPIREDENO001
+
+var toolbox = builder.AddFoundry("foundry")
+    .AddProject("project")
+    .AddToolbox("field-tools")
+    .WithWebSearchTool("web-search", "Search the public web.");
+
+builder.AddProject<Projects.Api>("api")
+    .WithReference(toolbox);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+  Radius 配方 API、Dotnet 项目 Blazor 网关和 Azure Container
+  Apps Sandboxes 仍为实验性。
+</Aside>
+
+<LearnMore>
+  请参阅 [Blazor 托管](/zh-cn/integrations/dotnet/blazor-hosting/)、[Dev
+  Tunnel](/zh-cn/integrations/devtools/dev-tunnels/) 以及
+  [Radius](https://docs.radapp.io/)。
+</LearnMore>
+
+## 🐳 默认容器映像更新
+
+两个模拟器默认值发生了变化：
+
+| 集成                    | 映像         | Aspire 13.5    | Aspire 13.6    |
+| ----------------------- | ---------------------------------------------------------------------- | ----------- | -------------- |
+| Azure App Configuration | `mcr.microsoft.com/azure-app-configuration/app-configuration-emulator` | `1.0.2`     | `1.2.0`        |
+| Azure Cosmos DB         | `mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator`               | `stable`    | `vnext-latest` |
+
+Aspire 的 App Configuration 模拟器现在会检查 `1.2.0` 映像上的 `/health` 终结点，因此 <ApiReference name="Aspire.Hosting.DistributedApplicationEventingExtensions.OnResourceReady" /> 仅在模拟器接受请求后才运行。Cosmos DB 更改还会影响运行时行为和持久化数据；升级前请查看[中断性变更指南](#breaking-changes)。
+
+## 🐛 Bug 修复
+
+有关完整的修复列表，请在版本发布后参阅 [Aspire 13.6 发行说明](https://github.com/microsoft/aspire/releases/tag/v13.6.0)。
+
+## 🙏 社区
+
+<span id="community-contributions"></span>
+
+Aspire 在开放环境中构建，如果没有你，这个版本就不会是现在的样子。衷心感谢每一位帮助成就 Aspire 13.6 的人。
+
+<ReleaseCommunity version="13.6" />
+
+## ⚠️ 中断性变更
+
+<span id="breaking-changes"></span>
+
+#### MongoDB 现在在本地运行期间使用自动 TLS
+
+从 Aspire 13.6 开始，MongoDB 服务器资源会参与共享证书配置。当证书已配置且可用时（在默认设置下通常是开发人员证书），Aspire 会使用 `--tlsMode requireTLS` 启动服务器，并将 `tls=true` 添加到其生成的连接字符串中。这改变了**普通 <ApiReference name="Aspire.Hosting.MongoDBBuilderExtensions.AddMongoDB" /> 资源**之前的纯文本默认行为，即使你不使用副本集也是如此。
+
+请使用完整的生成连接字符串，而不是从主机和端口构造 URI。客户端必须信任服务器证书并使用该证书涵盖的主机名。通过 MongoDB 资源名称连接的容器客户端可能会遇到与开发人员证书不匹配的主机名；仅信任证书并不能解决该问题。
+
+如需在本地开发中显式退出，可在独立服务器上使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithoutHttpsCertificate" />，或使用简单的 `WithReplicaSet()` / `withReplicaSet()` 配置。这会禁用传输加密。不要将其应用于高级 `AddMongoDBReplicaSet(...).WithMember(...)` 成员，这些成员需要 TLS/SNI 才能进行拆分域发现。
+
+`PreferTls` 接受纯文本和 TLS 客户端，但在生成的连接字符串中仍会声明 TLS。全局 `ASPIRE_DEVELOPER_CERTIFICATE_DEFAULT_HTTPS_TERMINATION=false` 开关还会影响其他资源的环境默认值；它不会禁用显式成员证书。这些本地运行默认值不会自动为已发布的 MongoDB 容器配置证书。
+
+<LearnMore>
+  请参阅 [MongoDB 自动 TLS 和迁移](/zh-cn/integrations/databases/mongodb/mongodb-host/#automatic-tls-and-migration-from-earlier-versions)
+  了解 C# 和 TypeScript 示例、证书安排以及每个选项的限制。
+</LearnMore>
+
+#### Azure Cosmos DB 现在默认使用基于 Linux 的 vNext 模拟器
+
+`RunAsEmulator` / `runAsEmulator` 现在选择 `vnext-latest` Linux 模拟器，而不是 `stable` 经典模拟器。要保留之前的行为，请切换到 `RunAsClassicEmulator` / `runAsClassicEmulator`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cosmos = await builder.addAzureCosmosDB('cosmos-db');
+await cosmos.runAsClassicEmulator();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cosmos = builder.AddAzureCosmosDB("cosmos-db")
+    .RunAsClassicEmulator();
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+如果你采用新的默认值：
+
+- 重新播种持久化的模拟器数据。vNext 模拟器将数据存储在 `/data` 下，而经典模拟器使用 `/tmp/cosmos/appdata`；现有的经典数据不会迁移过来。
+- 移除 <ApiReference name="Aspire.Hosting.AzureCosmosExtensions.WithPartitionCount" />。vNext 模拟器不支持分区数，现在会引发 `NotSupportedException`。
+- 如果需要数据资源管理器，请调用 <ApiReference name="Aspire.Hosting.AzureCosmosExtensions.WithDataExplorer" />。Aspire 对 vNext 默认禁用它，而经典模拟器不支持该 API。
+- 将实验性调用从 <ApiReference name="Aspire.Hosting.AzureCosmosExtensions.RunAsPreviewEmulator" /> 更新为 `RunAsEmulator` / `runAsEmulator`。预览版方法仍作为已过时的兼容性别名保留，`ASPIRECOSMOSDB001` 已停用。
+- 重新验证依赖模拟器的测试和启动预期。经典模拟器需要其 TLS 证书，而 vNext 模拟器使用不同的启动和运行状况模型。
+
+<LearnMore>
+  请参阅 [Azure Cosmos DB Linux 模拟器
+  文档](https://learn.microsoft.com/azure/cosmos-db/emulator-linux)。
+</LearnMore>
+
+#### Front Door 源名称现在包含后端主机名
+
+由 Aspire 托管集成生成的 Azure Front Door 源名称现在会将资源组 ID 与源的后端主机名组合在一起，而不是仅对资源组 ID 进行哈希。这是一项中断性部署变更：即使后端主机名没有变化，升级到 Aspire 13.6 也会更改生成的源资源名称。终结点、源组和路由名称保持不变。
+
+[增量 ARM 部署](https://learn.microsoft.com/azure/azure-resource-manager/templates/deployment-modes#incremental-mode)不会移除新模板中省略的资源，因此现有源可以与新命名的源一起保留在同一源组中。
+
+**建议的方法：** 采用新的命名策略，该策略在后端主机名更改时为源赋予新标识：
+
+1. 使用新的默认源名称，通过 Aspire 13.6 部署你的应用。
+2. 确认新命名的源运行正常并提供预期的后端。
+3. 从每个受影响的源组中手动删除旧源。
+
+**回退方案：** 如果建议的部署和清理方法不可行，请在升级后的首次部署之前，在基础设施自定义回调中覆盖它们，以保留之前的默认源名称：
+
+这两个代码片段都会扩展现有 AppHost：`builder` 是你的应用程序生成器，`api` 是一个现有后端资源，带有外部 HTTP 终结点和配置为发布的 Azure 计算环境，例如 Azure Container Apps 或 Azure App Service。请在生成并运行应用程序之前添加该覆盖。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+添加 CDN 预配包以启用类型化源查找。它还包括 Azure Front Door 托管集成，因此不需要单独的 `aspire add azure-frontdoor`：
+
+```bash title="Add CDN provisioning support"
+aspire add Aspire.Hosting.Azure.Provisioning.Cdn --version 13.6.0-preview.1.26479.8
+```
+
+这些预配 API 为实验性，可能会在未来版本中更改。此示例已使用 Aspire 13.6.0 和 CDN 预配包版本 `13.6.0-preview.1.26479.8` 进行验证。
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const api = await builder.addProject('api', '../Api/Api.csproj');
+// ---cut---
+const frontdoor = await builder.addAzureFrontDoor('frontdoor');
+await frontdoor.withOrigin(api);
+await frontdoor.configureInfrastructure(async (infrastructure) => {
+  const bicep = await infrastructure.bicep();
+  const groupId = await bicep.member(await bicep.resourceGroup(), 'id');
+  const suffix = await bicep.uniqueString([groupId]);
+
+  for (const origin of await infrastructure.getFrontDoorOrigins()) {
+    // Match the previous default: remove underscores and hash only the resource-group ID.
+    const identifier = await origin.bicepIdentifier();
+    const prefix = await bicep.string(`${identifier.replaceAll('_', '')}-`);
+    const name = await bicep.concat([prefix, suffix]);
+    // Front Door origin names have a maximum length of 90 characters.
+    await origin.name.set(await bicep.take(name, 90));
+  }
+});
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+使用 AppHost 中已安装的 Azure Front Door 托管集成（`Aspire.Hosting.Azure.FrontDoor`）。
+
+```csharp title="AppHost.cs"
+using Azure.Provisioning;
+using Azure.Provisioning.Cdn;
+using Azure.Provisioning.Expressions;
+
+builder.AddAzureFrontDoor("frontdoor")
+    .WithOrigin(api)
+    .ConfigureInfrastructure(infrastructure =>
+    {
+        foreach (var origin in infrastructure.GetProvisionableResources()
+            .OfType<FrontDoorOrigin>())
+        {
+            // Match the previous default: remove underscores and hash only the resource-group ID.
+            origin.Name = BicepFunction.Take(
+                BicepFunction.Interpolate($"{origin.BicepIdentifier.Replace("_", "")}-{BicepFunction.GetUniqueString(BicepFunction.GetResourceGroup().Id)}"),
+                origin.GetResourceNameRequirements().MaxLength);
+        }
+    });
+```
+
+</TabItem>
+</Tabs>
+
+该回调在集成的默认值之后运行，并应用于每个已配置的源。此覆盖会退出基于主机名的源标识，因此切换后端不再创建新源；如果新的命名方案已经部署，应用该覆盖不会删除新创建的源，因此请在确认哪些源应处理流量后，单独禁用或移除不需要的源。
+
+要在不部署的情况下验证该覆盖，请在 AppHost 目录中运行 `aspire publish --non-interactive`，并检查生成的 Front Door Bicep 模块。每个源的 `name` 应使用不带后端主机名的 `uniqueString(resourceGroup().id)`，并截断为 90 个字符。
+
+<LearnMore>
+  请参阅 [Azure Front Door
+  集成](/zh-cn/integrations/cloud/azure/azure-front-door/)文档。
+</LearnMore>
+
+#### 可移植的连接字符串环境变量名称
+
+包含连字符或重复下划线的连接名称现在具有可移植的环境变量别名。例如，逻辑连接名称 `my-db` 映射到 `ConnectionStrings__my_db`。当目标支持时，Aspire 会同时提供原始名称和可移植名称，但 Azure App Service、基于 Kubernetes 的发布器和 Foundry Hosted Agents 仅发出可移植别名。
+
+如果你的应用程序直接读取环境变量，或使用较旧的客户端集成，请不要假设部署后 `ConnectionStrings__my-db` 仍然存在。使用 AppHost 包更新 Aspire 客户端集成，在引用和使用方中一致地使用可移植的显式连接名称（如 `my_db`），或在自定义配置代码中添加先逻辑名称后可移植名称的回退。
+
+如果名称折叠为相同的物理别名，例如 `my-db` 和 `my_db`，现在会在环境解析期间失败，而不是相互覆盖。请为这些引用指定不同的连接名称。
+
+<LearnMore>
+  请参阅[连接字符串命名和
+  迁移](/zh-cn/fundamentals/environment-variables/#migrating-connection-string-consumers)。
+</LearnMore>
+
+#### 终端 API 已移至 `Aspire.Hosting.ApplicationModel`
+
+之前位于 `Aspire.Hosting.Terminals` 的实验性终端类型现在位于 `Aspire.Hosting.ApplicationModel` 中，与 `ResourceNotificationService` 和其余应用模型一起。`TerminalService`、`AspireTerminal`、`AspireTerminalKey`、`TerminalLaunchOptions`、`TerminalOwner` 和 `TerminalPlacement` 会直接移动，且没有兼容性垫片，因此任何引用旧命名空间的代码在更新之前都无法构建：
+
+```csharp title="Update terminal namespace imports"
+// Before
+using Aspire.Hosting.Terminals;
+
+// After
+using Aspire.Hosting.ApplicationModel;
+```
+
+依赖 SDK 隐式 using 的 AppHost 已经导入了 `Aspire.Hosting.ApplicationModel`，除了移除可能存在的显式 `using Aspire.Hosting.Terminals;` 之外，无需更改源代码。`TerminalInteractionOptions` 和 `WithTerminal` 生成器扩展仍位于 `Aspire.Hosting` 中且不受影响。如果你的代码从 DI 容器解析 `TerminalService` 或调用 `IInteractionService.PromptTerminalAsync`，请一并更新那里的类型引用：
+
+```csharp title="Resolve TerminalService from the built application"
+using Aspire.Hosting.ApplicationModel;
+using Microsoft.Extensions.DependencyInjection;
+
+#pragma warning disable ASPIRETERMINAL001
+
+var terminalService = app.Services.GetRequiredService<TerminalService>();
+```
+
+`ILogger<TerminalService>` 生成的类别也会更改为 `Aspire.Hosting.ApplicationModel.TerminalService`。如果你配置了针对旧类别的命名空间特定日志筛选器，请更新它们。终端所有权、生命周期、线缆协议以及仪表板/CLI 行为保持不变，实验性诊断仍为 `ASPIRETERMINAL001`。
+
+<LearnMore>
+  请参阅[使用 WithTerminal 测试 TUI 和 shell 应用](/zh-cn/app-host/with-terminal/)以及
+  [`ASPIRETERMINAL001` 诊断](/zh-cn/diagnostics/aspireterminal001/)。
+</LearnMore>

@@ -1,0 +1,1166 @@
+---
+title: "Aspire 9.5 的新增功能"
+resourceImage: ~/assets/whats-new/aspire-9.5/console-logs-all.png
+description: "探索 Aspire 9.5：组合控制台日志视图、GenAI 跟踪可视化工具、跟踪详细信息、aspire update、更丰富的属性网格，以及焕然一新的仪表板。"
+tableOfContents:
+  maxHeadingLevel: 2
+publishDate: 2025-09-25
+---
+
+import { Image } from 'astro:assets';
+import { Aside } from '@astrojs/starlight/components';
+import ReleaseCommunity from '@components/ReleaseCommunity.astro';
+import consoleLogsAll from '@assets/whats-new/aspire-9.5/console-logs-all.png';
+import dashboardGeniVisualizer from '@assets/dashboard/explore/dashboard-geni-visualizer.gif';
+import dashboardTraceDetailLogs from '@assets/whats-new/aspire-9.5/dashboard-trace-detail-logs.png';
+import dashboardTraceType from '@assets/whats-new/aspire-9.5/dashboard-trace-type.png';
+import aspireUpdate from '@assets/whats-new/aspire-9.5/aspire-update.gif';
+import dashboardRichPropertyGrid from '@assets/whats-new/aspire-9.5/dashboard-rich-property-grid.png';
+import dashboardContainerWarning from '@assets/whats-new/aspire-9.5/dashboard-container-warning.png';
+import ApiReference from '@components/ApiReference.astro';
+
+📢 Aspire 9.5 是 Aspire 的下一个次要版本。它支持：
+
+- .NET 8.0 长期支持 (LTS)。
+- .NET 9.0 标准期限支持 (STS)。
+- .NET 10.0 发行候选版 (RC) 1。
+
+如果你有反馈、问题，或者想为 Aspire 做出贡献，请在 [GitHub](https://github.com/microsoft/aspire) 上与我们协作，或加入 [Discord](https://aka.ms/aspire-discord) 与团队和其他社区成员交流。
+
+请注意，Aspire 版本与 .NET 版本是独立发布的。虽然 Aspire 的主版本与 .NET 主版本保持一致，但次要版本的发布频率更高。有关 .NET 和 Aspire 版本支持的详细信息，请参阅：
+
+- [.NET 支持政策](https://dotnet.microsoft.com/platform/support/policy)：LTS 和 STS 的定义。
+- [Aspire 支持政策](https://dotnet.microsoft.com/platform/support/policy/aspire)：重要的产品生命周期独特详细信息。
+
+## ⬆️ 升级到 Aspire 9.5
+
+<Aside type="note">
+试试 `aspire update`！
+Aspire 9.5 带来了一条新的预览版 CLI 命令——[aspire update](#新的-aspire-update-命令预览版)——它可以为你更新 AppHost 及其包。如果你愿意试用并向我们提供反馈，请获取最新的 CLI，并在 [GitHub](https://github.com/microsoft/aspire/issues) 上告诉我们！
+</Aside>
+
+在 Aspire 的次要版本之间迁移很简单：
+
+1. 获取 Aspire CLI 的最新版本：
+
+    ```bash
+    curl -sSL https://aspire.dev/install.sh | bash
+    ```
+
+    ```powershell
+    iex "& { $(irm https://aspire.dev/install.ps1) }"
+    ```
+
+1. 在你的 AppHost 项目文件（即 _MyApp.AppHost.csproj_）中，将 [📦 Aspire.AppHost.Sdk](https://www.nuget.org/packages/Aspire.AppHost.Sdk) 包更新到版本 `9.5.2`：
+
+    ```xml
+    <Sdk Name="Aspire.AppHost.Sdk" Version="9.5.2" />
+    ```
+
+有关详细信息，请参阅 [Aspire SDK](/zh-cn/get-started/aspire-sdk/)。
+
+1. 检查是否有 NuGet 包更新，可以使用 Visual Studio 中的 NuGet 包管理器，或使用 Visual Studio (VS) Code 中 C# Dev Kit 的 **Update NuGet Package** 命令。
+
+1. 通过运行以下 .NET 命令行更新到最新的 Aspire 模板：
+
+    ```bash title='.NET CLI'
+    dotnet new install Aspire.ProjectTemplates
+    ```
+
+  > [!NOTE]
+  > 如果已安装现有的 Aspire 模板，`dotnet new install` 命令会将它们更新到最新版本。
+
+## 🛠️ CLI 和工具
+
+Aspire 9.5 新增了有针对性的 CLI 和工具更新，可加快设置和维护速度。
+
+**主要改进：**
+
+- `aspire add` 中支持通道感知的包选择，因此你可以选择稳定版、每日版或自定义版本。
+- 预览版 `aspire update` 命令可扫描你的 AppHost、验证版本并应用安全升级。
+- 由功能标志控制的实验性单文件 AppHost（`apphost.cs`）。
+- VS Code 中支持 SSH Remote 端口转发，其行为与 Dev Container 和 Codespaces 一致。
+- 增强了 `aspire exec`，新增 `--workdir`、更清晰的帮助和早期参数验证。
+- 性能改进：包搜索磁盘缓存、更简洁的调试输出、更清晰的状态消息，以及更快的重复包解析。
+
+运行 `aspire update` 进行升级，启用单文件 AppHost 以试验最小化设置，并使用 `aspire exec` 结合继承的环境上下文来编写任务脚本。
+
+### 通道感知的 `aspire add` 和模板
+
+现在，在 `aspire add` 期间，你可以从不同的通道或版本中选择包。此外，友好名称生成在搜索包时更加灵活。添加包时，应使用与你正在使用的 `Aspire.Hosting.AppHost` 包对齐的版本。要更新整个 AppHost 及其引用的项目，可以使用下一节中所述的 `aspire update` 命令。
+
+### 新的 `aspire update` 命令（预览版）
+
+新的 `aspire update` 命令通过自动检测并更新过时的包和模板，帮助你保持 Aspire 项目为最新状态。
+
+```bash title='Aspire CLI'
+# Analyze and update out-of-date Aspire packages & templates
+aspire update
+```
+
+<Image src={aspireUpdate} alt="在 eShop 示例上运行 aspire update 的录屏。" />
+
+此命令会更新你的 SDK、AppHost 包以及应用中使用的所有 Aspire 客户端集成。它会验证包的兼容性，并在应用更改前请求确认。与 `add` 一样，`update` 是通道感知的，因此你可以选择更新到稳定版、每日版或你自己的构建配置。
+
+<Aside type="caution">
+🧪 **预览功能**：`aspire update` 命令处于预览阶段，在正式发布前可能会发生变化。`aspire update` 命令会更改项目文件、中央包管理和 NuGet.config 文件。我们建议使用版本控制，并在运行 `aspire update` 后检查更改以进行验证。
+</Aside>
+
+### 基于文件的 AppHost 支持（预览版）
+
+Aspire 9.5 为 .NET 10 新的基于文件的应用功能引入了基础设施，这意味着你的 Aspire AppHost 只需要一个文件——不需要项目文件。这些新功能目前位于功能标志之后，该标志提高了最低 .NET SDK 要求，以便为即将推出的基于文件的应用执行场景做好准备。
+
+```bash title='Aspire CLI'
+# Enable file-based AppHost ("apphost.cs") support
+aspire config set features.singlefileAppHostEnabled true
+# Disable the minimum SDK version check
+aspire config set features.minimumSdkCheckEnabled false
+```
+
+有关详细信息，请参阅 [aspire config set 命令](/zh-cn/reference/cli/commands/aspire-config-set/)。
+
+**SDK 版本要求：**
+
+- **启用功能**：需要 .NET SDK 10.0.100 RC1 或更高版本
+- **支持覆盖**：手动覆盖 SDK 版本仍具有最高优先级
+
+你可以使用 `aspire new` 创建一个新的空白基于文件的 AppHost。从项目模板列表中选择 _Single-file AppHost (experimental)_ 选项：
+
+```csharp
+#:sdk Aspire.AppHost.Sdk@9.5.2
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.Build().Run();
+```
+
+然后添加一些资源，像在基于项目的 AppHost 中一样使用 `aspire add`，并使用 `aspire run` 启动！
+
+### VS Code 中的 SSH Remote 端口转发支持
+
+Aspire 9.5 在 VS Code 中新增了 SSH Remote 支持。在 SSH Remote 会话中，端口会像在 Dev Container 和 GitHub Codespaces 中一样自动转发。
+
+### `aspire exec` 命令（预览版）增强
+
+`aspire exec` 命令允许你在 Aspire 应用程序环境的上下文中执行命令，从应用模型资源继承环境变量和配置。
+
+Aspire 9.5 在 9.4 预览版的基础上进行了构建，并新增了几项关键改进：
+
+- 新增 `--workdir`（`-w`）标志，用于在特定工作目录中运行命令。
+- 快速失败的参数验证，并带有更清晰的错误消息。
+- 改进的帮助和使用说明文本，带来更好的开发人员体验。
+
+#### 基本用法示例
+
+```bash title='Aspire CLI'
+# Execute database migrations with environment variables from your app model
+aspire exec --resource my-api -- dotnet ef database update
+
+# Run commands in a specific working directory
+aspire exec --resource worker --workdir /app/tools -- dotnet run
+
+# Wait for resource to start before executing command
+aspire exec --start-resource my-worker -- npm run build
+```
+
+#### 命令语法
+
+- 使用 `--resource` 在 AppHost 启动时立即执行。
+- 使用 `--start-resource` 先等待资源进入运行状态。
+- 使用 `--workdir` 指定命令的工作目录。
+- 使用 `--` 将 `aspire` 选项与要执行的命令分开。
+
+<Aside type="note">
+此命令默认处于禁用状态。要使用它，请运行以下命令启用功能开关：
+
+```bash title='Aspire CLI'
+aspire config set features.execCommandEnabled true
+```
+
+有关详细信息，请参阅 [aspire config 命令](/zh-cn/reference/cli/commands/aspire-config/)。
+</Aside>
+
+### 其他调整
+
+- AppHost 状态消息中包含相对路径。
+- 更干净的 CLI 调试日志记录，减少了噪音。
+- 为 `aspire new` 增加目录安全检查，并保持模板输入一致。
+- 重构了 NuGet 预取架构，减少 `aspire new` 期间的 UI 卡顿。
+- 包搜索磁盘缓存，加快 `aspire new | add | update` 命令。
+- 针对发布/部署的上下文相关完成消息。
+
+## 📊 仪表板增强
+
+### 生成式 AI 可视化工具
+
+Aspire 9.5 引入了 GenAI 可视化工具，它会对应用中以 LLM 为中心的调用进行整理、汇总和可视化：
+
+- 🗃️ 浏览输入和输出消息。
+- 🚀 高亮显示并缩进 JSON/XML 负载。
+- 🖼️ 预览 Markdown 和多模态内容（例如图像）。
+
+如果在 OpenTelemetry（<abbr title="OpenTelemetry" data-tooltip-placement="top">OTEL</abbr>）跨度中发现 GenAI 特定的遥测数据，其名称旁边会在“跟踪”视图中显示一个闪光 (✨) 图标。单击该图标可启动可视化工具对话框。
+
+[GenAI 遥测语义约定](https://opentelemetry.io/docs/specs/semconv/gen-ai/)正在快速演进。可视化工具支持多个遥测版本，随着这些约定逐渐走向稳定版本，我们会同步更新它。
+
+<Image src={dashboardGeniVisualizer} alt="GenAI 可视化工具的录屏。" />
+
+### 丰富的属性网格内容
+
+在 Aspire 9.5 仪表板中，资源详细信息、日志条目详细信息和跨度详细信息中的属性网格都包含图标和可单击的按钮。
+
+- **图标**提升了视觉清晰度。例如，如果图标为红色或黄色，可以快速看出资源处于不健康状态。
+- **可单击的按钮**改善了导航。例如，选择资源名称或遥测 ID 可导航到其他页面获取更多信息。
+
+<Image src={dashboardRichPropertyGrid} alt="带有图标的属性网格的屏幕截图。" />
+
+### 多资源控制台日志
+
+控制台日志视图中新增了“全部”选项，可同时流式传输每个正在运行的资源的日志。
+
+- **统一日志流**：按时间顺序查看所有资源的日志。
+- **颜色编码前缀**：每个资源获得一个确定性颜色，便于识别。
+
+<Image src={consoleLogsAll} alt="显示（全部）日志的控制台日志页面的屏幕截图。" />
+
+### 自定义资源图标
+
+资源现在可以使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithIconName" /> 指定自定义图标及其变体（Filled（默认）或 Regular），以便在仪表板视图中实现更好的视觉识别。可以使用任何 [Fluent UI 系统图标](https://github.com/microsoft/fluentui-system-icons/blob/main/icons_filled.md)。
+
+```csharp
+var postgres = builder.AddPostgres("database")
+    .WithIconName("database");
+
+var redis = builder.AddRedis("cache")
+    .WithIconName("memory");
+
+var api = builder.AddProject<Projects.Api>("api")
+    .WithIconName("webAsset", ApplicationModel.IconVariant.Regular);
+```
+
+这种图标体系可帮助团队在包含许多服务的复杂应用中快速识别不同类型的资源。现在，通过统一注解，自定义资源图标也适用于项目和容器资源，从而在所有资源类型之间提供一致的视觉识别。
+
+### 反向代理支持
+
+仪表板现在可以在启用时通过显式的转发标头映射正确处理反向代理场景。这修复了代理（如 YARP）后面的身份验证重定向和 URL 生成等常见问题。
+
+```bash
+# Enable forwarded headers processing
+export ASPIRE_DASHBOARD_FORWARDEDHEADERS_ENABLED=true
+```
+
+这对于通过负载均衡器或反向代理访问仪表板的部署场景非常有用。
+
+### 容器运行时通知
+
+现在，当 Docker 或 Podman 已安装但不健康时会显示通知，并在运行时恢复后自动关闭。当容器运行时需要关注时，这可以提供即时反馈，帮助更快地诊断启动问题。
+
+<Image src={dashboardContainerWarning} alt="显示容器运行时警告的仪表板屏幕截图。" />
+
+### 跟踪筛选
+
+“跟踪”页面现在有类型筛选器，可以快速找到所选操作类型的跟踪和跨度。
+
+例如，选择“消息传递”📬 可仅查看应用中与 RabbitMQ、Azure 服务总线等交互的跟踪。
+
+<Image src={dashboardTraceType} alt="显示类型筛选器的跟踪页面屏幕截图。" />
+
+### 跟踪详细信息改进
+
+跟踪详细信息页面包含多项体验改进：
+
+🏷️ 跨度名称更清晰，资源拆分到单独的列
+🪵 日志现在显示在瀑布图中——悬停可查看工具提示，或选择以查看完整详细信息
+↕️ 新增“全部展开”和“全部折叠”按钮
+
+<Image src={dashboardTraceDetailLogs} alt="显示新增资源列和日志工具提示的跟踪详细信息屏幕截图。" />
+
+### 其他改进
+
+- 资源操作菜单现在使用子菜单，以防止在复杂应用中溢出。
+- 项目显示其关联的启动配置文件。
+- 错误跨度使用一致的错误样式。
+- 参数和服务的默认图标更好。
+- 增强了端口解析。
+- 对过长的日志条目进行消息截断。
+- 可选的日志行换行。
+- 改进了文本可视化工具对话框。
+- 全面的仪表板本地化改进，包括本地化的启动配置文件名称。
+- 在跟踪跨度中嵌入日志条目。
+- 更好的跨度计时计算。
+- 辅助功能改进，包括更好的工具栏/菜单溢出处理、改进的键盘导航、语义化标题以及移动端导航滚动修复。
+
+## 📦 集成变更和新增内容
+
+### OpenAI 托管集成
+
+新的 <ApiReference name="Aspire.Hosting.OpenAIExtensions.AddOpenAI" /> 集成提供了一流的支持，可在 Aspire 应用程序模型中为 OpenAI 端点及其关联模型建模。有关详细信息，请参阅 [Aspire OpenAI 集成（预览版）](https://aspire.dev/integrations/ai/openai/openai-get-started/)。
+
+**功能：**
+
+- 使用 <ApiReference name="Aspire.Hosting.OpenAIExtensions.AddModel" /> 的**单个 OpenAI 端点**资源及其子模型资源。
+- **资源引用**，使其他项目自动接收连接信息。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var openai = builder.AddOpenAI("openai");
+
+var chatModel = openai.AddModel("chat", "gpt-4o-mini");
+
+var api = builder.AddProject<Projects.Api>("api")
+    .WithReference(chatModel);
+
+builder.Build().Run();
+```
+
+**本地开发场景：**
+
+```csharp
+// Use with local OpenAI-compatible services
+var localOpenAI = builder.AddOpenAI("local-openai")
+    .WithApiKey(builder.AddParameter("local-api-key"))
+    .WithEndpoint("http://localhost:11434"); // Ollama or similar
+
+var localModel = localOpenAI.AddModel("local-chat", "llama3.2");
+```
+
+### GitHub Models 和 Azure AI Foundry 类型化目录
+
+Aspire 9.5 为 GitHub 和 Azure 托管的模型引入了类型化目录，在处理 AI 模型时提供 IntelliSense 支持和重构安全性。这为不断增长的 AI 模型目录带来了类型安全性和 IntelliSense 支持，并消除了对版本和“格式”字符串的猜测。该目录每天更新。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Before: String-based approach (error-prone)
+var model = builder.AddGitHubModel("chat", "gpt-4o-mini"); // Typos not caught
+
+// After: Typed catalog approach
+var chatModel = builder.AddGitHubModel("chat", GitHubModel.OpenAI.OpenAIGPT4oMini);
+
+// IntelliSense shows all available models grouped by provider
+var embeddingModel = builder.AddGitHubModel("embeddings", GitHubModel.OpenAI.OpenAITextEmbedding3Large);
+```
+
+有关详细信息，请参阅：
+
+- [Aspire Azure AI Foundry 集成（预览版）](https://aspire.dev/integrations/ai/foundry/foundry-get-started/)。
+
+### Dev Tunnels 托管集成
+
+Aspire 9.5 引入了对 Dev Tunnels 的一流支持，可在开发和测试场景中为应用程序无缝集成安全的公共隧道。
+
+**功能：**
+
+- **安全的公共隧道**：为本地运行的应用程序创建公共 HTTPS 端点。
+- **自动隧道管理**：自动创建、配置和清理隧道。
+- **专用和匿名隧道**：同时支持经过身份验证的专用隧道和公共匿名访问。
+- **开发工作流集成**：非常适合 webhook 测试、移动应用开发和外部服务集成。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add a basic Dev Tunnel resource (default: private access)
+var tunnel = builder.AddDevTunnel("dev-tunnel");
+
+// Add your web application
+var webApp = builder.AddProject<Projects.WebApp>("webapp");
+
+// Connect the tunnel to the web application endpoint
+tunnel.WithReference(webApp);
+
+builder.Build().Run();
+```
+
+Dev Tunnels 集成会自动处理 Azure 身份验证、隧道生命周期管理，并向连接的资源提供公共或专用 URL（取决于配置），从而轻松地将本地开发服务安全地暴露给外部使用者。Dev Tunnels 还改善了对移动开发（如 .NET MAUI）的支持，无需复杂的开发时配置即可同时启动后端和移动应用。有关详细信息，请参阅 [Aspire Dev Tunnels 集成（预览版）](/zh-cn/integrations/devtools/dev-tunnels/)。
+
+### YARP 静态文件支持
+
+Aspire 9.5 为 YARP 集成新增了全面的静态文件服务功能，使你可以在提供反向代理功能的同时直接从 YARP 提供静态资产。这非常适合单页应用、前端资产以及需要同时提供静态内容和 API 代理的混合场景。
+
+**功能：**
+
+- **直接提供静态文件服务**：从 YARP 提供 HTML、CSS、JS 和其他静态资产。
+- **灵活的源选项**：绑定挂载本地目录或使用 Docker 多阶段构建。
+- **自动配置**：简单的 API 可通过最少设置启用静态文件。
+- **生产就绪**：在开发和生产发布场景中均可使用。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Enable static file serving (serves from wwwroot folder)
+var yarp = builder.AddYarp("gateway")
+    .WithStaticFiles();
+
+builder.Build().Run();
+```
+
+**Docker 多阶段构建场景：**
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Use Dockerfile to build and copy static assets
+var frontend = builder.AddYarp("frontend")
+    .WithStaticFiles()
+    .WithDockerFile("../react-app");
+
+builder.Build().Run();
+```
+
+有关详细信息，请参阅 [多阶段 Docker 构建](https://aspire.dev/integrations/reverse-proxies/yarp/#static-file-serving)。
+
+**静态 + API 混合网关：**
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var backendApi = builder.AddProject<Projects.Api>("api");
+var authService = builder.AddProject<Projects.Auth>("auth");
+
+// YARP serves static files AND proxies API requests
+var gateway = builder.AddYarp("app-gateway")
+    .WithStaticFiles("./frontend/dist")
+    .WithConfiguration(yarp =>
+    {
+        // API routes
+        yarp.AddRoute("/api/{**catch-all}", backendApi)
+            .WithTransformPathRemovePrefix("/api");
+          
+        // Auth routes
+        yarp.AddRoute("/auth/{**catch-all}", authService)
+            .WithTransformPathRemovePrefix("/auth");
+          
+        // Static files are served for all other routes
+    });
+
+builder.Build().Run();
+```
+
+此功能支持现代 Web 应用程序架构，其中 YARP 既充当后端服务的反向代理，又充当前端资产的静态文件服务器，为分布式应用提供统一的入口点。
+
+有关详细信息，请参阅 [Aspire YARP 集成](https://aspire.dev/integrations/reverse-proxies/yarp/)。
+
+### Azure Kusto / Azure Data Explorer
+
+新增了一个 **预览版** 包 `Aspire.Hosting.Azure.Kusto`。将包添加到 AppHost 后，只需几行代码即可启动 Kusto 模拟器：
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var db = builder.AddAzureKustoCluster("kusto")
+    .RunAsEmulator()
+    .AddReadWriteDatabase("sensorreadings");
+
+builder.Build().Run();
+```
+
+### RabbitMQ 自动激活
+
+RabbitMQ 客户端连接现在支持自动激活，以防止启动死锁并提高应用程序可靠性。启用后，自动激活可确保 RabbitMQ 连接在应用程序启动期间建立，而不是在首次使用时延迟初始化。这有助于尽早发现连接问题，并防止延迟初始化可能导致的某些竞态条件。
+
+在 Aspire 9.5 中，为保持向后兼容性，自动激活**默认处于禁用状态**。在未来的版本中，计划将其**默认启用**。
+
+**何时启用自动激活：**
+
+- 你的应用程序需要在启动期间验证 RabbitMQ 连接
+- 你希望在 RabbitMQ 不可用时快速失败
+- 你的应用程序要求在开始接受流量之前建立连接
+- 你遇到了由延迟连接初始化导致的启动死锁
+
+**启用自动激活：**
+
+```csharp
+var builder = WebApplication.CreateBuilder(args);
+
+// Auto activation is disabled by default for RabbitMQ
+// Enable using DisableAutoActivation=false
+builder.AddRabbitMQClient("messaging", o => o.DisableAutoActivation = false);
+```
+
+有关详细信息，请参阅 [RabbitMQ 集成 - 自动激活](/zh-cn/integrations/messaging/rabbitmq/rabbitmq-connect/#auto-activation)。
+
+### Redis 集成改进
+
+#### 自动激活
+
+Redis 客户端连接现在也支持自动激活，同样默认处于禁用状态，但计划在未来的版本中默认启用。
+
+```csharp
+var builder = WebApplication.CreateBuilder(args);
+
+// Auto activation is disabled by default for Redis, enable using DisableAutoActivation=false
+var redisClient = builder.AddRedisClient("redis", c => c.DisableAutoActivation = false);
+```
+
+#### 客户端生成器模式
+
+Aspire 9.5 引入了新的 Redis 客户端生成器模式，提供了一种流畅、类型安全的方法来配置 Redis 客户端，并集成了对分布式缓存、输出缓存和 Azure 身份验证的支持。
+
+基本用法：
+
+```csharp
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddRedisClientBuilder("redis") 
+  .WithDistributedCache(options => 
+  { 
+    options.InstanceName = "MyApp";
+  });
+```
+
+要启用 Azure 身份验证，请添加对新 `Aspire.Microsoft.Azure.StackExchangeRedis` 包的引用，并链式调用 `.WithAzureAuthentication()`：
+
+```csharp
+builder.AddRedisClientBuilder("redis") 
+  .WithAzureAuthentication()
+  .WithDistributedCache(options => 
+  { 
+    options.InstanceName = "MyApp";
+  });
+```
+
+### Azure Redis Enterprise 支持
+
+Aspire 9.5 引入了对 [Azure Redis Enterprise](https://learn.microsoft.com/azure/redis/overview) 的一流支持，提供具有企业级功能的高性能、完全托管的 Redis 服务。Azure Redis Enterprise 在保持与标准 Redis API 兼容的同时，提供具有群集、高可用性和企业安全功能的高级缓存能力。
+
+新的 `AddAzureRedisEnterprise` 扩展方法支持 Redis Enterprise 资源建模：
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add Azure Redis Enterprise resource
+var redisEnterprise = builder.AddAzureRedisEnterprise("redis-enterprise");
+
+// Use in your applications
+var api = builder.AddProject<Projects.Api>("api")
+    .WithReference(redisEnterprise);
+
+builder.Build().Run();
+```
+
+**使用容器模拟进行本地开发：**
+
+```csharp
+var redisEnterprise = builder.AddAzureRedisEnterprise("redis-enterprise")
+    .RunAsContainer(container => container
+        .WithHostPort(6379));
+```
+
+**身份验证选项：**
+
+与其他 Azure 集成一样，Azure Redis Enterprise 默认使用 Microsoft Entra ID 身份验证。由于不使用机密，这是推荐的身份验证策略。要启用访问密钥身份验证，可以使用以下内容：
+
+```csharp
+// With access key authentication (default)
+var redisEnterprise = builder.AddAzureRedisEnterprise("redis-enterprise")
+    .WithAccessKeyAuthentication();
+
+// With Key Vault integration for access keys
+var keyVault = builder.AddAzureKeyVault("keyvault");
+var redisEnterprise = builder.AddAzureRedisEnterprise("redis-enterprise")
+    .WithAccessKeyAuthentication(keyVault);
+```
+
+有关详细信息，请参阅 [Aspire Azure Managed Redis 集成](https://aspire.dev/integrations/cloud/azure/azure-cache-redis/azure-cache-redis-get-started/)。
+
+### Azure App Configuration 模拟器（预览版）
+
+Aspire 9.5 新增了将 Azure App Configuration 模拟器作为分布式应用模型一部分运行的预览支持。该模拟器让你可以在本地开发，并获得键/值配置数据的完整功能对等性——无需预配实时 Azure 资源。
+
+容器映像（预览版）：`mcr.microsoft.com/azure-app-configuration/app-configuration-emulator:1.0.0-preview`
+
+你可以**在有或没有 Aspire** 的情况下使用此容器——它只是一个普通的容器映像。Aspire 增加了第一流的资源建模、生命周期管理、环境连接以及（可选）持久存储。
+
+**功能：**
+
+- Azure App Configuration 场景的本地开发对等性。
+- 内置浏览器 UI，用于配置条目的 CRUD（创建、读取、更新、删除）操作。
+- 通过挂载的卷实现数据持久化（可选）。
+- 通过 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 与其他 Aspire 资源无缝集成。
+- 支持内循环测试，无需网络延迟或 Azure 中的机密。
+
+**通过 Aspire 添加模拟器：**
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var appConfig = builder.AddAzureAppConfiguration("config")
+  .RunAsEmulator(emulator => emulator
+    .WithDataVolume()); // Persists configuration across restarts
+
+var api = builder.AddProject<Projects.Api>("api")
+    .WithReference(appConfig);
+
+builder.Build().Run();
+```
+
+**访问 UI：**
+
+在 Aspire 下运行时，模拟器仪表板（配置资源管理器）作为普通端点公开。从 Aspire 仪表板的资源详细信息面板打开它，即可交互式管理键值。
+
+**独立运行（不使用 Aspire）：**
+
+```bash
+docker run --rm -p 8080:8080 \
+  mcr.microsoft.com/azure-app-configuration/app-configuration-emulator:1.0.0-preview
+```
+
+然后浏览到 `http://localhost:8080` 启动 UI 并管理配置条目。
+
+<Aside type="caution">
+Azure App Configuration 模拟器处于**预览阶段**。行为、映像标记和 API 表面在正式发布前可能发生变化。
+</Aside>
+
+**典型的项目配置用法：**
+
+```csharp
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddAzureAppConfiguration("config");
+
+var app = builder.Build();
+
+app.MapGet("/message", (IConfiguration config) =>
+{
+    var message = config["Message"];
+    return new { Message = message };
+});
+app.Run();
+```
+
+这样可以借助真实的 UI 和零外部依赖实现快速的本地迭代，同时保持与 Azure 托管配置一致的部署体验。
+
+### Azure 存储模拟器改进
+
+Aspire 现在默认拉取 Azurite 3.35.0 版本，解决了之前返回 HTTP 400 响应的健康检查问题。这提高了开发期间 Azure 存储模拟器健康检查的可靠性。
+
+### MySQL 密码改进
+
+MySQL 集成新增了对指定密码参数的支持：
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Secure password parameter
+var password = builder.AddParameter("mysql-password", secret: true);
+
+var mysql = builder.AddMySql("mysql")
+    .WithPassword(password);
+
+
+builder.Build().Run();
+```
+
+### 其他改进
+
+- 已向 Azure PostgreSQL 和 Redis 资源添加新的引用属性，用于自定义连接字符串组合和单个组件访问。
+- OpenTelemetry Protocol（<abbr title="OpenTelemetry Protocol" data-tooltip-placement="top">OTLP</abbr>）支持现在具备协议选择能力，允许你为遥测数据选择 gRPC 或 HTTP protobuf 传输。
+
+## 🧩 应用模型增强
+
+### 资源生命周期事件
+
+Aspire 9.5 引入了新的资源生命周期事件 API，允许你注册资源停止时的回调，从而更好地控制应用程序关闭期间的清理和协调。
+
+新的 <ApiReference name="Aspire.Hosting.DistributedApplicationEventingExtensions.OnResourceStopped" /> 扩展方法允许你注册在资源进入停止状态时执行的回调：
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var invoicing = builder.AddPostgres("postgres", "mypostgres").AddDatabase("invoicing");
+
+var api = builder.AddProject<Projects.Api>("api")
+    .OnResourceStopped(async (resource, stoppedEvent, cancellationToken) =>
+    {
+        // Use events to clean up the system to allow rapid
+        // inner loop debugging.
+      
+        await ResetSystemState();
+    })
+    .WithReference(invoicing);
+
+builder.Build().Run();
+```
+
+**资源停止事件详细信息：**
+
+`ResourceStoppedEvent` 提供有关停止事件的信息：
+
+```csharp
+// Register detailed stopped event handler
+var redis = builder.AddRedis("cache")
+    .OnResourceStopped(async (resource, stoppedEvent, cancellationToken) =>
+    {
+        // Access event details
+        Console.WriteLine($"Resource: {resource.Name}");
+        Console.WriteLine($"Event timestamp: {stoppedEvent.Snapshot.StopTimeStamp}");
+        Console.WriteLine($"Exit code: {stoppedEvent.Snapshot.ExitCode}");
+      
+        // Perform async cleanup with cancellation support
+        await CleanupCacheConnections(cancellationToken);
+    });
+```
+
+### 基于上下文的端点解析
+
+**破坏性变更**：<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 回调中的端点解析现在会正确解析容器主机名，而不是始终使用 "localhost"。
+
+```csharp
+var redis = builder.AddRedis("redis");
+
+// Another container getting endpoint info from Redis container
+var rabbitmq = builder.AddContainer("myapp", "mycontainerapp")
+    .WithEnvironment(context =>
+    {
+        var endpoint = redis.GetEndpoint("tcp");
+        var redisHost = endpoint.Property(EndpointProperty.Host);
+        var redisPort = endpoint.Property(EndpointProperty.Port);
+
+        // Previously: redisHost would always resolve to "localhost" 
+        // Now: redisHost correctly resolves to "redis" (container name)
+        context.EnvironmentVariables["REDIS_HOST"] = redisHost;
+        context.EnvironmentVariables["REDIS_PORT"] = redisPort;
+    })
+    .WithReference(redis);
+```
+
+**你需要检查的内容：**
+
+- **容器部署**：你的应用现在会接收正确的容器主机名。
+- **本地开发**：非容器化场景保留 localhost 行为。
+- **连接字符串**：自动连接字符串继续按预期工作。
+- **手动环境**：检查假定 localhost 的自定义 `WithEnvironment` 调用。
+
+### 资源的 HTTP 健康探测
+
+Aspire 9.5 推出了全面的 HTTP 健康探测支持，允许你为资源配置启动、就绪和存活探测，从而提供更好的健康监控和部署协调。
+
+**功能：**
+
+- **多种探测类型**：独立配置启动、就绪和存活探测。
+- **灵活的端点定位**：使用自定义路径和配置探测任何 HTTP 端点。
+- **可配置的计时**：控制探测间隔、超时和失败阈值。
+- **与 Kubernetes 对齐**：探测语义与 Kubernetes 健康检查概念保持一致。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add readiness probe to ensure service is ready before routing traffic
+var api = builder.AddProject<Projects.Api>("api")
+    .WithHttpProbe(ProbeType.Readiness, "/health/ready");
+
+// Add liveness probe to detect if service needs restart
+var worker = builder.AddProject<Projects.Worker>("worker")
+    .WithHttpProbe(ProbeType.Liveness, "/health/live");
+
+builder.Build().Run();
+```
+
+**高级探测配置：**
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Comprehensive probe setup with custom timing
+var api = builder.AddProject<Projects.Api>("api")
+    .WithHttpProbe(
+        type: ProbeType.Startup,
+        path: "/health/startup",
+        initialDelaySeconds: 30,    // Wait 30s before first probe
+        periodSeconds: 10,          // Probe every 10 seconds
+        timeoutSeconds: 5,          // 5 second timeout per probe
+        failureThreshold: 5,        // Consider failed after 5 failures
+        successThreshold: 1         // Consider healthy after 1 success
+    );
+
+builder.Build().Run();
+```
+
+**与资源依赖项的集成：**
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var database = builder.AddPostgres("postgres");
+var cache = builder.AddRedis("redis");
+
+// API with probes that check dependencies
+var api = builder.AddProject<Projects.Api>("api")
+    .WithHttpProbe(ProbeType.Readiness, "/health/ready") // Checks DB & Redis connectivity
+    .WaitFor(database)  // Wait for database startup
+    .WaitFor(cache)     // Wait for cache startup
+    .WithReference(database)
+    .WithReference(cache);
+
+// Frontend waits for API to be ready (not just started)
+var frontend = builder.AddProject<Projects.Frontend>("frontend")
+    .WaitFor(api)  // Waits for API readiness probe to pass
+    .WithReference(api);
+
+builder.Build().Run();
+```
+
+此功能通过提供细粒度的健康监控来增强部署可靠性，并与 Aspire 的资源编排和依赖项管理无缝集成。
+
+### 增强的资源等待模式
+
+新的 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitForStart" /> 方法提供对启动顺序的细粒度控制，补充了现有的 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitFor" /> 语义。它还与改进的 `ExternalService` 健康检查遵循机制配合使用，确保依赖项真正等待外部资源处于健康状态。
+
+**了解等待行为：**
+
+- **`WaitFor`**：等待依赖项处于 Running 状态并通过所有健康检查。
+- **`WaitForStart`**：仅等待依赖项达到 Running 状态（忽略健康检查）。
+- **<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitForCompletion" />**：等待依赖项达到终止状态。
+
+```csharp
+var postgres = builder.AddPostgres("postgres");
+var redis = builder.AddRedis("redis");
+
+var api = builder.AddProject<Projects.Api>("api")
+    .WaitForStart(postgres)  // New: startup only
+    .WaitFor(redis)          // Healthy state
+    .WithReference(postgres)
+    .WithReference(redis);
+```
+
+**ExternalService 健康集成：**
+
+`WaitFor` 现在会遵循 `ExternalService` 健康检查。以前，即使外部目标未通过就绪探测，依赖项也可以启动。
+
+```csharp
+var externalApi = builder.AddExternalService("backend-api", "http://api.company.com")
+    .WithHttpHealthCheck("/health/ready");
+
+var frontend = builder.AddProject<Projects.Frontend>("frontend")
+    .WaitFor(externalApi)    // Now waits for healthy external API
+    .WithReference(externalApi);
+```
+
+如果你需要旧的（宽松）行为：
+
+```csharp
+// Do not wait for health
+var frontend = builder.AddProject<Projects.Frontend>("frontend")
+    .WithReference(externalApi);
+
+// Or only wait for startup
+var frontend2 = builder.AddProject<Projects.Frontend>("frontend2")
+    .WaitForStart(externalApi)
+    .WithReference(externalApi);
+```
+
+### 增强的资源生存期支持
+
+**破坏性变更**：`ParameterResource`、`ConnectionStringResource` 和 GitHub Model 资源等现在参与生命周期操作并支持 `WaitFor`。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var connectionString = builder.AddConnectionString("database");
+var apiKey = builder.AddParameter("api-key", secret: true);
+
+var api = builder.AddProject<Projects.Api>("api")
+    .WaitFor(connectionString)
+    .WaitFor(apiKey)
+    .WithEnvironment("DB_CONNECTION", connectionString)
+    .WithEnvironment("API_KEY", apiKey);
+
+var github = builder.AddGitHubModels("github");
+var model = github.AddModel("gpt4", GitHubModel.OpenAI.Gpt4o);
+
+var aiService = builder.AddProject<Projects.AIService>("ai-service")
+    .WaitFor(model)
+    .WithReference(model);
+
+builder.Build().Run();
+```
+
+这些资源不再实现 `IResourceWithoutLifetime`；它们以 Running 状态呈现，并且可以像服务一样被等待。
+
+## ☁️ 发布和部署
+
+### Azure Container App Jobs 支持
+
+Aspire 9.5 推出了对 Azure Container App Jobs 的全面支持，允许你将项目和容器资源部署为后台作业工作负载，这些工作负载可按计划运行、响应事件运行，或手动触发。有关详细信息，请参阅 [Azure Container App Jobs](https://aspire.dev/integrations/cloud/azure/container-app-jobs/)
+
+Container App Jobs 通过提供运行有限工作负载（如数据处理、ETL 操作、批处理作业和计划维护任务）的专用方式，补充了现有的 Container Apps 功能。
+
+#### 将资源发布为 Container App Jobs
+
+使用新的 <ApiReference name="Aspire.Hosting.ContainerAppExtensions.PublishAsAzureContainerAppJob" /> 扩展方法将资源发布为作业：
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Publish a project as a Container App Job
+var dataProcessor = builder.AddProject<Projects.DataProcessor>("data-processor")
+    .PublishAsAzureContainerAppJob(); // Deploys as a job which must be manually started.
+
+builder.Build().Run();
+```
+
+或者使用 <ApiReference name="Aspire.Hosting.ContainerAppExtensions.PublishAsScheduledAzureContainerAppJob" /> 扩展方法将资源发布为按计划运行的作业：
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Publish a project as a Container App Job
+var dataProcessor = builder.AddProject<Projects.DataProcessor>("data-processor")
+    .PublishAsScheduledAzureContainerAppJob("0 0 * * *"); // Every day at midnight
+
+builder.Build().Run();
+```
+
+#### 作业自定义和配置
+
+使用 `PublishAsAzureContainerAppJob(...)` 方法上的回调来自定义作业：
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Publish a project as a Container App Job
+var dataProcessor = builder.AddProject<Projects.DataProcessor>("data-processor")
+    .PublishAsAzureContainerAppJob((infrastructure, job) => {
+        job.Configuration.ReplicaTimeout = 3600; // 1 hour
+    });
+
+builder.Build().Run();
+```
+
+### 使用 Aspire CLI 内置的 Azure 部署
+
+Aspire 9.5 通过 `aspire deploy` 命令交付了统一 Azure 预配和部署管道的第一迭代。部署体验具有以下特点：通过 `ResourceDeploymentGraph` 实现基于图的依赖项规划，以确保正确的资源预配顺序和最大并行度；支持交互式提示来收集部署所需的值；增强的错误报告可用于在部署期间识别问题。AppHost 将 Azure 预配提示集成到标准交互系统中，以提供一致的 UX，在部署时提供灵活性，包括自动基础设施预配、容器映像构建和注册表推送，以及将计算资源部署到 Azure Container Apps——所有这些都通过单个命令进行编排，并提供实时进度监控和全面的错误报告。
+
+有关使用 Aspire CLI 部署到 Azure 的详细信息，请阅读[官方文档](https://aspire.dev/deployment/azure/container-apps/)。
+
+### 可执行资源配置 API
+
+用于通过命令和工作目录规范配置可执行资源的增强 API。
+
+#### WithCommand 和 WithWorkingDirectory API
+
+新的扩展方法支持对可执行资源进行流畅的可变配置，允许你在初始设置后修改命令和工作目录：
+
+```csharp
+// Configure executable with custom command and working directory
+var processor = builder.AddExecutable("data-processor", "python", "/app/data-processing")
+    .WithCommand("main.py --batch-size 100")
+    .WithArgs("--config", "production.json");
+
+// Change working directory after initial configuration
+var buildTool = builder.AddExecutable("build-tool", "npm", ".")
+    .WithCommand("run build:production")
+    .WithWorkingDirectory("./frontend");
+```
+
+#### 增强的 CommandLineArgsCallbackContext
+
+`CommandLineArgsCallbackContext` 现在包含资源信息，用于上下文感知的参数构建：
+
+```csharp
+var worker = builder.AddExecutable("worker", "dotnet", ".")
+    .WithArgs(context =>
+    {
+        // Access to the resource instance for dynamic configuration
+        var resourceName = context.Resource.Name;
+        var environment = context.ExecutionContext.IsRunMode ? "Development" : "Production";
+      
+        context.Args.Add("--resource-name");
+        context.Args.Add(resourceName);
+        context.Args.Add("--environment");
+        context.Args.Add(environment);
+    });
+```
+
+这些 API 提供对可执行资源配置的细粒度控制，支持复杂的部署场景以及基于执行上下文的动态参数构建。
+
+#### InteractionInputCollection 增强
+
+使用新的 `InteractionInputCollection` 类型增强了参数输入处理：
+
+```csharp
+// Enhanced interaction service with typed input collection
+public async Task<InteractionResult<InteractionInputCollection>> ProcessParametersAsync()
+{
+    var inputs = new List<InteractionInput>
+    {
+        new() { Name = "username", Label = "Username", InputType = InputType.Text },
+        new() { Name = "password", Label = "Password", InputType = InputType.Password },
+        new() { Name = "environment", Label = "Environment", InputType = InputType.Select,
+                Options = new[] { ("dev", "Development"), ("prod", "Production") } }
+    };
+
+    var result = await interactionService.PromptInputsAsync(
+        "Configure Parameters", 
+        "Enter application configuration:", 
+        inputs);
+
+    if (result.Success)
+    {
+        // Access inputs by name with type safety
+        var username = result.Value["username"].Value;
+        var password = result.Value["password"].Value;
+        var environment = result.Value["environment"].Value;
+    }
+
+    return result;
+}
+```
+
+`InteractionInputCollection` 提供按名称的索引访问，并为参数处理工作流提供改进的类型安全性。
+
+### Docker Compose Aspire 仪表板转发标头
+
+`AddDockerComposeEnvironment(...).WithDashboard()` 新增了 <ApiReference name="Aspire.Hosting.DockerComposeAspireDashboardResourceBuilderExtensions.WithForwardedHeaders" />，可为反向代理或 compose 网络后面的仪表板场景启用转发的 `Host` 和 `Proto` 处理。这与独立仪表板的转发标头支持保持一致，并修复了身份验证重定向的边界情况。
+
+```csharp
+builder.AddDockerComposeEnvironment("env")
+  .WithDashboard(d => d.WithForwardedHeaders());
+```
+
+### 容器构建自定义
+
+`ContainerBuildOptions` 支持在 Aspire 构建源自项目的容器映像时自定义底层 `dotnet publish` 调用（例如更改配置、裁剪或传递其他 MSBuild 属性）。使用项目容器映像配置上的新选项挂钩来设置 MSBuild 属性，而不是维护自定义 Dockerfile。（此处有意对确切的 API 表面进行汇总以避免偏差；有关用法，请参阅托管命名空间中 `ContainerBuildOptions` 的 API 文档。）
+
+### 部署映像标记回调
+
+Aspire 9.5 引入了强大的部署映像标记回调 API，允许在部署时动态生成容器映像标记，同时支持同步和异步场景。
+
+#### 部署标记回调功能
+
+- **动态标记生成**：基于部署上下文、git 提交、内部版本号或时间戳计算映像标记。
+- **异步回调支持**：在标记生成期间执行 API 调用或文件系统访问等异步操作。
+- **部署上下文访问**：访问部署环境、资源信息和配置。
+- **灵活的回调类型**：支持简单的 lambda、上下文感知回调和异步操作。
+
+#### 基本部署标记示例
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Simple static tag callback
+var api = builder.AddProject<Projects.Api>("api")
+    .WithDeploymentImageTag(() => "v1.2.3-stable");
+
+// Dynamic tag with timestamp
+var worker = builder.AddProject<Projects.Worker>("worker")
+    .WithDeploymentImageTag(() => $"build-{DateTime.UtcNow:yyyyMMdd-HHmm}");
+
+builder.Build().Run();
+```
+
+#### 上下文感知的部署标记
+
+```csharp
+// Access deployment context for dynamic tag generation
+var api = builder.AddProject<Projects.Api>("api")
+    .WithDeploymentImageTag(context =>
+    {
+        // Access resource information
+        var resourceName = context.Resource.Name;
+        var environment = context.Environment;
+      
+        return $"{resourceName}-{environment}-{GetBuildNumber()}";
+    });
+
+// Git-based tagging
+var frontend = builder.AddProject<Projects.Frontend>("frontend")
+    .WithDeploymentImageTag(context =>
+    {
+        var gitCommit = GetGitCommitHash();
+        var branch = GetCurrentBranch();
+        return $"{branch}-{gitCommit[..8]}";
+    });
+```
+
+#### 异步部署标记回调
+
+```csharp
+// Async callback for complex tag generation
+var database = builder.AddProject<Projects.Database>("database")
+    .WithDeploymentImageTag(async context =>
+    {
+        // Perform async operations during deployment
+        var buildInfo = await GetBuildInfoFromApi();
+        var version = await ReadVersionFromFile();
+      
+        return $"db-{version}-build{buildInfo.Number}";
+    });
+
+// API-based version lookup
+var api = builder.AddProject<Projects.Api>("api")
+    .WithDeploymentImageTag(async context =>
+    {
+        using var client = new HttpClient();
+        var latestTag = await client.GetStringAsync("https://api.company.com/latest-tag");
+        return $"api-{latestTag.Trim()}";
+    });
+```
+
+#### 高级部署场景
+
+```csharp
+// Environment-specific tagging
+var service = builder.AddProject<Projects.Service>("service")
+    .WithDeploymentImageTag(context =>
+    {
+        return context.Environment switch
+        {
+            "Production" => $"prod-{GetReleaseVersion()}",
+            "Staging" => $"staging-{GetBuildNumber()}",
+            "Development" => $"dev-{DateTime.UtcNow:yyyyMMdd}",
+            _ => "latest"
+        };
+    });
+
+// Multi-resource coordination
+var sharedVersion = await GetSharedVersionAsync();
+
+var frontend = builder.AddProject<Projects.Frontend>("frontend")
+    .WithDeploymentImageTag(() => $"frontend-{sharedVersion}");
+
+var backend = builder.AddProject<Projects.Backend>("backend")
+    .WithDeploymentImageTag(() => $"backend-{sharedVersion}");
+```
+
+## 💔 破坏性变更
+
+### InteractionInput API 需要 Name 属性
+
+**破坏性变更**：`InteractionInput` 现在需要 `Name` 属性，而 `Label` 变为可选（[#10835](https://github.com/microsoft/aspire/pull/10835)）。
+
+#### 迁移示例
+
+```csharp
+// Before (9.4 and earlier)
+var input = new InteractionInput
+{
+    Label = "Database Password",
+    InputType = InputType.SecretText,
+    Required = true
+};
+
+// After (9.5+)
+var input = new InteractionInput
+{
+    Name = "database_password", // Required field identifier
+    Label = "Database Password", // Optional (defaults to Name)
+    InputType = InputType.SecretText,
+    Required = true
+};
+```
+
+此更改可实现更好的表单序列化，并与交互式参数处理集成。
+
+### 通知术语由 MessageBar 重命名
+
+**破坏性变更**：通知术语已更新，MessageBar 已重命名以使用新的通知术语（[#10449](https://github.com/microsoft/aspire/pull/10449)）。
+
+此更改影响通知系统中使用的 API 和术语，需要更新引用旧 MessageBar 命名约定的代码。
+
+## 🙏 社区
+
+Aspire 是公开构建的，没有你，这个版本就不会是现在这样。衷心感谢每一位帮助 Aspire 9.5 成为现实的人。
+
+<ReleaseCommunity version="9.5" />

@@ -1,0 +1,861 @@
+---
+title: "Aspire 17.0 中的新增功能"
+seoTitle: 'Aspire 17.0：全新仪表板、Go AppHost 与自定义配置源'
+description: 'Aspire 17.0 带来重新设计的仪表板、预览版 Go AppHost、托盘伴侣、稳定的 Kubernetes 部署，以及数十个转为正式版的 API。'
+resourceImage:
+  light: '~/assets/whats-new/aspire-17/dashboard-overview-light.png'
+  dark: '~/assets/whats-new/aspire-17/dashboard-overview.png'
+sidebar:
+  label: Aspire 17.0
+  order: 0
+tableOfContents:
+  minHeadingLevel: 2
+  maxHeadingLevel: 2
+publishDate: 2026-11-17
+---
+
+import { Icon, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import { Kbd } from 'starlight-kbd/components';
+import LearnMore from '@components/LearnMore.astro';
+import ReleaseCommunity from '@components/ReleaseCommunity.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+import testShopDashboard from '@assets/whats-new/aspire-17/testshop-dashboard.png';
+import testShopDashboardLight from '@assets/whats-new/aspire-17/testshop-dashboard-light.png';
+import dashboardHome from '@assets/whats-new/aspire-17/dashboard-home.png';
+import dashboardHomeLight from '@assets/whats-new/aspire-17/dashboard-home-light.png';
+import dashboardOverview from '@assets/whats-new/aspire-17/dashboard-overview.png';
+import dashboardOverviewLight from '@assets/whats-new/aspire-17/dashboard-overview-light.png';
+import dashboardMetrics from '@assets/whats-new/aspire-17/dashboard-metrics.png';
+import dashboardMetricsLight from '@assets/whats-new/aspire-17/dashboard-metrics-light.png';
+import testShopResource from '@assets/whats-new/aspire-17/testshop-resource.png';
+import testShopResourceLight from '@assets/whats-new/aspire-17/testshop-resource-light.png';
+import testShopTraces from '@assets/whats-new/aspire-17/testshop-traces.png';
+import testShopTracesLight from '@assets/whats-new/aspire-17/testshop-traces-light.png';
+
+Aspire 17.0 将你的资源置于**重新设计的仪表板**的中心，提供资源表主页、专用的 **Terminals** 页面，以及将资源图导出到 Mermaid 的功能。**Go AppHost 处于预览版**，**托盘伴侣**让正在运行的 AppHost 触手可及，并且 **Kubernetes 部署包已稳定**。许多以前需要抑制实验性警告的 API 现在也已稳定。
+
+此版本包含：
+
+- 针对 CLI 与 Aspire 包的升级指南。
+- 重新设计的仪表板，包含资源表主页、Terminals 页面、Mermaid 导出以及首次运行时的遥测指导。
+- 一个 CLI，新增 shell 补全、环境特定的机密、团队模板、集成与技能源，以及预览版托盘伴侣。
+- 预览版 Go AppHost，包含模板、调试、`aspire doctor` 检查和 SDK 导出。
+- 一个 VS Code 扩展，可将调试器附加到正在运行的 .NET 和 Go 资源，并为编码代理提供新的语言模型工具。
+- AppHost 更新，包括可选参数、浏览器源引用、TypeScript Azure Functions 以及转为正式版的 API。
+- 新的 Microsoft Entra ID 和 Azure API Management 集成，以及基于 OpenAI SDK 构建的 Azure AI 客户端包。
+- 稳定的 Kubernetes 部署，支持 Helm 4、AKS 标准层级和 OS SKU 选择，以及 cert-manager 外部账户绑定。
+- Azure Web PubSub、Azure Service Bus、Redis 输出缓存和 Deno 的集成更新。
+- 更新的默认容器映像，包括 MongoDB `9.0`、PostgreSQL `18.6` 和 Redis `8.10`。
+- 针对项目注册、Kubernetes 部署和已删除 API 的重大更改指南。
+
+我们很想听听你的想法。请到 [<Icon name="discord" class='d-inline' /> Discord](https://aka.ms/aspire-discord) 与团队和社区交流，或者在 [<Icon name="github" class='d-inline' /> GitHub](https://github.com/microsoft/aspire/issues) 上提交反馈和问题。
+
+## 🆙 升级到 Aspire 17.0
+
+<span id="upgrade-to-aspire-17"></span>
+<br />
+
+:::caution
+升级前请查看[重大更改](#breaking-changes)。
+:::
+
+有关通用升级指南，请参阅[升级 Aspire](/zh-cn/whats-new/upgrade-aspire/)。
+
+要升级到 Aspire 17.0，请使用 [`aspire update` 命令](/zh-cn/reference/cli/commands/aspire-update/)：
+
+<Steps>
+
+1. 更新 Aspire CLI 本身：
+
+   ```bash title="Aspire CLI — Update the CLI"
+   aspire update --self
+   ```
+
+1. 从仓库根目录更新你的项目：
+
+   ```bash title="Aspire CLI — Update all Aspire packages"
+   aspire update
+   ```
+
+</Steps>
+
+<LearnMore>
+  有关安装 Aspire CLI 的更多详细信息，请参阅[安装
+  CLI](/zh-cn/get-started/install-cli/)。
+</LearnMore>
+
+## 📊 仪表板更新
+
+在日志、跟踪和指标之间切换时，让你正在调查的资源保持在视野中。重新设计的仪表板新增了共享资源窗格，支持搜索、筛选和多选，以及按标记、资源类型或状态分组。
+
+新体验仍在演进中。当你的仪表板发行版中提供旧版体验时，可以从**设置**切换回以前的仪表板。
+
+<LearnMore>
+  有关资源导航、遥测和仪表板操作，请参阅[探索仪表板功能](/zh-cn/dashboard/explore/)。
+</LearnMore>
+
+### 资源表主页
+
+仪表板打开后会显示一个全宽表格，列出所有资源。选择某一行、**所有资源**或某个选项卡即可深入查看。选择标题中的应用名称可返回表格。资源列表中的错误徽章现在会打开该资源的结构化日志，并筛选出错误。
+
+<ThemeImage
+  dark={dashboardHome}
+  light={dashboardHomeLight}
+  alt="Aspire 17.0 仪表板主页（舒适密度），列出 AspireShop 的 PostgreSQL、Redis 和项目资源及其状态、源、终结点、传入请求数和 p95 延迟。"
+/>
+
+资源在仪表板中以及 `aspire describe` 的**类型**列中还会显示友好的类型标签，例如 **Redis** 或 **PostgreSQL Server**。
+
+<LearnMore>
+  请参阅[筛选和分组
+  资源](/zh-cn/dashboard/explore/#filter-and-group-resources)，将仪表板聚焦到你正在调查的资源上。
+</LearnMore>
+
+### 所有资源
+
+打开**所有资源**可查看整个应用的健康状况摘要：资源状态、实时请求活动、错误率、p95 延迟、最慢的终结点以及最繁忙的资源。选择**查看全部**可打开最近的错误或失败的跟踪。
+
+<ThemeImage
+  dark={dashboardOverview}
+  light={dashboardOverviewLight}
+  alt="Aspire 17.0 的“所有资源”概览，显示 AspireShop 的全部七个资源均在运行、包含错误率和 p95 延迟的实时请求活动、最慢的终结点以及最繁忙的资源。"
+/>
+
+### 资源图
+
+切换到资源图，查看 TestShop 的服务和基础结构如何连接。
+
+<ThemeImage
+  dark={testShopDashboard}
+  light={testShopDashboardLight}
+  alt="在 Aspire 17.0 仪表板中运行的 TestShop，并排显示其资源列表和依赖关系图。"
+/>
+
+### 资源详细信息
+
+选择一个资源，即可将其健康状况、终结点、日志和遥测汇总到一个视图中。此处的 `frontend` 是用于浏览目录和结账的商店。
+
+<ThemeImage
+  dark={testShopResource}
+  light={testShopResourceLight}
+  alt="Aspire 17.0 中 TestShop 的 frontend 资源，显示健康状况、商店终结点、控制台输出、结构化日志和跟踪计数。"
+/>
+
+### 分布式跟踪
+
+展开一个跟踪，查看每个服务和依赖项中花费的时间。此跟踪跟随 TestShop 的活动生成器，经过前端、catalog 服务、basket 服务、PostgreSQL 和 Redis。
+
+<ThemeImage
+  dark={testShopTraces}
+  light={testShopTracesLight}
+  alt="Aspire 17.0 中一个内容丰富的 TestShop 跟踪瀑布图，包含十个嵌套 span，覆盖前端、catalog、PostgreSQL、basket 和 Redis 调用。"
+/>
+
+### 指标
+
+指标显示为带有实时迷你图的卡片。按资源、计量表或检测项分组，并固定你希望再次查看的指标，而不必在完整检测项列表中重新查找。折叠资源列表可为卡片腾出更多空间。
+
+<ThemeImage
+  dark={dashboardMetrics}
+  light={dashboardMetricsLight}
+  alt="Aspire 17.0 的指标页面（资源列表已折叠），按资源分组显示 AspireShop 的 basket 服务检测项，以卡片形式展示当前值和迷你图。"
+/>
+
+### Terminals 页面
+
+交互式资源终端现在有专门的 **Terminals** 页面，而不再与**控制台日志**共用。选择器仅列出支持终端的资源及其副本，终端会调整大小以适应可用空间。
+
+终端宿主资源始终在资源列表中隐藏。要查看它们，请开启**显示隐藏资源**。
+
+<LearnMore>
+  有关支持终端的资源和终端停靠区，请参阅[仪表板终端](/zh-cn/dashboard/terminals/)。
+</LearnMore>
+
+### 将资源图导出为 Mermaid
+
+在拉取请求或设计文档中分享应用的架构。从资源图中选择**导出为 Mermaid**，或通过 CLI 生成相同的图表：
+
+```bash title="Aspire CLI — Export the resource graph"
+aspire describe --format mermaid
+```
+
+`aspire resources` 别名接受相同的选项。Mermaid 输出不能与 `--follow` 组合使用。
+
+<LearnMore>
+  有关输出格式，请参阅 [`aspire describe`](/zh-cn/reference/cli/commands/aspire-describe/)。
+</LearnMore>
+
+### 更多仪表板改进
+
+- **遥测设置指导**：空的**结构化日志**、**跟踪**和**指标**页面会提供一个**添加遥测**对话框，其中包含仪表板的 OTLP 终结点和容器指导。
+- **SQL 突出显示**：文本可视化工具会突出显示 SQL 语法。
+- **Aspire Outage**：在资源图上按 <Kbd windows="O" /> 即可游玩一款街机游戏，你的资源就是敌人。在可选的硬核模式下，摧毁一个敌人会真正停止其资源。
+
+## 🛠️ CLI 更新
+
+### Shell 补全
+
+在 Bash、Fish、PowerShell 和 Zsh 中补全 Aspire 命令和选项。使用 `aspire completions script` 生成补全脚本，并在需要显式选择 shell 时指定 `bash`、`fish`、`pwsh` 或 `zsh`。
+
+例如，为当前 shell 会话生成并加载 Bash 补全脚本：
+
+```bash title="Aspire CLI — Generate Bash completions"
+aspire completions script bash > aspire-completion.bash
+source ./aspire-completion.bash
+```
+
+### 环境特定的机密
+
+通过将 `--environment` 或 `-e` 与 `aspire secret` 命令一起使用，将部署机密分开保存。
+
+请从 AppHost 目录运行机密命令。你可以在不将值放入命令行的情况下设置机密：省略值以在带掩码的交互式提示中输入，或使用 `--envvar` 读取环境变量：
+
+```bash title="Aspire CLI — Set a deployment secret from an environment variable"
+aspire secret set Parameters:database-password --environment production --envvar DATABASE_PASSWORD
+```
+
+在运行此命令之前，请在环境中设置 `DATABASE_PASSWORD`。非交互式调用必须提供值或 `--envvar`；它们不会打开输入提示。
+
+### 自定义模板、集成和技能
+
+将团队的项目基架、托管包和代理指导引入 Aspire CLI。命名源让你可以跨应用重用这些内容，而无需替换 Aspire 的内置选项。请只使用你信任的源：模板和代理插件可能包含可执行代码。
+
+#### 自定义模板
+
+直接从 Git 仓库试用模板，而无需注册源。例如，浏览 [Azure/aspire-templates](https://github.com/Azure/aspire-templates) 中的 Azure 相关模板：
+
+```bash title="Aspire CLI — Try Azure templates"
+aspire new --template-repository https://github.com/Azure/aspire-templates
+```
+
+派生该仓库并为团队自定义模板。将更改推送到分支，然后使用 `--template-repository-ref` 在合并前进行测试：
+
+```bash title="Aspire CLI — Test a template branch"
+aspire new --template-repository https://github.com/example-org/aspire-templates \
+  --template-repository-ref custom-starter
+```
+
+将 `example-org` 替换为你的派生仓库所有者，将 `custom-starter` 替换为你的分支。ref 也可以是标签或完整提交 SHA；省略它将使用仓库的默认分支。使用 `--template-path` 选择仓库中的目录。
+
+如果要重用某个源，请在全局 Aspire 设置中添加持久引用：
+
+```bash title="Aspire CLI — Save a template source"
+aspire template source add azure --repository https://github.com/Azure/aspire-templates
+aspire new
+```
+
+CLI 会在注册源之前要求你确认信任该源。使用 `--path` 指定仓库内的模板目录，使用 `--ref` 固定分支、标签或完整提交 SHA。
+
+<LearnMore>
+  有关项目创建，请参阅 [`aspire new`](/zh-cn/reference/cli/commands/aspire-new/)。
+</LearnMore>
+
+#### 自定义集成
+
+让你的托管集成可以从 NuGet 服务器被发现。向 `integrationSources` 添加 `aspire.config.json` 条目；可选的包模式可限制该源提供的包：
+
+```json title="aspire.config.json — Discover team integrations"
+{
+  "integrationSources": {
+    "team": {
+      "source": "https://nuget.example.com/v3/index.json",
+      "patterns": ["Team.Hosting.*"]
+    }
+  }
+}
+```
+
+将示例源 URL 替换为你的 NuGet 服务器的服务索引，并将 `Team.Hosting.*` 包发布到那里。匹配的集成会出现在发现功能和 `aspire add` 选择器中。除非将 `integrationSources.default.enabled` 设置为 `false`，否则内置源保持启用。
+
+<LearnMore>
+  有关集成创作，请参阅[创建托管
+  集成](/zh-cn/integrations/custom-integrations/hosting-integrations/)。
+</LearnMore>
+
+#### 自定义技能
+
+通过 `skillSources` 中的 `aspire.config.json` 配置团队的代理插件。例如，将 GitHub Copilot 或 Claude Code 指向你团队的市场并选择其插件：
+
+```json title="aspire.config.json — Configure a team plugin"
+{
+  "skillSources": {
+    "team": {
+      "repository": "example-org/team-skills",
+      "marketplace": "team-skills",
+      "plugins": ["platform"]
+    }
+  }
+}
+```
+
+将仓库、市场和插件名称替换为你自己的。在项目中运行 `aspire agent init --skills aspire`，将启用的源应用到所选代理。OpenCode 使用技能目录 URL 而不是市场插件。
+
+<LearnMore>
+  有关代理特定的设置、目录 URL 和源默认值，请参阅[配置 AI 代理插件和技能
+  源](/zh-cn/reference/cli/configuration/#configure-ai-agent-plugins-and-skill-sources)。
+</LearnMore>
+
+#### Init 源机制
+
+向每个创建或初始化应用的人提供共享的起始配置。将 **`ASPIRE_INIT_SOURCE_URL`** 设置为包含 `aspire.config.json` 文件的 Git 仓库：
+
+```bash title="Aspire CLI — Offer a shared initialization source"
+ASPIRE_INIT_SOURCE_URL=https://github.com/example-org/aspire-init.git \
+  aspire init
+```
+
+将 URL 替换为你的配置仓库。该变量只是提议一个源，不会静默应用它。CLI 会显示该源并请求同意。使用 `--use-config-source` 显式接受，或使用 `--use-config-source false` 拒绝，在非交互式运行中也是如此。
+
+接受后，Aspire 会将源中的 `integrationSources` 和 `skillSources` 复制到项目的本地配置中，并记录其源绑定。在模板发现期间，显式配置的 URL 还可以提供 `templateSources`，而无需将它们复制到项目文件中。这些是可选的默认值，而不是强制的组织策略。
+
+使用 `ASPIRE_INIT_SOURCE_PATH` 选择仓库中的其他配置文件，或使用 `ASPIRE_INIT_SOURCE_REF` 选择分支或固定完整提交 SHA。如果未设置 URL，CLI 通常不提供源，但检测到的 Microsoft 内部环境可以提供组织默认值。使用 `aspire update --config-source` 刷新已采用的配置。
+
+<LearnMore>
+  有关采用和刷新命令，请参阅 [`aspire init`](/zh-cn/reference/cli/commands/aspire-init/) 和 [`aspire
+  update`](/zh-cn/reference/cli/commands/aspire-update/)。
+</LearnMore>
+
+### 托盘伴侣（预览）
+
+无需反复运行 `aspire ps`，即可关注每个正在运行的 AppHost。托盘伴侣会在 macOS 菜单栏、Windows 通知区域或 Linux StatusNotifierItem 托盘中添加 Aspire 图标，并为本地 AppHost 提供共享面板：
+
+```bash title="Aspire CLI — Start the tray companion"
+aspire tray start
+```
+
+使用 `aspire tray stop` 停止它。托盘伴侣需要原生安装的 Aspire CLI。Linux 支持需要图形桌面会话和 GTK 3。感谢 @tommasodotNET 提供 Linux 支持。
+
+<LearnMore>
+  有关平台要求和子命令，请参阅 [`aspire tray`](/zh-cn/reference/cli/commands/aspire-tray/)。
+</LearnMore>
+
+### 按客户端和范围进行代理设置
+
+`aspire agent init` 会询问你使用哪些代理（GitHub Copilot、Claude Code 或 OpenCode），而不是询问要写入哪些技能文件夹。选择项目范围以使用仓库设置，或选择全局范围以使用用户设置。CLI 通过每个代理的市场配置 Aspire 插件，而不再将捆绑的技能文件夹复制到你的仓库。`aspire new` 和 `aspire init` 使用相同的选择。
+
+Aspire 技能现在作为 `aspire` 插件从 [`microsoft/aspire-skills`](https://github.com/microsoft/aspire-skills) 市场提供。`aspire agent init` 会在你的代理设置中注册 `aspire@aspire-skills`。随后代理会通过其自己的插件或目录系统下载这些技能，而代理的更新设置控制它何时获取较新版本。这取代了早期 CLI 中嵌入的技能副本，后者：
+
+- 与 `microsoft/aspire-skills` 仓库产生偏差，留下两份需要维护的副本。
+- 需要发布新的 CLI 版本才能交付技能修复。
+
+由早期 `aspire agent init` 复制的 Aspire 技能文件可能会覆盖插件的指导。`aspire agent init` 会列出这些副本并询问是否删除它们。提示默认为“否”。传递 `--remove-skill-copies` 可在不提示的情况下删除它们。如果副本仍然存在，`aspire doctor` 会发出警告。有关 CLI 检查的文件夹，请参阅[删除复制的 Aspire 技能](/zh-cn/reference/cli/commands/aspire-agent-init/#remove-copied-aspire-skills)。
+
+<LearnMore>
+  有关各代理的设置文件、范围和删除复制的技能，请参阅 [`aspire agent init`](/zh-cn/reference/cli/commands/aspire-agent-init/)。
+</LearnMore>
+
+### 更多 CLI 改进
+
+- **WSLc 容器运行时**：在 Windows 上设置 `ASPIRE_CONTAINER_RUNTIME=wslc`，以使用 WSLc 3.0.4.0 或更高版本运行容器。发布和部署具有初步支持，受 WSLc 支持范围的限制，且不支持 Docker Compose 部署。`aspire doctor` 只检查已配置的运行时，并报告 WSLc 不支持的功能。
+- **容器隧道基础映像**：通过 `aspire config set containerTunnel.baseImage <image>` 使用镜像或自定义隧道映像。
+- **更严格的 `aspire destroy`**：该命令会拒绝未知参数，而不是忽略它们。
+- **更清晰的发布指导**：`dotnet run --operation publish` 会快速失败，并引导你使用 `aspire publish`。
+- **`aspire describe` 中的退出代码**：表格输出会显示已完成资源的退出代码，并突出显示非零代码。
+- **SDK 迁移提示**：当 `aspire update --migrate` 找不到可自动迁移的内容，但你的 AppHost 仍使用 `Aspire.AppHost.Sdk` 时，它会引导你完成 [ASPIRE012 迁移步骤](#aspireapphostsdk-已弃用)。
+
+## 🐹 Go AppHost 支持
+
+<span id="go-apphost-docs"></span>
+
+Go AppHost 处于预览状态。你不再需要 `experimentalPolyglotGo` 功能标志，Go 模板会出现在 `aspire new` 中，但 Go AppHost 支持尚未正式发布。使用 `aspire new` 创建 Go AppHost，并使用 `aspire-go-empty` 或 `aspire-go-starter` 模板，或将其添加到现有应用：
+
+```bash title="Aspire CLI — Initialize a Go AppHost"
+aspire init --language go
+```
+
+起始模板包含 Go API、React 前端和 Redis。Go AppHost 还具有一流的工具支持：
+
+- **调试**：通过 Go 扩展的 Delve 适配器在 VS Code 中启动并调试 `apphost.go`，并从 Aspire 视图将调试器附加到正在运行的 Go 和 .NET 资源。
+- **环境检查**：`aspire doctor` 会验证是否安装了 Go 1.26 或更高版本。
+- **SDK 和 API 参考**：使用 `aspire sdk export --language go` 导出生成的 Go SDK 的 API，并使用 `aspire docs api search <query> --language go` 搜索 Go API 参考内容。
+- **证书**：在 macOS 和 Windows 上，Go 资源默认信任系统根证书和开发证书，包括 Go 1.27。
+
+生成的 Go SDK 使用惯用的选项结构体，并通过 `Build` 传播子资源错误。
+
+在整个 aspire.dev 中，登陆页面、AppHost 构建器和托管集成文章会在其 C# 和 TypeScript 对应内容旁边显示 `apphost.go` 示例。AppHost 语言选择会在页面间保持同步。
+
+<LearnMore>
+  有关选项结构体、指针辅助方法和错误处理，请参阅 [Go AppHost 入门](/zh-cn/app-host/go-apphost/) 和 [Go AppHost
+  约定](/zh-cn/app-host/go-apphost-conventions/)。
+</LearnMore>
+
+## 🧰 Visual Studio Code 扩展
+
+用于 VS Code 的 Aspire 扩展可以将调试器附加到已在运行的资源，并为编码代理提供用于检查应用的新工具：
+
+- **附加调试器**：在 Aspire 视图中右键单击正在运行的 .NET 项目或 Go 资源，然后选择**附加调试器**。附加适用于通过**运行但不调试**或 `aspire start` 启动的资源，并且不会重启该资源。代理可以通过 `aspire_resource_debug` 语言模型工具请求相同的操作。此功能需要扩展 v1.25.0 或更高版本，Go 资源还需要 Aspire 17.0 托管。
+- **编辑器辅助工具**：六个新的语言模型工具让代理可以检查调试会话状态、列出 VS Code 运行的 AppHost、解释最近的启动失败，以及检查热重载是否适用于某个资源。代理还可以打开仪表板和 Aspire 输出通道。这些工具需要扩展 v1.24.0 或更高版本。
+- **安全的结果**：这些工具返回汇总后的状态，而不是原始日志、编译器输出、环境变量或仪表板登录 URL。
+
+<LearnMore>
+  请参阅[将调试器附加到正在运行的资源](/zh-cn/get-started/aspire-vscode-extension/#attach-a-debugger-to-a-running-resource)、[语言模型工具参考](/zh-cn/get-started/aspire-vscode-extension/#language-model-tool-reference)以及[附加到正在运行的 Go 资源](/zh-cn/integrations/frameworks/go/go-host/#attach-to-a-running-go-resource-vs-code)。
+</LearnMore>
+
+## 🧩 AppHost 更新
+
+Aspire 17.0 将最低支持的 .NET 版本提升到 **.NET 10**。更新前请检查 AppHost 和 Aspire 包的目标框架。此要求并不意味着 Aspire 编排的每个工作负载都必须面向 .NET 10。
+
+`Aspire.Hosting.Dotnet` 集成现在对通过路径添加的 .NET 项目采用稳定的包版本控制。较早的 `AddProject` API 已弃用，但未删除。更新 AppHost 时，请使用基于路径的项目模型。
+
+`Aspire.AppHost.Sdk` 也已过时；请参阅 [`Aspire.AppHost.Sdk` 已弃用](#aspireapphostsdk-已弃用)。
+
+<LearnMore>
+  有关项目路径、启动配置文件、移除 AppHost SDK 以及保留旧模型的情景，请参阅[迁移到新的 DotnetProjectResource](/zh-cn/integrations/dotnet/migrate-dotnet-project-resource/)。
+</LearnMore>
+
+:::caution[已知问题：Visual Studio 项目登记]
+在 Visual Studio 中，创建 Web 项目时选择**在 Aspire 编排中登记**，或向现有项目添加编排，可能会生成旧式 `AddProject<TProject>` 注册，而不是使用新的基于路径的项目模型（Project V2）。AppHost 可能因 CS0234 而生成失败，因为生成的 `Projects` 命名空间不包含引用的项目类型。
+
+作为一种变通方法，如果尚未引用，请从 AppHost 目录使用 `Aspire.Hosting.Dotnet` 添加 `aspire add Aspire.Hosting.Dotnet`。使用相对于 AppHost 的实际项目路径，将生成的注册替换为 `AddDotnetProject`：
+
+```diff title="AppHost.cs"
+- var web = builder.AddProject<Projects.WebApplication1>("webapplication1");
++ var web = builder.AddDotnetProject("webapplication1", "../WebApplication1/WebApplication1.csproj");
+```
+
+保留资源名称及任何链式配置。
+:::
+
+### 可选参数
+
+并非每个参数都需要在每个环境中具有值。将参数标记为可选后，Aspire 在 `aspire run` 期间不再提示输入，并且在未设置时发布也不再失败。未设置的可选参数解析为 `null`，因此使用方可以回退到自己的默认值。
+
+<Tabs syncKey='aspire-lang'>
+  <TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const messagePrefix = await builder.addParameter('message-prefix').asOptional();
+```
+
+  </TabItem>
+  <TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var messagePrefix = builder.AddParameter("message-prefix")
+    .AsOptional();
+```
+
+  </TabItem>
+  <TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder.AddParameter("message-prefix").AsOptional()
+```
+
+  </TabItem>
+</Tabs>
+
+调用 `AsRequired` 可再次将参数设为必需。在代码中，`ParameterResource.TryGetCurrentValue` 读取值而不提示，`SetValueAsync` 设置或清除值。旧版清单发布器不支持可选参数。
+
+<LearnMore>
+  有关运行和发布期间的可选参数行为，请参阅[可选
+  参数](/zh-cn/fundamentals/external-parameters/#optional-parameters)。
+</LearnMore>
+
+### 用于 CORS 和重定向的浏览器源
+
+终结点公开 `PrimaryBrowserOrigin` 和 `BrowserOrigins`，它们是延迟值，会解析为浏览器实际用于资源的源。它们会考虑 `*.dev.localhost` 主机、自定义公共 URL 和 GitHub Codespaces 转发，因此 CORS 策略和身份验证重定向无需硬编码 URL 即可继续工作。
+
+在构建重定向 URL 时使用主源，或在 CORS 策略中使用完整源列表。
+
+部署时，Docker Compose、Kubernetes 和 Radius 发布器会将这些值转换为部署参数。
+
+<LearnMore>
+  有关 CORS 和身份验证重定向配置，请参阅[保持浏览器源
+  一致](/zh-cn/integrations/security/microsoft-entra-id/redirect-uris-and-sign-in/#keep-browser-origins-consistent)。
+</LearnMore>
+
+### TypeScript 和 JavaScript Azure Functions
+
+`AddAzureFunctionsApp` 托管用 TypeScript 或 JavaScript 编写的 Azure Functions。可以使用 `PublishAsStaticWebsite` 将 Functions 应用发布为静态网站的 API，Aspire VS Code 扩展可以调试 Node.js Functions。此 API 是实验性的（`ASPIREAZUREFUNCTIONS001`）。
+
+### 用 TypeScript 编写的托管集成
+
+现在可以用 TypeScript 编写托管集成，并从多语言 AppHost 中消费它们，首先从预览版 `@aspire/nuxt` 包开始。请参阅 [TypeScript 托管集成](/zh-cn/extensibility/typescript-hosting-integrations/)，了解如何选择加入、编写和消费集成。
+
+### AppHost 服务器 v2（预览）
+
+要试用 CLI 捆绑包中包含的下一代 AppHost 服务器，请通过 `aspire.config.json` 选择加入：
+
+```json title="aspire.config.json"
+{
+  "features": {
+    "appHostServerV2": true
+  }
+}
+```
+
+### 现已稳定的 API
+
+<span id="retired-diagnostics"></span>
+
+以下 API 从 Aspire 17.0 开始稳定，不再报告其实验性诊断。升级后，请从 _.editorconfig_ 文件、项目文件和 `#pragma warning` 指令中移除匹配的抑制项。
+
+| 已退役的诊断                                                                | 稳定的 API                                                                 |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| [ASPIREACANAMING001](/zh-cn/diagnostics/aspireacanaming001/)                 | `WithCompactResourceNaming`                                                                     |
+| [ASPIREACANAMING002](/zh-cn/diagnostics/aspireacanaming002/)                 | `WithUniqueResourceNaming`                                                                     |
+| [ASPIREAZURE001](/zh-cn/diagnostics/aspireazure001/)                         | `AzureEnvironmentResource`、`AddAzureEnvironment`、`WithLocation`、`WithResourceGroup` 和 `AzurePublishingContext`                                   |
+| [ASPIRECOMMAND001](/zh-cn/diagnostics/aspirecommand001/)                     | 必需命令的验证（`WithRequiredCommand` 配合验证回调、`IRequiredCommandValidator` 及相关类型）                   |
+| `ASPIRECONNECTIONSTRINGS001`                                                                       | `ConnectionStringEnvironmentVariableNames` 和 `ConnectionStringReference.EnvironmentVariableNames`                                                           |
+| `ASPIREDENO001`                                                                       | Deno 托管 API（`AddDenoApp`、`DenoAppResource` 和 `WithDeno*` 方法）                            |
+| [ASPIREDOCKERFILEBUILDER001](/zh-cn/diagnostics/aspiredockerfilebuilder001/) | `AddDockerfileBuilder`、`WithDockerfileBuilder` 及相关 Dockerfile 构建器类型                                |
+| [ASPIREFILESYSTEM001](/zh-cn/diagnostics/aspirefilesystem001/)               | `IFileSystemService`、`ITempFileSystemService`、`TempDirectory` 和 `TempFile`                                           |
+| [ASPIREJAVASCRIPT001](/zh-cn/diagnostics/aspirejavascript001/)               | `AddNextJsApp`、`DisableBuildValidation`、`PublishAsStaticWebsite`、`PublishAsNodeServer` 和 `PublishAsPackageScript`                                   |
+| [ASPIREMCP001](/zh-cn/diagnostics/aspiremcp001/)                             | `WithMcpServer`                                                                     |
+| [ASPIREPIPELINES001](/zh-cn/diagnostics/aspirepipelines001/)                 | 核心管道 API，包括 `IDistributedApplicationPipeline`、`PipelineStep` 和 `IPipelineActivityReporter`                                |
+| [ASPIREPIPELINES002](/zh-cn/diagnostics/aspirepipelines002/)                 | `IDeploymentStateManager` 和 `DeploymentStateSection`                                                           |
+| [ASPIREPIPELINES004](/zh-cn/diagnostics/aspirepipelines004/)                 | `IPipelineOutputService` 和 `PipelineOutputService`                                                           |
+| [ASPIREPROBES001](/zh-cn/diagnostics/aspireprobes001/)                       | `WithHttpProbe`、`ProbeType` 及相关探测类型                                              |
+| [ASPIREUSERSECRETS001](/zh-cn/diagnostics/aspireusersecrets001/)             | `IUserSecretsManager` 和 `IDistributedApplicationBuilder.UserSecretsManager`                                                           |
+
+`ASPIRECOMPUTE002` 仍适用于 Kubernetes 持久卷 API，但计算环境终结点映射约定 `GetHostAddressExpression` 和 `GetEndpointPropertyExpression` 不再报告该诊断。同样，`WithTerminal` 和 `TerminalOptions` 不再报告 `ASPIRETERMINAL001`，而 AppHost 拥有的终端、`TerminalService` 和终端自动化 API 仍为实验性。TypeScript AppHost 还可以向 `withTerminal` 传递回调，以设置终端的列数和行数。`ASPIRECSHARPAPPS001` 也已退役，因为 `AddCSharpApp` 现在标记为 `[Obsolete]`，改为报告 `CS0618`。
+
+<LearnMore>
+  有关已退役诊断的完整列表，请参阅[诊断概述](/zh-cn/diagnostics/overview/)。
+</LearnMore>
+
+### 更多 AppHost 改进
+
+- **资源特征（实验性）**：`WithTrait`、`WithTags` 和 `WithDisplayOrder` 会附加工具和仪表板可以使用的元数据（`ASPIRERESOURCETRAITS001`）。请参阅[资源显示顺序](/zh-cn/dashboard/explore/#resource-display-order)，在仪表板中排列资源。
+- **管道依赖项**：自定义管道步骤可以依赖部署目标步骤。请参阅[步骤依赖项](/zh-cn/deployment/pipelines/#step-dependencies)以安排自定义步骤的顺序。
+- **输出差异比较（实验性）**：`WithOutputDiffing` 可通过标准 using 获得，但仍需要抑制 `ASPIREPIPELINES005`。请参阅[启用输出差异比较](/zh-cn/deployment/output-diffing/#enable-output-diffing)，以检测生成的部署工件中的更改。
+- **幂等绑定挂载**：重复相同的 `WithBindMount` 调用是无操作，而目标冲突则会抛出异常。
+- **容器中的 `*.localhost`**：对 `*.localhost` 主机的容器引用会被重新映射，以便在容器内解析。
+- **交互可用性**：`IInteractionService.IsAvailable` 在 `false` 期间返回 `BeforeStart`，此时仪表板尚无法显示提示。
+- **Blazor Gateway CLI**：在 `aspire run` 期间，使用 `AddBlazorGateway` 添加的独立 Blazor WebAssembly 应用由官方 ASP.NET Core Blazor Gateway CLI 提供，Aspire 通过 `dotnet tool exec` 运行它。首次运行需要访问提供 `Microsoft.AspNetCore.Components.Gateway.Cli` 的 NuGet 源。
+
+### `Aspire.AppHost.Sdk` 已弃用
+
+使用 `Aspire.AppHost.Sdk` MSBuild SDK 的 C# AppHost 现在会收到警告 [`ASPIRE012`](/zh-cn/diagnostics/aspire012/)，但仍可正常工作，因此你可以分阶段迁移。新的 C# AppHost 使用 `Microsoft.NET.Sdk` 及显式包引用，而 `aspire update` 不会为你移除该 SDK。要迁移，请将项目的 `Sdk` 属性切换为 `Microsoft.NET.Sdk`，为 `PackageReference` 和 `Aspire.Hosting.AppHost` 添加 `Aspire.Hosting.Dotnet` 项，并将资源的 `ProjectReference` 项替换为 `AddDotnetProject` 调用。要临时消除警告，请将 `SuppressAspireAppHostSdkObsoleteWarning` 设置为 `true`。C# AppHost 还需要 Aspire CLI 捆绑包；请参阅 [ASPIRE013](/zh-cn/diagnostics/aspire013/)。有关详细信息，请参阅 [microsoft/aspire#20867](https://github.com/microsoft/aspire/pull/20867)。
+
+## ✨ 新集成
+
+### Azure AI 客户端包
+
+两个新的客户端集成取代已停用的 `Aspire.Azure.AI.OpenAI` 和 `Aspire.Azure.AI.Inference`：
+
+- `Aspire.Azure.AI.Extensions.OpenAI` 从标准 OpenAI SDK 注册 `OpenAIClient`。对 Azure OpenAI 和 Foundry 模型部署使用 `AddAzureOpenAIClient`，或使用 `AddAzureProjectOpenAIClient` 调用 Foundry 项目（包括其代理）。
+- `Aspire.Azure.AI.Projects` 使用 `AIProjectClient` 注册 `AddAzureAIProjectClient`，用于管理 Foundry 项目。
+
+```csharp title="Program.cs"
+builder.AddAzureOpenAIClient(connectionName: "chat");
+```
+
+<LearnMore>
+  有关注册、配置和迁移步骤，请参阅[连接到 Azure OpenAI](/zh-cn/integrations/cloud/azure/azure-openai/azure-openai-connect/) 和[连接到 Microsoft Foundry](/zh-cn/integrations/ai/foundry/foundry-connect/)。
+</LearnMore>
+
+### Microsoft Entra ID
+
+使用新的预览版 `Aspire.Hosting.Azure.EntraId` 集成，将应用程序注册与使用它们的服务一起建模。你可以预配注册和服务主体，也可以引用你已管理的注册。
+
+引用为工作负载提供身份配置。它们不会安装身份验证中间件或保护应用程序路由；请在消费应用中配置身份验证和授权。
+
+感谢 @jmprieur 提出初始集成建议。
+
+<LearnMore>
+  有关注册、凭据和工作负载配置，请参阅 [Microsoft Entra ID
+  集成](/zh-cn/integrations/security/microsoft-entra-id/)。
+</LearnMore>
+
+### Azure API Management
+
+使用新的预览版 `Aspire.Hosting.Azure.ApiManagement` 集成在 AppHost 中定义 API 网关。对 API、后端和策略建模，并从文件或可访问的已部署工作负载终结点导入 OpenAPI 文档。
+
+API Management 是仅用于部署的资源：它不会在 `aspire run` 期间预配。你的本地工作负载仍可在没有 API Management 服务的情况下运行。
+
+感谢 @tommasodotNET 提供 API Management 集成。
+
+<LearnMore>
+  有关设置和网关配置，请参阅 [Azure API
+  Management](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-get-started/)。
+</LearnMore>
+
+## 🚀 部署更新
+
+`Aspire.Hosting.Kubernetes` 和 `Aspire.Hosting.Azure.Kubernetes` 包升为稳定版本。部分 API（包括持久卷 API）仍为实验性。基于 Helm 的部署需要 **Helm 4.0.0 或更高版本**。
+
+你还可以面向现有的 Azure Kubernetes Service 集群，而不是预配新集群。
+
+Azure Front Door 可以通过 [Private Link 源](/zh-cn/integrations/cloud/azure/azure-front-door/#private-link-origins) 连接到 Aspire 预配的 Azure Container Apps 和 App Service 环境。此 API 仍为实验性，并且必须先批准专用终结点连接，Front Door 才能访问工作负载。
+
+### Azure Kubernetes Service
+
+- **默认使用标准层**：新建和更新的 AKS 集群使用标准控制平面层，其中包含正常运行时间 SLA，但会增加成本。
+- **节点池 OS SKU**：使用 `AzureLinux` 选择节点操作系统，例如 `AksNodePoolConfig.OsSku`。
+- **独立的标识**：集群为控制平面和 kubelet 使用单独的用户分配标识，因此可以从另一个资源组中的现有注册表拉取映像。
+
+### Kubernetes 和 cert-manager
+
+- **外部账户绑定**：在 `WithExternalAccountBinding` 之后调用 `WithAcmeServer`，以使用要求外部账户绑定（EAB）的 ACME 提供程序。HMAC 密钥必须是机密参数，并且不会写入已发布的工件。
+- **基于文件的环境变量**：生成的清单支持 Kubernetes `fileKeyRef` 环境变量源。
+- **持久卷声明**：使用 `PersistentVolumeClaim` 自定义生成的 `WithConfiguration`，或使用 `WithPersistentVolumeName` 和 `WithoutStorageClass` 声明现有卷。这些 API 仍为实验性，并报告 `ASPIRECOMPUTE002`。请参阅[持久卷](/zh-cn/deployment/kubernetes/persistent-volumes/)。
+- **Helm 图表中的容器注册表**：已发布的图表遵循为每个映像配置的容器注册表。请参阅[配置容器注册表](/zh-cn/deployment/kubernetes/clusters/#configure-a-container-registry)。
+- **结构化清单字段**：多语言 AppHost 可以在自定义 Kubernetes 清单时向 `withField` 传递结构化值。
+
+### 更多部署改进
+
+- **仪表板遥测**：生成的 Docker Compose 文件和 Helm 图表中的仪表板通过 `ASPIRE_DASHBOARD_TELEMETRY_OPTOUT=true` 选择退出仪表板使用遥测。你应用的 OpenTelemetry 数据不受影响。有关选择退出策略，请参阅[已部署的仪表板](/zh-cn/dashboard/microsoft-collected-dashboard-telemetry/#deployed-dashboards)。
+- **Front Door 终结点 ID**：`AzureFrontDoorResource.GetEndpointId` 返回源终结点的 Azure 资源 ID，这是顶点域的 Azure DNS 别名记录所需的。
+- **注册表清理**：Azure 容器注册表 `WithPurgeTask` 还会删除未标记的清单。请参阅[使用清除任务计划映像清理](/zh-cn/integrations/cloud/azure/azure-container-registry/azure-container-registry-host/#schedule-image-cleanup-with-purge-tasks)以配置清理。感谢 @codebytes 提供此改进。
+
+<LearnMore>
+  有关部署指导，请参阅[部署到 Kubernetes 集群](/zh-cn/deployment/kubernetes/clusters/)、[Azure
+  Kubernetes Service](/zh-cn/deployment/kubernetes/aks/)、[Azure Container
+  Apps](/zh-cn/deployment/azure/container-apps/) 和 [Azure App
+  Service](/zh-cn/deployment/azure/app-service/)。
+</LearnMore>
+
+## 📦 集成更新
+
+- 使用 `RunAsEmulator` 通过其模拟器在本地运行 Azure Web PubSub。感谢 @vicancy 提供模拟器集成。
+- 为 [Azure 服务总线模拟器](/zh-cn/integrations/cloud/azure/azure-service-bus/azure-service-bus-host/#add-azure-service-bus-emulator-resource) 重用 SQL Server 资源，而不是创建单独的实例。感谢 @thomhurst 提供 SQL Server 重用。
+- 使用 [Deno 托管 API](/zh-cn/integrations/frameworks/deno/deno-host/)，它们已稳定，不再报告 `ASPIREDENO001`。
+- 从 Azure Web PubSub 中心引用读取 `Uri` 和 `HubName` [连接属性](/zh-cn/integrations/cloud/azure/azure-web-pubsub/azure-web-pubsub-host/#connection-properties)。感谢 @austinaviv 提供中心连接属性。
+- 将 `UseOutputCache` 与 [Redis 输出缓存集成](/zh-cn/integrations/caching/redis-output/redis-output-connect/#register-the-output-cache-store) 一起使用，该集成现在注册核心输出缓存服务。感谢 @curllog 提供此修复。
+- 从 Windows 签出启动 [SQL Server 仪表板 REPL](/zh-cn/integrations/databases/sql-server/sql-server-host/#open-an-interactive-repl)，并使用 `sqlcmd` 为较旧映像选择 `WithRepl(options => options.Command = SqlServerReplCommand.Version17)` 客户端。
+
+## 🐳 默认容器映像更新
+
+<span id="dashboard-image-update"></span>
+
+生成的 Docker Compose 和 Kubernetes 部署现在使用 Aspire `17.0` 仪表板映像标记：
+
+```yaml
+# Before
+image: 'mcr.microsoft.com/aspire/nightly/dashboard:13.6'
+```
+
+```yaml
+# After
+image: 'mcr.microsoft.com/aspire/nightly/dashboard:17.0'
+```
+
+如果没有显式替代设置，发布器会从 Aspire 产品版本解析仪表板标记，因此在使用 Aspire 17.0 发布时会自动应用此设置。这不会更改仪表板映像仓库，也不会将生成的部署切换到 `latest` 标记。
+
+托管集成也会默认使用较新的容器映像标记：
+
+| 集成映像                    | Aspire 13.6                           | Aspire 17.0                           |
+| --------------------------- | ------------------------------------- | ------------------------------------- |
+| Azurite                     | `3.35.0`                                | `3.37.0`                                |
+| Azure 事件中心模拟器        | `2.2.0`                                | `2.2.1`                                |
+| Azure 服务总线模拟器        | `2.0.0`                                | `2.0.1`                                |
+| Kusto 模拟器                | `2026.03.16.1116-2611-994a3c9-master`                                | `2026.11.06.1252-2644-b905900-master`                                |
+| Kafka（`confluent-local`）             | `8.2.0`                                | `8.4.0`                                |
+| Keycloak                    | `26.6`                                | `26.8`                                |
+| MongoDB                     | `8.3`                                | `9.0`                                |
+| NATS                        | `2.14`                                | `2.15`                                |
+| Oracle                      | `23.26.1.0`                                | `23.26.3.0`                                |
+| PostgreSQL                  | `18.3`                                | `18.6`                                |
+| pgAdmin                     | `9.15.0`                                | `9.19.0`                                |
+| Qdrant                      | `v1.18.0`                                | `v1.20.0`                                |
+| RabbitMQ                    | `4.3`                                | `4.4`                                |
+| Redis                       | `8.6`                                | `8.10`                                |
+| RedisInsight                | `3.4`                                | `3.8`                                |
+| Valkey                      | `9.1`                                | `9.2`                                |
+| Web PubSub 模拟器           | 不可用                                | `1.0.0-beta.3`                                |
+
+MongoDB 移到了新的主版本。在更新持久数据卷之前，请查看 MongoDB 9.0 发行说明，或使用 `WithImageTag` 固定较早的标记。
+
+<LearnMore>
+  有关完整映像目录和托管集成链接，请参阅[容器映像](/zh-cn/reference/container-images/)。
+</LearnMore>
+
+## 🐛 Bug 修复
+
+有关完整的修复列表，请参阅 [Aspire 17.0 发行说明](https://github.com/microsoft/aspire/releases/tag/v17.0.0)。
+
+## 🙏 社区
+
+<span id="community-contributions"></span>
+
+Aspire 是公开构建的，没有你们，这个版本就不会是现在这样。衷心感谢每一位帮助成就 Aspire 17.0 的人。
+
+<ReleaseCommunity version="17.0" />
+
+## ⚠️ 重大更改
+
+<span id="breaking-changes"></span>
+
+| 更改                                                                                 | 迁移                                                                                                              |
+| ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `ResourceUrlAnnotation.DisplayOrder` 从字段更改为属性                                                              | 重新生成使用该字段的程序集。                                                                                      |
+| 已移除旧版 `Aspire.RabbitMQ.Client.v6` 和 `Aspire.MongoDB.Driver.v2` 包                                                       | 切换到 `Aspire.RabbitMQ.Client` 和 `Aspire.MongoDB.Driver`，并迁移到 7.x 和 3.x 客户端库。                                                           |
+| `Aspire.Azure.AI.OpenAI` 和 `Aspire.Azure.AI.Inference` 包已停用                                                            | 切换到 `Aspire.Azure.AI.Extensions.OpenAI` 或 `Aspire.Azure.AI.Projects`。                                                                                         |
+| Azure Cosmos DB 的 `configureClientOptions` 现在接收 `IServiceProvider`                                             | 向回调添加服务提供程序参数，并重新生成调用这些方法的二进制文件。                                                  |
+| Docker Swarm `UpdateConfig.MaxFailureRatio` 从 `string?` 更改为 `double?`                                           | 赋值数字（例如 `0.3`），而不是字符串（例如 `"0.3"`）。                                                            |
+| `AddCSharpApp` 已过时，改为报告 `CS0618` 而不是 `ASPIRECSHARPAPPS001`                                         | 添加 `Aspire.Hosting.Dotnet`，并用 `AddDotnetProject` 替换调用。                                                                               |
+| `Aspire.AppHost.Sdk` 已过时（`ASPIRE012`）                                                               | 按照[迁移步骤](#aspireapphostsdk-已弃用)操作。                                                                    |
+| 已移除 `TerminalOptions.ShowTerminalHost`                                                                        | 删除该赋值；终端宿主始终隐藏。                                                                                    |
+| 多语言功能键已重命名                                                                 | 使用 `experimentalPolyglotJava`、`experimentalPolyglotPython` 或 `experimentalPolyglotRust`；Go 不需要标志。                                                                    |
+| 已移除 Let's Encrypt cert-manager 快捷方式                                           | 使用 ACME 目录 URL 调用 `WithAcmeServer`。                                                                                  |
+| AKS 集群使用用户分配标识                                                             | 计划节点池更新并重新应用自定义权限。                                                                              |
+| 多语言 `addNodePool` 接受回调                                                               | 在回调中配置节点池，而不是使用选项对象。                                                                          |
+| SQL Server REPL 不再发现较旧的 `sqlcmd` 路径                                          | 对于只有较旧客户端的映像，选择 `SqlServerReplCommand.Version17`。                                                                           |
+| OpenTelemetry 1.18 将默认最大 OTLP 请求大小减半至 64 MiB                             | 如果你的应用导出更大的批，请设置 `OtlpExporterOptions.MaxRequestSizeBytes`。                                                                         |
+| 必需参数拒绝空值                                                                     | 提供非空值，或在空值有效时用 `AsOptional` 将参数标记为可选。                                                            |
+
+### `ResourceUrlAnnotation.DisplayOrder` 现在是属性
+
+`DisplayOrder` 从已过时的公共字段更改为读/写属性。其行为不变：值越大，在仪表板 URL 列表中的显示位置越靠上。
+
+重新生成访问该字段的程序集：针对早期版本编译的二进制文件在重新生成之前会抛出 `MissingFieldException`。设置了 `DisplayOrder` 的托管集成作者（例如在 `WithUrlForEndpoint` 回调中）需要发布针对 Aspire 17.0 生成的版本。
+
+典型的 C# 读取、赋值和对象初始化器无需更改，并且可以移除仅为 `CS0618` 而存在的 `DisplayOrder` 抑制项。`DisplayOrder` 不能再通过 `ref` 或 `out` 传递；请使用局部变量并将其赋值给属性。反射代码必须使用 `Type.GetProperty` 而不是 `Type.GetField`。
+
+### 已移除旧版 RabbitMQ 和 MongoDB 客户端包
+
+从 Aspire 17.0 开始，新版本不再包含 `Aspire.RabbitMQ.Client.v6` 或 `Aspire.MongoDB.Driver.v2`。这些包之前发布的版本仍可在 NuGet 上获得。
+
+如果你的应用引用了任一旧版包，请将其替换为相应的当前集成：
+
+| 已移除的包 | 替换包 | 客户端库版本 |
+| ---------- | ------ | ------------ |
+| `Aspire.RabbitMQ.Client.v6` | `Aspire.RabbitMQ.Client` | `RabbitMQ.Client` 7.x |
+| `Aspire.MongoDB.Driver.v2` | `Aspire.MongoDB.Driver` | `MongoDB.Driver` 3.x |
+
+更新任何直接的客户端库包引用，并迁移使用较旧驱动程序 API 的代码。请遵循 [RabbitMQ .NET Client 7.x 迁移指南](https://github.com/rabbitmq/rabbitmq-dotnet-client/blob/main/v7-MIGRATION.md) 和 [MongoDB .NET/C# Driver 3.0 升级指南](https://www.mongodb.com/docs/drivers/csharp/v3.0/upgrade/v3/)。
+
+服务注册调用 `AddRabbitMQClient` 和 `AddMongoDBClient` 保持不变。此移除不会更改当前 `Aspire.RabbitMQ.Client` 和 `Aspire.MongoDB.Driver` 包或 AppHost 托管集成的行为。
+
+<LearnMore>
+  有关当前的客户端设置指导，请参阅[连接到 RabbitMQ](/zh-cn/integrations/messaging/rabbitmq/rabbitmq-connect/) 和[连接到 MongoDB](/zh-cn/integrations/databases/mongodb/mongodb-connect/)。
+</LearnMore>
+
+### Azure AI OpenAI 和 Inference 客户端包已停用
+
+从 Aspire 17.0 开始，新版本不再包含 `Aspire.Azure.AI.OpenAI` 或 `Aspire.Azure.AI.Inference`。之前发布的版本仍可在 NuGet 上获得。
+
+| 已停用的包 | 替换 |
+| ---------- | ---- |
+| `Aspire.Azure.AI.OpenAI` | `Aspire.Azure.AI.Extensions.OpenAI`，它注册 `OpenAIClient` 而不是 `AzureOpenAIClient` |
+| `Aspire.Azure.AI.Inference` | 用于聊天和嵌入的 `Aspire.Azure.AI.Extensions.OpenAI`，或用于 `Aspire.Azure.AI.Projects` 的 `AIProjectClient` |
+
+更新解析 `AzureOpenAIClient` 或 Azure AI Inference 客户端的代码。有关方法映射，请参阅[从 Aspire.Azure.AI.OpenAI 迁移](/zh-cn/integrations/cloud/azure/azure-openai/azure-openai-connect/#migrate-from-aspireazureaiopenai) 和[从 Aspire.Azure.AI.Inference 或 Aspire.Azure.AI.OpenAI 迁移](/zh-cn/integrations/ai/foundry/foundry-connect/#migrate-from-aspireazureaiinference-or-aspireazureaiopenai)。
+
+### Azure Cosmos DB 客户端选项回调接收服务提供程序
+
+Azure Cosmos DB 客户端集成上的 `configureClientOptions` 参数现在的类型为 `Action<IServiceProvider, CosmosClientOptions>`，而不是 `Action<CosmosClientOptions>`。此更改适用于客户端、容器和数据库的注册方法，包括其键控变体。
+
+向每个回调添加 `IServiceProvider` 参数。你可以在配置客户端时使用它来解析服务：
+
+```csharp title="Program.cs"
+builder.AddAzureCosmosClient(
+    "cosmosdb",
+    configureClientOptions: static (services, options) =>
+    {
+        options.ApplicationName = "myapp";
+    });
+```
+
+回调在首次从依赖关系注入解析 `CosmosClient` 时运行，而不是在服务注册期间运行。因此回调中的异常会在解析客户端时发生。同样，数据库构建器上的 `AddKeyedContainer` 不再在注册期间创建 `CosmosClient`，因此缺少连接信息会在首次解析容器时报告。重新生成针对早期版本编译的应用程序：来自较旧二进制文件的这些方法调用会抛出 `MissingMethodException`，即使它们不传递回调也是如此。
+
+### Docker Swarm 的 `MaxFailureRatio` 现在需要数字
+
+Docker Swarm `MaxFailureRatio` 上的 `UpdateConfig` 属性从 `string?` 更改为 `double?`。Docker Compose 要求此值为数字，因此 Aspire 17.0 在发布时不加引号。
+
+将字符串赋值更改为数字赋值：
+
+```diff title="UpdateConfig.cs"
+- MaxFailureRatio = "0.3"
++ MaxFailureRatio = 0.3
+```
+
+### `AddCSharpApp` 已过时
+
+`AddCSharpApp`（以及多语言 `addCSharpApp` 导出）以前是实验性的。从 Aspire 17.0 开始，它标记为 `[Obsolete]`，而不是 `[Experimental("ASPIRECSHARPAPPS001")]`。现有调用现在产生编译器警告 `CS0618`，而不是 `ASPIRECSHARPAPPS001` 错误，并且 TypeScript API 表面会发出 `@deprecated` 而不是 `@experimental`。
+
+添加 [📦 Aspire.Hosting.Dotnet](https://www.nuget.org/packages/Aspire.Hosting.Dotnet) 集成，并用 `AddDotnetProject`（TypeScript 中为 `addDotnetProject`）替换调用：
+
+```csharp title="AppHost.cs" del={1} ins={2}
+builder.AddCSharpApp("api", "./api/api.cs");
+builder.AddDotnetProject("api", "./api/api.cs");
+```
+
+`AddDotnetProject` 接受相同类型的路径（`.cs` 文件、`.csproj` 文件，或包含单个 `.csproj` 的目录），但返回 `DotnetProjectResource`，而不是 `ProjectResource` 或 `CSharpAppResource`。显式类型的资源构建器和项目特定的自定义可能需要更新。现有的 `AddCSharpApp` 调用保持当前的启动和发布行为；如果你将警告视为错误，请在迁移前抑制 `CS0618`。
+
+<LearnMore>
+  有关迁移指导，请参阅[迁移到新的 DotnetProjectResource](/zh-cn/integrations/dotnet/migrate-dotnet-project-resource/)。有关过时详细信息，请参阅 [microsoft/aspire#20825](https://github.com/microsoft/aspire/pull/20825)。
+</LearnMore>
+
+### 已移除 `TerminalOptions.ShowTerminalHost`
+
+终端宿主资源始终在仪表板中隐藏，因此移除了 `ShowTerminalHost` 选项。请删除对它的任何赋值。
+
+### 多语言功能键已重命名
+
+实验性多语言功能标志不再使用以冒号分隔的后缀。请更新 `aspire.config.json` 以及任何 `aspire config set` 脚本：
+
+| 更改前 | 更改后 |
+| ------ | ------ |
+| `experimentalPolyglot:java` | `experimentalPolyglotJava` |
+| `experimentalPolyglot:go` | 移除该标志 |
+| `experimentalPolyglot:python` | `experimentalPolyglotPython` |
+| `experimentalPolyglot:rust` | `experimentalPolyglotRust` |
+
+Go AppHost 仍处于预览状态，但不再需要功能标志。
+
+### 已移除 Let's Encrypt cert-manager 快捷方式
+
+`WithLetsEncryptProduction` 和 `WithLetsEncryptStaging` 已被移除，同时移除的还有 `WithAcmeServer` 重载（该重载混合了字面量服务器 URL 和参数电子邮件）。使用 ACME 目录 URL 和联系人电子邮件调用 `WithAcmeServer`，可以使用两个字面量或两个参数。对于 Let's Encrypt 生产环境，目录 URL 为 `https://acme-v02.api.letsencrypt.org/directory`。
+
+### AKS 集群使用用户分配标识
+
+Aspire 预配的 AKS 集群现在为控制平面和 kubelet 使用单独的用户分配标识。重新部署现有集群时，Azure 可能会更新其节点池，这可能会中断正在运行的工作负载。你手动授予先前标识的权限不会转移；请将它们授予新标识。
+
+### 多语言 `addNodePool` 接受回调
+
+在多语言 AppHost 中，`addNodePool` 通过回调配置节点池，而不是选项对象。C# AppHost 保持不变。
+
+<Tabs syncKey='aspire-lang'>
+  <TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+await aks.addNodePool('workers', async (pool) => {
+  pool.osSku = 'AzureLinux';
+});
+```
+
+  </TabItem>
+  <TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+aks.AddNodePool("workers", func(pool *aspire.AksNodePoolConfig) {
+    pool.OsSku = aspire.StringPtr("AzureLinux")
+})
+```
+
+  </TabItem>
+</Tabs>
+
+Python AppHost 使用 camelCase 键表示节点池设置。
+
+### SQL Server REPL 不再发现较旧的 `sqlcmd` 路径
+
+SQL Server 仪表板 REPL 现在直接启动 `/opt/mssql-tools18/bin/sqlcmd`。对于仅包含较旧 `/opt/mssql-tools/bin/sqlcmd` 客户端的映像，请使用 `WithRepl` 将 REPL 选项的 `Command` 设置为 `SqlServerReplCommand.Version17`。
+
+默认映像和无参数的 `WithRepl` 调用不受影响。
+
+### 默认最大 OTLP 请求大小为 64 MiB
+
+Aspire 17.0 将其 OpenTelemetry 依赖项更新到 1.18，新的 ServiceDefaults 项目引用相同的版本。OpenTelemetry 1.18 将 OTLP 导出器的默认最大请求大小从 128 MiB 降低到 64 MiB，并丢弃超过该限制的批。现有 ServiceDefaults 项目在你更新它们之前会保留其包版本。
+
+如果你的应用导出非常大的遥测批，请在 ServiceDefaults 项目中恢复以前的限制：
+
+```csharp title="Extensions.cs"
+builder.Services.Configure<OtlpExporterOptions>(options =>
+    options.MaxRequestSizeBytes = 128 * 1024 * 1024);
+```
+
+### 必需参数拒绝空值
+
+参数默认是必需的，而在 Aspire 17.0 中，显式空字符串不再满足必需值。这适用于普通、机密和连接字符串参数。
+
+- 提供非空值。在 `aspire run` 期间，缺失或为空的必需值会将参数置于 `ValueMissing` 状态，仪表板会提示输入。如果没有仪表板交互，初始化会失败并抛出 `MissingParameterValueException`，其中指出该参数名称。
+- 仅当空值或缺失值有效时，才将参数标记为可选。在 C# 和 Go 中调用 `AsOptional()`，在 TypeScript 中调用 `asOptional()`。显式配置的空可选值保持 `""`，未设置的可选值解析为 `null` 并从环境变量中省略。不要仅仅为了避免此检查而将必需凭据设为可选。
+- 清单发布器不支持可选参数，因此请为必需的部署参数提供值。
+
+<LearnMore>
+  有关必需和可选参数的行为，请参阅[可选参数](/zh-cn/fundamentals/external-parameters/#optional-parameters)。
+</LearnMore>

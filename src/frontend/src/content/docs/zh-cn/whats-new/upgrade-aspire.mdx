@@ -1,0 +1,160 @@
+---
+title: 将 Aspire 升级到最新版本
+description: "了解如何升级现有的 Aspire 应用：更新 Aspire CLI、运行 aspire update、刷新 NuGet 包，并查看每个版本的破坏性变更。"
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import { Kbd } from 'starlight-kbd/components';
+import LearnMore from '@components/LearnMore.astro';
+
+通过更新 **Aspire CLI** 和应用使用的 Aspire 包来升级 Aspire。`aspire update` 命令会处理受支持的 AppHost 配置的大部分包更新，但你还应查看破坏性变更并更新工具扩展。
+
+<Aside type="note">
+如果你是 Aspire 新手，则无需升级任何内容。请参阅[先决条件](/zh-cn/get-started/prerequisites/)和[安装 Aspire CLI](/zh-cn/get-started/install-cli/)以开始使用。
+</Aside>
+
+## 使用 Aspire CLI 升级
+
+<Steps>
+
+1. **更新 Aspire CLI** 到最新版本：
+
+    ```bash title="Update the Aspire CLI"
+    aspire update --self
+    ```
+
+    如果你从 npm 安装 CLI 或将其作为 .NET 工具安装，`aspire update --self` 会输出要运行的匹配包管理器命令（例如 `npm install -g @microsoft/aspire-cli@latest`），而不是替换由包管理器拥有的二进制文件。请参阅[根据安装方式更新 CLI](/zh-cn/reference/cli/commands/aspire-update/#updating-the-cli-based-on-how-it-was-installed)。
+
+2. **更新你的 Aspire 应用**，方法是运行：
+
+    ```bash title="Update your Aspire app"
+    aspire update
+    ```
+
+    此命令会自动：
+
+    - 检测过时的 Aspire 集成、模板和 SDK 版本
+    - 更新已配置 Aspire 通道的 SDK 版本和 Aspire 集成版本
+    - 处理内联声明的版本、`aspire.config.json` 中声明的版本，或受支持的集中版本文件中声明的版本
+
+</Steps>
+
+<LearnMore>
+有关详细信息，请参阅 [`aspire update` 命令参考](/zh-cn/reference/cli/commands/aspire-update/)。
+</LearnMore>
+
+## 迁移 .NET 项目资源（Aspire 17）
+
+从 Aspire 17 开始，`AddProject` 和 `AddCSharpApp` 已过时。`aspire update` 会更新你的包，但不会重写这些调用。请将它们替换为 `Aspire.Hosting.Dotnet` 集成中的 `AddDotnetProject`，以使用新的 `DotnetProjectResource`。
+
+使用 `Aspire.AppHost.Sdk` 的 C# AppHost 还会报告警告 [`ASPIRE012`](/zh-cn/diagnostics/aspire012/)。`aspire update` 不会移除该 SDK；请将它替换为 `Microsoft.NET.Sdk`，并显式添加 `Aspire.Hosting.AppHost` 和 `Aspire.Hosting.Dotnet` 包引用。
+
+<LearnMore>
+有关步骤、注意事项和可选的代理技能，请参阅[迁移到新的 DotnetProjectResource](/zh-cn/integrations/dotnet/migrate-dotnet-project-resource/)。
+</LearnMore>
+
+## 试用预发布版本
+
+要在发布前针对即将发布的版本测试应用，请将 CLI 和应用都切换到 `staging` 通道。Staging 版本来自当前发布分支，不适合生产使用。请使用分支或仓库的一次性副本。
+
+<Steps>
+
+1. **将 Aspire CLI 更新到 Staging 构建：**
+
+    ```bash title="Update the CLI to staging"
+    aspire update --self --channel staging
+    ```
+
+    此操作会切换通过安装脚本安装的 CLI。如果你将 CLI 作为 .NET 工具安装或使用 npm 安装，`aspire update --self` 会改为输出包管理器的更新命令，而不会切换通道。请改用安装脚本和 [`--quality staging`](/zh-cn/reference/cli/install-script/#options) 选项（在 PowerShell 中为 `-Quality 'staging'`）重新安装。在 CI 中请使用相同的选项，而不是默认的 `release` 质量。
+
+2. **将你的应用更新到 staging 通道：**
+
+    ```bash title="Update the app to staging"
+    aspire update --channel staging --migrate
+    ```
+
+    除了更新包版本外，当 `aspire.config.json` 存在时，此命令还会将 `"channel": "staging"` 写入该文件。对于 TypeScript 和其他非 C# AppHost，后续的 `aspire add` 和 `aspire update` 运行会使用保存的通道。对于 C# AppHost，在不带 `--channel` 的情况下运行 `aspire update` 会遵循你的 NuGet 配置，而不是保存的通道，因此在测试期间每次更新时都要传递 `--channel staging`。
+
+    对于 C# AppHost，此命令还可以创建或更新项目级 `NuGet.config`，以添加 staging 源。根据你现有的配置，它还可以：
+
+    - 添加包源映射，将 `Aspire*` 包路由到 staging 源。
+    - 在尚未设置的情况下，将 `globalPackagesFolder` 设置为仓库本地的 `.nugetpackages` 文件夹，以免预发布包与全局包缓存混在一起。如果进行了此设置，请将 `.nugetpackages/` 添加到 `.gitignore`。
+
+    在提交之前，请检查生成的 `NuGet.config`。
+
+    `--migrate` 只应用自动迁移。之后请构建应用并查看任何新警告，例如 `ASPIRE012`，它标记 `aspire update` 不会代你进行的需经审批的更改。有关 `ASPIRE012` 的迁移步骤，请参阅 [aka.ms/aspire/diagnostics/aspire012](https://aka.ms/aspire/diagnostics/aspire012)。有关其他警告，请参阅[诊断概述](/zh-cn/diagnostics/overview/)。
+
+3. **让 `aspire docs` 指向预发布文档。** 通过 `https://aka.ms/aspire/vnext` 访问的预发布站点记录了尚未出现在 aspire.dev 上的功能。打开一次该链接以找到预发布主机，然后设置这两个文档源，使指南搜索和 API 查找（包括调用 `aspire docs` 的 AI 代理技能）读取相同的内容：
+
+    ```json title="aspire.config.json"
+    {
+      "docs": {
+        "llmsTxtUrl": "https://<prerelease-host>/llms-full.txt",
+        "api": {
+          "sitemapUrl": "https://<prerelease-host>/sitemap-0.xml"
+        }
+      }
+    }
+    ```
+
+    有关详细信息，请参阅 [`docs.llmsTxtUrl` 和 `docs.api.sitemapUrl`](/zh-cn/reference/cli/configuration/)。预发布站点地图仍列出规范的 `aspire.dev` 页面 URL。
+
+4. **验证切换。** 运行 `aspire --version` 确认 CLI 构建，检查你的 Aspire 包引用是否解析到 staging 版本，并针对该版本中的新功能运行 `aspire docs search`。
+
+5. **检查更新程序跳过的任何内容。** `aspire update` 会更新它选择的 AppHost 及其使用的包版本。请手动检查以下内容：
+
+    - 当前没有任何项目引用的集中包固定项。
+    - 仓库中的其他 AppHost。
+    - CI 工作流和开发容器定义中固定的 CLI 版本或安装质量。
+
+6. 完成后，**切换回稳定版本**：为应用运行 `aspire update --channel stable`，然后为 CLI 运行 `aspire update --self --channel stable`。从 `aspire.config.json` 中移除 `docs` 覆盖项。如果你的应用已经是最新版本，`aspire update` 可能会保留 staging 的 `NuGet.config` 条目；请手动移除它们。
+
+</Steps>
+
+## 更新独立仪表板容器引用
+
+如果你以容器方式管理独立仪表板，其稳定映像存储库现在是 `mcr.microsoft.com/aspire/dashboard`；每夜映像使用 `mcr.microsoft.com/aspire/nightly/dashboard`。更新 Aspire CLI 或包不会重写你自己的 Docker 命令、Compose 文件或 Kubernetes 清单中的映像引用。
+
+在替换旧版 `dotnet/aspire-dashboard` 或 `dotnet/nightly/aspire-dashboard` 引用之前，请验证你使用的标记在新的存储库中存在。旧版存储库继续接收 Aspire 13 服务映像，但其 `latest` 标记会停留在 Aspire 13 系列上，而不会跟随未来的主要版本。生成的部署输出仍特定于 Aspire 发布器版本。
+
+有关存储库映射、标记选择和兼容性详细信息，请参阅[容器映像存储库与迁移](/zh-cn/dashboard/standalone/#container-image-repositories-and-migration)。
+
+## 更新 VS Code 扩展（可选）
+
+如果你已安装 Aspire 扩展，可以更新它以获取最新工具支持：
+
+<Steps>
+
+1. 打开 VS Code
+2. 转到 **扩展**（<Kbd windows="Ctrl+Shift+X" mac="Command+Shift+X" />）
+3. 搜索 **Aspire**
+4. 如果有可用更新，请单击 **更新**
+
+</Steps>
+
+<LearnMore>
+有关详细信息，请参阅[适用于 VS Code 的 Aspire 扩展](/zh-cn/get-started/aspire-vscode-extension/)。
+</LearnMore>
+
+## 移除旧版工作负载（仅限 Aspire 8）
+
+如果你要从 Aspire 8 升级，且计算机上安装了旧版 Aspire 工作负载，请在更新 CLI 后将其移除。对于 Aspire 9 或更高版本，无需执行任何操作。
+
+使用以下命令移除 **aspire 工作负载**：
+
+```bash title="Remove the legacy Aspire workload"
+dotnet workload uninstall aspire
+```
+
+## 验证升级
+
+升级后，请运行应用程序以确保一切按预期工作：
+
+```bash title="Run the Aspire application"
+aspire run
+```
+
+## 需要帮助？
+
+- 🆘 遇到问题？[加入 Discord 社区](https://discord.com/invite/raNPcaaSj8)获取实时支持
+- 🐛 发现 bug？[提交 GitHub 问题](https://github.com/microsoft/aspire/issues/new/choose)
