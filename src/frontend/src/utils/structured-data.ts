@@ -351,8 +351,13 @@ function serializeStructuredData(structuredData: JsonObject): string {
 }
 
 function extractFaqEntries(body: string): FaqEntry[] {
+  const normalized = body.replace(/\r\n/g, '\n');
+  if (/<FaqItem\b/.test(normalized)) {
+    return extractFaqItemEntries(normalized);
+  }
+
   const entries: FaqEntry[] = [];
-  const lines = body.replace(/\r\n/g, '\n').split('\n');
+  const lines = normalized.split('\n');
   let currentQuestion: string | undefined;
   let currentAnswerLines: string[] = [];
 
@@ -370,6 +375,17 @@ function extractFaqEntries(body: string): FaqEntry[] {
   }
 
   appendFaqEntry(entries, currentQuestion, currentAnswerLines);
+  return entries;
+}
+
+function extractFaqItemEntries(body: string): FaqEntry[] {
+  const entries: FaqEntry[] = [];
+  const faqItemPattern = /<FaqItem\b[^>]*?\bquestion=(["'])(.*?)\1[^>]*>([\s\S]*?)<\/FaqItem>/g;
+
+  for (const [, , question, answer] of body.matchAll(faqItemPattern)) {
+    appendFaqEntry(entries, cleanInlineMarkdown(question), answer.split('\n'));
+  }
+
   return entries;
 }
 
@@ -403,7 +419,7 @@ function cleanFaqAnswer(answerLines: string[]): string {
       continue;
     }
 
-    if (inCodeBlock || trimmed.startsWith('Learn more:')) {
+    if (inCodeBlock || trimmed.startsWith('Learn more:') || trimmed.startsWith('<LearnMore')) {
       continue;
     }
 
