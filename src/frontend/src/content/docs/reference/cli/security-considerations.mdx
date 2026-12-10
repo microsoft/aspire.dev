@@ -22,6 +22,15 @@ By default, the CLI stores logs in the Aspire home directory's `logs` folder, ty
 - On Linux and macOS, access to log files and the logs directory is restricted to the current user account.
 - On Windows, log files and directories inherit file system permissions from your user profile directory.
 
-If you specify a custom path with `--log-file`, choose a secure location.
+If you specify a custom path with `--log-file`, choose a secure location. The CLI never deletes logs at a custom `--log-file` path. It also rejects a `--log-file` path inside the Aspire home `logs` or `cli` directories and writes diagnostics to an automatic log instead.
+
+### Log retention
+
+The CLI limits how many automatic logs accumulate in the `logs` folder. This applies only to files named `cli_<timestamp>_<id>.log` and `cli_<timestamp>_detach-child_<id>.log` that the CLI generates.
+
+- The CLI keeps the newest 1,000 eligible logs and deletes older ones. A log is eligible once the CLI that wrote it has finished. A log without a completion marker, such as one from a crashed process, becomes eligible after it's at least a week old.
+- A successful run of `aspire ps`, `aspire describe`, `aspire ls`, `aspire --version`, `aspire config info`, or `aspire extension get-apphosts` deletes its log on exit. The CLI keeps the log if the command fails or is canceled, logs or shows a warning or error, stops an orphaned AppHost, or runs with `--follow`, `--debug`, `--log-level`, `--log-file`, or `--capture-profile`.
+- Cleanup is best effort. If another CLI is already cleaning up, the CLI skips it.
+- `aspire cache clear` also removes the retention bookkeeping files the CLI stores under `cli/log-retention`.
 
 Review logs before sharing them in an issue, support request, or chat.
