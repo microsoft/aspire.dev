@@ -67,7 +67,7 @@ test('collapsed sidebar rail links keep discernible names', async ({ page }) => 
 
   for (const [pagePath, collapsedAttribute] of [
     [
-      '/reference/api/csharp/aspire.azure.ai.openai/aspireazureopenaiclientbuilder/constructors/',
+      '/reference/api/csharp/aspire.azure.ai.extensions.openai/aspireazureopenaiclientbuilder/constructors/',
       'data-sidebar-collapsed',
     ],
     ['/app-host/certificate-configuration/', 'data-topic-sidebar-collapsed'],
