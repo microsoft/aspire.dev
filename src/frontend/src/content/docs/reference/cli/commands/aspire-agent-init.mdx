@@ -51,6 +51,12 @@ The default settings file locations are:
 
 Client-specific directory overrides change the user-level paths. OpenCode reuses existing JSON or JSONC configuration files, including project files under `.opencode/`.
 
+GitHub Copilot and Claude Code resolve `enabledPlugins` by precedence: project settings override user settings, and managed settings override both. `aspire agent init` follows the same rules:
+
+- A project registration succeeds even when your user-level settings set `aspire@aspire-skills` to `false`, and the user file is left unchanged. This lets you keep the plugin off globally and enable it for specific projects.
+- Registration fails without writing anything when the target file itself sets the plugin to `false`, or when a higher-precedence layer does, such as `.github/copilot/settings.local.json`, `.claude/settings.local.json`, or managed settings.
+- Malformed settings, such as a non-object `enabledPlugins` value or a non-boolean plugin value, fail with the file path and error.
+
 Each agent downloads and loads its configured plugins or skills. After the CLI configures the Aspire skill sources, it can remove stale copies of Aspire skills that older CLI versions wrote and that the plugin now replaces. See [Remove copied Aspire skills](#remove-copied-aspire-skills).
 
 In a Copilot agent environment, the Aspire plugin also provides [canvas extensions](/get-started/aspire-skills/#copilot-canvas-extensions) for environment checks, AppHost resources, and wiring proposals.
@@ -74,6 +80,8 @@ After configuring the Aspire skill sources, `aspire agent init` lists the copies
 - When you omit the option, the CLI asks in an interactive terminal and keeps the copies in non-interactive runs. Nothing is deleted unless you opt in.
 
 The CLI looks only where older versions wrote copies (their `--skill-location` choices): `.agents/skills`, `.claude/skills`, `.github/skills`, and `.opencode/skill` in each directory from the current directory up to the workspace root, and `~/.agents/skills`. It doesn't read agent-specific settings such as `CLAUDE_CONFIG_DIR` or OpenCode `skills.paths`.
+
+The CLI removes copies only when the merged project settings enable the plugin, including with `--scope global`. If a project or managed setting disables the plugin, the copies are kept. If a settings file can't be read, the CLI keeps the copies and logs the error with the file path. This reason is shown even without `--remove-skill-copies`; `--remove-skill-copies=false` suppresses it.
 
 After the `Configured sources in ...` line, the CLI reports `Removed copied Aspire skills in ...` or `Kept copied Aspire skills in ...`. If you pass `--remove-skill-copies` but the plugin doesn't replace the copies at the selected scope (for example, because the default source is disabled), the CLI keeps them and explains why.
 
