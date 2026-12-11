@@ -1,0 +1,143 @@
+---
+// Footer "pixel banner": an Aspire wordmark sized to the footer column over a low-resolution
+// WebGL field, upscaled with `image-rendering: pixelated` and quantised with an ordered (Bayer)
+// dither into four Aspire purples. The cursor sends soft, logo-shaped triangular ripples through
+// the field and the letters.
+---
+
+<div class="pixel-banner" data-pixel-banner aria-hidden="true">
+  <div class="pixel-field" data-pixel-field>
+    <canvas class="pixel-field-canvas"></canvas>
+  </div>
+  <div class="pixel-stage">
+    <span class="pixel-wordmark">Aspire</span>
+  </div>
+</div>
+
+<style>
+  .pixel-banner {
+    position: relative;
+    isolation: isolate;
+    overflow-x: visible;
+    overflow-y: clip;
+    container: pixel-banner / inline-size;
+  }
+
+  .pixel-field {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+  }
+
+  /* Without the docs sidebar beside it, let the field bleed edge to edge like a backdrop. */
+  :global(html:not([data-has-sidebar])) .pixel-field {
+    inset-inline: calc((100cqi - 100dvw) / 2);
+  }
+
+  /* The banner is the page's last edge; drop main's bottom padding so the field reaches it. */
+  :global(main:has(.pixel-banner)) {
+    padding-bottom: 0;
+  }
+
+  .pixel-field-canvas {
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline-start: 0;
+    display: block;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    opacity: 0;
+    transition: opacity 900ms ease-out;
+  }
+
+  .pixel-field-canvas:global(.is-ready) {
+    opacity: 1;
+  }
+
+  .pixel-stage {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding-block: clamp(8rem, 18cqi, 14rem) 0;
+  }
+
+  .pixel-wordmark {
+    --pixel: max(3px, 0.35cqi);
+    display: block;
+    /* `Aspire` is ~2.95em wide at this tracking; this spans the column edge to edge. */
+    font-size: 33.5cqi;
+    font-weight: 900;
+    line-height: 1;
+    letter-spacing: -0.06em;
+    /* background-clip: text only paints inside the box; tight tracking pushes the last glyph
+       past it and the `p` descender hangs below a 1em line box. */
+    padding: 0.04em 0.08em 0.24em;
+    margin-inline: -0.08em;
+    margin-block-start: -0.04em;
+    color: transparent;
+    /* A 2x2 checker over solid ink gives the type the same dithered texture as the field. */
+    background:
+      repeating-conic-gradient(var(--pixel-ink-shade) 0 25%, transparent 0 50%) 0 0 /
+        calc(var(--pixel) * 2) calc(var(--pixel) * 2),
+      var(--pixel-ink);
+    background-clip: text;
+    -webkit-background-clip: text;
+    user-select: none;
+  }
+
+  /* Once WebGL is drawing, the field paints the letters (from a text mask); the type only
+     reserves their space. Without WebGL the CSS fill stays as the fallback. */
+  .pixel-banner[data-gl] .pixel-wordmark {
+    background: none;
+  }
+
+  .pixel-banner {
+    --pixel-ink: var(--aspire-purple-600);
+    --pixel-ink-shade: var(--aspire-purple-700);
+  }
+
+  :global(:root[data-theme='light']) .pixel-banner {
+    --pixel-ink: var(--aspire-purple-700);
+    --pixel-ink-shade: var(--aspire-purple-600);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pixel-field-canvas {
+      transition: none;
+    }
+  }
+</style>
+
+<script>
+  import { bindPixelFields, mountPixelField } from '@scripts/pixel-field';
+
+  // Matches the canvas's opacity transition above.
+  const FADE_MS = 900;
+
+  bindPixelFields('[data-pixel-banner]', (banner) => {
+    const root = banner.querySelector<HTMLElement>('[data-pixel-field]');
+    const wordmark = banner.querySelector<HTMLElement>('.pixel-wordmark') ?? undefined;
+    if (!root) return;
+    let handoff = 0;
+    const dispose = mountPixelField(root, {
+      wordmark,
+      // The CSS fill stays until the canvas has finished fading in and is drawing the letters;
+      // dropping it on the first frame left the word nearly invisible during the fade.
+      onDraw: () => {
+        if (handoff || 'gl' in banner.dataset) return;
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        handoff = window.setTimeout(() => (banner.dataset.gl = ''), reduced ? 0 : FADE_MS);
+      },
+    });
+    return (
+      dispose &&
+      (() => {
+        window.clearTimeout(handoff);
+        dispose();
+        delete banner.dataset.gl;
+      })
+    );
+  });
+</script>

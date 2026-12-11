@@ -813,7 +813,7 @@ test('shared footer stays contained across docs page layouts', async ({ page }) 
   }
 });
 
-test('aligns the scroll-to-top control with the header action at each breakpoint', async ({
+test('positions the scroll-to-top control at each breakpoint and docks beside stacked footer metadata', async ({
   page,
 }) => {
   test.skip(
@@ -825,13 +825,13 @@ test('aligns the scroll-to-top control with the header action at each breakpoint
   await dismissCookieConsentIfVisible(page);
 
   for (const viewport of [
-    { width: 1440, height: 900, bottom: 32 },
-    { width: 834, height: 1112, bottom: 24 },
-    { width: 390, height: 844, bottom: 16 },
-    { width: 320, height: 568, bottom: 16 },
+    { width: 1440, height: 900, bottom: 32, stacked: false },
+    { width: 834, height: 1112, bottom: 24, stacked: true },
+    { width: 390, height: 844, bottom: 16, stacked: true },
+    { width: 320, height: 568, bottom: 16, stacked: true },
   ]) {
     await page.setViewportSize(viewport);
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await page.evaluate(() => window.scrollTo(0, 300));
 
     const scrollToTop = page.locator('#scroll-to-top-button');
     const headerAction = page.locator(
@@ -843,35 +843,73 @@ test('aligns the scroll-to-top control with the header action at each breakpoint
     await expect
       .poll(() => scrollToTop.evaluate((button) => getComputedStyle(button).transform))
       .toMatch(/^(none|matrix\(1, 0, 0, 1, 0, 0\))$/);
+    await expect
+      .poll(() =>
+        scrollToTop.evaluate((button) => window.innerHeight - button.getBoundingClientRect().bottom)
+      )
+      .toBeCloseTo(viewport.bottom, 0);
 
-    const placement = await scrollToTop.evaluate((button, { expected, tabletEdge }) => {
+    const placement = await scrollToTop.evaluate((button, tabletEdge) => {
       const action = document.querySelector<HTMLElement>(
         window.innerWidth >= tabletEdge ? '.try-aspire-btn' : 'starlight-menu-button button'
       );
       const buttonBounds = button.getBoundingClientRect();
       const actionBounds = action?.getBoundingClientRect();
+      const footer = document.querySelector<HTMLElement>('.footer-bottom')!;
+      const footerBounds = footer.getBoundingClientRect();
       const buttonStyle = getComputedStyle(button);
       const primary = document.querySelector(
         window.innerWidth >= tabletEdge ? '.try-aspire-btn' : '.try-aspire-btn-mobile'
       );
       const primaryStyle = primary ? getComputedStyle(primary) : null;
       return {
-        bottomGap: window.innerHeight - buttonBounds.bottom,
         colorsMatch:
           primaryStyle !== null &&
           buttonStyle.backgroundColor === primaryStyle.backgroundColor &&
           buttonStyle.borderTopColor === primaryStyle.borderTopColor &&
           buttonStyle.color === primaryStyle.color,
-        expectedBottom: expected,
+        footerStacked: getComputedStyle(footer).flexDirection === 'column',
+        footerRightDelta: Math.abs(footerBounds.right - buttonBounds.right),
         rightEdgeDelta: actionBounds
           ? Math.abs(actionBounds.right - buttonBounds.right)
           : Number.POSITIVE_INFINITY,
       };
-    }, { expected: viewport.bottom, tabletEdge: BP.tablet });
+    }, BP.tablet);
 
-    expect(placement.bottomGap).toBeCloseTo(placement.expectedBottom, 0);
     expect(placement.colorsMatch).toBe(true);
-    expect(placement.rightEdgeDelta).toBeLessThanOrEqual(1);
+    expect(placement.footerStacked).toBe(viewport.stacked);
+    expect(viewport.stacked ? placement.footerRightDelta : placement.rightEdgeDelta).toBeLessThanOrEqual(
+      1
+    );
+
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    if (viewport.stacked) {
+      await expect
+        .poll(() =>
+          scrollToTop.evaluate((button) => {
+            const buttonBounds = button.getBoundingClientRect();
+            const rowBounds = document.querySelector('.footer-build')!.getBoundingClientRect();
+            return Math.abs(
+              buttonBounds.top + buttonBounds.height / 2 - (rowBounds.top + rowBounds.height / 2)
+            );
+          })
+        )
+        .toBeLessThanOrEqual(1);
+      const overlap = await scrollToTop.evaluate((button) => {
+        const buttonBounds = button.getBoundingClientRect();
+        const rowBounds = document.querySelector('.footer-build')!.getBoundingClientRect();
+        return buttonBounds.left < rowBounds.right && buttonBounds.right > rowBounds.left;
+      });
+      expect(overlap).toBe(false);
+    } else {
+      await expect
+        .poll(() =>
+          scrollToTop.evaluate(
+            (button) => window.innerHeight - button.getBoundingClientRect().bottom
+          )
+        )
+        .toBeCloseTo(viewport.bottom, 0);
+    }
   }
 });
 
