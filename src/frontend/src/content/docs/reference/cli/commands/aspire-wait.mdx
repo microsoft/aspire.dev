@@ -1,28 +1,39 @@
 ---
 title: aspire wait command
 seoTitle: aspire wait command reference for the Aspire CLI
-description: Learn about the aspire wait command which blocks until a named resource reaches a target status, with a configurable timeout.
+description: Learn about the aspire wait command which blocks until one or more named resources, or all resources, reach a target status, with a configurable timeout.
 ---
 
 import Include from '@components/Include.astro';
 
 ## Name
 
-`aspire wait` - Wait for a resource to reach a target status.
+`aspire wait` - Wait for one or more resources to reach a target status.
 
 ## Synopsis
 
 ```bash title="Aspire CLI"
-aspire wait <resource> [options]
+aspire wait [<resource>...] [options]
+aspire wait --all [options]
 ```
 
 ## Description
 
-The `aspire wait` command blocks until a named resource within a running AppHost reaches a target status. This is useful for CI/CD pipelines and automation workflows where you need to wait for resources to be ready after starting an AppHost with `aspire run --detach`.
+The `aspire wait` command blocks until one or more named resources within a running AppHost reach a target status. Pass several resource names, or use `--all` to wait for every resource the AppHost starts. When waiting on multiple resources, the command prints a table with each resource's outcome, final state, and endpoints. This is useful for CI/CD pipelines and automation workflows where you need to wait for resources to be ready after starting an AppHost with `aspire run --detach`.
 
 The `--timeout` option here controls how long to wait for a *resource* to reach its target status. It's separate from the `ASPIRE_CLI_START_TIMEOUT` environment variable, which controls how long `aspire run` and `aspire start` wait for the *AppHost itself* to finish starting up. See [aspire run](/reference/cli/commands/aspire-run/#configuring-the-startup-timeout) for details.
 
 The command connects to a running AppHost via the backchannel and streams resource state changes in real-time. It validates that the specified resource exists before entering the wait loop, so typos in resource names are caught immediately rather than causing a silent timeout. If the resource enters the `FailedToStart` state, the wait fails immediately with exit code 18, even when the target status is `down` — a resource that failed to start is never treated as a successful "down" outcome.
+
+Whether you wait on one resource or several, each resource is considered done as follows. The skip rules for explicit-start, lifetime-less, and hidden resources apply only to `--all`:
+
+- **Services** must reach the `--status` target (`healthy` by default).
+- **One-shot resources**, such as migrations, count as `completed` when they exit with code `0` for `healthy` and `up` waits.
+- **Explicit-start resources** are skipped by `--all` when they aren't starting or running. Children that follow an explicit-start parent's lifetime are skipped too.
+- **Resources without a lifetime** (in the `Active` state), such as certificate authority collections, are skipped by `--all`.
+- **Hidden resources** are excluded from `--all` unless you pass `--include-hidden`.
+- **Fail fast**: the first failure cancels the remaining waits, which are reported as `cancelled`. For `healthy` and `up` waits, a nonzero exit code counts as a failure. For `down` waits, `Finished` or `Exited` satisfies the target regardless of the exit code; `FailedToStart` still fails.
+- **Stopped without an exit code**: for `healthy` and `up` waits, if a resource finishes or exits but its exit code doesn't arrive within about 2 seconds, it's reported as `unknown`, which is never treated as success.
 
 When executed without the `--apphost` option, the command:
 
@@ -33,13 +44,25 @@ When executed without the `--apphost` option, the command:
 
 ## Arguments
 
-- **`<resource>`**
+- **`<resource>...`**
 
-  The name of the resource to wait for. This must match the name of a resource defined in the running AppHost.
+  The names of one or more resources to wait for. Each must match the name of a resource defined in the running AppHost. Required unless `--all` is specified; you can't combine resource names with `--all`.
 
 ## Options
 
 The following options are available:
+
+- **`--all`**
+
+  Wait for every resource the AppHost starts instead of naming resources.
+
+- **`--include-hidden`**
+
+  Include hidden resources when using `--all`. Requires `--all`.
+
+- **`--format <Table|Json>`**
+
+  The output format. With `Json`, the command writes an object with the overall `outcome` (`success`, `failure`, or `timeout`), the `status` target, and a `resources` array. Each resource always has `name`, `outcome`, and `urls` (an array, empty when the resource has no endpoints). The `displayName`, `state`, `healthStatus`, `exitCode`, and `error` properties are omitted when they have no value. A resource's `outcome` is one of `success`, `completed`, `skipped`, `timeout`, `cancelled`, `unknown`, or `failure`.
 
 - **`--status <healthy|up|down>`**
 
@@ -55,7 +78,7 @@ The following options are available:
 
 - **`--timeout <seconds>`**
 
-  The maximum number of seconds to wait for the resource to reach the target status. Defaults to `120`. Must be a positive integer.
+  The maximum number of seconds to wait for the resources to reach the target status. Defaults to `120`. Must be a positive integer.
 
 - **`--apphost <apphost>`**
 
@@ -75,12 +98,12 @@ The following options are available:
 
 ## Exit codes
 
-| Code | Meaning                                                                         |
-| ---- | ------------------------------------------------------------------------------- |
-| 0    | Resource reached the target status                                              |
-| 7    | No running AppHost found                                                        |
-| 17   | Timeout exceeded before the resource reached the target status                  |
-| 18   | Resource entered the `FailedToStart` state, regardless of the target status    |
+| Code | Meaning                                                                                                                                                                   |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Every resource reached the target status (or completed or was skipped)                                                                                                    |
+| 7    | No running AppHost found                                                                                                                                                  |
+| 17   | Timeout exceeded before the resources reached the target status, and none failed or ended as `unknown`; or, with `--all`, the AppHost didn't report its resources in time |
+| 18   | A resource failed, entered the `FailedToStart` state, or ended as `unknown`                                                                                               |
 
 ## Examples
 
@@ -94,6 +117,18 @@ The following options are available:
 
   ```bash title="Aspire CLI"
   aspire wait mydb --status up
+  ```
+
+- Wait for several resources:
+
+  ```bash title="Aspire CLI"
+  aspire wait webfrontend apiservice mydb
+  ```
+
+- Wait for every resource and emit JSON:
+
+  ```bash title="Aspire CLI"
+  aspire wait --all --format Json
   ```
 
 - Wait for a resource to stop:
