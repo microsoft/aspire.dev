@@ -207,6 +207,8 @@ messagesHub := webPubSub.AddHub("messages", aspire.AddHubHubName("messageHub"))
 
 The preceding code adds a hub resource named `messages` with a hub name of `messageHub` to the `web-pubsub` resource.
 
+Each hub is a resource of its own and is provisioned in its own Bicep module that declares the hub as a child of the existing Web PubSub service. The resource name (`messages`) must be unique in the app model, while the hub name (`messageHub`) becomes the Azure hub name and defaults to the resource name. Use distinct resource names when two Web PubSub services have hubs with the same hub name. An app that references a hub with `WithReference` receives the service endpoint and hub name, and depends only on the Web PubSub service.
+
 ## Add event handler to a hub
 
 Event handlers allow your backend services to receive events from Azure Web PubSub. To add an event handler to a hub, chain a call to <ApiReference name="Aspire.Hosting.AzureWebPubSubExtensions.AddEventHandler" />:
@@ -272,6 +274,22 @@ messagesHub.AddEventHandler(aspire.RefExpr("{0}", workerEndpoint), aspire.AddEve
 </Tabs>
 
 The preceding code registers an event handler URL pointing to the worker service's external HTTPS endpoint. For more information, see [Azure Web PubSub event handlers](https://learn.microsoft.com/azure-web-pubsub/howto-develop-eventhandler).
+
+### Event handler provisioning order
+
+A hub whose event handlers call an app depends on that app. When publishing to Azure Container Apps or Azure App Service, Aspire provisions the Web PubSub service first, then the app, and finally the hub with its handlers. The callback uses the app's deployed URL. Paths, query strings, and Web PubSub placeholders such as `{event}` are preserved.
+
+To avoid a dependency on the app, use a literal URL or a parameter. If Azure Front Door fronts the referenced endpoint, the callback uses its URL instead. To choose a particular Front Door origin or public path, use its output explicitly; Aspire doesn't infer path rewrites:
+
+```csharp title="AppHost.cs"
+messagesHub.AddEventHandler(
+    $"{frontDoor.Resource.GetEndpointUrl(worker.Resource.Name)}/public/callbacks/{{event}}",
+    systemEvents: ["connected"]);
+```
+
+<Aside type="caution">
+A Kubernetes service name isn't a public callback address. Kubernetes deployments need an explicitly reachable ingress URL.
+</Aside>
 
 ## Run Azure Web PubSub locally with the emulator
 
@@ -638,6 +656,18 @@ The preceding code:
   - A tag is added with key `ExampleKey` and value `Example value`.
 
 There are many more configuration options available. For more information, see [Azure.Provisioning customization](/integrations/cloud/azure/customize-resources/#azureprovisioning-customization).
+
+<Aside type="caution">
+Hubs are no longer emitted in the parent Web PubSub module, so `ConfigureInfrastructure` on the parent doesn't see `WebPubSubHub` resources. Configure the hub builder instead:
+
+```csharp title="AppHost.cs"
+messagesHub.ConfigureInfrastructure(infra =>
+{
+    var hub = infra.GetProvisionableResources().OfType<WebPubSubHub>().Single();
+    hub.Properties.AnonymousConnectPolicy = "allow";
+});
+```
+</Aside>
 
 ## Connection properties
 
