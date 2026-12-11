@@ -1,0 +1,366 @@
+---
+title: 连接到 MySQL
+seoTitle: "从 Aspire 应用连接到 MySQL（C#、Python、TypeScript）"
+description: 了解如何在 Aspire 解决方案中从 C#、Go、Python 和 TypeScript 使用方应用连接到 MySQL。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import mysqlIcon from '@assets/icons/mysqlconnector-icon.png';
+
+<Image
+  src={mysqlIcon}
+  alt="MySQL 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 MySQL 资源。有关 AppHost API 表面（添加 MySQL 服务器、数据库、phpMyAdmin、卷、初始化文件等）的信息，请参阅 [MySQL 托管集成](../mysql-host/)。
+
+当从 AppHost 引用 MySQL 资源时，Aspire 会以环境变量的形式将连接信息注入到使用方应用。你的应用可以直接读取这些环境变量（该模式在任何语言中的工作方式都相同），或者在 C# 中使用 Aspire MySQL 客户端集成，以自动获得依赖项注入、运行状况检查和遥测。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `mysqldb` 的资源的 `Uri` 属性会变成 `MYSQLDB_URI`。
+
+### MySQL 服务器
+
+MySQL 服务器资源公开以下连接属性：
+
+| 属性名称 | 描述 |
+| ---------------------- | ----------- |
+| `Host`                 | MySQL 服务器的主机名或 IP 地址 |
+| `Port`                 | MySQL 服务器正在侦听的端口号 |
+| `Username`             | 用于身份验证的用户名（默认为 `root`） |
+| `Password`             | 用于身份验证的密码 |
+| `Uri`                  | mysql:// 格式的连接 URI，格式为 `mysql://{Username}:{Password}@{Host}:{Port}` |
+| `JdbcConnectionString` | JDBC 格式的连接字符串，格式为 `jdbc:mysql://{Host}:{Port}`。用户名和密码凭据作为单独的 `Username` 和 `Password` 属性提供。 |
+
+**示例连接字符串：**
+
+```
+Uri: mysql://root:p%40ssw0rd1@localhost:3306
+JdbcConnectionString: jdbc:mysql://localhost:3306
+```
+
+### MySQL 数据库
+
+MySQL 数据库资源继承其父服务器资源的所有属性，并新增：
+
+| 属性名称 | 描述 |
+| ---------------------- | ----------- |
+| `Uri`                  | 包含数据库名称的连接 URI，格式为 `mysql://{Username}:{Password}@{Host}:{Port}/{DatabaseName}` |
+| `JdbcConnectionString` | 包含数据库名称的 JDBC 连接字符串，格式为 `jdbc:mysql://{Host}:{Port}/{DatabaseName}`。用户名和密码凭据作为单独的 `Username` 和 `Password` 属性提供。 |
+| `DatabaseName`         | 数据库的名称 |
+
+**示例连接字符串：**
+
+```
+Uri: mysql://root:p%40ssw0rd1@localhost:3306/mysqldb
+JdbcConnectionString: jdbc:mysql://localhost:3306/mysqldb
+```
+
+## 从应用进行连接
+
+请选择使用方应用所使用的语言。每个示例都假设你的 AppHost 添加了名为 `mysqldb` 的 MySQL 数据库资源，并从使用方应用引用了它。
+
+<Tabs syncKey="mysql-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，建议使用 Aspire MySQL 客户端集成。它通过依赖项注入注册 [`MySqlDataSource`](https://mysqlconnector.net/api/mysqlconnector/mysqldatasourceconnectionpool/)，并自动添加运行状况检查和遥测。如果你更愿意直接读取环境变量，请参阅此选项卡末尾的[在 C# 中读取环境变量](#在-c-中读取环境变量)部分。
+
+<Aside type="tip">
+如果你使用 Entity Framework Core (EF Core) 与 MySQL 交互，请改用 [Pomelo EF Core MySQL 集成](/zh-cn/integrations/databases/efcore/mysql/mysql-get-started/)，它构建在 `Aspire.MySqlConnector` 包之上。
+</Aside>
+
+### 安装客户端集成
+
+在客户端使用方项目中安装 [📦 Aspire.MySqlConnector](https://www.nuget.org/packages/Aspire.MySqlConnector) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.MySqlConnector" />
+
+### 添加 MySQL 数据源
+
+在 _Program.cs_ 中，在 `IHostApplicationBuilder` 上调用 `AddMySqlDataSource` 以注册 `MySqlDataSource`：
+
+```csharp title="Program.cs"
+builder.AddMySqlDataSource(connectionName: "mysqldb");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 MySQL 数据库资源名称匹配。有关详细信息，请参阅[添加 MySQL 服务器资源](../mysql-host/#add-mysql-server-resource)。
+</Aside>
+
+通过依赖项注入解析数据源：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(MySqlDataSource dataSource)
+{
+    // Use dataSource...
+}
+```
+
+### 添加键控 MySQL 数据源
+
+若要使用不同的连接名称注册多个 `MySqlDataSource` 实例，请使用 `AddKeyedMySqlDataSource`：
+
+```csharp title="Program.cs"
+builder.AddKeyedMySqlDataSource(name: "mainDb");
+builder.AddKeyedMySqlDataSource(name: "loggingDb");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("mainDb")] MySqlDataSource mainDataSource,
+    [FromKeyedServices("loggingDb")] MySqlDataSource loggingDataSource)
+{
+    // Use data sources...
+}
+```
+
+有关键控服务的详细信息，请参阅 [.NET 依赖项注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+### 配置
+
+Aspire MySQL 客户端集成提供多种配置方式。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddMySqlDataSource`：
+
+```csharp title="Program.cs"
+builder.AddMySqlDataSource("mysqldb");
+```
+
+连接字符串从 `ConnectionStrings` 节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "mysqldb": "Server=mysql;Database=mysqldb"
+  }
+}
+```
+
+有关详细信息，请参阅 [MySqlConnector：ConnectionString 文档](https://mysqlconnector.net/connection-options/)。
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:MySqlConnector` 键从 _appsettings.json_（或任何其他配置源）加载 `MySqlConnectorSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "MySqlConnector": {
+      "ConnectionString": "Server=mysql;Database=mysqldb",
+      "DisableHealthChecks": false,
+      "DisableTracing": false,
+      "DisableMetrics": false
+    }
+  }
+}
+```
+
+有关 MySQL 客户端集成的完整 JSON 架构，请参阅 [Aspire.MySqlConnector/ConfigurationSchema.json](https://github.com/microsoft/aspire/blob/main/src/Components/Aspire.MySqlConnector/ConfigurationSchema.json)。
+
+**内联委托。** 传递 `Action<MySqlConnectorSettings>` 以以内联方式配置设置，例如禁用运行状况检查：
+
+```csharp title="Program.cs"
+builder.AddMySqlDataSource(
+    "mysqldb",
+    static settings => settings.DisableHealthChecks = true);
+```
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。MySQL 客户端集成会添加：
+
+- 一项运行状况检查，用于验证是否可以建立连接，以及是否可以针对 MySQL 数据库执行命令。
+- 与 `/health` HTTP 终结点的集成：所有已注册的运行状况检查都必须通过，应用才会被视为已准备好接受流量。
+
+### 可观测性和遥测
+
+Aspire MySQL 客户端集成通过 OpenTelemetry 自动配置日志记录、跟踪和指标。
+
+**日志记录**类别：
+
+- `MySqlConnector.ConnectionPool`
+- `MySqlConnector.MySqlBulkCopy`
+- `MySqlConnector.MySqlCommand`
+- `MySqlConnector.MySqlConnection`
+- `MySqlConnector.MySqlDataSource`
+
+**跟踪**活动：
+
+- `MySqlConnector`
+
+**指标**：
+
+- `db.client.connections.create_time`
+- `db.client.connections.use_time`
+- `db.client.connections.wait_time`
+- `db.client.connections.idle.max`
+- `db.client.connections.idle.min`
+- `db.client.connections.max`
+- `db.client.connections.pending_requests`
+- `db.client.connections.timeouts`
+- `db.client.connections.usage`
+
+这些遥测功能中的任何一项都可以通过上述配置选项禁用。
+
+### 在 C# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境读取 Aspire 注入的连接 URI，并直接使用 [📦 MySqlConnector](https://www.nuget.org/packages/MySqlConnector/) NuGet 包进行连接：
+
+```csharp title="Program.cs"
+using MySqlConnector;
+
+var connectionString = Environment.GetEnvironmentVariable("MYSQLDB_URI");
+
+await using var dataSource = MySqlDataSource.Create(connectionString!);
+await using var conn = await dataSource.OpenConnectionAsync();
+
+// Use conn to query the database...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用 [`go-sql-driver/mysql`](https://github.com/go-sql-driver/mysql)，这是 Go 中使用最广泛的 MySQL 驱动程序：
+
+```bash title="Terminal"
+go get github.com/go-sql-driver/mysql
+```
+
+读取注入的环境变量并进行连接：
+
+```go title="main.go"
+package main
+
+import (
+    "database/sql"
+    "fmt"
+    "os"
+
+    _ "github.com/go-sql-driver/mysql"
+)
+
+func main() {
+    // Read Aspire-injected connection properties
+    host := os.Getenv("MYSQLDB_HOST")
+    port := os.Getenv("MYSQLDB_PORT")
+    user := os.Getenv("MYSQLDB_USERNAME")
+    password := os.Getenv("MYSQLDB_PASSWORD")
+    dbName := os.Getenv("MYSQLDB_DATABASENAME")
+
+    dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s", user, password, host, port, dbName)
+
+    db, err := sql.Open("mysql", dsn)
+    if err != nil {
+        panic(err)
+    }
+    defer db.Close()
+
+    if err := db.Ping(); err != nil {
+        panic(err)
+    }
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装 MySQL 驱动程序。此示例使用 Oracle 官方连接器 `mysql-connector-python`：
+
+```bash title="Terminal"
+pip install mysql-connector-python
+```
+
+<Aside type="note">
+[`PyMySQL`](https://pymysql.readthedocs.io/) 是另一个流行的纯 Python MySQL 驱动程序。如果你更喜欢它，请将 `import mysql.connector` 替换为 `import pymysql`，并使用相同的连接参数。
+</Aside>
+
+读取注入的环境变量并进行连接：
+
+```python title="app.py"
+import os
+import mysql.connector
+
+# Read Aspire-injected connection properties
+conn = mysql.connector.connect(
+    host=os.getenv("MYSQLDB_HOST"),
+    port=int(os.getenv("MYSQLDB_PORT", "3306")),
+    user=os.getenv("MYSQLDB_USERNAME"),
+    password=os.getenv("MYSQLDB_PASSWORD"),
+    database=os.getenv("MYSQLDB_DATABASENAME"),
+)
+
+cursor = conn.cursor()
+# Use cursor to query the database...
+cursor.close()
+conn.close()
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 [`mysql2`](https://github.com/sidorares/node-mysql2)，这是一个快速、现代的 Node.js MySQL 客户端，支持 Promise：
+
+```bash title="Terminal"
+npm install mysql2
+```
+
+读取注入的环境变量并进行连接：
+
+```typescript title="index.ts"
+import mysql from 'mysql2/promise';
+
+// Read Aspire-injected connection properties
+const connection = await mysql.createConnection({
+    host: process.env.MYSQLDB_HOST,
+    port: Number(process.env.MYSQLDB_PORT),
+    user: process.env.MYSQLDB_USERNAME,
+    password: process.env.MYSQLDB_PASSWORD,
+    database: process.env.MYSQLDB_DATABASENAME,
+});
+
+// Use connection to query the database...
+await connection.end();
+```
+
+或者直接使用连接 URI：
+
+```typescript title="Connect with URI"
+import mysql from 'mysql2/promise';
+
+const connection = await mysql.createConnection(process.env.MYSQLDB_URI!);
+
+// Use connection to query the database...
+await connection.end();
+```
+
+对于连接池（建议在生产环境中使用），请改用 `createPool`：
+
+```typescript title="Connection pool"
+import mysql from 'mysql2/promise';
+
+const pool = mysql.createPool({
+    host: process.env.MYSQLDB_HOST,
+    port: Number(process.env.MYSQLDB_PORT),
+    user: process.env.MYSQLDB_USERNAME,
+    password: process.env.MYSQLDB_PASSWORD,
+    database: process.env.MYSQLDB_DATABASENAME,
+    waitForConnections: true,
+    connectionLimit: 10,
+});
+
+// Use pool to query the database...
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    如果你的应用期望的环境变量名称不同于 Aspire 默认名称，可以从 AppHost 传递各个连接属性。请参阅托管集成参考中的[传递自定义环境变量](../mysql-host/#pass-custom-environment-variables)。
+</Aside>

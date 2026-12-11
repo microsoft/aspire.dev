@@ -1,0 +1,228 @@
+---
+title: 配置源
+description: 了解如何使用配置源，创建、保护和分发组织特定的 Aspire 默认设置。
+---
+
+import OsAwareTabs from '@components/OsAwareTabs.astro';
+
+Aspire 配置源通过 Git 托管的 `aspire.config.json` 文件提供组织特定的开发人员默认设置。使用配置源可共享为你的组织需求量身定制的自定义代理技能、集成源和项目模板。
+
+这些是可选的默认设置，而非强制策略。开发人员可以拒绝某个源，或编辑生成的应用配置。
+
+这些示例中的所有存储库、源、文档 URL 和提交 ID 均为示例。在运行命令之前，请将它们替换为你组织的位置和经过审查的完整提交 ID。
+
+## 为什么要使用配置源
+
+平台工程团队通常维护一条"黄金路径"：经过批准的工具、包和起点，帮助开发人员按组织的方式构建应用。如果没有共享机制，每位开发人员都必须手动查找并连接这些组件，而随着内部指导发生变化，团队之间也会逐渐分化。
+
+配置源让平台团队只需发布一次该黄金路径，即可在开发人员创建 Aspire 应用的所有位置提供它：
+
+- **更快的上手速度**：新开发人员从组织提供的模板、集成和代理技能开始，而无需从内部 wiki 中拼装。
+- **一致的起点**：各团队的应用都以相同的集成源和项目结构开始，因此更易于支持和审查。
+- **默认使用内部集成**：开发人员可以在内置集成之外发现组织的托管集成，例如内部服务的包装器。
+- **了解组织的代理**：编码代理可以注册组织的技能，使其建议遵循组织的应用构建方式。
+- **集中更新**：当平台团队更新共享配置时，开发人员可以用一条命令刷新应用保存的设置，而无需逐个应用手动编辑。
+
+开发人员仍然自行决定是否接受某个源，因此它作为推荐的默认设置而非强制要求发挥作用。
+
+## 使用配置源
+
+你的组织或团队维护一个配置源，以便为所有人提供相同的起点：经过批准的代理技能、内部集成源和项目模板。当你的环境指向某个源时，Aspire 会在你创建或初始化应用时提供它，由你选择是否应用其默认设置。
+
+### 使用配置源创建应用
+
+安装 [Aspire CLI](/zh-cn/get-started/install-cli/) 和 Git。Aspire 使用你现有的 Git 凭据获取配置源。
+
+你的组织可以在环境中[配置源](#配置源设置)。当你运行 `aspire new` 或 `aspire init` 时，CLI 会显示源详细信息、文档链接（如果提供）以及信任警告，然后询问是否使用它。在接受之前，请[确定要信任什么](#确定要信任什么)。接受即可应用共享的默认设置，拒绝则继续使用标准 Aspire 默认设置，并记录一个应用本地的选择退出。
+
+要选择退出某个现有应用的源，只需将该应用 `aspire.config.json` 中的 `configSource` 属性替换为：
+
+```json title="App configuration excerpt"
+{
+  "configSource": {
+    "optOut": true
+  }
+}
+```
+
+这会停止配置源更新检查和刷新。它不会移除先前应用的设置、卸载插件、删除持久化的 NuGet 映射或撤消生成的代码。
+
+要为没有 `configSource` 属性的现有应用选择加入，请运行 `aspire update --use-config-source`。该命令还会执行正常的项目更新。如果该应用已选择退出，请先移除该 `configSource` 属性，同时保留其他设置不变。
+
+### 确定要信任什么
+
+:::caution[仅使用你信任的源]
+由配置源选择的内容可能会在你的计算机上运行代码，或影响代理的操作。只接受你信任的发布者和内容提供方。即使你在其他目录中选择 AppHost，也请仅在受信任的目录和存储库中运行 Aspire 命令。请参阅 [Aspire CLI 概述](/zh-cn/reference/cli/overview/)。
+:::
+
+当 CLI 提供或获取配置源时，会显示警告"仅使用你信任的源。来自这些源的内容可能会在你的计算机上运行代码。"`--use-config-source` 和 `--yes` 不会抑制此警告。
+
+在接受之前，请查看配置存储库及其链接的文档，以及它引用的每个技能、源、目录和模板。信任发布者也意味着信任这些提供方。
+
+### 了解该源控制的内容
+
+| 部分                 | 用途                                                                  |
+| -------------------- | ------------------------------------------------------------------------ |
+| `skillSources`       | 代理市场/插件存储库以及可选的 OpenCode 目录                           |
+| `integrationSources` | 用于查找集成的 NuGet 源或本地包目录                                  |
+| `templateSources`    | 用于发现项目模板的 Git 存储库或本地目录                              |
+
+CLI 会将 `skillSources` 和 `integrationSources` 持久化到应用的本地配置中。模板源在应用创建期间可用，但不会被复制到生成的应用中。共享文件中不相关的设置不会被导入。
+
+技能初始化会在所选代理的原生设置中注册源；由代理获取内容。集成选择可以添加包并持久化其源映射。模板选择会生成应用。仅应用配置本身并不会安装每一个被引用的项。
+
+内置的技能源和集成源会保持启用，除非你显式禁用或重写它们的 `default` 条目。正常的全局/本地使用者配置优先级仍然适用；配置源不是管理允许列表。
+
+### 了解保存的绑定
+
+接受之后，应用的 `aspire.config.json` 会包含已应用的技能和集成设置，以及类似如下的绑定：
+
+```json title="App configuration excerpt"
+{
+  "configSource": {
+    "repository": "https://github.com/contoso/aspire-config.git",
+    "path": "teams/platform/aspire.config.json",
+    "ref": "0123456789abcdef0123456789abcdef01234567",
+    "appliedVersion": "abcdef0123456789abcdef0123456789abcdef01"
+  }
+}
+```
+
+`ref` 选择配置分支或 **提交**。`appliedVersion` 标识最后应用到该应用的配置文件的 Git **blob**。它用于跟踪更新；它不是固定版本、签名或审批记录。
+
+该绑定是应用本地的。配置源不支持全局绑定或刷新全局配置。更改初始化环境变量不会重新指向现有绑定，克隆应用会在没有重复原始接受提示的情况下带上其保存的配置。
+
+### 更新应用的配置
+
+项目命令可以报告配置已更改，但不会自动应用新的默认设置。要刷新所选应用保存的配置：
+
+```bash title="Refresh the saved configuration source"
+aspire update --config-source
+```
+
+如果该源绑定到分支或使用存储库的默认分支，则会应用当前配置。如果它绑定到完整提交，CLI 会读取该固定提交。要推进固定版本，请审查新提交，并在刷新前更改应用的 `configSource.ref`。保留不相关的应用设置，让 CLI 记录新的 `appliedVersion`；不要用提交 ID 替代 blob ID。
+
+如果该源提供 `skillSources` 或 `integrationSources` 部分，它会替换应用本地配置中的相应部分，包括本地编辑和该源省略的条目。如果该源完全省略某个部分，应用的现有值保持不变。在提交之前请审查应用差异。
+
+刷新不会更新 CLI 或 SDK、重新生成应用、安装集成包或更新现有的代理注册。更改 Aspire 设置不会重新指向现有注册，也不会更改其原生固定版本。要获取更新后的内容，请在经过审查的配置更改中更新引用，然后使用相关使用者的工作流。
+
+## 创建配置源
+
+创建并发布一个 Git 托管的配置文件，然后让开发人员可以获取其位置。
+
+### 在 Git 上托管配置
+
+创建一个 Git 存储库并签入 `aspire.config.json`。你可以将其放在存储库根目录或子目录中，并通过[源设置](#配置源设置)选择其路径。
+
+存储库地址可以使用 HTTPS、SSH URL 或 SCP 风格的 SSH 语法。也支持绝对本地 Git 存储库路径，但保存的路径特定于计算机。不支持相对存储库路径和 `file://` URL。请使用开发人员可以用现有 Git 凭据访问的存储库。请勿将凭据放入存储库 URL 和配置文件中。
+
+包含你想要提供的 `skillSources`、`integrationSources` 和 `templateSources` 部分。例如：
+
+```json title="aspire.config.json in the configuration repository"
+{
+  "skillSources": {
+    "contoso": {
+      "repository": "https://github.com/contoso/aspire-skills.git",
+      "ref": "89abcdef0123456789abcdef0123456789abcdef",
+      "marketplace": "contoso",
+      "plugins": ["aspire"]
+    }
+  },
+  "integrationSources": {
+    "contoso": {
+      "source": "https://packages.contoso.com/nuget/v3/index.json",
+      "patterns": ["Contoso.Hosting.*"]
+    }
+  },
+  "templateSources": {
+    "contoso": {
+      "repository": "https://github.com/contoso/aspire-templates.git",
+      "ref": "fedcba9876543210fedcba9876543210fedcba98",
+      "path": "templates"
+    }
+  }
+}
+```
+
+不要在共享文件中声明 `configSource`。CLI 会在应用中创建该绑定；不支持递归配置源。保持文件精简并使用窄范围源模式。包模式限制的是发现范围，而不是发布者信任。当同一个源以不同名称配置时，模式会合并。
+
+### 保护发布安全
+
+将配置存储库和引用内容存储库的写入权限视为发布代码的权限。用必需的审查和检查保护发布分支，限制谁可以推送或合并，并控制管理绕过。审查人员和自动化标识的访问权限。阻止未经审查的强制推送或分支删除，并保持固定的提交可供 Git 获取。
+
+请将这些控制应用到技能、模板和目录存储库以及配置存储库。使用经过批准的 HTTPS 源/目录或受信任的 SSH 传输，并避免凭据和其他机密进入已发布的内容。
+
+### 保护访问安全
+
+要求通过身份验证才能访问组织的配置存储库。私有存储库可避免内部源位置、模板源和技能源在组织外可见，并限制谁可以读取开发人员应用的默认设置。
+
+Aspire CLI 在可用时使用开发人员现有的 Git 凭据。在交互式获取期间，Git 或其凭据帮助程序可以提示开发人员使用存储库进行身份验证。对于非交互式命令，请提前配置凭据，因为 Git 无法提示输入凭据。
+
+### 固定供应链的每一部分
+
+受信任的存储库仍可能收到意外更改或被入侵。固定到经过批准的完整提交 ID 可防止后续分支更新静默选择不同的 Git 内容。分支名称、标记或省略的引用不是不可变的内容固定。对于配置源和技能源选择器，请使用分支或完整提交 ID，而不是缩写哈希或标记。
+
+独立固定每一层：
+
+- **技能市场**：将每个 `skillSources.<name>.ref` 设置为经过批准的完整提交 ID。
+- **模板**：将每个由 Git 支持的 `templateSources.<name>.ref` 设置为经过批准的完整提交 ID。
+- **集成包**：源 URL 或包 ID 模式不是内容固定。审查所选的包版本，并使用组织的 NuGet 源、还原和包完整性控制。
+
+### 提供 README
+
+发布一个 README 或文档页，帮助开发人员决定是否接受该源。请说明：
+
+- 谁拥有该源以及如何与其联系。
+- 它引用了哪些技能、源、模板和提供方，以及接受该源会带来哪些更改。
+- 开发人员如何选择退出或更新，以及他们需要哪些 Git 凭据和存储库权限。
+- 提交如何被审查、固定和批准，以及如何从受损内容中恢复。
+
+将 `ASPIRE_INIT_SOURCE_README_URL` 设置为该页的绝对 URL，以便 CLI 在接受之前显示文档链接。请使用 HTTPS 以确保连接安全。
+
+### 配置源设置
+
+要选择自定义源，请在开发人员的环境中设置 `ASPIRE_INIT_SOURCE_URL`。其他设置是可选的：
+
+| 变量                            | 用途                                                                      | 默认值                                            |
+| ------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------- |
+| `ASPIRE_INIT_SOURCE_URL`        | Git 存储库 URL 或绝对本地 Git 存储库路径，而不是原始 JSON URL | 无源，检测到的 Microsoft 员工除外 |
+| `ASPIRE_INIT_SOURCE_PATH`       | 可选的相对于存储库的配置文件路径，使用 `/` 分隔符   | `aspire.config.json`                               |
+| `ASPIRE_INIT_SOURCE_REF`        | 可选的分支名称或完整提交 ID                                       | 存储库的当前默认分支            |
+| `ASPIRE_INIT_SOURCE_README_URL` | 可选的在接受之前显示的 HTTP 或 HTTPS 文档链接            | 无链接，Microsoft 源除外           |
+
+显式的 `ASPIRE_INIT_SOURCE_URL` 优先于员工检测。路径和引用重写仅在显式设置 URL 时才适用。
+
+在分发设置之前，请在终端会话中测试这些设置：
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash title="Configure and use a source"
+export ASPIRE_INIT_SOURCE_URL='https://github.com/contoso/aspire-config.git'
+export ASPIRE_INIT_SOURCE_PATH='teams/platform/aspire.config.json'
+export ASPIRE_INIT_SOURCE_REF='0123456789abcdef0123456789abcdef01234567'
+export ASPIRE_INIT_SOURCE_README_URL='https://engineering.contoso.com/aspire'
+aspire new
+```
+
+</div>
+<div slot="windows">
+
+```powershell title="Configure and use a source"
+$env:ASPIRE_INIT_SOURCE_URL = 'https://github.com/contoso/aspire-config.git'
+$env:ASPIRE_INIT_SOURCE_PATH = 'teams/platform/aspire.config.json'
+$env:ASPIRE_INIT_SOURCE_REF = '0123456789abcdef0123456789abcdef01234567'
+$env:ASPIRE_INIT_SOURCE_README_URL = 'https://engineering.contoso.com/aspire'
+aspire new
+```
+
+</div>
+</OsAwareTabs>
+
+接受显式配置的源后，其模板源可在交互式 `aspire new` 模板发现期间使用，而无需将这些定义全局保存或保存到应用中。请参阅[配置源与模板发现](/zh-cn/reference/cli/commands/aspire-new/#配置源和模板发现)。
+
+### 在整个组织中分发设置
+
+通过现有的设备管理或开发人员入职工具设置这些变量：Windows 上的组策略或 Intune、macOS 上的 Jamf、Linux 上的 Ansible，或跨平台的共享安装脚本和 shell 配置文件。确保新的终端和 IDE 会话继承这些设置。
+
+这使该源可用；它不会替开发人员接受该源，也不会更改现有的应用绑定。

@@ -1,0 +1,359 @@
+---
+title: aspire doctor 命令
+description: 了解 aspire doctor 命令及其用法。此命令诊断 Aspire 环境问题并验证设置。
+---
+
+import Include from '@components/Include.astro';
+import { Aside } from '@astrojs/starlight/components';
+
+## 名称
+
+`aspire doctor` - 检查 Aspire 开发环境中的常见问题。
+
+## 语法
+
+```bash title="Aspire CLI"
+aspire doctor [options]
+```
+
+## 描述
+
+`aspire doctor` 命令运行一系列诊断检查，帮助你排查 Aspire 开发环境中的问题。它会检查 SDK、容器运行时和环境设置。
+
+<Aside type="note">
+  `aspire doctor` 命令取代了隐藏的 `aspire setup` 命令。如果你以前使用过 `aspire setup` 或 `aspire setup --force`，请改用 `aspire doctor`。`aspire setup` 命令仍为向后兼容而保留，但已从帮助输出中隐藏。
+</Aside>
+
+在排查 Aspire 问题或设置新的开发环境时，此命令很有用。检查按类别分组：
+
+- **Aspire 检查**：报告当前的 Aspire CLI 版本以及是否有更新的 CLI 版本可用，并在有更新版本时建议运行 `aspire update`
+- **AppHost 检查**：当当前目录中存在 AppHost 项目时，报告 AppHost 的 Aspire SDK 版本
+- **SDK 检查**：报告 .NET SDK 的可用性和版本
+- **容器检查**：验证容器运行时的可用性、运行状态和版本。在 Windows 上，除 Docker 和 Podman 外还会检查 WSLc；在其他平台上只检查 Docker 和 Podman。将活动的运行时标记为 `← active`，当通过 `ASPIRE_CONTAINER_RUNTIME` 选择时标记为 `← explicitly selected`
+- **环境检查**：报告操作系统信息（类型、版本，以及可用时的 Linux 发行版详细信息），并验证环境变量和其他设置，包括 TypeScript AppHost 所需的 JavaScript 工具链（npm、pnpm、Yarn 或 Bun）以及 Go AppHost 所需的 Go 工具链
+- **开发工具检查**：检测到 VS Code 时，报告是否安装了 [Aspire VS Code 扩展](https://aka.ms/aspire/vscode-extension)
+
+<Aside type="note">
+  开发工具检查仅在检测到 VS Code 时运行，使用 CLI 已依赖的相同信号：`TERM_PROGRAM=vscode` 环境变量（VS Code 的集成终端）或 `PATH` 上的 `code`/`code-insiders`。如果未检测到 VS Code，则跳过该检查，不产生任何输出。当检测到 VS Code 但未安装 Aspire 扩展（`microsoft-aspire.aspire-vscode`）时，`aspire doctor` 会报告警告，并提供从应用市场安装该扩展的链接。当扩展已安装时，该检查通过。
+</Aside>
+
+<Aside type="note">
+  当 AppHost 是 Go AppHost（配置的 AppHost，或当前目录中的 `apphost.go` 文件）时，`aspire doctor` 会检查 Go 1.26 或更高版本。当 `go` 不在 `PATH` 上、Go 版本低于 1.21，或 Go 版本低于 1.26 且 `GOTOOLCHAIN` 为 `local` 时，该检查会失败。对于 Go 1.21 到 1.25，它会报告警告，因为 Go 必须切换到更新的工具链：除非 `GOTOOLCHAIN` 将其限制为 `PATH` 上已有的工具链，否则它会下载一个工具链。
+</Aside>
+
+<Aside type="note">
+  在 Linux 上，当 `certutil` 不可用时，`aspire doctor` 会报告警告。Aspire 使用 `certutil` 查询和更新 Firefox 与 Chromium 浏览器使用的 NSS 证书数据库，因此没有它时，浏览器证书信任可能不完整。从发行版的 NSS 工具包（例如 `libnss3-tools`）安装 `certutil` 以解决该警告。
+</Aside>
+
+<Aside type="note">
+  在 Linux 上，`aspire doctor` 还会检查 dev-certs 信任目录下的 OpenSSL 开发证书缓存。当缓存缺少当前的 HTTPS 开发证书、缺少 OpenSSL 用于按目录查找证书的主题哈希链接，或包含无法读取的证书文件（例如文件已损坏）时，它会报告警告。在每种情况下，`aspire doctor` 都建议先运行 `aspire certs clean`，然后运行 `aspire certs trust`，以删除过期或损坏的证书并重新生成受信任的开发证书。如果未安装 `openssl` 命令，修复建议还会提示先安装它。
+</Aside>
+
+<Aside type="note">
+  当 `aspire doctor` 在工作区或用户配置文件中发现 Aspire 技能的静态副本时，会在 Environment 部分报告警告。这些副本可能会覆盖代理插件提供的技能。该检查只报告副本，不会修改它们。运行 [`aspire agent init`](../aspire-agent-init/) 以配置技能来源，并选择启用删除由默认 Aspire 技能来源取代的副本。选择相应的代理以及项目或全局范围，然后在出现提示时确认删除。所选范围之外或未被所选代理读取的副本会保留。非交互式运行会保留副本，除非你传递 `--remove-skill-copies`。
+</Aside>
+
+<Aside type="note">
+  环境检查每次超时为 30 秒，总计两分钟；安装发现超时为 30 秒。如果发生超时，`aspire doctor` 结果中会包含警告。
+</Aside>
+
+<Aside type="note">
+  在 Windows 上，`aspire doctor` 还会将 [WSLc](/zh-cn/get-started/prerequisites/#安装符合-oci-规范的容器运行时) 识别为容器运行时，与 Docker 和 Podman 并列。当未设置 `ASPIRE_CONTAINER_RUNTIME`（或 `DOTNET_ASPIRE_CONTAINER_RUNTIME`）时，`aspire doctor` 会按 Docker、Podman、WSLc 的优先级顺序自动检测并报告所有已安装的运行时，并将选中的那个标记为 `← active`。当有健康的运行时可用时，不兼容或不健康的替代项会作为非阻塞警告报告。设置 `ASPIRE_CONTAINER_RUNTIME=wslc` 可显式选择 WSLc；此时它会被标记为 `← explicitly selected` 并单独检查，不会探测 Docker 或 Podman。当 Aspire 在 Linux WSL 发行版中运行，或在 macOS 和 Linux 上运行时，不支持 WSLc。
+</Aside>
+
+该命令使用清晰的状态指示符显示结果：
+
+- ✅（绿色）- 检查通过
+- ⚠️（黄色）- 警告（非阻塞问题）
+- ❌（红色）- 检查失败（阻塞问题）
+
+如果任何检查失败，命令会提供解决问题的建议以及相关文档的链接。
+
+## 选项
+
+以下选项可用：
+
+- **`--format <Table|Json>`**
+
+  输出格式（Table 或 Json）。在自动化场景中，或需要以编程方式解析结果时，请使用 `Json`。默认为 `Table`。
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-help.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-log-level.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-non-interactive.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-nologo.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-banner.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-wait.md" />
+
+## 示例
+
+- 对开发环境运行诊断检查：
+
+  ```bash title="Aspire CLI"
+  aspire doctor
+  ```
+
+- 以 JSON 输出运行诊断检查：
+
+  ```bash title="Aspire CLI"
+  aspire doctor --format Json
+  ```
+
+## 示例输出
+
+在包含 AppHost 项目的目录中运行 `aspire doctor` 时，你会看到类似以下内容的输出：
+
+```bash title="Aspire CLI"
+Checking Aspire environment...
+
+Aspire Environment Check
+========================
+
+Aspire
+  ✅ Aspire CLI version %ASPIRE_VERSION%
+
+AppHost
+  ✅ AppHost version %ASPIRE_VERSION% (MyApp.AppHost.csproj)
+
+.NET SDK
+  ✅ .NET 10.0.203 installed (arm64)
+
+Container Runtime
+  ✅ Docker v28.5.1: running ← active
+
+Environment
+  ✅ Operating system: macOS 15.5.0
+  ✅ HTTPS development certificate is trusted
+
+Summary: 6 passed, 0 warnings, 0 failed
+```
+
+在摘要之后，表格输出还会包含一个 `Aspire CLI Installations` 表，其中列出发现的 CLI 二进制文件及其路径、版本、通道、安装途径和 PATH 状态。
+
+当 CLI 过时时，Aspire 部分会显示警告，包含可用的最新版本以及运行 `aspire update` 的建议：
+
+```bash title="Aspire CLI"
+Aspire
+  ⚠️ Aspire CLI version %ASPIRE_VERSION%-dev is out of date. Latest version is %ASPIRE_VERSION_PREVIEW%
+       Run 'aspire update' to update Aspire CLI.
+
+AppHost
+  ✅ AppHost version %ASPIRE_VERSION% (MyApp.AppHost.csproj)
+```
+
+此警告片段经过简化。在完整的表格输出中，检查结果之后会显示摘要。当存在任何警告或失败时，Aspire 还会打印 `For detailed prerequisites: https://aka.ms/aspire-prerequisites`。某些 CLI 和 AppHost 版本消息会包含内联的 `(channel: <name>)` 后缀；相同的通道数据在可用时会作为 `identityChannel`、`latestVersionChannel` 或 `pinnedChannel` 出现在 JSON 元数据中。
+
+在 Linux 上，当未安装 `certutil` 时，Environment 部分会报告警告，而不是让检查失败：
+
+```bash title="Aspire CLI"
+Environment
+  ✅ Operating system: Linux Ubuntu 24.04
+  ⚠️ certutil is not available; browser certificate trust may be incomplete
+       Install certutil from your distribution's NSS tools package (for example, libnss3-tools).
+```
+
+在 Linux 上，当 OpenSSL 开发证书缓存已过时、缺少当前证书，或包含无法读取的证书文件时，Environment 部分会报告警告，并建议清理并重新信任证书：
+
+```bash title="Aspire CLI"
+Environment
+  ✅ Operating system: Linux Ubuntu 24.04
+  ⚠️ OpenSSL HTTPS development certificate cache is missing the current certificate
+       Run 'aspire certs clean' and then 'aspire certs trust' to remove stale or corrupt certificates and regenerate trusted development certificates.
+```
+
+当只有 Podman 正在运行时：
+
+```bash title="Aspire CLI"
+Container Runtime
+  ✅ Podman v5.3.0: running ← active
+  ❌ Docker is not installed
+```
+
+当你设置 `ASPIRE_CONTAINER_RUNTIME=podman` 时，只会检查 Podman，并将其标记为显式选择，即使 Docker 也已安装并正在运行：
+
+```bash title="Aspire CLI"
+Container Runtime
+  ✅ Podman v5.3.0: running ← explicitly selected
+```
+
+活动的运行时会标注 `← active`；通过 `ASPIRE_CONTAINER_RUNTIME` 选择的运行时则改为标注 `← explicitly selected`，并且只检查该运行时。
+
+在 Windows 上，当安装了多个运行时时，`aspire doctor` 会按 Docker、Podman、WSLc 的优先级顺序报告所有运行时，并将活动的那个标记为 `← active`：
+
+```bash title="Aspire CLI"
+Container Runtime
+  ✅ Docker v29.8.2: running ← active
+  ⚠️ Podman: installed but not running
+  ✅ WSLc v3.0.4.0: running
+```
+
+当你设置 `ASPIRE_CONTAINER_RUNTIME=wslc` 时，Aspire 只检查 WSLc，并将其标记为 `← explicitly selected`：
+
+```bash title="Aspire CLI"
+Container Runtime
+  ✅ WSLc v3.0.4.0: running ← explicitly selected
+```
+
+如果选定的 WSLc 客户端或会话管理器低于最低支持版本，`aspire doctor` 会报告阻塞性失败，而不是警告：
+
+```bash title="Aspire CLI"
+Container Runtime
+  ❌ WSLc client version 3.0.3.0 is below minimum required 3.0.4.0 ← explicitly selected
+       Upgrade WSLc to version 3.0.4.0 or later. See: https://aka.ms/aspire/containers
+```
+
+WSLc 仅在 Windows 上被识别；在 macOS 或 Linux 上设置 `ASPIRE_CONTAINER_RUNTIME=wslc` 会报告阻塞性失败，并建议改用 Docker 或 Podman。
+
+当检测到 VS Code 但未安装 Aspire 扩展时，Development tools 部分会报告警告：
+
+```bash title="Aspire CLI"
+Development tools
+  ⚠️ VS Code is installed, but the Aspire extension is not installed
+       Install the Aspire extension from the VS Code Marketplace for an integrated Aspire experience.
+```
+
+当发现 Aspire 技能的静态副本时，Environment 部分会列出它们的目录以及读取它们的代理：
+
+```bash title="Aspire CLI"
+Environment
+  🚨 Found static copies of Aspire skills.
+       Run 'aspire agent init' to configure skill sources and remove these copies.
+       Details:
+       .agents/skills/aspire (copilot, opencode)
+       ~/.agents/skills/aspire (copilot, opencode)
+```
+
+## 退出代码
+
+该命令返回以下退出代码：
+
+| 退出代码 | 描述 |
+| --- | --- |
+| `0` | 所有检查均通过（允许有警告） |
+| `1` | 一个或多个检查失败 |
+
+## JSON 输出格式
+
+使用 `--format Json` 选项时，输出是一个结构化响应，包含所有检查结果、摘要以及发现的 Aspire CLI 安装。以下示例经过缩写，以聚焦选定的检查；实际输出包含每个检查的条目，并可能包含其他元数据，例如 `updateCommand`、`identityChannel`、`latestVersionChannel` 和 `pinnedChannel`。
+
+```json title="JSON output"
+{
+  "checks": [
+    {
+      "category": "aspire",
+      "name": "cli-version",
+      "status": "pass",
+      "message": "Aspire CLI version %ASPIRE_VERSION%",
+      "metadata": {
+        "currentVersion": "%ASPIRE_VERSION%"
+      }
+    },
+    {
+      "category": "apphost",
+      "name": "apphost-version",
+      "status": "pass",
+      "message": "AppHost version %ASPIRE_VERSION% (MyApp.AppHost.csproj)",
+      "metadata": {
+        "appHostPath": "MyApp.AppHost.csproj",
+        "version": "%ASPIRE_VERSION%"
+      }
+    },
+    {
+      "category": "environment",
+      "name": "operating-system",
+      "status": "pass",
+      "message": "Operating system: Linux Ubuntu 24.04",
+      "metadata": {
+        "osType": "Linux",
+        "displayName": "Linux Ubuntu",
+        "version": "24.04",
+        "description": "Ubuntu 24.04.2 LTS"
+      }
+    },
+    {
+      "category": "sdk",
+      "name": "dotnet-sdk",
+      "status": "pass",
+      "message": ".NET 10.0.203 installed (arm64)"
+    }
+  ],
+  "summary": {
+    "passed": 6,
+    "warnings": 0,
+    "failed": 0
+  }
+}
+```
+
+当检测到 VS Code 时，检查会包含名为 `vscode-extension` 的 `devtools` 类别条目。未安装 [Aspire VS Code 扩展](https://aka.ms/aspire/vscode-extension) 时，它会报告 `"status": "warning"`；已安装时报告 `"status": "pass"`。其 `metadata` 包含 `vsCodeInstalled`、`extensionInstalled` 和 `extensionId`：
+
+```json title="JSON output"
+{
+  "category": "devtools",
+  "name": "vscode-extension",
+  "status": "warning",
+  "message": "VS Code is installed, but the Aspire extension is not installed",
+  "fix": "Install the Aspire extension from the VS Code Marketplace for an integrated Aspire experience.",
+  "link": "https://aka.ms/aspire/vscode-extension",
+  "metadata": {
+    "vsCodeInstalled": true,
+    "extensionInstalled": false,
+    "extensionId": "microsoft-aspire.aspire-vscode"
+  }
+}
+```
+
+当机器上未检测到 VS Code 时，完全省略此检查。
+
+当 CLI 过时时，`cli-version` 检查会返回 `"status": "warning"`，其 `metadata` 包含可用的最新版本：
+
+```json title="JSON output"
+{
+  "category": "aspire",
+  "name": "cli-version",
+  "status": "warning",
+  "message": "Aspire CLI version %ASPIRE_VERSION%-dev is out of date. Latest version is %ASPIRE_VERSION_PREVIEW%",
+  "fix": "Run 'aspire update' to update Aspire CLI.",
+  "metadata": {
+    "currentVersion": "%ASPIRE_VERSION%-dev",
+    "latestVersion": "%ASPIRE_VERSION_PREVIEW%"
+  }
+}
+```
+
+`environment` 类别中的 `aspire-skill-sources` 检查在发现 Aspire 技能的静态副本时会报告 `"status": "warning"`。`details` 字符串列出受影响的目录和代理，`metadata.workspaceRoot` 提供工作区根作为上下文：
+
+```json title="JSON output"
+{
+  "category": "environment",
+  "name": "aspire-skill-sources",
+  "status": "warning",
+  "message": "Found static copies of Aspire skills.",
+  "fix": "Run 'aspire agent init' to configure skill sources and remove these copies.",
+  "details": ".agents/skills/aspire (copilot, opencode)\n~/.agents/skills/aspire (copilot, opencode)",
+  "metadata": {
+    "workspaceRoot": "C:\\Users\\dev\\src\\my-app"
+  }
+}
+```
+
+仅当在当前目录中发现 AppHost 项目时，JSON 输出中才会出现 `apphost-version` 检查。
+
+`operating-system` 检查始终存在，并包含以下元数据字段：
+
+| 字段 | 描述 |
+| --- | --- |
+| `osType` | 平台系列：`Windows`、`macOS` 或 `Linux`。 |
+| `displayName` | 人类可读的操作系统名称，例如 `Windows`、`macOS` 或 `Linux Ubuntu`。 |
+| `version` | 操作系统版本字符串。在 Linux 上，这是 `/etc/os-release` 中的 `VERSION_ID`（如果可用）；在 Windows 和 macOS 上，它是 `Environment.OSVersion` 中的值。 |
+| `description` | 操作系统的详细描述。在 Linux 上，这是 `/etc/os-release` 中的 `PRETTY_NAME` 值（例如 `Ubuntu 24.04.2 LTS`）；在其他平台上，它是运行时操作系统描述字符串。 |
+
+## 另请参阅
+
+- [aspire 命令](../aspire/)
+- [aspire run 命令](../aspire-run/)
+- [Aspire CLI 概述](../../overview/)

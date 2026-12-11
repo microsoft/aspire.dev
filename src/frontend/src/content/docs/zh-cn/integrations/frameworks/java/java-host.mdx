@@ -1,0 +1,802 @@
+---
+title: 在 AppHost 中设置 Java 应用
+seoTitle: '在 Aspire AppHost 中设置 Java 应用：托管集成'
+description: 了解如何使用 Aspire Java 托管集成在 AppHost 中为 Spring Boot、Quarkus 及其他 Java 应用、预构建 JAR 和容器映像建模。
+---
+
+import { Image } from 'astro:assets';
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+import LearnMore from '@components/LearnMore.astro';
+import javaIcon from '@assets/icons/java-icon.png';
+
+<Image
+  src={javaIcon}
+  alt="Java 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Java 托管集成的参考文档。它列举了用于在 [AppHost](/zh-cn/get-started/app-host/) 中为 Java 应用建模的 AppHost API——并附有 `apphost.mts` 和 `AppHost.cs` 两种示例：具有框架感知默认值的 Spring Boot 和 Quarkus 应用、通过 Maven 目标或 Gradle 任务启动的应用、预构建 JAR，以及在别处构建的容器映像。本文还介绍了 Aspire 如何构建这些应用、向它们传递 JVM 选项、附加 OpenTelemetry Java 代理、配置证书信任、调试它们，以及在你发布时将它们打包成容器映像。
+
+如果你是 Java 集成的新手，请先从 [Java 集成入门](/zh-cn/integrations/frameworks/java/java-get-started/) 开始。有关其他资源如何调用你的 Java 应用——以及你的 Java 应用如何读取 Aspire 注入的配置——请参阅[连接到 Java 应用](/zh-cn/integrations/frameworks/java/java-connect/)。如果你要从 Community Toolkit 包迁移，请参阅[从 Community Toolkit 迁移](#从-community-toolkit-迁移)。
+
+:::note[先决条件]
+AppHost 在你的计算机上运行的每个 Java 应用都需要一个与其目标 Java 版本匹配的 JDK，并且 `PATH` 上要有 `java`。Aspire 使用 Maven 或 Gradle 构建或启动的应用还需要项目的 [Maven 包装器](https://maven.apache.org/tools/wrapper/) 或 [Gradle 包装器](https://docs.gradle.org/current/userguide/gradle_wrapper.html)。运行预构建 JAR 的应用不需要包装器，而从容器映像运行的应用使用该映像内的 JDK。要在 VS Code 中调试 Java 应用，请安装 [Language Support for Java](https://marketplace.visualstudio.com/items?itemName=redhat.java) 和 [Debugger for Java](https://marketplace.visualstudio.com/items?itemName=vscjava.vscode-java-debug) 扩展。
+:::
+
+## 安装
+
+要开始在 AppHost 中为 Java 应用建模，请安装 [📦 Aspire.Hosting.Java](https://www.nuget.org/packages/Aspire.Hosting.Java) NuGet 包：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```bash title="Terminal"
+aspire add java
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息。
+</LearnMore>
+
+这会使用 Java 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Java": "%ASPIRE_VERSION_PREVIEW%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```bash title="Terminal"
+aspire add java
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Java@%ASPIRE_VERSION_PREVIEW%
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Java" Version="%ASPIRE_VERSION_PREVIEW%" />
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Spring Boot 应用
+
+使用 <ApiReference name="Aspire.Hosting.JavaHostingExtensions.AddSpringBootApp" /> 添加一个 [Spring Boot](https://spring.io/projects/spring-boot) 应用，其 Maven 或 Gradle 构建文件应位于应用目录中。应用目录相对于 AppHost 目录进行解析。它是应用的工作目录，并且在你发布时，也是其容器映像的构建上下文。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const catalog = await builder.addSpringBootApp('catalog', '../catalog');
+await catalog.withHttpHealthCheck({ path: '/actuator/health' });
+
+const orders = await builder.addSpringBootApp('orders', '../orders');
+await orders.withReference(catalog);
+await orders.waitFor(catalog);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var catalog = builder.AddSpringBootApp("catalog", "../catalog")
+    .WithHttpHealthCheck("/actuator/health");
+
+builder.AddSpringBootApp("orders", "../orders")
+    .WithReference(catalog)
+    .WaitFor(catalog);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+在前面的示例中，<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpHealthCheck" /> 使 Aspire 轮询 `catalog` 应用的 `/actuator/health` 终结点。`orders` 应用使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 接收 `catalog` 应用的 URL，并使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitFor" /> 仅在 `catalog` 正常运行后启动。
+
+当 Spring Boot 应用启动时，Aspire 会：
+
+- 从应用目录检测构建工具：`pom.xml` 选择 Maven，而 `build.gradle`、`build.gradle.kts`、`settings.gradle` 或 `settings.gradle.kts` 选择 Gradle。如果该目录中两者都不存在——或两者都存在——应用将无法启动并报错。对于布局方式不同的应用，请参阅[添加 Java 应用](#添加-java-应用)。
+- 通过项目的包装器，使用 Spring Boot 插件的运行目标启动应用：Maven 为 `spring-boot:run`，Gradle 为 `bootRun`。
+- 添加一个名为 `http` 的 HTTP 终结点，并通过 `SERVER_PORT` 环境变量将其端口传递给应用，Spring Boot 将该变量用作其 `server.port` 设置。由于未设置固定端口，多个 Spring Boot 应用可以并排运行。
+
+该帮助程序不会添加运行状况检查，因为仅当应用依赖 `spring-boot-starter-actuator` 时，`/actuator/health` 才会响应。针对不存在的终结点进行运行状况检查会使应用永久处于不正常状态，并阻塞所有等待它的资源。
+
+当你发布时，应用会在其容器映像内使用 Maven 的 `-B -ntp -DskipTests package` 或 Gradle 的 `build -x test` 打包。要更改这些参数，请参阅[运行前构建](#运行前构建)。
+
+## 添加 Quarkus 应用
+
+使用 <ApiReference name="Aspire.Hosting.JavaHostingExtensions.AddQuarkusApp" /> 添加一个 [Quarkus](https://quarkus.io/) 应用。构建工具的检测方式与 Spring Boot 应用相同。该应用在 Quarkus 开发模式下运行——Maven 为 `quarkus:dev`，Gradle 为 `quarkusDev`——因此在 AppHost 运行期间实时编码仍然有效，并且其 HTTP 终结点的端口通过 `QUARKUS_HTTP_PORT` 环境变量传递给应用。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const pricing = await builder.addQuarkusApp('pricing', '../pricing');
+await pricing.withHttpHealthCheck({ path: '/q/health' });
+
+const inventory = await builder.addQuarkusApp('inventory', '../inventory');
+await inventory.withReference(pricing);
+await inventory.waitFor(pricing);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var pricing = builder.AddQuarkusApp("pricing", "../pricing")
+    .WithHttpHealthCheck("/q/health");
+
+builder.AddQuarkusApp("inventory", "../inventory")
+    .WithReference(pricing)
+    .WaitFor(pricing);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+当你运行 AppHost 时，该帮助程序还会在应用上设置以下环境变量：
+
+| 环境变量 | 值 | 用途 |
+| --- | --- | --- |
+| `QUARKUS_PROFILE` | `dev` | 选择 `dev` 配置文件，包括调试器启动打包应用而非开发模式的情况。 |
+| `QUARKUS_HTTP_HOST` | `0.0.0.0` | 绑定所有接口。当 Quarkus 绑定 localhost 名称时，其 `Host` 标头验证会以 `400 Bad Request` 拒绝发往 Aspire 仪表板所显示终结点 URL 的请求。 |
+| `QUARKUS_OBSERVABILITY_ENABLED` | `false` | 关闭可观测性 Dev Service，否则它将拉取并启动 `grafana/otel-lgtm` 容器，并将应用的遥测发送到那里而不是 Aspire 仪表板。 |
+
+[Quarkus OpenTelemetry 扩展](https://quarkus.io/guides/opentelemetry) 读取它自己的 `quarkus.otel.*` 配置，而不是 Aspire 设置的标准 `OTEL_*` 环境变量。为了让应用的遥测到达仪表板，该帮助程序会将 Aspire 的 OpenTelemetry 设置复制到匹配的 `QUARKUS_OTEL_*` 变量，例如 `QUARKUS_OTEL_EXPORTER_OTLP_ENDPOINT` 和 `QUARKUS_OTEL_SERVICE_NAME`。使用该扩展的 Quarkus 应用不需要 [OpenTelemetry Java 代理](#附加-opentelemetry-java-代理)，因此不要同时附加两者。
+
+该帮助程序仅在你运行 AppHost 时复制这些设置。已发布的应用会从其部署环境接收标准 `OTEL_*` 变量，因此在应用的 `application.properties` 中映射它们：
+
+```properties title="application.properties"
+quarkus.otel.exporter.otlp.endpoint=${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4317}
+quarkus.otel.exporter.otlp.protocol=${OTEL_EXPORTER_OTLP_PROTOCOL:grpc}
+quarkus.otel.service.name=${OTEL_SERVICE_NAME:inventory}
+```
+
+Quarkus 在应用启动时展开这些表达式。终结点和协议的默认值与扩展自身的默认值一致，服务名会回退到应用的名称，因此该应用在 Aspire 之外也能运行。请将这些表达式保留在 `application.properties` 中，而不要将它们作为环境变量传递，因为 Docker Compose 会自行解释环境变量中的 `${...}` 并拒绝这种语法。
+
+其他 [Quarkus Dev Services](https://quarkus.io/guides/dev-services) 保持启用。仅当缺少 Dev Service 提供的配置时，它才会启动自己的容器。当你的应用引用 Aspire 资源（例如数据库）时，将 Aspire 注入的连接信息映射到匹配的 Quarkus 属性——例如 `quarkus.datasource.jdbc.url`——Quarkus 便会改用该 Aspire 资源。有关示例，请参阅[连接到 Java 应用](/zh-cn/integrations/frameworks/java/java-connect/#在-java-应用中读取-aspire-配置)。
+
+与 Spring Boot 一样，不会添加运行状况检查，因为仅当应用依赖 `quarkus-smallrye-health` 扩展时 `/q/health` 才会响应。当你发布时，Quarkus 应用使用与 Spring Boot 应用相同的默认参数打包。
+
+## 添加 Java 应用
+
+对于任何其他 Java 应用——基于其他框架构建的应用、需要不同启动目标的应用，或者构建文件不在应用目录中的应用——请使用 <ApiReference name="Aspire.Hosting.JavaHostingExtensions.AddJavaApp" parameterTypes={['Aspire.Hosting.IDistributedApplicationBuilder', 'string', 'string']} />。请配置以下启动模式中的恰好一种：
+
+| 启动模式 | 配置方式 | Aspire 运行的内容 |
+| --- | --- | --- |
+| Maven 目标 | <ApiReference name="Aspire.Hosting.JavaHostingExtensions.WithMavenGoal" /> | 带目标及其参数的 Maven 包装器 |
+| Gradle 任务 | <ApiReference name="Aspire.Hosting.JavaHostingExtensions.WithGradleTask" /> | 带任务及其参数的 Gradle 包装器 |
+| 预构建 JAR | <ApiReference name="Aspire.Hosting.JavaHostingExtensions.AddJavaApp" parameterTypes={['Aspire.Hosting.IDistributedApplicationBuilder', 'string', 'string', 'string', 'string[]']} /> 加上 JAR 路径 | 带 JAR 路径和应用参数的 `java -jar` |
+
+没有启动模式的应用将无法启动。混用启动模式——将 JAR 与 Maven 目标或 Gradle 任务混用，或将 Maven 与 Gradle 混用——会在配置时引发异常。再次调用同一方法会替换先前的目标或任务。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const catalog = await builder.addJavaApp('catalog', '../catalog');
+await catalog.withMavenGoal('spring-boot:run', ['-Dspring-boot.run.profiles=dev']);
+await catalog.withHttpEndpoint({ env: 'SERVER_PORT' });
+
+const orders = await builder.addJavaApp('orders', '../orders');
+await orders.withGradleTask('bootRun', ['--args=--spring.profiles.active=dev']);
+await orders.withHttpEndpoint({ env: 'SERVER_PORT' });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddJavaApp("catalog", "../catalog")
+    .WithMavenGoal("spring-boot:run", "-Dspring-boot.run.profiles=dev")
+    .WithHttpEndpoint(env: "SERVER_PORT");
+
+builder.AddJavaApp("orders", "../orders")
+    .WithGradleTask("bootRun", "--args=--spring.profiles.active=dev")
+    .WithHttpEndpoint(env: "SERVER_PORT");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+通过目标或任务传递的参数会传给构建工具。在 TypeScript 中，参数数组是必需的，因此没有参数时请传递 `[]`。使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithArgs" /> 添加的参数也会放在目标或任务之后，因此在这些启动模式下，它们会到达构建工具而不是你的应用。要将参数传递给应用本身，请使用构建插件为此提供的选项，例如 Spring Boot Maven 插件的 `-Dspring-boot.run.arguments=...` 或 Spring Boot Gradle 插件的 `--args=...`。
+
+与框架帮助程序不同，`AddJavaApp` 不声明终结点。请使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpEndpoint" /> 添加一个终结点，并使用其 `env` 参数，将 Aspire 分配的端口传入你的应用所读取的环境变量，如前面的示例使用 `SERVER_PORT` 所示。请不要设置目标端口：Java 应用作为你计算机上的进程运行，因此两个应用使用相同的固定端口会发生冲突。
+
+### 运行预构建的 JAR
+
+将 JAR 路径传递给 `AddJavaApp` 的 JAR 重载，以使用 `java -jar` 运行应用。JAR 路径相对于应用目录，其余参数是应用自身的参数，Aspire 会在 JAR 路径之后传递它们。在 TypeScript 中，此重载名为 `addJavaAppWithJar`，并且其参数数组是必需的。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addJavaAppWithJar(
+  'worker',
+  '../worker',
+  'target/worker.jar',
+  ['--interval-seconds', '10']
+);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddJavaApp(
+    "worker",
+    "../worker",
+    "target/worker.jar",
+    "--interval-seconds", "10");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+JAR 必须在应用启动之前存在。当项目自身的构建生成它时，请让 Aspire 先运行该构建，如[运行前构建](#运行前构建)中所述。当你发布时，JAR 路径决定映像运行构建产物中的哪个 JAR。有关详细信息，请参阅[选择发布的 JAR](#选择发布的-jar)。
+
+## 运行前构建
+
+使用 <ApiReference name="Aspire.Hosting.JavaHostingExtensions.WithMavenBuild" /> 或 <ApiReference name="Aspire.Hosting.JavaHostingExtensions.WithGradleBuild" /> 在应用启动之前用其包装器构建应用——通常是运行自身构建所生成 JAR 的应用。当你运行 AppHost 时，Aspire 会添加名为 `<name>-maven-build` 或 `<name>-gradle-build` 的子资源来运行构建，应用会等待该资源成功完成。当你发布时，相同的参数会在其生成的容器映像内构建应用，因此这些参数应能生成可部署的 JAR。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const worker = await builder.addJavaAppWithJar('worker', '../worker', 'target/worker.jar', []);
+await worker.withMavenBuild(['-B', '-ntp', '-DskipTests', 'package']);
+
+const reports = await builder.addJavaAppWithJar('reports', '../reports', 'build/libs/reports.jar', []);
+await reports.withGradleBuild(['build', '-x', 'test']);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddJavaApp("worker", "../worker", "target/worker.jar")
+    .WithMavenBuild("-B", "-ntp", "-DskipTests", "package");
+
+builder.AddJavaApp("reports", "../reports", "build/libs/reports.jar")
+    .WithGradleBuild("build", "-x", "test");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+默认情况下，Maven 使用 `clean package` 构建，Gradle 使用 `clean build` 构建。你传递的参数会替换默认值，因此请包含打包目标或任务。一个应用只能使用一种工具构建：在同一应用上组合 Maven 和 Gradle 方法会引发异常。
+
+Maven 目标或 Gradle 任务会在启动应用的同时编译应用。对于使用其中一种方式的应用——包括通过 `AddSpringBootApp` 或 `AddQuarkusApp` 添加的应用——Aspire 会保留构建参数供发布使用，而不添加构建资源。有两种情况仍会先执行构建：构建会生成其 [OpenTelemetry 代理](#附加-opentelemetry-java-代理)的应用，以及 [VS Code 为调试而启动](#调试-java-应用)的 Quarkus 应用。在 Spring Boot 或 Quarkus 应用上，调用 `WithMavenBuild` 或 `WithGradleBuild` 会替换默认打包参数，并保留框架的启动目标。
+
+### 使用自定义包装器
+
+Aspire 仅通过项目的包装器构建和启动应用——`mvnw` 或 `gradlew`，在 Windows 上为 `mvnw.cmd` 或 `gradlew.bat`——以便 AppHost、你的 CI 和已发布的映像都使用仓库固定的工具版本。它不会回退到全局安装的 `mvn` 或 `gradle`。
+
+Aspire 首先在应用目录中查找包装器。如果包装器不在那里，Aspire 会检查直到仓库根的每个父目录，并使用与多模块构建的根构建文件相邻的包装器：Maven 的 `pom.xml`，或 Gradle 的 `settings.gradle` 或 `settings.gradle.kts`。如果没有包装器，应用将无法启动，并显示建议使用 `mvn -N wrapper:wrapper` 或 `gradle wrapper` 生成包装器的错误。
+
+要使用位于其他位置或具有其他名称的包装器，请调用 <ApiReference name="Aspire.Hosting.JavaHostingExtensions.WithWrapperPath" />。该路径是绝对路径，或相对于应用的工作目录——即应用目录，除非你更改了它。你可以在选择构建工具的方法之前或之后调用该方法。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const catalog = await builder.addJavaApp('catalog', '../catalog');
+await catalog.withWrapperPath('tools/mvnw');
+await catalog.withMavenGoal('spring-boot:run', []);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddJavaApp("catalog", "../catalog")
+    .WithWrapperPath("tools/mvnw")
+    .WithMavenGoal("spring-boot:run");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+当 Aspire 生成用于发布应用的 Dockerfile 时，包装器必须位于应用目录内，因为该目录是容器构建上下文。即使本地运行在父目录中找到了包装器，也是如此。有关详细信息，请参阅[发布 Java 应用](#发布-java-应用)。
+
+## 配置 JVM 选项
+
+使用 <ApiReference name="Aspire.Hosting.JavaHostingExtensions.WithJvmArgs" /> 将选项传递给 JVM，例如堆大小或系统属性。Aspire 会将它们追加到 `JAVA_TOOL_OPTIONS` 环境变量，并对包含空格的值加引号。每个 JVM 启动时都会读取该变量——包括构建工具自身的 JVM，以及它在 Maven 目标或 Gradle 任务中启动的应用 JVM——因此这些选项在每种启动模式下都生效，对 [Java 容器](#添加-java-容器)也同样如此。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const catalog = await builder.addSpringBootApp('catalog', '../catalog');
+await catalog.withJvmArgs(['-Xms256m', '-Xmx512m', '-Dfile.encoding=UTF-8']);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddSpringBootApp("catalog", "../catalog")
+    .WithJvmArgs("-Xms256m", "-Xmx512m", "-Dfile.encoding=UTF-8");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+Aspire 还将 `JAVA_TOOL_OPTIONS` 用于 OpenTelemetry Java 代理和开发证书信任存储，并在其中一并添加你的选项。当 JVM 读取该变量时，会向标准错误输出一行 `Picked up JAVA_TOOL_OPTIONS:`，因此该行会出现在应用的控制台日志中。
+
+## 附加 OpenTelemetry Java 代理
+
+Aspire 在每个 Java 资源上设置标准 `OTEL_*` 环境变量，例如 `OTEL_EXPORTER_OTLP_ENDPOINT` 和 `OTEL_SERVICE_NAME`，以便遥测可以到达 Aspire 仪表板。不过，JVM 本身不会导出遥测。要在不更改代码的情况下生成跟踪、指标和日志，请附加 [OpenTelemetry Java 代理](https://opentelemetry.io/docs/zero-code/java/agent/)，它会自动检测常见库和框架并读取这些变量。Aspire 不会下载该代理——它由你的构建提供，或者你将 Aspire 指向已存在的副本：
+
+- 不带参数时，<ApiReference name="Aspire.Hosting.JavaHostingExtensions.WithOtelAgent" parameterTypes={['Aspire.Hosting.ApplicationModel.IResourceBuilder<T>']} /> 会从构建按约定写入代理的位置加载代理：Maven 为 `target/agent/opentelemetry-javaagent.jar`，Gradle 为 `build/agent/opentelemetry-javaagent.jar`。Aspire 需要知道构建工具，因此请在通过 `AddSpringBootApp` 添加的应用上使用它，或在调用了 `WithMavenBuild` 或 `WithGradleBuild` 的应用上使用它。
+- 传入路径时，<ApiReference name="Aspire.Hosting.JavaHostingExtensions.WithOtelAgent" parameterTypes={['Aspire.Hosting.ApplicationModel.IResourceBuilder<T>', 'string']} /> 会从该路径加载代理。相对路径相对于应用目录解析，并指定由构建生成的文件。绝对路径指定已存在的文件，例如计算机上安装的代理，不需要构建。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const catalog = await builder.addSpringBootApp('catalog', '../catalog');
+await catalog.withOtelAgentDefaultPath();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddSpringBootApp("catalog", "../catalog")
+    .WithOtelAgent();
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+当构建生成代理时，Aspire 会在应用启动之前将该构建作为 `<name>-maven-build` 或 `<name>-gradle-build` 资源运行——即使该 Maven 目标或 Gradle 任务本身就会编译应用也是如此。代理必须先存在，因为 `JAVA_TOOL_OPTIONS` 也会将其加载到构建工具自身的 JVM 中。再次调用该方法会替换代理路径。
+
+以下构建配置会将代理复制到约定位置。请将该版本替换为最新的 [代理发行版](https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases)：
+
+<Tabs syncKey='java-build-tool'>
+<TabItem label='Maven'>
+
+将复制绑定到 `initialize` 阶段，会在每次 Maven 构建开始时写入代理，包括 Aspire 在应用之前运行的构建。
+
+```xml title="pom.xml"
+<properties>
+  <opentelemetry-javaagent.version>2.24.0</opentelemetry-javaagent.version>
+</properties>
+
+<build>
+  <plugins>
+    <plugin>
+      <groupId>org.apache.maven.plugins</groupId>
+      <artifactId>maven-dependency-plugin</artifactId>
+      <executions>
+        <execution>
+          <id>copy-opentelemetry-javaagent</id>
+          <phase>initialize</phase>
+          <goals>
+            <goal>copy</goal>
+          </goals>
+          <configuration>
+            <artifactItems>
+              <artifactItem>
+                <groupId>io.opentelemetry.javaagent</groupId>
+                <artifactId>opentelemetry-javaagent</artifactId>
+                <version>${opentelemetry-javaagent.version}</version>
+                <outputDirectory>${project.build.directory}/agent</outputDirectory>
+                <destFileName>opentelemetry-javaagent.jar</destFileName>
+              </artifactItem>
+            </artifactItems>
+            <overWriteIfNewer>true</overWriteIfNewer>
+          </configuration>
+        </execution>
+      </executions>
+    </plugin>
+  </plugins>
+</build>
+```
+
+</TabItem>
+<TabItem label='Gradle'>
+
+单独的配置可使代理不进入应用的类路径，并且 `bootRun` 和 `classes` 任务依赖该复制操作，以便代理在应用启动之前存在。
+
+```groovy title="build.gradle"
+configurations {
+    opentelemetryAgent {
+        canBeConsumed = false
+        canBeResolved = true
+    }
+}
+
+dependencies {
+    opentelemetryAgent 'io.opentelemetry.javaagent:opentelemetry-javaagent:2.24.0'
+}
+
+tasks.register('copyOpenTelemetryAgent', Copy) {
+    from configurations.opentelemetryAgent
+    into layout.buildDirectory.dir('agent')
+    rename '.*', 'opentelemetry-javaagent.jar'
+}
+
+tasks.named('bootRun') {
+    dependsOn 'copyOpenTelemetryAgent'
+}
+
+tasks.named('classes') {
+    dependsOn 'copyOpenTelemetryAgent'
+}
+```
+
+</TabItem>
+</Tabs>
+
+当你使用生成的 Dockerfile 发布时，Aspire 会将构建生成的代理复制到映像中，并让 JVM 指向该副本。绝对代理路径会原样使用，因此代理必须已存在于映像中的该路径下。如果你自己编写 Dockerfile，请在该 Dockerfile 中复制代理，并传递其在映像内的绝对路径，因为 Aspire 只会将构建生成的代理复制到其生成的 Dockerfile 中。
+
+## 添加 Java 容器
+
+当 Java 应用以在别处构建的容器映像形式提供时（例如由单独的管道或另一个团队构建），请使用 <ApiReference name="Aspire.Hosting.JavaHostingExtensions.AddJavaContainer" />。Aspire 会按原样运行该映像，绝不重新构建它，因此 JAR、JDK 和任何代理都来自该映像。该资源仍会接收 OpenTelemetry 导出器设置和开发证书信任存储，并且支持 `WithJvmArgs`。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const catalog = await builder.addJavaContainer('catalog', 'mycompany/catalog', { tag: '1.4.0' });
+await catalog.withHttpEndpoint({ targetPort: 8080 });
+await catalog.withJvmArgs(['-Xmx512m']);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddJavaContainer("catalog", "mycompany/catalog", "1.4.0")
+    .WithHttpEndpoint(targetPort: 8080)
+    .WithJvmArgs("-Xmx512m");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+Aspire 不会向 Java 容器添加终结点，因为应用监听的端口是映像的属性。请使用 `WithHttpEndpoint` 和目标端口声明它——8080 是 Spring Boot 和 Quarkus 的默认值。
+
+OpenTelemetry 代理方法在 Java 容器上不可用，因为没有可从中获取代理的构建。如果映像已包含代理，请使用指向其在映像内位置的 JVM 选项启用它，例如 `-javaagent:/app/opentelemetry-javaagent.jar`。
+
+## 配置证书信任
+
+Aspire 会配置每个 Java 资源信任开发证书，因此对其他本地资源的 HTTPS 调用无需关闭证书验证即可成功。它会创建一个 PKCS12 信任存储，其中包含开发证书以及系统的根证书，并通过将 `-Djavax.net.ssl.trustStore` 和 `-Djavax.net.ssl.trustStoreType=PKCS12` 添加到 `JAVA_TOOL_OPTIONS` 来让 JVM 指向它。
+
+传递给 JVM 的信任存储会替换 JVM 的默认可信证书，而不是添加到其中，因此 Java 资源的默认[信任范围](/zh-cn/app-host/certificate-configuration/#证书信任范围)是 [System](/zh-cn/app-host/certificate-configuration/#system-模式)。如果你使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithCertificateTrustScope" /> 将 Java 资源的范围更改为 Append，Aspire 无法在不替换默认值的情况下添加证书，因此它会保持 JVM 的信任存储不变并记录一条消息。
+
+<LearnMore>
+  有关详细信息，请参阅[证书信任配置](/zh-cn/app-host/certificate-configuration/#证书信任配置)。
+</LearnMore>
+
+## 调试 Java 应用
+
+要调试 Java 应用，请使用 [Aspire VS Code 扩展](/zh-cn/get-started/aspire-vscode-extension/) 的标准调试流程，并安装 [Language Support for Java](https://marketplace.visualstudio.com/items?itemName=redhat.java) 和 [Debugger for Java](https://marketplace.visualstudio.com/items?itemName=vscjava.vscode-java-debug) 扩展。通过 `AddJavaApp`、`AddSpringBootApp` 或 `AddQuarkusApp` 添加的每个应用都会启用调试。
+
+当调试器启动 Java 应用时，VS Code 会直接启动应用的 JVM，而不是通过包装器，因为 `spring-boot:run` 和 `bootRun` 等目标会启动第二个 JVM，附加到包装器的调试器永远看不到它。对于该次启动，Aspire 会去掉启动目标或任务及其参数，并将应用的环境变量（包括 `JAVA_TOOL_OPTIONS`）以及你使用 `WithArgs` 添加的参数传递给调试器。仅通过目标或任务参数传递的设置（例如 `-Dspring-boot.run.profiles=dev`）不适用于调试启动，因此对于应同时适用于两者的设置，请使用环境变量，例如 `SPRING_PROFILES_ACTIVE`。
+
+调试器需要应用的主类。Aspire 会从项目最近一次构建留在其输出目录中的 JAR 读取它：Spring Boot 插件记录的 `Start-Class`，或普通 JAR 的 `Main-Class`。如果没有这样的 JAR，Java 调试器会在项目中查找主类，并在找到多个时要求你选择。要在 AppHost 中选择主类，请改为调用 <ApiReference name="Aspire.Hosting.JavaHostingExtensions.WithMainClass" />，它只影响从 IDE 启动：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const catalog = await builder.addSpringBootApp('catalog', '../catalog');
+await catalog.withMainClass('com.example.catalog.CatalogApplication');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddSpringBootApp("catalog", "../catalog")
+    .WithMainClass("com.example.catalog.CatalogApplication");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+对于预构建 JAR，调试器会将 JAR 放到类路径上，并从其清单中启动 `Main-Class`，就像 `java -jar` 那样，除非你使用 `WithMainClass` 选择其他类。Quarkus 应用从构建打包的 fast JAR（构建输出中的 `quarkus-app/quarkus-run.jar`）启动，因此当 VS Code 启动 Quarkus 应用时，Aspire 会先运行应用的构建。源代码中的断点仍会绑定。
+
+## 发布 Java 应用
+
+当你运行 `aspire publish` 或 `aspire deploy` 时，Aspire 会将每个 Java 应用打包为容器映像。如果应用目录包含 `Dockerfile`，Aspire 会按原样使用它。否则，Aspire 会生成一个多阶段 Dockerfile，它：
+
+- 使用项目的包装器以及来自 `WithMavenBuild` 或 `WithGradleBuild` 的参数，在映像内构建项目。如果两个方法都未使用，则使用 Maven 的 `-B -ntp -DskipTests package` 或 Gradle 的 `-x test build` 打包应用。依赖项缓存保留在 BuildKit 缓存装载中，而不是映像层中。
+- 从 `pom.xml` 或 Gradle 构建文件检测项目目标 Java 版本（默认为 Java 21），并在匹配的 `eclipse-temurin` JRE 映像上运行应用。构建阶段使用匹配的 JDK 映像，除非包装器固定的 Maven 或 Gradle 版本无法在该 JDK 上运行，在这种情况下，它会使用该工具支持的最接近的 JDK 版本。
+- 以非特权用户（`USER 999:999`）运行应用，并让 JVM 作为进程 ID 1，因此 JVM 会直接收到 `SIGTERM`，关闭挂钩得以运行。
+- 将构建生成的 [OpenTelemetry 代理](#附加-opentelemetry-java-代理)复制到映像中。
+
+应用目录是构建上下文，因此构建所需的一切都必须位于其中，包括 Aspire 生成 Dockerfile 时的包装器。出于同样的原因，当 Aspire 生成 Dockerfile 时，不支持在添加 Java 应用后更改其工作目录。使用 `AddJavaContainer` 添加的 Java 容器会继续使用你提供的映像。
+
+<LearnMore>
+  有关发布的详细信息，请参阅 [Aspire 部署](/zh-cn/deployment/)。
+</LearnMore>
+
+### 选择发布的 JAR
+
+JAR 路径本身并不意味着映像会复制预构建的 JAR。当应用目录包含 Maven 或 Gradle 构建文件——或者应用具有构建步骤、Maven 目标或 Gradle 任务——时，映像会构建项目，Aspire 会按以下顺序从构建输出中选择要运行的 JAR：
+
+1. 使用 <ApiReference name="Aspire.Hosting.JavaHostingExtensions.WithJarArtifact" /> 指定的 JAR。
+1. 对于 Quarkus 应用，构建的 `quarkus-artifact.properties` 文件指定的产物，以及它所需的依赖项。所有三种 Quarkus 打包类型——`fast-jar`、`legacy-jar` 和 `uber-jar`——都无需额外配置即可工作。
+1. 传递给 `AddJavaApp` 的 JAR 路径。
+1. 构建生成的唯一 JAR，忽略 `-plain`、`-sources` 和 `-javadoc` JAR。
+
+如果最后一步找到多个候选——例如 shade 插件在着色 JAR 旁边留下的 `original-*.jar`——映像构建会失败并列出这些候选。请使用 `WithJarArtifact` 指定正确的那个。该方法只影响发布，因此应用可以在本地运行一个 JAR 而发布另一个。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const catalog = await builder.addSpringBootApp('catalog', '../catalog');
+await catalog.withJarArtifact('target/catalog-0.0.1-SNAPSHOT-exec.jar');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddSpringBootApp("catalog", "../catalog")
+    .WithJarArtifact("target/catalog-0.0.1-SNAPSHOT-exec.jar");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+只有没有构建文件的应用目录（即应用没有构建步骤、Maven 目标或 Gradle 任务）才会通过将预构建 JAR 复制到映像中来发布。构建输出目录通常不在源代码管理中，因此在映像内构建可避免发布过时的本地 JAR，并且在干净的克隆或 CI 代理上仍然可用。
+
+### 自定义基础映像
+
+生成的 Dockerfile 基于 `docker.io/library/eclipse-temurin:<version>-jdk` 构建，并运行在 `docker.io/library/eclipse-temurin:<version>-jre` 上。构建阶段只需要 JDK，因为项目的包装器会下载其固定的 Maven 或 Gradle 版本。要使用其他映像（例如你自己注册表中的镜像），请在单次调用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithDockerfileBaseImage" /> 中同时设置两者：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const catalog = await builder.addSpringBootApp('catalog', '../catalog');
+await catalog.withDockerfileBaseImage({
+  buildImage: 'myregistry.azurecr.io/eclipse-temurin:21-jdk',
+  runtimeImage: 'myregistry.azurecr.io/eclipse-temurin:21-jre',
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddSpringBootApp("catalog", "../catalog")
+    .WithDockerfileBaseImage(
+        buildImage: "myregistry.azurecr.io/eclipse-temurin:21-jdk",
+        runtimeImage: "myregistry.azurecr.io/eclipse-temurin:21-jre");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+### 包含其他资源中的文件
+
+生成的 Dockerfile 可以将另一个资源生成的文件（例如前端的构建输出）复制到 Java 应用的映像中。请在 Java 应用上调用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.PublishWithContainerFiles" />，并传入源资源和目标路径。相对目标路径会相对于映像的 `/app` 工作目录进行解析，因此以下示例会将 `frontend` 应用的构建输出放入 `/app/static`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const catalog = await builder.addSpringBootApp('catalog', '../catalog');
+await catalog.withExternalHttpEndpoints();
+
+const frontend = await builder.addViteApp('frontend', '../frontend');
+await frontend.withReference(catalog);
+await frontend.waitFor(catalog);
+
+await catalog.publishWithContainerFiles(frontend, './static');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var catalog = builder.AddSpringBootApp("catalog", "../catalog")
+    .WithExternalHttpEndpoints();
+
+var frontend = builder.AddViteApp("frontend", "../frontend")
+    .WithReference(catalog)
+    .WaitFor(catalog);
+
+catalog.PublishWithContainerFiles(frontend, "./static");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+Aspire 会先构建源资源，再构建 Java 应用的映像。复制文件并不会让应用提供这些文件的服务，因此请配置应用从该目录提供静态文件。Aspire 只会将这些文件添加到其生成的 Dockerfile 中，因此应用目录中自行编写的 `Dockerfile` 不会收到这些文件。
+
+<LearnMore>
+  有关详细信息，请参阅[在发布时注入文件](/zh-cn/app-host/container-files/#在发布时注入文件)和[部署 JavaScript 应用](/zh-cn/deployment/javascript-apps/)。
+</LearnMore>
+
+## 连接属性
+
+有关 Java 应用接收的环境变量——以及其他应用如何发现 Java 应用的终结点——请参阅[连接到 Java 应用](/zh-cn/integrations/frameworks/java/java-connect/)。
+
+## 托管集成运行状况检查
+
+Java 托管集成不会向 Java 资源添加运行状况检查。当你的应用公开运行状况终结点时，例如 Spring Boot Actuator 的 `/actuator/health` 或 SmallRye Health 的 `/q/health`，请使用 `WithHttpHealthCheck` 添加检查。
+
+<span id="deprecated-c-compatibility-apis"></span>
+
+## 从 Community Toolkit 迁移
+
+对于 Aspire 13.6 及更高版本，`Aspire.Hosting.Java` 取代 [📦 CommunityToolkit.Aspire.Hosting.Java](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.Java)。要迁移 AppHost：
+
+1. 从 AppHost 的包引用、`#:package` 指令或 `aspire.config.json` 中移除 `CommunityToolkit.Aspire.Hosting.Java`。不要同时保留两个包，因为它们定义了重叠的 API。
+1. 添加 `Aspire.Hosting.Java`，如[安装](#安装)中所述。
+1. 使用下表中的替换项更新 AppHost 代码。该表使用 C# 名称。TypeScript AppHost 使用相同名称的 camelCase 形式，但 `AddJavaApp` 的 JAR 重载为 `addJavaAppWithJar`，无参数的 `WithOtelAgent` 为 `withOtelAgentDefaultPath`。
+1. 检查 Java 应用的发布方式。第一方集成会为通过 `AddJavaApp`、`AddSpringBootApp` 或 `AddQuarkusApp` 添加的每个应用构建容器映像，来源是应用自己的 `Dockerfile` 或 Aspire 生成的 Dockerfile。有关详细信息，请参阅[发布 Java 应用](#发布-java-应用)。
+
+| Community Toolkit API | 第一方替换项 |
+| --- | --- |
+| `AddJavaContainerApp` | `AddJavaContainer`。在 TypeScript 中，将映像标记作为 `{ tag: '...' }` 传递。 |
+| `AddSpringApp`，以及接受 `JavaAppExecutableResourceOptions` 或 `JavaAppContainerResourceOptions` 的重载 | `AddSpringBootApp`、`AddJavaApp` 或 `AddJavaContainer`，通过构建器方法配置。 |
+| `AddJavaApp` 的 `workingDirectory` 参数 | `appDirectory` 参数。 |
+| `JavaAppExecutableResource` 和 `JavaAppContainerResource` | `JavaAppResource` 和 `JavaContainerResource`。 |
+| `JarPath` 资源属性 | 在添加应用时传递 JAR 路径，并使用 `WithJarArtifact` 选择发布的 JAR。 |
+| `WithMavenBuild(MavenOptions)` | 带构建参数（包括打包目标）的 `WithMavenBuild`。对于自定义 `Command`，还要调用 `WithWrapperPath`。 |
+| `WithOtelAgent()`，仅用于配置遥测导出 | 移除该调用，因为每个 Java 资源都已配置为导出。无参数的方法现在会附加构建生成的代理。 |
+
+## 另请参阅
+
+- [Java 集成入门](/zh-cn/integrations/frameworks/java/java-get-started/)
+- [连接到 Java 应用](/zh-cn/integrations/frameworks/java/java-connect/)
+- [📦 Aspire.Hosting.Java](https://www.nuget.org/packages/Aspire.Hosting.Java)
+- [OpenTelemetry Java 代理](https://opentelemetry.io/docs/zero-code/java/agent/)
+- [Maven 包装器](https://maven.apache.org/tools/wrapper/)
+- [Gradle 包装器](https://docs.gradle.org/current/userguide/gradle_wrapper.html)

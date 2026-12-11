@@ -1,0 +1,86 @@
+---
+title: Azure 事件中心集成入门
+description: 了解为什么使用 Aspire Azure 事件中心集成，以及它们如何在你的 Aspire AppHost 中协同工作。
+prev: false
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import eventHubsIcon from '@assets/icons/azure-eventhubs-icon.png';
+
+<Image
+  src={eventHubsIcon}
+  alt="Azure 事件中心徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Azure 事件中心](https://learn.microsoft.com/azure/event-hubs/) 是云中的原生数据流式处理服务，可以从任何源以低延迟将每秒数百万个事件流式传输到任何目标。Aspire Azure 事件中心集成让你将事件中心命名空间及其中心建模为 AppHost 中的一等资源，然后把连接信息交给任何消费应用——无论使用哪种语言。
+
+## 为什么将 Azure 事件中心与 Aspire 一起使用
+
+通过 Aspire 添加 Azure 事件中心——而不是手动配置连接字符串——为你带来以下好处：
+
+- **零配置本地开发。** Aspire 可以使用 `mcr.microsoft.com/azure-messaging/eventhubs-emulator` 容器映像在本地运行 Azure 事件中心仿真器，因此你可以在没有 Azure 订阅的情况下进行开发和测试。
+- **跨语言一致的连接信息。** 一旦从消费应用中引用中心，Aspire 就会以可预测的格式将连接属性作为环境变量注入，这些属性适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **内置运行状况检查。** 托管集成会自动注册运行状况检查，使 Aspire 仪表板和编排器能够判断事件中心何时准备就绪。
+- **仪表板可观测性。** 事件中心资源会与其他服务一起显示在 Aspire 仪表板中，并包含日志、状态和遥测。
+- **一流的 C# 客户端集成。** C# 应用可以使用 `Aspire.Azure.Messaging.EventHubs` 包实现依赖注入、运行状况检查和 OpenTelemetry，所有这些都从同一资源名称配置。
+- **通往托管 Azure 的升级路径。** 准备好部署后，同一个 AppHost 模型会通过生成的 Bicep 预配真实的 Azure 事件中心命名空间。
+
+## 各部分如何协同工作
+
+Azure 事件中心集成包含两个方面：一个**托管集成**，用于在 AppHost 中为命名空间和中心资源建模；以及一个供引用它们的消费应用使用的**连接方案**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service ns(aspire:azure-event-hubs)[Event Hubs namespace] in apphost
+  service hub(iconoir:message)[messages hub] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:ns
+  ns:R --> L:hub
+  hub:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，将事件中心命名空间、中心和使用者组建模为资源。**客户端集成**位于每个消费应用中，使用 Aspire 注入的连接信息发送和接收事件。
+
+实现这一目标需要两步：在 AppHost 中为事件中心资源建模，然后从每个需要它们的应用进行连接。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Azure 事件中心建模
+
+    将 Azure 事件中心托管集成添加到 AppHost，然后声明一个命名空间、一个或多个中心以及可选的使用者组，并从需要发送或接收事件的应用中引用它们。[Azure 事件中心托管集成](/zh-cn/integrations/cloud/azure/azure-event-hubs/azure-event-hubs-host/)一文介绍了每项功能——添加中心、使用者组、本地仿真器、预配基础结构和角色分配——并提供了 C# 与 TypeScript 的并排示例。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-event-hubs/azure-event-hubs-host/'>
+        在 AppHost 中设置 Azure 事件中心
+    </LinkButton>
+
+2. ### 从消费应用进行连接
+
+    当你从消费应用引用 Azure 事件中心资源时，Aspire 会以环境变量的形式注入其连接信息。有关连接属性参考以及 C#、Go、Python 和 TypeScript 的分语言示例（包括完整的 C# 客户端集成），请参阅[连接到 Azure 事件中心](/zh-cn/integrations/cloud/azure/azure-event-hubs/azure-event-hubs-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-event-hubs/azure-event-hubs-connect/'>
+        连接到 Azure 事件中心
+    </LinkButton>
+
+</Steps>

@@ -1,0 +1,155 @@
+---
+title: 先决条件
+seoTitle: Aspire 开发先决条件与必备工具
+description: 安装 Aspire 开发所需的先决条件——.NET SDK、容器运行时、IDE 扩展和 Aspire CLI，并为每种目标平台提供针对性指导。
+giscus: false
+tableOfContents:
+  minHeadingLevel: 1
+  maxHeadingLevel: 4
+lastUpdated: true
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import CodespacesButton from '@components/CodespacesButton.astro';
+import ContainerRuntimeChoices from '@components/ContainerRuntimeChoices.astro';
+
+准备好深入了解 Aspire 了吗？在开始之前，请确保你的开发环境已安装几项必备工具。本指南将带你完成所有设置，让你能够自信地构建和运行 Aspire 解决方案。
+
+<Steps>
+
+1. ## 安装语言运行时
+
+    <Tabs syncKey='aspire-lang'>
+    <TabItem id='csharp' label='C#'>
+
+    对于 C# AppHost，请安装 [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)，这是一个免费、开源、跨平台的框架，用于构建现代应用和云服务。无需具备 C# 经验。
+
+    <Aside type="caution" title="重要">
+    C# AppHost 需要 .NET 10.0 SDK。不过，Aspire 可以运行面向 .NET 8.0 或更高版本的应用。
+    </Aside>
+
+    按照适用于你的操作系统（Windows、macOS 或 Linux）的[安装说明](https://dotnet.microsoft.com/download/dotnet/10.0)完成设置。
+
+    </TabItem>
+    <TabItem id='typescript' label='TypeScript'>
+
+    Aspire 的 TypeScript AppHost 需要受支持的 [Node.js](https://nodejs.org/) 版本：**Node.js 20.19+、22.13+ 或 24+**。当你运行 `aspire init` 时，CLI 会将此引擎范围写入生成的 `package.json`：
+
+    ```json title="package.json"
+    {
+      "engines": {
+        "node": "^20.19.0 || ^22.13.0 || >=24"
+      }
+    }
+    ```
+
+    它还需要一个[受支持的 AppHost 根包管理器](/zh-cn/app-host/typescript-apphost/#包管理器)：**npm**（默认，随 Node.js 提供）、**pnpm**、**Yarn 4+**（Berry）或 **Bun**。**不支持 Yarn Classic（v1）。** Aspire CLI 会根据 `package.json` 的 `packageManager` 字段，或项目目录及其父目录中的锁文件自动检测当前工具链。
+
+    按照适用于你的操作系统（Windows、macOS 或 Linux）的 [Node.js 安装说明](https://nodejs.org/)完成设置。如果你使用其他包管理器，请单独安装：
+
+    - [pnpm](https://pnpm.io/installation)
+    - [Yarn](https://yarnpkg.com/getting-started/install)
+    - [Bun](https://bun.sh/docs/installation)
+
+    </TabItem>
+    </Tabs>
+
+1. ## 安装符合 OCI 规范的容器运行时
+
+    <ContainerRuntimeChoices
+      ariaLabel="容器运行时选项"
+      intro="选择一种运行时以支持本地容器。对于大多数 Aspire 开发者，推荐默认使用 Docker Desktop。"
+      choices={[
+        {
+          id: 'docker',
+          title: 'Docker Desktop',
+          href: 'https://www.docker.com/products/docker-desktop',
+          linkLabel: '安装 Docker Desktop',
+          statusLabel: '推荐默认',
+          description:
+            '熟悉且广泛支持的环境，用于构建和运行容器。',
+        },
+        {
+          id: 'podman',
+          title: 'Podman',
+          href: 'https://podman.io/',
+          linkLabel: '安装 Podman',
+          statusLabel: '受支持的替代方案',
+          description:
+            '一个开源的、无守护进程的运行时，用于构建和运行开放容器计划（OCI）容器。',
+        },
+        {
+          id: 'wslc',
+          title: 'WSLc',
+          href: 'https://aka.ms/aspire/containers',
+          linkLabel: '设置 WSLc',
+          statusLabel: '仅限 Windows；发布支持有限',
+          description:
+            'Windows 上受支持的容器运行时。需要 WSLc 3.0.4.0 或更高版本。发布支持有限，且不支持 Docker Compose 部署。',
+        },
+        {
+          id: 'rancher',
+          title: 'Rancher Desktop',
+          href: 'https://rancherdesktop.io/',
+          linkLabel: '了解 Rancher Desktop',
+          statusLabel: '社区反馈可用',
+          description:
+            '用户反馈可作为成功的替代方案，尤其是在配置为使用 Docker CLI 时。Rancher Desktop 并非官方支持或定期测试的 Aspire 场景。',
+        },
+      ]}
+      podmanSetup={{
+        heading: '在 Aspire 中使用 Podman',
+        body: '安装 Podman 后，将 ASPIRE_CONTAINER_RUNTIME 设置为 podman。',
+        bashTitle: '设置 Podman 运行时',
+        powershellTitle: '设置 Podman 运行时',
+      }}
+    />
+
+    :::tip[选择一种运行时]{icon='approve-check-circle'}
+    只安装一种容器运行时。对大多数用户而言，请选择 **Docker Desktop**。仅当你偏好其他方案时，才选择 Podman、Windows 上的 WSLc 或 Rancher Desktop。
+    :::
+
+    :::note[Windows 上的 WSLc]
+    `aspire doctor` 会按 Docker、Podman、WSLc 的优先级自动检测已安装的运行时。
+    设置 `ASPIRE_CONTAINER_RUNTIME=wslc` 可显式选择 WSLc。当 Aspire 在 Linux WSL 发行版中运行时，不支持 WSLc。
+
+    WSLc 的发布支持有限。它可以为主机平台构建 Dockerfile 镜像、标记、删除和推送镜像、登录注册表，并将单平台 .NET SDK 容器镜像发布到本地镜像存储。发布时，Dockerfile 资源默认以 `linux/amd64` 为目标，而 WSLc 无法选择该目标，因此请使用 `WithContainerBuildOptions` 将目标平台设置为 `null`，以便为 WSLc 主机平台构建。不支持 Docker Compose 部署、本地镜像存储中的多平台镜像以及清单检查。不受支持的操作会报错，而不会回退到其他运行时。
+    :::
+
+1. ## 安装集成开发环境（IDE）
+
+    Aspire 支持多种 IDE 和代码编辑器。你可以选择最适合自己工作流的一款：
+
+    :::note[Visual Studio Code]{icon="vscode"}
+    我们推荐使用 [Visual Studio Code](https://code.visualstudio.com/) 以获得最佳体验——这是一款轻量、跨平台的代码编辑器，对 Aspire 有出色的支持。请安装以下扩展以开始使用：
+
+    [Aspire 扩展](/zh-cn/get-started/aspire-vscode-extension/) 提供 Aspire 专用命令和功能。
+    :::
+
+    <Tabs syncKey='aspire-lang'>
+    <TabItem id='csharp' label='C#'>
+
+    此外，请安装 [C# 扩展](https://marketplace.visualstudio.com/items?itemName=ms-dotnettools.csharp) 以获得 C# 语言支持。
+
+    Aspire 也可以很好地配合以下工具使用：
+
+    - [Visual Studio](https://visualstudio.microsoft.com/vs/)：功能齐全的 C# 开发 IDE，提供调试、IntelliSense 和 Git 支持。
+    - [JetBrains Rider](https://plugins.jetbrains.com/plugin/23289--net-aspire)：强大的跨平台 C# IDE，具备代码分析、重构和调试等高级功能。
+
+    </TabItem>
+    <TabItem id='typescript' label='TypeScript'>
+
+    Visual Studio Code 配合 Aspire 扩展是 TypeScript AppHost 的推荐环境。
+
+    </TabItem>
+    </Tabs>
+
+</Steps>
+
+## 考虑本地安装的替代方案（可选）
+
+如果你不想在本地计算机上安装这些先决条件，可以使用 [GitHub Codespaces](/zh-cn/get-started/github-codespaces/) 或 [Dev Containers](/zh-cn/get-started/dev-containers/) 等基于云的方案来开发 Aspire 解决方案。这些方案让你可以在云环境中工作，无需本地安装，但性能可能不如本地安装。
+
+Aspire 团队维护了一套 GitHub Codespaces（预配置了 Dev Container）配置，帮助你快速上手：
+
+<CodespacesButton owner='microsoft' repo='aspire-devcontainer'  />

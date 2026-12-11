@@ -1,0 +1,207 @@
+---
+title: 在 TypeScript 中编写托管集成
+description: 借助 AspireExport 和 defineIntegration 用 TypeScript 编写实验性的 Aspire 托管集成，然后在多语言 AppHost 中将它们作为构建器方法使用。
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+你可以用 TypeScript 而不是 C# 编写托管集成。该集成会导出 `addNuxtApp` 等方法，这些方法就像 C# 集成的方法一样出现在使用方 AppHost 生成的 SDK 中。在底层，Aspire 会在其自己的 Node.js 进程中运行你的集成，并把每次调用路由给它，因此你的代码所配置的资源模型与 C# 集成相同。
+
+:::caution[实验性]
+用 TypeScript 编写的托管集成是实验性的，默认处于禁用状态。使用它们的 AppHost 必须显式启用，并且这些编写 API 在将来的版本中可能会更改。
+:::
+
+若要让 C# 集成可供 TypeScript AppHost 使用，请参阅[多语言集成](/zh-cn/extensibility/multi-language-integration-authoring/)。
+
+## 选择库还是导出的集成
+
+你可以通过两种方式在 TypeScript AppHost 之间共享代码：
+
+- **普通库**：导出普通函数（例如 `addKafka(builder, ...)`）的 npm 包。TypeScript AppHost 会直接导入并调用这些函数。无需显式启用，但这些函数不会被添加到构建器上，其他语言的 AppHost 也无法使用它们。
+- **导出的集成**：使用 `AspireExport` 标记其函数并作为集成宿主运行的包。使用方的 AppHost 会在其生成的 SDK 中获得流畅的构建器方法，例如 `builder.addNuxtApp(...)`。本页介绍的就是这个选项。
+
+## 编写集成
+
+集成是一个库包，而不是应用。它有自己的 _aspire.config.json_，以便 `aspire restore` 可以生成你的代码所依赖的类型化 Aspire SDK，并且有一个用于启动集成宿主的入口点。
+
+<Steps>
+
+1. Create a package with an _aspire.config.json_ file that declares the TypeScript language and the hosting packages your integration uses. Don't set an AppHost path:
+
+    ```json title="aspire.config.json"
+    {
+      "appHost": {
+        "language": "typescript/nodejs"
+      },
+      "packages": {
+        "Aspire.Hosting.JavaScript": ""
+      }
+    }
+    ```
+
+1. Add a _package.json_ file. Aspire starts the integration host with `node --import tsx`, so include `tsx` as a dependency:
+
+    ```json title="package.json"
+    {
+      "name": "@contoso/aspire-nuxt",
+      "version": "0.1.0",
+      "type": "module",
+      "dependencies": {
+        "tsx": "^4.21.0",
+        "vscode-jsonrpc": "8.2.1"
+      }
+    }
+    ```
+
+1. Run `aspire restore` in the package directory. It generates the SDK in _.aspire/modules/_, including the `AspireExport`, `defineIntegration`, and `runIntegrationHost` helpers.
+
+1. Write your integration. Wrap each method with `AspireExport` and use the generated builder APIs to configure resources. The `projection` describes the method's target, parameters, and return type so that consuming AppHosts can generate a typed method for it. The `typeId` of each Aspire type matches the handle types in the generated _.aspire/modules/aspire.mts_ file. Finally, group the methods with `defineIntegration`:
+
+    ```typescript title="src/integration.ts"
+    import type {
+        DistributedApplicationBuilder,
+        JavaScriptAppResource,
+    } from '../.aspire/modules/aspire.mjs';
+    import {
+        AspireExport,
+        defineIntegration,
+        type AspireTypeRef,
+    } from '../.aspire/modules/base.mjs';
+
+    const builderType: AspireTypeRef = {
+        typeId: 'Aspire.Hosting/Aspire.Hosting.IDistributedApplicationBuilder',
+        category: 'Handle',
+        isInterface: true,
+    };
+    const appType: AspireTypeRef = {
+        typeId: 'Aspire.Hosting.JavaScript/Aspire.Hosting.JavaScript.JavaScriptAppResource',
+        category: 'Handle',
+    };
+    const stringType: AspireTypeRef = { typeId: 'string', category: 'Primitive' };
+
+    interface AddNuxtAppArgs {
+        builder: DistributedApplicationBuilder;
+        name: string;
+        appDirectory: string;
+    }
+
+    export const addNuxtApp = AspireExport<AddNuxtAppArgs, JavaScriptAppResource>(
+        {
+            id: '@contoso/aspire-nuxt/addNuxtApp',
+            method: 'addNuxtApp',
+            description: 'Adds a Nuxt application.',
+            projection: {
+                capabilityKind: 'Method',
+                targetTypeId: builderType.typeId,
+                targetType: builderType,
+                targetParameterName: 'builder',
+                returnsBuilder: true,
+                returnType: appType,
+                parameters: [
+                    { name: 'name', type: stringType },
+                    { name: 'appDirectory', type: stringType },
+                ],
+            },
+        },
+        async ({ builder, name, appDirectory }) => {
+            return await builder.addJavaScriptApp(name, appDirectory, { runScriptName: 'dev' })
+                .withHttpEndpoint({ env: 'PORT' })
+                .withEnvironment('HOST', '0.0.0.0');
+        },
+    );
+
+    export default defineIntegration({
+        name: 'NuxtIntegration',
+        capabilities: [addNuxtApp],
+    });
+    ```
+
+    Give each method a unique `id`. Consuming AppHosts call the method by its `method` name.
+
+1. Add an entry point that starts the integration host:
+
+    ```typescript title="src/host.ts"
+    import nuxtIntegration from './integration.js';
+    import { runIntegrationHost } from '../.aspire/modules/integration-host.mjs';
+
+    await runIntegrationHost({
+        packageName: '@contoso/aspire-nuxt',
+        integrations: [nuxtIntegration],
+    });
+    ```
+
+    `runIntegrationHost` handles the connection to the AppHost, registration, and dispatching calls to your methods.
+
+</Steps>
+
+To distribute the integration, compile it and publish or pack it as an npm package. Include the compiled output and the generated _.aspire/modules/_ SDK, as the preview [`@aspire/nuxt`](https://github.com/microsoft/aspire/tree/release/17.0/src/Aspire.Hosting.Nuxt) package does.
+
+## 使用集成
+
+<Steps>
+
+1. Enable the feature in the AppHost directory:
+
+    ```bash title="Aspire CLI"
+    aspire config set features.experimentalHostingIntegrations true
+    ```
+
+    Without this setting, the CLI rejects AppHosts that reference npm hosting integrations and shows the command to enable them. Running the command adds the `features` setting shown in the next step to _aspire.config.json_.
+
+1. Install the integration package, and then add it to the `packages` section of the AppHost's _aspire.config.json_ file. Set `source` to `npm` and `path` to the integration's host entry point, relative to _aspire.config.json_:
+
+    ```json title="aspire.config.json"
+    {
+      "appHost": {
+        "path": "apphost.mts",
+        "language": "typescript/nodejs"
+      },
+      "features": {
+        "experimentalHostingIntegrations": true
+      },
+      "packages": {
+        "Aspire.Hosting.JavaScript": "",
+        "@contoso/aspire-nuxt": {
+          "source": "npm",
+          "path": "./node_modules/@contoso/aspire-nuxt/dist/src/host.js"
+        }
+      }
+    }
+    ```
+
+    During development, `path` can also point to a TypeScript entry point in a local folder, such as `./nuxt-integration/src/host.ts`.
+
+1. Run `aspire restore`. The CLI installs the integration's dependencies, starts its host, and adds its methods to the generated SDK.
+
+1. Call the methods from your AppHost like any other builder method:
+
+    ```typescript title="apphost.mts"
+    import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+    const builder = await createBuilder();
+
+    const api = await builder.addJavaScriptApp('api', './api', { runScriptName: 'start' })
+        .withHttpEndpoint({ env: 'PORT' });
+
+    await builder.addNuxtApp('web', './web')
+        .withReference(api)
+        .waitFor(api);
+
+    await builder.build().run();
+    ```
+
+</Steps>
+
+## 当前限制
+
+- TypeScript 是编写这类集成时唯一受支持的语言。
+- 你需要为每个方法手工编写 `projection` 元数据。
+- `aspire add` 无法发现 npm 集成。请手动将它们添加到 _aspire.config.json_。
+- 预览版 `@aspire/nuxt` 集成尚未发布到 npm。要试用它，请从 [Aspire 仓库](https://github.com/microsoft/aspire/tree/release/17.0/src/Aspire.Hosting.Nuxt)构建并打包。
+- 如果注册了回调的集成宿主意外停止，AppHost 也会停止，你需要重新启动它。
+
+## 另请参阅
+
+- [多语言集成](/zh-cn/extensibility/multi-language-integration-authoring/)：将 C# 托管集成导出到 TypeScript AppHost。
+- [TypeScript AppHost](/zh-cn/app-host/typescript-apphost/)：用 TypeScript 构建 AppHost。
+- [自定义资源](/zh-cn/extensibility/custom-resources/)：创建自定义资源类型。

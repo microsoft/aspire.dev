@@ -1,0 +1,71 @@
+---
+title: 编译器警告 ASPIREEXPORT009
+seoTitle: "ASPIREEXPORT009：导出名称可能与其他集成中的名称冲突"
+description: 了解导致 Aspire 编译器警告 ASPIREEXPORT009 的原因 —— 导出名称可能与其他集成中的名称冲突。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 13.2"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> Export name '{0}' on method '{1}' may collide across integrations because it targets IResourceBuilder&lt;{2}&gt;. Use a unique name like '{3}'.
+
+当 `[AspireExport]` 方法以泛型 `IResourceBuilder<T>` 为目标（其中 `T` 是开放类型参数，表示任意资源类型），并使用了可能与其他集成中类似命名方法冲突的简短泛型导出名称时，会报告此诊断警告。当多个集成向同一泛型资源生成器类型导出同名方法时，在为其他语言运行时生成的 API 表面中可能会发生名称冲突。为避免歧义，请使用更具体的、以集成为作用域的名称。
+
+## 示例
+
+以下代码会生成 `ASPIREEXPORT009`：
+
+```csharp title="Integration.cs"
+[AspireExport("withEnvironment")]  // Generic name targeting open IResourceBuilder<T>
+public static IResourceBuilder<T> WithEnvironment<T>(
+    IResourceBuilder<T> builder,
+    string name,
+    string value)
+    where T : IResourceWithEnvironment
+{
+    return builder.WithEnvironment(name, value);
+}
+```
+
+## 更正此警告
+
+使用包含集成名称或限定前缀的更具体名称，以避免跨集成冲突：
+
+```csharp title="Integration.cs"
+[AspireExport("redis.withEnvironment")]
+public static IResourceBuilder<T> WithEnvironment<T>(
+    IResourceBuilder<T> builder,
+    string name,
+    string value)
+    where T : IResourceWithEnvironment
+{
+    return builder.WithEnvironment(name, value);
+}
+```
+
+## 抑制警告
+
+可通过以下方法之一抑制此警告：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREEXPORT009.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREEXPORT009</NoWarn>
+  </PropertyGroup>
+  ```

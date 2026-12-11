@@ -1,0 +1,830 @@
+---
+title: 在 AppHost 中设置 MySQL
+seoTitle: "在 Aspire AppHost 中设置 MySQL：托管集成"
+description: 了解如何使用 Aspire MySQL 托管集成在 Aspire 解决方案中编排和配置 MySQL 数据库。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import ContainerImages from '@components/ContainerImages.astro';
+import LearnMore from '@components/LearnMore.astro';
+import mysqlIcon from '@assets/icons/mysqlconnector-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={mysqlIcon}
+  alt="MySQL logo"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire MySQL 托管集成的参考文档。它列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 MySQL 服务器和数据库资源建模的 AppHost API，并提供了 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 的示例。
+
+如果你不熟悉 MySQL 集成，请从 [MySQL 集成入门](/zh-cn/integrations/databases/mysql/mysql-get-started/)指南开始。有关使用方应用如何读取本页公开的连接信息，请参阅[连接到 MySQL](../mysql-connect/)。有关 MySQL Entity Framework Core (EF Core) 客户端集成，请参阅 [MySQL Entity Framework Core 集成入门](/zh-cn/integrations/databases/efcore/mysql/mysql-get-started/)。
+
+## 安装
+
+若要开始构建使用 MySQL 的 Aspire 应用，请安装 [📦 Aspire.Hosting.MySql](https://www.nuget.org/packages/Aspire.Hosting.MySql) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add mysql
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.MySql@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.MySql" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add mysql
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 MySQL 托管集成包添加到你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.MySql": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add mysql
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 MySQL 托管集成包添加到你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.MySql": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 MySQL 服务器资源
+
+在 AppHost 项目中安装托管集成后，可以添加 MySQL 服务器资源，然后再添加数据库资源，如下例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mysql = builder.AddMySql("mysql")
+    .WithLifetime(ContainerLifetime.Persistent);
+
+var mysqldb = mysql.AddDatabase("mysqldb");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(mysqldb)
+    .WaitFor(mysqldb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { ContainerLifetime, createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mysql = await builder.addMySql("mysql");
+await mysql.withLifetime(ContainerLifetime.Persistent);
+
+const mysqldb = await mysql.addDatabase("mysqldb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(mysqldb)
+    .waitFor(mysqldb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+mysql := builder.AddMySql("mysql").
+	WithLifetime(aspire.ContainerLifetimePersistent)
+
+mysqldb := mysql.AddDatabase("mysqldb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(mysqldb).
+	WaitFor(mysqldb)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 当 Aspire 向 AppHost 添加容器映像时（如上一示例中使用 `docker.io/library/mysql` 映像所示），它会在本地计算机上创建新的 MySQL 服务器实例。对 `mysqldb` 数据库资源的引用用于向使用方项目添加依赖项。
+
+1. MySQL 服务器资源包含默认凭据：`username` 为 `root`，`password` 使用 `CreateDefaultPasswordParameter` 方法随机生成。
+
+1. AppHost 的引用调用会在使用方项目中配置一个连接，其名称与被引用的数据库资源相同，例如上一示例中的 `mysqldb`。
+
+</Steps>
+
+<Aside type="note">
+    MySQL 容器启动可能较慢，因此最好使用 _持久_ 生存期以避免不必要的重启。有关详细信息，请参阅[容器资源生存期](/zh-cn/architecture/resource-model/#内置资源与生命周期)。
+</Aside>
+
+<Aside type="note">
+    当从 AppHost 引用 MySQL 资源时，Aspire 会向使用方项目提供多个属性，例如连接 URI、主机名、端口号和密码。有关这些属性的完整列表以及各语言的连接示例，请参阅[连接到 MySQL](../mysql-connect/)。
+</Aside>
+
+<ContainerImages package="Aspire.Hosting.MySql" only="MySQL" />
+
+## 添加带数据库脚本的 MySQL 资源
+
+可以使用 <ApiReference name="Aspire.Hosting.MySqlBuilderExtensions.WithCreationScript" /> 方法在创建数据库时执行 SQL 脚本。这对于初始化数据库架构或填充种子数据很有用：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mysql = builder.AddMySql("mysql")
+    .WithLifetime(ContainerLifetime.Persistent);
+
+var mysqldb = mysql.AddDatabase("mysqldb")
+    .WithCreationScript("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            name VARCHAR(255) NOT NULL,
+            email VARCHAR(255) NOT NULL
+        );
+        """);
+
+var myService = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(mysqldb)
+    .WaitFor(mysqldb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { ContainerLifetime, createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mysql = await builder.addMySql("mysql");
+await mysql.withLifetime(ContainerLifetime.Persistent);
+
+const mysqldb = await mysql.addDatabase("mysqldb")
+    .withCreationScript(`
+        CREATE TABLE IF NOT EXISTS users (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            name VARCHAR(255) NOT NULL,
+            email VARCHAR(255) NOT NULL
+        );
+        `);
+
+const myService = await builder.addDotnetProject("example", "../ExampleProject/ExampleProject.csproj");
+await myService
+    .withReference(mysqldb)
+    .waitFor(mysqldb);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+mysql := builder.AddMySql("mysql").
+	WithLifetime(aspire.ContainerLifetimePersistent)
+
+mysqldb := mysql.AddDatabase("mysqldb").
+	WithCreationScript(`
+CREATE TABLE IF NOT EXISTS users (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    email VARCHAR(255) NOT NULL
+);
+`)
+
+builder.AddGoApp("api", "./api").
+	WithReference(mysqldb).
+	WaitFor(mysqldb)
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+该脚本仅在首次创建数据库时执行。如果需要在每次启动时运行脚本，请考虑改用初始化文件或应用程序级迁移。
+</Aside>
+
+<LearnMore>
+  有关创建数据库的其他方式，请参阅[创建数据库](/zh-cn/fundamentals/database-patterns/#创建数据库)。
+</LearnMore>
+
+## 添加带 phpMyAdmin 的 MySQL 资源
+
+[**phpMyAdmin**](https://www.phpmyadmin.net/) 是流行的基于 Web 的 MySQL 管理工具。调用 <ApiReference name="Aspire.Hosting.MySqlBuilderExtensions.WithPhpMyAdmin" /> 方法可添加连接到 MySQL 容器的 phpMyAdmin 容器资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mysql = builder.AddMySql("mysql")
+    .WithPhpMyAdmin();
+
+var mysqldb = mysql.AddDatabase("mysqldb");
+
+var myService = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(mysqldb)
+    .WaitFor(mysqldb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mysql = await builder.addMySql("mysql");
+await mysql.withPhpMyAdmin();
+
+const mysqldb = await mysql.addDatabase("mysqldb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(mysqldb)
+    .waitFor(mysqldb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+mysql := builder.AddMySql("mysql").
+	WithPhpMyAdmin()
+
+mysqldb := mysql.AddDatabase("mysqldb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(mysqldb).
+	WaitFor(mysqldb)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+运行解决方案时，Aspire 仪表板会显示带有终结点的 phpMyAdmin 资源。选择终结点链接即可在新的浏览器标签页中打开 phpMyAdmin。
+
+<ContainerImages package="Aspire.Hosting.MySql" only="phpMyAdmin" />
+
+### 配置 phpMyAdmin 容器名称
+
+要在 TypeScript 中为 phpMyAdmin 资源设置自定义容器名称：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mysql = builder.AddMySql("mysql")
+    .WithPhpMyAdmin(phpMyAdmin => phpMyAdmin.WithHostPort(8080));
+
+var mysqldb = mysql.AddDatabase("mysqldb");
+
+var myService = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(mysqldb)
+    .WaitFor(mysqldb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mysql = await builder.addMySql("mysql");
+await mysql.withPhpMyAdmin({
+    containerName: "phpmyadmin",
+    configureContainer: async phpMyAdmin => {
+        await phpMyAdmin.withHostPort(8080);
+    }
+});
+
+const mysqldb = await mysql.addDatabase("mysqldb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(mysqldb)
+    .waitFor(mysqldb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+mysql := builder.AddMySql("mysql").
+	WithPhpMyAdmin(aspire.PhpMyAdminContainerName("phpmyadmin"),
+		aspire.PhpMyAdminConfigureContainer(func(phpMyAdmin aspire.PhpMyAdminContainerResource) {
+			phpMyAdmin.WithHostPort(aspire.IntPtr(8080))
+		}))
+
+mysqldb := mysql.AddDatabase("mysqldb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(mysqldb).
+	WaitFor(mysqldb)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+## 添加带数据卷的 MySQL 资源
+
+为 MySQL 服务器资源添加数据卷，如下例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mysql = builder.AddMySql("mysql")
+    .WithDataVolume(isReadOnly: false);
+
+var mysqldb = mysql.AddDatabase("mysqldb");
+
+var myService = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(mysqldb)
+    .WaitFor(mysqldb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mysql = await builder.addMySql("mysql");
+await mysql.withDataVolume({ isReadOnly: false });
+
+const mysqldb = await mysql.addDatabase("mysqldb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(mysqldb)
+    .waitFor(mysqldb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+mysql := builder.AddMySql("mysql").
+	WithDataVolume(aspire.DataVolumeIsReadOnly(false))
+
+mysqldb := mysql.AddDatabase("mysqldb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(mysqldb).
+	WaitFor(mysqldb)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+数据卷用于在 MySQL 服务器容器的生命周期之外持久保留其数据。数据卷挂载在 MySQL 容器中的 `/var/lib/mysql` 路径；当未提供 `name` 参数时，名称会随机生成。有关数据卷的详细信息，以及为什么优先使用数据卷而不是[绑定挂载](#添加带数据绑定挂载的-mysql-资源)，请参阅 [Docker 文档：卷](https://docs.docker.com/engine/storage/volumes)。
+
+<Aside type="caution">
+密码存储在数据卷中。使用数据卷时，如果密码发生更改，则在删除该卷之前将无法正常工作。
+</Aside>
+
+<Aside type="danger">
+某些数据库集成（包括 MySQL 集成）在部署到 Azure 容器应用 (ACA) 后无法成功使用数据卷。这是因为 ACA 使用服务器消息块 (SMB) 将容器连接到数据卷，而某些系统无法使用这种连接。在 Aspire 仪表板中，受此问题影响的数据库状态为 **正在激活** 或 **激活失败**，但永远不会显示为 **正在运行**。
+
+可以通过部署到 Kubernetes 群集（例如 Azure Kubernetes 服务 (AKS)）来解决该问题。有关详细信息，请参阅[部署你的第一个 Aspire 应用](/zh-cn/get-started/deploy-first-app/)。
+</Aside>
+
+<LearnMore>
+  有关持久性如何影响种子数据和初始化脚本，请参阅[在重启之间保留数据库](/zh-cn/fundamentals/database-patterns/#在重启之间保留数据库)。
+</LearnMore>
+
+## 添加带数据绑定挂载的 MySQL 资源
+
+为 MySQL 服务器资源添加数据绑定挂载，如下例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mysql = builder.AddMySql("mysql")
+    .WithDataBindMount(
+        source: "/MySQL/Data",
+        isReadOnly: false);
+
+var mysqldb = mysql.AddDatabase("mysqldb");
+
+var myService = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(mysqldb)
+    .WaitFor(mysqldb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mysql = await builder.addMySql("mysql");
+await mysql.withDataBindMount("/MySQL/Data", { isReadOnly: false });
+
+const mysqldb = await mysql.addDatabase("mysqldb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(mysqldb)
+    .waitFor(mysqldb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+mysql := builder.AddMySql("mysql").
+	WithDataBindMount("/MySQL/Data", aspire.DataBindMountIsReadOnly(false))
+
+mysqldb := mysql.AddDatabase("mysqldb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(mysqldb).
+	WaitFor(mysqldb)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+    数据的[绑定挂载](https://docs.docker.com/engine/storage/bind-mounts/)相比[卷](https://docs.docker.com/engine/storage/volumes/)功能更有限，而卷提供更好的性能、可移植性和安全性，因此更适合生产环境。不过，绑定挂载允许直接访问和修改主机系统上的文件，非常适合需要实时更改的开发和测试场景。
+</Aside>
+
+数据绑定挂载依赖主机的文件系统在容器重启之间持久保留 MySQL 服务器数据。在 MySQL 服务器容器中，数据绑定挂载会挂载到主机上的 `C:\MySQL\Data`（Windows）或 `/MySQL/Data`（Unix）路径。有关数据绑定挂载的详细信息，请参阅 [Docker 文档：绑定挂载](https://docs.docker.com/engine/storage/bind-mounts)。
+
+<LearnMore>
+  有关持久性如何影响种子数据和初始化脚本，请参阅[在重启之间保留数据库](/zh-cn/fundamentals/database-patterns/#在重启之间保留数据库)。
+</LearnMore>
+
+## 添加带初始化文件的 MySQL 资源
+
+使用初始化文件可在启动时填充或配置 MySQL 服务器。在 C# AppHost 中调用 `WithInitFiles(...)`，或在 TypeScript AppHost 中调用 `withInitFiles(...)`，即可将指定目录中的文件复制到容器的初始化文件夹。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mysql = builder.AddMySql("mysql")
+    .WithInitFiles("./mysql-init");
+
+var mysqldb = mysql.AddDatabase("mysqldb");
+
+var myService = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(mysqldb)
+    .WaitFor(mysqldb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mysql = await builder.addMySql("mysql");
+await mysql.withInitFiles("./mysql-init");
+
+const mysqldb = await mysql.addDatabase("mysqldb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(mysqldb)
+    .waitFor(mysqldb);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+mysql := builder.AddMySql("mysql").
+	WithInitFiles("./mysql-init")
+
+mysqldb := mysql.AddDatabase("mysqldb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(mysqldb).
+	WaitFor(mysqldb)
+
+// After adding all resources, run the app...
+```
+</TabItem></Tabs>
+
+初始化文件在 MySQL 服务器容器启动时执行。将可执行的 shell 脚本或 `.sql` 文件放入该目录，以初始化数据库架构、填充种子数据或执行其他设置任务。
+
+<LearnMore>
+  有关填充数据库的其他方式，请参阅[使用示例数据填充数据库](/zh-cn/fundamentals/database-patterns/#使用示例数据填充数据库)。
+</LearnMore>
+
+## 添加带参数的 MySQL 资源
+
+如果需要显式提供 MySQL 根密码和可选端口，可以将它们作为参数传递：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var password = builder.AddParameter("password", secret: true);
+
+var mysql = builder.AddMySql("mysql", password)
+    .WithLifetime(ContainerLifetime.Persistent);
+
+var mysqldb = mysql.AddDatabase("mysqldb");
+
+var myService = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(mysqldb)
+    .WaitFor(mysqldb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const password = await builder.addParameter("password", { secret: true });
+
+const mysql = await builder.addMySql("mysql", { password, port: 3306 });
+const mysqldb = await mysql.addDatabase("mysqldb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(mysqldb)
+    .waitFor(mysqldb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+password := builder.AddParameter("password", aspire.AddParameterSecret(true))
+
+mysql := builder.AddMySql("mysql", aspire.AddMySqlPassword(password),
+	aspire.AddMySqlPort(3306))
+mysqldb := mysql.AddDatabase("mysqldb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(mysqldb).
+	WaitFor(mysqldb)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+未提供 `password` 参数时，Aspire 会自动使用 `CreateDefaultPasswordParameter` 方法生成强密码。有关详细信息，请参阅[外部参数](/zh-cn/get-started/resources/)。
+
+## 传递自定义环境变量
+
+默认情况下，Aspire 使用从资源名称派生的变量名注入 MySQL 连接信息（例如 `MYSQLDB_URI`、`MYSQLDB_HOST`、`MYSQLDB_PORT`、`MYSQLDB_PASSWORD`）。如果使用方应用需要不同的环境变量名集，请从 AppHost 传递各个连接属性：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mysql = builder.AddMySql("mysql");
+var mysqldb = mysql.AddDatabase("mysqldb");
+
+var app = builder.AddExecutable("my-app", "node", "app.js", ".")
+    .WithReference(mysqldb)
+    .WithEnvironment(context =>
+    {
+        context.EnvironmentVariables["MYSQL_HOST"] = mysql.Resource.PrimaryEndpoint.Property(EndpointProperty.Host);
+        context.EnvironmentVariables["MYSQL_PORT"] = mysql.Resource.PrimaryEndpoint.Property(EndpointProperty.Port);
+        context.EnvironmentVariables["MYSQL_PASSWORD"] = mysql.Resource.PasswordParameter;
+        context.EnvironmentVariables["MYSQL_DATABASE"] = mysqldb.Resource.DatabaseName;
+    });
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder, EndpointProperty } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mysql = await builder.addMySql("mysql");
+const mysqldb = await mysql.addDatabase("mysqldb");
+const mysqlEndpoint = await mysql.getEndpoint("tcp");
+const mysqlHost = await mysqlEndpoint.property(EndpointProperty.Host);
+const mysqlPort = await mysqlEndpoint.property(EndpointProperty.Port);
+
+await builder.addNodeApp("my-app", "./app", "index.js")
+    .withReference(mysqldb)
+    .withEnvironment("MYSQL_HOST", mysqlHost)
+    .withEnvironment("MYSQL_PORT", mysqlPort)
+    .withEnvironment("MYSQL_PASSWORD", await mysql.passwordParameter())
+    .withEnvironment("MYSQL_DATABASE", "mysqldb");
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+mysql := builder.AddMySql("mysql")
+mysqldb := mysql.AddDatabase("mysqldb")
+mysqlEndpoint := mysql.GetEndpoint("tcp")
+
+builder.AddGoApp("my-app", "./app").
+	WithReference(mysqldb).
+	WithEnvironment("MYSQL_HOST", mysqlEndpoint.Property(aspire.EndpointPropertyHost)).
+	WithEnvironment("MYSQL_PORT", mysqlEndpoint.Property(aspire.EndpointPropertyPort)).
+	WithEnvironment("MYSQL_PASSWORD", mysql.PasswordParameter()).
+	WithEnvironment("MYSQL_DATABASE", "mysqldb")
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+<span id="add-mysql-resource-with-a-repl-command"></span>
+
+## 打开交互式 REPL
+
+在 Aspire 13.6 或更高版本中，将 <ApiReference name="Aspire.Hosting.MySqlBuilderExtensions.WithRepl" /> 添加到 MySQL 服务器资源，以启用 **REPL** 命令，该命令会在[终端停靠区](/zh-cn/dashboard/terminals/#使用终端停靠区)中打开 `mysql`。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+await builder.addMySql('mysql').withRepl();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddMySql("mysql").WithRepl()
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddMySql("mysql").WithRepl();
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+该命令需要显式启用，仅在运行模式下且容器正在运行时可用。它通过 Docker 或 Podman 使用容器捆绑的客户端，因此无需本地 MySQL 客户端。客户端以 `root` 身份进行身份验证，配置的密码通过环境变量传递，而不是通过命令行参数或 SQL 历史记录。
+
+在关闭终端标签页之前，请先使用 `quit`。仅关闭标签页可能会使客户端继续在容器内运行；停止容器会结束任何剩余的进程。
+
+:::caution
+该客户端使用资源配置的凭据，可以修改或删除数据。请仅为受信任的仪表板用户启用它，包括通过隧道或远程开发会话访问仪表板的任何人。
+:::
+
+<LearnMore>
+  有关使用 REPL 创建、填充或更改数据库的示例，请参阅 [Aspire 数据库模式](/zh-cn/fundamentals/database-patterns/)。
+</LearnMore>
+
+## 连接属性
+
+有关 MySQL 连接属性的完整参考，以及 C#、TypeScript、Python 和 Go 中的使用方应用如何读取这些属性，请参阅[连接到 MySQL](../mysql-connect/)。
+
+## 托管集成运行状况检查
+
+MySQL 托管集成会自动为 MySQL 资源添加运行状况检查。运行状况检查会验证 MySQL 服务器正在运行，并且可以与其建立连接。
+
+该托管集成依赖于 [📦 AspNetCore.HealthChecks.MySql](https://www.nuget.org/packages/AspNetCore.HealthChecks.MySql) NuGet 包。

@@ -1,0 +1,285 @@
+---
+title: 迁移到新的 DotnetProjectResource
+description: 在 Aspire 17 中从 AddProject、AddCSharpApp 和 Aspire.AppHost.Sdk 迁移到 AddDotnetProject，包括项目路径、启动选项、资源类型和构建。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+从 Aspire 17 开始，使用 `Aspire.Hosting.Dotnet` 中的 <ApiReference name="Aspire.Hosting.DotnetProjectHostingExtensions.AddDotnetProject" /> 将 .NET 项目和基于 C# 的文件应用添加到 AppHost。它取代了已过时的 `AddProject` 和 `AddCSharpApp`。在 TypeScript AppHost 中，请使用 `addDotnetProject` 而不是 `addProject` 或 `addCSharpApp`。
+
+新 API 会创建 `DotnetProjectResource`，也称为 **项目资源 v2**。本指南适用于 Aspire 17.0 及更高版本，说明如何在不丢失配置的情况下迁移现有资源。它还介绍了如何从 C# AppHost 中[移除过时的 AppHost SDK](#移除过时的-apphost-sdk)。
+
+## 使用代理技能迁移
+
+[Aspire 项目迁移技能](https://github.com/microsoft/aspire-skills/tree/main/skills/aspire-project-v2-migration)（名为 `aspire-project-v2-migration`）可以评估现有 C# 或 TypeScript AppHost，并建议逐资源进行编辑。它会先要求批准确切的更改，然后再应用这些更改，并保留不受支持或有歧义的模式以供审查。
+
+请按照 [Aspire 技能](/zh-cn/get-started/aspire-skills/)为代理主机安装该技能。在批准编辑之前，请让代理评估 AppHost、解析其 Aspire 版本和项目路径，并识别任何无法保留的行为。该技能不会为你升级 Aspire，其兼容性检查可能比当前 API 更严格。
+
+## 为何迁移？
+
+原始项目资源使用特定于项目的启动模型。在 C# AppHost 中，其泛型 API 还依赖于 MSBuild 项目引用和生成的 `Projects.*` 元数据。新资源使用基于可执行文件的模型，该模型用于跨 Aspire 的托管集成启动应用程序。
+
+此更改带来以下好处：
+
+- **跨 AppHost 语言的一致注册**：C#、TypeScript 和 Go AppHost 都按路径添加服务。基于项目的 C# AppHost 可以使用与基于文件的 AppHost 相同的 API。
+- **更少的仅用于协调的项目引用**：你可以注册服务，而无需将其添加为 AppHost 的生成依赖项，也无需为其生成元数据类型。
+- **协调构建**：Aspire 在启动服务之前会生成这些服务。兼容的项目共享还原和生成组，而基于文件的应用具有协调的直接生成。在依赖方 IDE 启动之前，可以使用生成诊断信息。
+- **.NET 应用的一个入口点**：同一 API 接受 SDK 风格的 C#、F# 和 Visual Basic 项目，以及基于 C# 的文件应用。使用它创建的资源还支持 .NET SDK 容器发布。
+
+旧版调用仍然可用，并保留其实现。迁移会选择新的资源模型；禁止显示过时警告不会迁移该资源。
+
+:::caution[迁移前检查工作流]
+协调构建、重新生成命令和 IDE 调试并不意味着支持监视。新的服务/AppHost 监视器和 `aspire run --watch` 集成尚未针对此资源模型实现。如果你的工作流依赖于监视，请将受影响的资源保留在旧版模型上，直到该工作流受支持。
+:::
+
+## 添加 .NET 托管集成
+
+在按照本指南操作之前，请将 AppHost 升级到 Aspire 17.0。仅更新 CLI 不会更新 AppHost 的包。请参阅[升级 Aspire](/zh-cn/whats-new/upgrade-aspire/)。
+
+从 AppHost 目录中，添加该集成：
+
+```bash title="Add the .NET hosting integration"
+aspire add Aspire.Hosting.Dotnet
+```
+
+保留应用其余部分使用的集成。替换资源不需要更改 AppHost 的文件格式。移除过时的 `Aspire.AppHost.Sdk` 是一个单独的步骤，你可以在迁移资源之前或之后执行；请参阅[移除过时的 AppHost SDK](#移除过时的-apphost-sdk)。
+
+对于 TypeScript 和 Go AppHost，请使用常规的[集成获取和 SDK 生成工作流](/zh-cn/reference/cli/commands/aspire-add/)。请勿编辑生成的 `.aspire/modules/` 文件。
+
+## 替换资源注册
+
+保留每个资源的名称和受支持的配置，包括引用、依赖项、运行状况检查、终结点、环境变量和应用程序参数。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+在现有 AppHost 中，替换以下内容：
+
+```typescript title="apphost.mts — before"
+const api = await builder.addProject('api', '../Api/Api.csproj');
+await api.withExternalHttpEndpoints();
+```
+
+使用 .NET 集成的基于路径的 API：
+
+```typescript twoslash title="apphost.mts — after"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withExternalHttpEndpoints();
+
+await builder.build().run();
+```
+
+同样的替换适用于 `addCSharpApp`。在确认现有 `.cs`、项目文件或目录路径解析为预期的应用后，请保留该路径。
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+在现有 AppHost 中，替换以下内容：
+
+```csharp title="AppHost.cs — before"
+var api = builder.AddProject<Projects.Api>("api")
+    .WithExternalHttpEndpoints();
+```
+
+在 AppHost 的 `ProjectReference` 或生成的元数据中找到实际项目路径，然后传递该路径：
+
+```csharp title="AppHost.cs — after"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithExternalHttpEndpoints();
+
+builder.Build().Run();
+```
+
+不要从生成的类型名称推导路径：`AspireProjectMetadataTypeName` 可以替代该名称。没有泛型 `AddDotnetProject<TProject>` 重载。
+
+对于基于路径的 `AddProject` 和 `AddCSharpApp` 调用，请在确认现有路径解析为预期的应用后保留该路径。如果使用命名参数，请将 `projectPath:` 改为 `path:`。
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+Go AppHost 已使用基于路径的 API。等效注册如下：
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddDotnetProject("api", "../Api/Api.csproj").
+		WithExternalHttpEndpoints()
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+路径相对于 AppHost 目录，除非是绝对路径。支持的输入包括 `.csproj`、`.fsproj`、`.vbproj` 和 `.cs` 文件，或者恰好包含一个受支持项目的目录。当目录包含多个项目时，请指定项目文件名。项目必须是 SDK 风格；不支持 F# 脚本。基于 C# 的文件应用需要 .NET 10 或更高版本。
+
+<LearnMore>
+  有关 `.cs` 应用指令和基于文件的 AppHost 示例，请参阅 [C# 基于文件的应用](/zh-cn/integrations/dotnet/csharp-file-based-apps/)。
+</LearnMore>
+
+## 保留启动选项
+
+替换 API 不接受旧的字符串启动配置文件参数。C# 使用带有 `ProjectResourceOptions` 的配置回调；TypeScript 使用扁平 `DotnetProjectOptions` 对象。
+
+| 现有配置 | 替换配置 |
+| -------- | -------- |
+| 无配置文件参数的 C# `AddProject` | 省略配置回调以保留默认配置文件选择 |
+| C# `launchProfileName: "https"` | `options => options.LaunchProfileName = "https"` |
+| C# `launchProfileName: null` | `options => options.ExcludeLaunchProfile = true` |
+| C# `Action<ProjectResourceOptions>` 回调 | 在新回调中保留受支持的选项值 |
+| TypeScript `{ launchProfileOrOptions: "https" }` | `{ launchProfileName: "https" }` |
+| TypeScript 省略或为 null 的旧版配置文件选项 | 省略新的 options 参数以保留默认选择 |
+| 现有启动配置文件排除 | 在 C# 中将 `ExcludeLaunchProfile` 设置为 `true`，或在 TypeScript 中将 `excludeLaunchProfile` 设置为 `true` |
+| 现有 Kestrel 终结点发现排除 | 在 C# 中保留 `ExcludeKestrelEndpoints`，或在 TypeScript 中保留 `excludeKestrelEndpoints` |
+
+:::caution[显式 null 并不总是默认值]
+旧版 C# 字符串重载使用 `launchProfileName: null` 来禁用启动配置文件。在新选项上将 `LaunchProfileName` 设置为 `null` 反而会使用默认选择。若要保留旧行为，请使用 `ExcludeLaunchProfile = true`。
+:::
+
+不要将 TypeScript 选项嵌套在 `options` 属性下。旧版 `ProjectResourceOptions` 句柄不是普通对象；请转换其已知配置，而不是将其展开到新的 DTO 中。`excludeKestrelEndpoints` 仅控制 Aspire 模型中的终结点发现，而不是服务自身的 Kestrel 配置。
+
+有关最新示例，请参阅[配置选项](/zh-cn/integrations/frameworks/dotnet/dotnet-host/#配置选项)。
+
+## 更新资源类型和自定义项
+
+返回的生成器是 `IResourceBuilder<DotnetProjectResource>`，而不是 `IResourceBuilder<ProjectResource>` 或 `IResourceBuilder<CSharpAppResource>`。请更新与已迁移注册关联的显式局部类型和资源查找。
+
+在 C# 中，`DotnetProjectResource` 位于 `Aspire.Hosting.Dotnet` 命名空间。生成器扩展仍位于 `Aspire.Hosting`，而 `IResourceBuilder<T>` 位于 `Aspire.Hosting.ApplicationModel`。
+
+请审查依赖于原始资源类型的帮助程序返回类型、泛型约束、强制转换和查询。约束为 `ProjectResource` 的方法不会自动接受新资源。请使用帮助程序实际需要的能力，而不是广泛替换每个类型约束。
+
+请勿使用 `AddDotnetProject` 替换 `AddAzureFunctionsProject`、`AddMauiProject` 或 `AddSqlProject` 等专用 API。Blazor 网关有单独的 <ApiReference name="Aspire.Hosting.BlazorGatewayExtensions.AddDotnetProjectBlazorGateway" /> API；在迁移网关或更改其发布配置之前，请查看 [Blazor 托管指南](/zh-cn/integrations/dotnet/blazor-hosting/)。
+
+## 审查项目引用和构建
+
+仅当 AppHost 的 `ProjectReference` 或基于文件的 `#:project` 指令完全是为已迁移资源而存在，且没有剩余的生成元数据使用者时，才应移除它。
+
+保留以下情况所需的引用：
+
+- 代码或库依赖项
+- 你尚未迁移的资源
+- EF 迁移元数据、Blazor WebAssembly 元数据或专用集成
+- 测试 API，例如 `DistributedApplicationTestingBuilder.CreateAsync<Projects.MyAppHost>()`
+- 你尚未确定用途的仅生成行为
+
+请勿移除应用程序项目内部的服务到库引用。请勿设置 `ReferenceOutputAssembly="false"` 来替代检查是否可以移除 AppHost 引用；该引用仍会参与生成。
+
+请将运行时 `WithEnvironment` 值保留在运行时。仅对受支持项目上有意设置的生成时设置使用 <ApiReference name="Aspire.Hosting.DotnetProjectHostingExtensions.WithBuildEnvironment" />。基于文件的 `.cs` 应用不支持仅生成时环境变量。如果你自定义生成，请查看 [IDE 生成和调试行为](/zh-cn/integrations/frameworks/dotnet/dotnet-host/#从-ide-启动)。
+
+## 移除过时的 AppHost SDK
+
+在 Aspire 17 中，C# AppHost 使用的 `Aspire.AppHost.Sdk` 也已过时，并报告警告 [ASPIRE012](/zh-cn/diagnostics/aspire012/)。它仍然有效，因此你可以按任意顺序移除它和迁移资源。运行 `aspire update` 不会移除该 SDK。
+
+C# AppHost 现在使用标准 `Microsoft.NET.Sdk` 和两个显式包：`Aspire.Hosting.AppHost` 提供 AppHost 生成目标，`Aspire.Hosting.Dotnet` 提供 `AddDotnetProject`。仪表板和开发人员控制平面 (DCP) 来自 [Aspire CLI 捆绑包](/zh-cn/get-started/aspire-sdk/#使用-aspire-cli-捆绑包提供协调依赖项)，C# AppHost 需要此捆绑包。
+
+<Tabs syncKey='sdk'>
+<TabItem label='Project file'>
+
+在 AppHost 项目文件中替换 SDK 并添加这些包：
+
+```xml title="MyApp.AppHost.csproj — before"
+<Project Sdk="Aspire.AppHost.Sdk/%ASPIRE_VERSION%">
+```
+
+```xml title="MyApp.AppHost.csproj — after"
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- Keep your existing properties, such as UserSecretsId -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" Version="%ASPIRE_VERSION%" />
+    <PackageReference Include="Aspire.Hosting.Dotnet" Version="%ASPIRE_VERSION%" />
+  </ItemGroup>
+
+</Project>
+```
+
+如果项目改用嵌套的 `<Sdk Name="Aspire.AppHost.Sdk" ... />` 元素，请移除该元素。如果使用中央包管理，请省略 `Version` 属性，并向 `Directory.Packages.props` 添加匹配的 `PackageVersion` 项；否则还原会报告 `NU1008`。
+
+</TabItem>
+<TabItem label='File-based app'>
+
+将 SDK 指令替换为包指令：
+
+```csharp title="apphost.cs — before"
+#:sdk Aspire.AppHost.Sdk@%ASPIRE_VERSION%
+```
+
+```csharp title="apphost.cs — after"
+#:package Aspire.Hosting.AppHost@%ASPIRE_VERSION%
+#:package Aspire.Hosting.Dotnet@%ASPIRE_VERSION%
+```
+
+保留其他指令、运行配置和用户机密。
+
+</TabItem>
+</Tabs>
+
+该 SDK 会自动将每个 AppHost `ProjectReference` 转换为生成 `Projects.*` 元数据的资源引用。`Microsoft.NET.Sdk` 不会这样做，因此在切换后请检查每个引用：
+
+- **已迁移到 `AddDotnetProject`**：除非其他内容需要该引用，否则请移除它。请参阅[审查项目引用和构建](#审查项目引用和构建)。
+- **仍使用 `AddProject` 或其他需要 `Projects.*` 元数据的 API**：请显式标记该引用。没有这些属性，生成的类型将缺失，生成会报告 `CS0234`。
+
+  ```xml title="MyApp.AppHost.csproj"
+  <ProjectReference Include="..\MyService\MyService.csproj"
+                    IsAspireProjectResource="true"
+                    ReferenceOutputAssembly="false" />
+  ```
+
+- **共享库**：将其保留为普通的 `ProjectReference`。
+
+如果你需要更多时间，可以通过将 `SuppressAspireAppHostSdkObsoleteWarning` 设置为 `true`，或将 `ASPIRE012` 添加到 `NoWarn`，来临时禁止显示该警告。禁止显示 `ASPIRE012` 不会禁止显示旧版资源 API 的 `CS0618` 警告。
+
+## 验证发布和运行时行为
+
+通过 `AddDotnetProject` 添加的资源会自动配置为 .NET SDK 容器发布。你无需仅仅为了发布项目而保留过时的 API。
+
+保留受支持的容器设置和发布者自定义项。请单独审查自定义发布者、映像管理器和直接构造资源类型的代码；仅凭资源类型本身不会配置发布管道。
+
+对于基于文件的应用，发布会保留 SDK 的默认值，包括 Native AOT。Native AOT 无法在操作系统之间交叉编译。如果你从 Windows 或 macOS 发布 Linux 容器，请选择是在目标操作系统上发布，还是有意更改应用的发布设置。请参阅[发布](/zh-cn/integrations/frameworks/dotnet/dotnet-host/#发布)。
+
+迁移后，请将资源名称、启动行为、所选启动配置文件、环境变量、终结点、引用、运行状况检查以及任何部署产物与原始应用进行比较。如果你使用 IDE 调试和生成自定义项，也请检查它们。仅成功进行本地运行并不能验证发布。
+
+## 移除过时的禁止显示项
+
+在 Aspire 17 中，保留的 `AddProject` 和 `AddCSharpApp` 调用会报告 `CS0618`。如果警告被视为错误，保留的旧版调用仍可能导致 AppHost 无法生成。
+
+迁移后，请移除不再需要的 `ASPIRECSHARPAPPS001` 禁止显示项。`AddDotnetProject` 和 `DotnetProjectResource` 不需要 `ASPIREDOTNETPROJECT001` 禁止显示项。应用使用的其他 API 仍可能具有自己的实验性诊断；未经检查其调用方，请勿移除这些禁止显示项。
+
+## 另请参阅
+
+- [.NET 托管参考](/zh-cn/integrations/frameworks/dotnet/dotnet-host/)
+- [C# 基于文件的应用](/zh-cn/integrations/dotnet/csharp-file-based-apps/)
+- [升级 Aspire](/zh-cn/whats-new/upgrade-aspire/)
+- [Aspire 17 中断性变更](/zh-cn/whats-new/aspire-17/#breaking-changes)

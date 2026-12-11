@@ -1,0 +1,75 @@
+---
+title: 编译器错误 ASPIREAZURE004
+seoTitle: "ASPIREAZURE004：Bicep 扩展声明为实验性"
+description: 了解导致 Aspire 编译器错误 ASPIREAZURE004 的原因，以及在对 Azure 资源基础结构声明 Bicep 扩展时如何抑制它。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 17.0"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> 'Aspire.Hosting.Azure.AzureResourceInfrastructure.BicepExtensions' is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+`AzureResourceInfrastructure.BicepExtensions` 属性为 Aspire 针对 Azure 资源生成的模块声明 Bicep 扩展。每个条目将命名空间别名映射到扩展引用，例如 `br:mcr.microsoft.com/bicep/extensions/microsoftgraph/v1.0:1.0.0`。Aspire 以内联方式写入这些引用，因此生成的模块不依赖 _bicepconfig.json_ 文件。
+
+此属性为实验性，可能会在未来版本中发生变化。当你的 AppHost 使用它时，C# 编译器会报告 `ASPIREAZURE004`。
+
+## 示例
+
+以下代码会生成 `ASPIREAZURE004`：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureInfrastructure("graph", infrastructure =>
+{
+    // Using BicepExtensions generates ASPIREAZURE004
+    infrastructure.BicepExtensions["microsoftGraphV1"] =
+        "br:mcr.microsoft.com/bicep/extensions/microsoftgraph/v1.0:1.0.0";
+});
+
+builder.Build().Run();
+```
+
+TypeScript AppHost 无法使用此属性，因此不会报告此诊断。
+
+## 更正此错误
+
+可通过以下任一方法抑制此错误：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREAZURE004.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREAZURE004</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 将以下属性指令添加到基于文件的 AppHost：
+
+  ```csharp title="AppHost.cs"
+  #:property NoWarn=ASPIREAZURE004
+  ```
+
+- 在代码中使用 `#pragma warning disable ASPIREAZURE004` 指令抑制：
+
+  ```csharp title="Suppressing the error"
+  #pragma warning disable ASPIREAZURE004
+  infrastructure.BicepExtensions["microsoftGraphV1"] =
+      "br:mcr.microsoft.com/bicep/extensions/microsoftgraph/v1.0:1.0.0";
+  #pragma warning restore ASPIREAZURE004
+  ```

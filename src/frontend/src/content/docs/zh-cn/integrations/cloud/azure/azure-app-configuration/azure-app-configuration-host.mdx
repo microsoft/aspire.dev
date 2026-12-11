@@ -1,0 +1,824 @@
+---
+title: 在 AppHost 中设置 Azure App Configuration
+description: 了解如何使用 Aspire Azure App Configuration 托管集成在 Aspire 解决方案中协调和配置 App Configuration 存储。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import ContainerImages from '@components/ContainerImages.astro';
+import LearnMore from '@components/LearnMore.astro';
+import appConfigIcon from '@assets/icons/azure-appconfig-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={appConfigIcon}
+  alt="Azure App Configuration 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Azure App Configuration 托管集成的参考。它列举了你在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Azure App Configuration 存储建模时使用的 AppHost API——并附有 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 示例。
+
+如果你不熟悉 Azure App Configuration 集成，请从[Azure App Configuration 集成入门](/zh-cn/integrations/cloud/azure/azure-app-configuration/azure-app-configuration-get-started/)指南开始。有关使用方应用如何读取此页公开的连接信息，请参阅[连接到 Azure App Configuration](../azure-app-configuration-connect/)。
+
+## 安装
+
+若要开始构建使用 Azure App Configuration 的 Aspire 应用，请安装[📦 Aspire.Hosting.Azure.AppConfiguration](https://www.nuget.org/packages/Aspire.Hosting.Azure.AppConfiguration) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add azure-appconfiguration
+```
+
+<LearnMore>
+  在命令参考中详细了解[`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Azure.AppConfiguration@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Azure.AppConfiguration" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add azure-appconfiguration
+```
+
+<LearnMore>
+  在命令参考中详细了解[`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Azure App Configuration 托管集成包添加到你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.AppConfiguration": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add azure-appconfiguration
+```
+
+<LearnMore>
+  在命令参考中详细了解[`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Azure App Configuration 托管集成包添加到你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.AppConfiguration": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Azure App Configuration 资源
+
+在 AppHost 项目中安装托管集成后，可以按以下示例添加 Azure App Configuration 资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var appConfig = builder.AddAzureAppConfiguration("config");
+
+builder.AddDotnetProject("web", "../WebApplication/WebApplication.csproj")
+    .WithReference(appConfig);
+
+// After adding all resources, run the app...
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const appConfig = await builder.addAzureAppConfiguration("config");
+
+await builder.addDotnetProject("web", "../WebApplication/WebApplication.csproj")
+    .withReference(appConfig);
+
+// After adding all resources, run the app...
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+appConfig := builder.AddAzureAppConfiguration("config")
+
+web := builder.AddGoApp("web", "./web").
+	WithReference(appConfig)
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="caution">
+  调用 <ApiReference name="Aspire.Hosting.AzureAppConfigurationExtensions.AddAzureAppConfiguration" /> 时，它会隐式调用
+  <ApiReference name="Aspire.Hosting.AzureProvisionerExtensions.AddAzureProvisioning" />，后者会添加在应用启动期间动态生成 Azure 资源的
+  支持。应用必须配置适当的订阅和位置。
+  有关详细信息，请参阅
+  [本地预配：配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)。
+</Aside>
+
+<Aside type="note">
+    在 AppHost 中引用 Azure App Configuration 资源时，Aspire 会将存储终结点提供给使用方项目。有关这些属性及各语言连接示例的完整列表，请参阅[连接到 Azure App Configuration](../azure-app-configuration-connect/)。
+</Aside>
+
+## 预配生成的 Bicep
+
+如果你不熟悉 [Bicep](https://learn.microsoft.com/azure/azure-resource-manager/bicep/overview)，它是一种用于定义 Azure 资源的领域特定语言。使用 Aspire 时，你无需手动编写 Bicep，预配 API 会为你生成 Bicep。发布应用时，生成的 Bicep 会与清单文件一起输出。添加 Azure App Configuration 资源时，将生成以下 Bicep：
+
+```bicep title="Generated Bicep — config.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+resource config 'Microsoft.AppConfiguration/configurationStores@2024-06-01' = {
+  name: take('config-${uniqueString(resourceGroup().id)}', 50)
+  location: location
+  properties: {
+    disableLocalAuth: true
+  }
+  sku: {
+    name: 'standard'
+  }
+  tags: {
+    'aspire-resource-name': 'config'
+  }
+}
+
+output appConfigEndpoint string = config.properties.endpoint
+
+output name string = config.name
+```
+
+前面的 Bicep 是一个用于预配 Azure App Configuration 存储的模块。此外，还会在单独的模块中为该 Azure 资源创建角色分配：
+
+```bicep title="Generated Bicep — config-roles.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+param config_outputs_name string
+
+param principalType string
+
+param principalId string
+
+resource config 'Microsoft.AppConfiguration/configurationStores@2024-06-01' existing = {
+  name: config_outputs_name
+}
+
+resource config_AppConfigurationDataOwner 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(config.id, principalId, subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '5ae67dd6-50cb-40e7-96ff-dc2bfa4b606b'))
+  properties: {
+    principalId: principalId
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '5ae67dd6-50cb-40e7-96ff-dc2bfa4b606b')
+    principalType: principalType
+  }
+  scope: config
+}
+```
+
+生成的 Bicep 只是一个起点，并且会受到 C# 中预配基础结构更改的影响。直接对 Bicep 文件所做的自定义会被覆盖，因此请通过 C# 预配 API 进行更改，以确保这些更改反映在生成的文件中。
+
+## 自定义预配基础结构
+
+所有 Aspire Azure 资源都是 `AzureProvisioningResource` 类型的子类。该类型通过提供用于配置 Azure 资源的 Fluent API 来支持自定义生成的 Bicep，具体使用的是 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> API（在 TypeScript 中为 `configureInfrastructure`）。例如，可以配置 SKU、启用清除保护、添加标记等：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureAppConfiguration("config")
+    .ConfigureInfrastructure(infra =>
+    {
+        var appConfigStore = infra.GetProvisionableResources()
+                                  .OfType<AppConfigurationStore>()
+                                  .Single();
+
+        appConfigStore.SkuName = "Free";
+        appConfigStore.EnablePurgeProtection = true;
+        appConfigStore.Tags.Add("ExampleKey", "Example value");
+    });
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addAzureAppConfiguration("config")
+    .configureInfrastructure(async infra => {
+        const resources = await infra.getProvisionableResources();
+        const store = resources.find(r => r.$type === 'AppConfigurationStore');
+        if (store) {
+            store.skuName = "Free";
+            store.enablePurgeProtection = true;
+            store.tags = { ...store.tags, ExampleKey: "Example value" };
+        }
+    });
+```
+
+</TabItem>
+</Tabs>
+
+前面的代码：
+
+- 链式调用 `ConfigureInfrastructure` API：
+  - `infra` 参数是 `AzureResourceInfrastructure` 类型的实例。
+  - 通过调用 `GetProvisionableResources` 方法检索可预配资源。
+  - 检索单个 `AppConfigurationStore`。
+  - 将 `AppConfigurationStore.SkuName` 赋值为 `Free`。
+  - 向 App Configuration 存储添加一个标记，键为 `ExampleKey`，值为 `Example value`。
+
+还有更多可用于自定义 Azure App Configuration 资源的配置选项。有关详细信息，请参阅 [Azure.Provisioning 自定义](/zh-cn/integrations/cloud/azure/customize-resources/#azureprovisioning-自定义)。
+
+## 添加 Azure App Configuration 模拟器资源
+
+Microsoft 提供 Azure App Configuration 模拟器，供希望使用 Azure App Configuration 服务的本地轻量级实现进行编码和测试的开发者使用。在 Aspire 中，可以在添加资源时调用 <ApiReference name="Aspire.Hosting.AzureAppConfigurationExtensions.RunAsEmulator" /> 方法（或 `runAsEmulator`）来使用此模拟器：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var appConfig = builder.AddAzureAppConfiguration("config")
+    .RunAsEmulator();
+
+// After adding all resources, run the app...
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const appConfig = await builder.addAzureAppConfiguration("config")
+    .runAsEmulator();
+
+// After adding all resources, run the app...
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddAzureAppConfiguration("config").
+	RunAsEmulator()
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+Azure App Configuration 模拟器不会安装在本地计算机上。Aspire 以容器形式访问它。AppHost 启动时，`RunAsEmulator` 方法会使用 `azure-app-configuration/app-configuration-emulator` 映像创建并启动容器。
+
+<ContainerImages package="Aspire.Hosting.Azure.AppConfiguration" />
+
+### 配置 Azure App Configuration 模拟器容器
+
+容器资源提供多种可用的配置。例如，可以配置容器的端口、生存期和数据持久性。
+
+#### 配置 Azure App Configuration 模拟器主机端口
+
+默认情况下，Aspire 会为模拟器容器分配随机主机端口。如果要使用特定端口，请按以下示例对 `RunAsEmulator` 方法提供的容器资源构建器进行链式调用：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var appConfig = builder.AddAzureAppConfiguration("config")
+    .RunAsEmulator(emulator =>
+    {
+        emulator.WithHostPort(28000);
+    });
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const appConfig = await builder.addAzureAppConfiguration("config")
+    .runAsEmulator({
+        configureEmulator: async emulator => {
+            await emulator.withHostPort({ port: 28000 });
+        }
+    });
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddAzureAppConfiguration("config").
+	RunAsEmulator(aspire.RunAsEmulatorConfigureEmulator(func(emulator aspire.AzureAppConfigurationEmulatorResource) {
+		emulator.WithHostPort(aspire.IntPtr(28000))
+	}))
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+前面的代码将模拟器容器的终结点配置为侦听端口 `28000`。
+
+#### 配置具有持久生存期的 Azure App Configuration 模拟器
+
+若要为模拟器容器配置持久生存期，请在模拟器容器资源上调用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithLifetime" /> 方法（或 `withLifetime`），并传递 `ContainerLifetime.Persistent`：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var appConfig = builder.AddAzureAppConfiguration("config")
+    .RunAsEmulator(emulator =>
+    {
+        emulator.WithLifetime(ContainerLifetime.Persistent);
+    });
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder, ContainerLifetime } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const appConfig = await builder.addAzureAppConfiguration("config")
+    .runAsEmulator({
+        configureEmulator: async emulator => {
+            await emulator.withLifetime(ContainerLifetime.Persistent);
+        }
+    });
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddAzureAppConfiguration("config").
+	RunAsEmulator(aspire.RunAsEmulatorConfigureEmulator(func(emulator aspire.AzureAppConfigurationEmulatorResource) {
+		emulator.WithLifetime(aspire.ContainerLifetimePersistent)
+	}))
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+#### 配置具有数据卷的 Azure App Configuration 模拟器
+
+默认情况下，Azure App Configuration 模拟器不会在容器重启之间持久保存数据。若要使用 Docker 卷启用持久存储，请在模拟器资源上调用 <ApiReference name="Aspire.Hosting.AzureAppConfigurationExtensions.WithDataVolume" /> 方法（或 `withDataVolume`）：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var appConfig = builder.AddAzureAppConfiguration("config")
+    .RunAsEmulator(emulator =>
+    {
+        emulator.WithDataVolume();
+    });
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const appConfig = await builder.addAzureAppConfiguration("config")
+    .runAsEmulator({
+        configureEmulator: async emulator => {
+            await emulator.withDataVolume();
+        }
+    });
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddAzureAppConfiguration("config").
+	RunAsEmulator(aspire.RunAsEmulatorConfigureEmulator(func(emulator aspire.AzureAppConfigurationEmulatorResource) {
+		emulator.WithDataVolume()
+	}))
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+数据卷用于在其容器生命周期之外持久保存模拟器数据，确保配置值在容器重启后仍然存在。数据卷装载在模拟器容器中的 `/data` 路径。有关数据卷的详细信息，以及优先使用数据卷而不是[绑定装载](#配置具有数据绑定装载的-azure-app-configuration-模拟器)的原因，请参阅 [Docker 文档：卷](https://docs.docker.com/engine/storage/volumes)。
+
+#### 配置具有数据绑定装载的 Azure App Configuration 模拟器
+
+若要将模拟器数据持久保存到主机上的特定目录，请调用 <ApiReference name="Aspire.Hosting.AzureAppConfigurationExtensions.WithDataBindMount" /> 方法（或 `withDataBindMount`）。当你需要直接访问主机系统上的数据文件时，这很有用：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var appConfig = builder.AddAzureAppConfiguration("config")
+    .RunAsEmulator(emulator =>
+    {
+        emulator.WithDataBindMount("../Emulator/Data");
+    });
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const appConfig = await builder.addAzureAppConfiguration("config")
+    .runAsEmulator({
+        configureEmulator: async emulator => {
+            await emulator.withDataBindMount({ path: "../Emulator/Data" });
+        }
+    });
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddAzureAppConfiguration("config").
+	RunAsEmulator(aspire.RunAsEmulatorConfigureEmulator(func(emulator aspire.AzureAppConfigurationEmulatorResource) {
+		emulator.WithDataBindMount(aspire.DataBindMountPath("../Emulator/Data"))
+	}))
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+:::note
+与[卷](https://docs.docker.com/engine/storage/volumes/)相比，数据[绑定装载](https://docs.docker.com/engine/storage/bind-mounts/)的功能有限，而卷提供更好的性能、可移植性和安全性，因此更适合生产环境。不过，绑定装载允许直接访问和修改主机系统上的文件，非常适合需要实时更改的开发和测试。
+:::
+
+数据绑定装载依赖主机的文件系统在容器重启之间持久保存模拟器数据。数据绑定装载在主机上的装载路径为 `../Emulator/Data`，相对于模拟器容器中的 AppHost 目录。有关数据绑定装载的详细信息，请参阅 [Docker 文档：绑定装载](https://docs.docker.com/engine/storage/bind-mounts)。
+
+## 使用现有的 Azure App Configuration 资源
+
+你可能有一个想要连接的现有 Azure App Configuration 存储。请使用配置存储名称和资源组参数调用 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.AsExisting" /> 方法（或 `asExisting`），以连接到现有存储：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var configName = builder.AddParameter("configName");
+var configResourceGroupName = builder.AddParameter("configResourceGroupName");
+
+var appConfig = builder.AddAzureAppConfiguration("config")
+    .AsExisting(configName, configResourceGroupName);
+
+// After adding all resources, run the app...
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const configName = await builder.addParameter("configName");
+const configResourceGroupName = await builder.addParameter("configResourceGroupName");
+
+const appConfig = await builder.addAzureAppConfiguration("config")
+    .asExisting(configName, { resourceGroup: configResourceGroupName });
+
+// After adding all resources, run the app...
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+configName := builder.AddParameter("configName")
+configResourceGroupName := builder.AddParameter("configResourceGroupName")
+
+builder.AddAzureAppConfiguration("config").
+	AsExisting(configName, aspire.AsExistingResourceGroup(configResourceGroupName))
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+有关详细信息，请参阅[使用现有 Azure 资源](/zh-cn/integrations/cloud/azure/overview/#使用现有-azure-资源)。
+
+## 连接到现有的 Azure App Configuration 存储
+
+使用 `AsExisting` API 的另一种替代方法是改为添加连接字符串，由 AppHost 使用配置解析连接信息。若要添加与现有 Azure App Configuration 存储的连接，请调用 <ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.AddConnectionString" /> 方法：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var config = builder.AddConnectionString("config");
+
+builder.AddDotnetProject("web", "../WebApplication/WebApplication.csproj")
+    .WithReference(config);
+
+// After adding all resources, run the app...
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const config = await builder.addConnectionString("config");
+
+await builder.addDotnetProject("web", "../WebApplication/WebApplication.csproj")
+    .withReference(config);
+
+// After adding all resources, run the app...
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+config := builder.AddConnectionString("config")
+
+web := builder.AddGoApp("web", "./web").
+	WithReference(config)
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+:::note
+连接字符串用于表示各种连接信息，包括数据库连接、消息代理、终结点 URI 和其他服务。在 Aspire 术语中，使用“连接字符串”一词来表示任何类型的连接信息。
+:::
+
+连接字符串在 AppHost 的配置中设置，通常位于 [用户机密](https://learn.microsoft.com/aspnet/core/security/app-secrets) 下的 `ConnectionStrings` 节：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "config": "https://{store_name}.azconfig.io"
+  }
+}
+```
+
+## 基于角色的访问控制
+
+默认情况下，Aspire 会预配 `AppConfigurationDataOwner` 角色，以便应用可以读取和写入配置值。可以使用 `WithRoleAssignments` 方法（或 `withRoleAssignments`）自定义分配的角色，以授予最低特权访问权限。例如，若要授予只读访问权限：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var appConfig = builder.AddAzureAppConfiguration("config");
+
+builder.AddDotnetProject("web", "../WebApplication/WebApplication.csproj")
+    .WithReference(appConfig)
+    .WithRoleAssignments(appConfig, AzureAppConfigurationRole.AppConfigurationDataReader);
+
+// After adding all resources, run the app...
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder, AzureAppConfigurationRole } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const appConfig = await builder.addAzureAppConfiguration("config");
+
+await appConfig.withRoleAssignments(appConfig, [
+    AzureAppConfigurationRole.AppConfigurationDataReader
+]);
+
+// After adding all resources, run the app...
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+appConfig := builder.AddAzureAppConfiguration("config")
+
+web := builder.AddGoApp("web", "./web").
+	WithReference(appConfig)
+
+web.WithAppConfigurationRoleAssignments(appConfig, []aspire.AzureAppConfigurationRole{
+	aspire.AzureAppConfigurationRoleAppConfigurationDataReader,
+})
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+可用的角色在 `AzureAppConfigurationRole` 枚举中定义：
+
+| 角色 | 说明 |
+| ---- | ----------- |
+| `AppConfigurationDataOwner` | 对 App Configuration 数据的完全访问权限，包括读取、写入和删除操作 |
+| `AppConfigurationDataReader` | 对 App Configuration 数据的只读访问权限 |
+
+## 连接属性
+
+有关 Azure App Configuration 连接属性的完整参考，以及 C#、TypeScript、Python 和 Go 中的使用方应用如何读取这些属性，请参阅[连接到 Azure App Configuration](../azure-app-configuration-connect/)。
+
+## 托管集成运行状况检查
+
+Azure App Configuration 托管集成目前不注册托管级运行状况检查。客户端运行状况检查通过 [C# 客户端集成](../azure-app-configuration-connect/#client-integration-health-checks)进行配置。

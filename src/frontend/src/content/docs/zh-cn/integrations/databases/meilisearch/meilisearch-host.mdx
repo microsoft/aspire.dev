@@ -1,0 +1,421 @@
+---
+title: 在 AppHost 中设置 Meilisearch
+seoTitle: 使用 Aspire AppHost 托管集成承载 Meilisearch
+description: 了解如何使用 Aspire Meilisearch 托管集成在 Aspire 解决方案中编排和配置 Meilisearch 资源。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Badge, Steps, TabItem, Tabs } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import meilisearchIcon from '@assets/icons/meilisearch-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ 社区工具包" variant="tip" size="large" />
+
+<Image
+  src={meilisearchIcon}
+  alt="Meilisearch 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Meilisearch 托管集成的参考。它列举了用于在 `AppHost`(/zh-cn/get-started/app-host/) 项目中为 Meilisearch 资源建模的 AppHost API。
+
+如果你是 Meilisearch 集成的新手，请从 [Meilisearch 集成入门](/zh-cn/integrations/databases/meilisearch/meilisearch-get-started/)指南开始。有关使用方应用如何读取本页公开的连接信息，请参阅[连接到 Meilisearch](../meilisearch-connect/)。
+
+## 安装
+
+若要开始构建使用 Meilisearch 的 Aspire 应用，请安装 [📦 CommunityToolkit.Aspire.Hosting.Meilisearch](https://nuget.org/packages/CommunityToolkit.Aspire.Hosting.Meilisearch) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.Meilisearch
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package CommunityToolkit.Aspire.Hosting.Meilisearch@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="CommunityToolkit.Aspire.Hosting.Meilisearch" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.Meilisearch
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Meilisearch 托管集成包更新到你的 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.Meilisearch": "*"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.Meilisearch
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Meilisearch 托管集成包更新到你的 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.Meilisearch": "*"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Meilisearch 资源
+
+在 AppHost 项目中安装托管集成后，即可添加 Meilisearch 资源，如下面的示例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var meilisearch = builder.AddMeilisearch("meilisearch");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(meilisearch);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const meilisearch = await builder.addMeilisearch("meilisearch");
+
+const exampleProject = await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj");
+await exampleProject.withReference(meilisearch);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	meilisearch := builder.AddMeilisearch("meilisearch")
+
+	exampleProject := builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+	exampleProject.WithReference(meilisearch)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 当 Aspire 向 AppHost 添加容器映像时（如前面的示例中使用 `docker.io/getmeili/meilisearch` 映像所示），它会在本地计算机上创建一个新的 Meilisearch 实例。
+
+1. Meilisearch 资源默认配置有随机生成的主密钥。若要设置显式主密钥，请参阅[添加带主密钥参数的 Meilisearch 资源](#添加带主密钥参数的-meilisearch-资源)。
+
+1. <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 调用会在使用方项目中配置一个以所引用的 Meilisearch 资源命名的连接，例如前面示例中的 `meilisearch`。
+
+</Steps>
+
+<Aside type="note">
+    当你从 AppHost 引用 Meilisearch 资源时，Aspire 会向使用方项目公开多个属性，例如 URL、主机名、端口和主密钥。有关这些属性的完整列表以及按语言划分的连接示例，请参阅[连接到 Meilisearch](../meilisearch-connect/)。
+</Aside>
+
+## 添加带数据卷的 Meilisearch 资源
+
+若要向 Meilisearch 资源添加数据卷，请调用 <ApiReference name="Aspire.Hosting.MeilisearchBuilderExtensions.WithDataVolume" /> 方法：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var meilisearch = builder.AddMeilisearch("meilisearch")
+    .WithDataVolume();
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(meilisearch);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const meilisearch = await builder.addMeilisearch("meilisearch");
+await meilisearch.withDataVolume();
+
+const exampleProject = await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj");
+await exampleProject.withReference(meilisearch);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	meilisearch := builder.AddMeilisearch("meilisearch")
+	meilisearch.WithDataVolume()
+
+	exampleProject := builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+	exampleProject.WithReference(meilisearch)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+数据卷用于在其容器生命周期之外持久保存 Meilisearch 数据。数据卷挂载在 Meilisearch 容器的 `/meili_data` 处；如果未提供 `name` 参数，则会随机生成名称。有关数据卷的详细信息，以及为何首选数据卷而不是[绑定挂载](#添加带数据绑定挂载的-meilisearch-资源)的说明，请参阅 [Docker 文档：卷](https://docs.docker.com/engine/storage/volumes)。
+
+## 添加带数据绑定挂载的 Meilisearch 资源
+
+若要向 Meilisearch 资源添加数据绑定挂载，请调用 <ApiReference name="Aspire.Hosting.MeilisearchBuilderExtensions.WithDataBindMount" /> 方法：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var meilisearch = builder.AddMeilisearch("meilisearch")
+    .WithDataBindMount(source: @"C:\Meilisearch\Data");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(meilisearch);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const meilisearch = await builder.addMeilisearch("meilisearch");
+await meilisearch.withDataBindMount("C:\\Meilisearch\\Data");
+
+const exampleProject = await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj");
+await exampleProject.withReference(meilisearch);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	meilisearch := builder.AddMeilisearch("meilisearch")
+	meilisearch.WithDataBindMount(`C:\Meilisearch\Data`)
+
+	exampleProject := builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+	exampleProject.WithReference(meilisearch)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+    与[卷](https://docs.docker.com/engine/storage/volumes/)相比，数据[绑定挂载](https://docs.docker.com/engine/storage/bind-mounts/)的功能有限；卷提供更好的性能、可移植性和安全性，因此更适合生产环境。但是，绑定挂载允许直接访问和修改主机系统上的文件，非常适合需要实时更改的开发和测试。
+</Aside>
+
+数据绑定挂载依赖主机的文件系统，以便在容器重启后仍保留 Meilisearch 数据。数据绑定挂载在 Windows 上挂载到主机上的 `C:\Meilisearch\Data`（Unix 上为等效路径）。有关数据绑定挂载的详细信息，请参阅 [Docker 文档：绑定挂载](https://docs.docker.com/engine/storage/bind-mounts)。
+
+## 添加带主密钥参数的 Meilisearch 资源
+
+如果要显式提供容器映像使用的主密钥，可以将其作为参数提供：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var masterKey = builder.AddParameter("masterKey", secret: true);
+
+var meilisearch = builder.AddMeilisearch("meilisearch", masterKey);
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(meilisearch);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const masterKey = await builder.addParameter("masterKey", { secret: true });
+
+const meilisearch = await builder.addMeilisearch("meilisearch", { masterKey });
+
+const exampleProject = await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj");
+await exampleProject.withReference(meilisearch);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	masterKey := builder.AddParameter("masterKey", aspire.AddParameterSecret(true))
+
+	meilisearch := builder.AddMeilisearch("meilisearch", aspire.AddMeilisearchMasterKey(masterKey))
+
+	exampleProject := builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+	exampleProject.WithReference(meilisearch)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+未提供 `masterKey` 参数时，Aspire 会自动生成强主密钥。
+
+## 连接属性
+
+有关 Meilisearch 连接属性的完整参考，以及 C#、TypeScript、Python 和 Go 中的使用方应用如何读取这些属性，请参阅[连接到 Meilisearch](../meilisearch-connect/)。
+
+## 托管集成运行状况检查
+
+Meilisearch 托管集成会自动为 Meilisearch 资源添加运行状况检查。该运行状况检查会验证 Meilisearch 实例正在运行，并且可以与其建立连接。

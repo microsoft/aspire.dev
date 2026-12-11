@@ -1,0 +1,98 @@
+---
+title: Redis 分布式缓存入门
+description: 了解为何使用 Aspire Redis 分布式缓存集成，以及它如何融入你的 Aspire AppHost。
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import redisIcon from '@assets/icons/redis-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={redisIcon}
+  alt="Redis 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Redis®](#registered-trademark) 分布式缓存集成是 Redis 客户端集成面向 ASP.NET Core 的 [`IDistributedCache`](https://learn.microsoft.com/dotnet/api/microsoft.extensions.caching.distributed.idistributedcache) 版本。它使用相同的 [Redis 托管集成](/zh-cn/integrations/caching/redis/redis-host/)（`Aspire.Hosting.Redis`）在 AppHost 中为 Redis 容器建模，但使用方应用一侧由 `Aspire.StackExchange.Redis.DistributedCaching` 提供——这是一个仅限 C# 的库，用于注册由 Redis 支持的 `IDistributedCache` 实现。TypeScript、Go 和 Python 使用方应直接使用[常规 Redis 客户端集成](/zh-cn/integrations/caching/redis/redis-connect/)。
+
+## 为什么在 Aspire 中使用 Redis 分布式缓存
+
+通过 Aspire 添加 Redis 分布式缓存集成——而不是手动装配连接字符串和服务注册——可为你带来：
+
+- **可直接替换的 `IDistributedCache` 实现。** 只需一行即可注册由 Redis 支持的、功能完整的 `IDistributedCache`，兼容会话状态、数据保护和 `[OutputCache]`。
+- **自动服务注册。** `AddRedisDistributedCache` 在一次调用中处理 `IDistributedCache`、底层 `IConnectionMultiplexer` 以及所有必需的管道。
+- **内置运行状况检查。** 集成会注册运行状况检查，在应用报告正常之前验证 Redis 实例可访问。
+- **开箱即用的 OpenTelemetry。** 通过标准 Aspire 遥测管道自动配置日志记录、分布式跟踪和指标。
+- **可与 ASP.NET Core 更高级别的抽象配合使用。** 由于 `IDistributedCache` 是标准的 ASP.NET Core 缓存抽象，此集成可透明地与输出缓存、会话状态和 ASP.NET Core 数据保护配合工作。
+
+## 各部分如何协同工作
+
+Redis 分布式缓存集成包含两个方面：AppHost 中为 Redis 资源建模的**托管集成**，以及使用方应用中注册 `IDistributedCache` 的 **C# 客户端集成**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service redis(logos:redis)[Redis server] in apphost
+
+  service client(iconoir:server-connection)[StackExchange Redis distributed cache client] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:redis
+  redis:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，将 Redis 服务器建模为资源。**客户端集成**位于每个使用方 C# 应用中，使用 Aspire 注入的连接信息注册 `IDistributedCache`。
+
+完成这一过程需要两个步骤：先在 AppHost 中为 Redis 资源建模，然后在你的使用方应用中注册 `IDistributedCache`。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Redis 建模
+
+    将 Redis 托管集成添加到 AppHost，声明一个 Redis 资源，并从需要分布式缓存的应用中引用它。[Redis 分布式缓存 AppHost](/zh-cn/integrations/caching/redis-distributed/redis-distributed-host/) 一文介绍了安装和基本的 <ApiReference name="Aspire.Hosting.RedisBuilderExtensions.AddRedis" /> 调用。有关完整的 AppHost API 面——数据卷、持久化、Redis Insight、Redis Commander、参数等——请参阅 [Redis 托管集成](/zh-cn/integrations/caching/redis/redis-host/)参考。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/caching/redis-distributed/redis-distributed-host/'>
+        在 AppHost 中设置 Redis 分布式缓存
+    </LinkButton>
+
+2. ### 从使用方应用连接
+
+    一旦使用方项目引用了 Redis 资源，Aspire 就会注入连接信息。请参阅[连接到 Redis 分布式缓存](/zh-cn/integrations/caching/redis-distributed/redis-distributed-connect/)，了解连接属性参考、如何调用 `AddRedisDistributedCache`、键控客户端、配置选项、运行状况检查、遥测以及使用示例。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/caching/redis-distributed/redis-distributed-connect/'>
+        连接到 Redis 分布式缓存
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Redis 集成](/zh-cn/integrations/caching/redis/redis-get-started/)——提供 `IConnectionMultiplexer` 的主要 Redis 集成。
+- [Redis 输出缓存](/zh-cn/integrations/caching/redis-output/redis-output-get-started/)——由 Redis 支持的 ASP.NET Core 输出缓存。
+- [Redis 托管扩展](/zh-cn/integrations/caching/redis-extensions/)——用于 Redis 托管集成的社区工具包扩展。
+
+:::tip[注册商标]{icon="information"}
+
+<span id="registered-trademark"></span>
+Redis 是 Redis Ltd. 的注册商标。其中的所有权利均归 Redis Ltd.
+所有。Microsoft 的任何使用仅用于引用目的，并不表示 Redis 与
+Microsoft 之间存在任何赞助、认可或关联关系。
+
+:::

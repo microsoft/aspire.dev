@@ -1,0 +1,106 @@
+---
+title: 使用 Aspire 集成设置 Mosquitto
+description: 在 Aspire AppHost 中配置 Mosquitto MQTT 终结点、协议运行状况检查、持久数据和代理配置文件。
+---
+
+import { Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+使用 Mosquitto 托管集成将 Eclipse Mosquitto 作为 Aspire 容器资源运行。有关简短介绍，请参阅 [Mosquitto 集成入门](../mosquitto-get-started/)。
+
+## 安装
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.Mosquitto" />
+
+## 添加 Mosquitto 资源
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const mqtt = await builder.addMosquitto('mqtt');
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(mqtt);
+await api.waitFor(mqtt);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+var mqtt = builder.AddMosquitto("mqtt");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(mqtt)
+    .WaitFor(mqtt);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+该资源在容器端口 `1883` 上公开 MQTT 协议终结点。除非你指定 `port`，否则 Aspire 会分配主机端口。生成的连接字符串使用 `mqtt://host:port`。该集成的运行状况检查会尝试建立 MQTT 连接，仅在代理接受连接后才报告为正常。
+
+## 持久化代理数据
+
+容器将状态存储在 `/mosquitto/data` 下。卷会独立于容器保留该状态。绑定装载使文件可从主机访问。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const mqtt = await builder.addMosquitto('mqtt');
+await mqtt.withDataVolume();
+// Or use a host directory:
+// await mqtt.withDataBindMount('./mosquitto-data');
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var mqtt = builder.AddMosquitto("mqtt")
+    .WithDataVolume();
+// Or use a host directory:
+// var mqtt = builder.AddMosquitto("mqtt")
+//     .WithDataBindMount("./mosquitto-data");
+```
+
+</TabItem>
+</Tabs>
+
+## 自定义代理配置
+
+默认的 `mosquitto.conf` 侦听端口 `1883`，允许匿名连接，并在 `/mosquitto/data` 下持久保存状态。通过将本地配置目录复制到容器中，将其替换为适合你的环境的配置：
+
+```csharp title="AppHost.cs"
+var mqtt = builder.AddMosquitto("mqtt")
+    .WithContainerFiles("/mosquitto/config", "./mosquitto-config");
+```
+
+使身份验证和侦听器设置与连接到该代理的应用程序保持一致。默认的匿名配置适用于本地开发，不适用于对外公开的生产代理。
+
+## AppHost API
+
+| 方法 | 用途 |
+| --- | --- |
+| `AddMosquitto` / `addMosquitto` | 添加 MQTT 代理，可选择固定主机端口。 |
+| `WithDataVolume` / `withDataVolume` | 将 Mosquitto 数据持久保存在命名卷中。 |
+| `WithDataBindMount` / `withDataBindMount` | 将 Mosquitto 数据持久保存在主机目录中。 |
+
+## 另请参阅
+
+- [Mosquitto 集成入门](../mosquitto-get-started/)
+- [Mosquitto 配置文档](https://mosquitto.org/man/mosquitto-conf-5.html)
+- [CommunityToolkit.Aspire.Hosting.Mosquitto 源代码和测试](https://github.com/CommunityToolkit/Aspire/tree/main/src/CommunityToolkit.Aspire.Hosting.Mosquitto)

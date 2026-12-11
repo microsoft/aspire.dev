@@ -1,0 +1,107 @@
+---
+title: Stable Diffusion.cpp 集成入门
+description: 将 stable-diffusion.cpp 图像生成服务器和 Hugging Face 模型作为 Aspire 资源运行。
+---
+
+import { Badge, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+[stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) 是一个带 Web UI 和 HTTP API 的图像生成服务器。来自 [Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire) 的 Aspire 集成会将服务器及其 Hugging Face 模型作为 AppHost 资源添加。
+
+## 为什么将 Stable Diffusion.cpp 与 Aspire 一起使用
+
+- 在 AppHost 中为服务器和模型建模，与使用它们的应用程序放在一起。
+- 在服务器启动前下载模型文件，恢复中断的下载，并在后续启动时重用缓存的文件。
+- 选择适用于 CUDA、DGX Spark 上的 CUDA、Vulkan、Intel SYCL 或 Moore Threads MUSA 的官方容器映像变体。
+- 在 Aspire 仪表板中检查服务器和模型资源，包括服务器运行状况检查。
+
+## 该集成如何融入 Aspire 应用
+
+托管包会运行 stable-diffusion.cpp 容器，为其下载一个 Hugging Face 模型，并公开服务器的 HTTP 终结点。从应用程序引用服务器，即可提供其终结点连接属性。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service server(iconoir:sparks)[stable-diffusion.cpp server] in apphost
+  service model(logos:hugging-face-icon)[Hugging Face model] in apphost
+  service app(iconoir:code)[Application] in consumer
+
+  hosting:R --> L:server
+  server:R --> L:model
+  server:R --> L:app
+```
+
+## 先决条件
+
+- 一个 Aspire AppHost 项目。
+- 一个可运行所选 stable-diffusion.cpp 映像的容器运行时。
+- 一个 Hugging Face 模型仓库和模型文件。对于受限或私有仓库，请以机密参数形式提供 Hugging Face 访问令牌。
+- 启用 GPU 支持时，需要兼容的 GPU 和容器运行时配置。
+
+## 将 Stable Diffusion.cpp 添加到 AppHost
+
+安装托管包，并添加一个带模型的服务器资源。此示例使用默认的 CUDA 映像变体，并请求相应的 GPU 运行时支持。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const stableDiffusion = await builder.addStableDiffusionCpp('stable-diffusion');
+await stableDiffusion.withGPUSupport();
+await stableDiffusion.withVaeTiling();
+
+await stableDiffusion.addHuggingFaceModel(
+  'stabilityai/stable-diffusion-xl-base-1.0',
+  'sd_xl_base_1.0.safetensors'
+);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var stableDiffusion = builder.AddStableDiffusionCpp("stable-diffusion")
+    .WithGPUSupport()
+    .WithVaeTiling();
+
+stableDiffusion.AddHuggingFaceModel(
+    "stabilityai/stable-diffusion-xl-base-1.0",
+    "sd_xl_base_1.0.safetensors");
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 添加服务器会创建一个官方 `ghcr.io/leejet/stable-diffusion.cpp` 容器资源。映像变体默认为 `Cuda`。
+
+1. 添加 Hugging Face 模型会创建一个子资源，并配置服务器加载该模型。该集成会在启动容器之前下载模型。
+
+1. 从使用方应用程序引用服务器，以提供其 HTTP 终结点。有关连接属性和客户端设置，请参阅[连接到 Stable Diffusion.cpp](/zh-cn/integrations/ai/stable-diffusion-cpp/stable-diffusion-cpp-connect/)。
+
+</Steps>
+
+首次下载模型可能需要一些时间。Aspire 默认将其存储在 `.stable-diffusion-cpp/{resource-name}/models` 下，并会恢复中断的下载，在后续启动时重用已完成的文件。
+
+## 另请参阅
+
+- [在 AppHost 中设置 Stable Diffusion.cpp](/zh-cn/integrations/ai/stable-diffusion-cpp/stable-diffusion-cpp-host/)
+- [连接到 Stable Diffusion.cpp](/zh-cn/integrations/ai/stable-diffusion-cpp/stable-diffusion-cpp-connect/)
+- [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)
+- [Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire)

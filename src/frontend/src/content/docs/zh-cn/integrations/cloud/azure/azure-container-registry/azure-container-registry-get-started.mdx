@@ -1,0 +1,222 @@
+---
+title: Azure 容器注册表集成概述
+description: 使用 Aspire Azure 容器注册表托管集成和客户端集成来预配注册表、在部署期间推送映像，并在运行时从应用拉取映像。
+---
+
+import { Image } from 'astro:assets';
+import {
+  Aside,
+  CardGrid,
+  LinkButton,
+  LinkCard,
+  Steps,
+  Tabs,
+  TabItem,
+} from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+import InstallPackage from '@components/InstallPackage.astro';
+import containerRegistryIcon from '@assets/icons/azure-container-registry-icon.svg';
+
+<Image
+  src={containerRegistryIcon}
+  alt="Azure 容器注册表徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Azure 容器注册表](https://learn.microsoft.com/azure/container-registry/)是一项托管的专用 Docker 容器注册表服务，可简化容器映像的存储、管理和部署。Aspire Azure 容器注册表集成让你可以将注册表作为 AppHost 中的一等资源进行建模，并将其连接到计算环境，以便在部署期间安全地推送和拉取映像。
+
+## 为什么在 Aspire 中使用 Azure 容器注册表
+
+通过 Aspire 建模 Azure 容器注册表（而不是手动配置注册表并传播凭据）可带来以下优势：
+
+- **自动凭据流。** 当你将注册表附加到 Azure Container Apps 等计算环境时，Aspire 会预配必要的角色分配和托管标识绑定，以便在不在配置中存储凭据的情况下拉取映像。
+- **声明式基础结构。** 托管集成会生成 Azure Bicep，用于在预配应用其他基础结构的同时预配注册表，使所有内容都受版本控制。
+- **精细访问控制。** 使用角色分配（例如 `AcrPush`）授予各个项目资源向注册表推送映像的权限。
+- **自动映像清理。** 计划 ACR 清除任务以删除旧映像并控制存储成本，无需人工干预。
+- **引用现有注册表。** 使用 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.PublishAsExisting" /> 或 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.AsExisting" /> 引用团队已管理的注册表，而不是预配新的注册表。
+
+## 各部分如何协同工作
+
+Azure 容器注册表是**发布目标**集成。与数据库或缓存集成不同，它没有可供应用调用的运行时客户端库——注册表在推送容器映像时由部署管道使用，在拉取映像时由计算环境使用。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group deploy(iconoir:cloud-upload)[Deployment]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service acr(aspire:azure-container-registry)[Azure Container Registry] in apphost
+
+  service compute(logos:microsoft-azure)[Compute environment] in deploy
+  service pipeline(iconoir:cloud-upload)[Image push pipeline] in deploy
+
+  hosting:R --> L:acr
+  acr:R --> L:compute
+  acr:B --> T:pipeline
+```
+
+**托管集成**位于 AppHost 项目中，用于建模注册表资源。部署时，计算环境使用 Aspire 预配的凭据从注册表拉取映像，而你的 CI/CD 管道将映像推送到注册表。
+
+这需要分两步完成：在 AppHost 中建模注册表，然后了解它在部署时如何被使用。
+
+<Steps>
+
+1. ### 在 AppHost 中建模 Azure 容器注册表
+
+   将 Azure 容器注册表托管集成添加到 AppHost，然后声明注册表资源并将其连接到计算环境。[Azure 容器注册表托管集成](/zh-cn/integrations/cloud/azure/azure-container-registry/azure-container-registry-host/)一文通过并排的 C#、TypeScript 和 Go 示例，逐一介绍所有功能：预配新注册表、引用现有注册表、使用清除任务计划映像清理、角色分配以及自定义生成的 Bicep。
+
+   <LinkButton
+     variant="secondary"
+     iconPlacement="end"
+     icon="right-arrow"
+     href="/zh-cn/integrations/cloud/azure/azure-container-registry/azure-container-registry-host/"
+   >
+     在 AppHost 中设置 Azure 容器注册表
+   </LinkButton>
+
+2. ### 在部署时使用注册表
+
+   应用部署时，Aspire 使用注册表资源来连接映像推送和拉取工作流。请参阅[连接到 Azure 容器注册表](/zh-cn/integrations/cloud/azure/azure-container-registry/azure-container-registry-connect/)，了解注册表输出参考（包括 `loginServer`）以及将注册表集成到部署管道的指南。
+
+   <LinkButton
+     variant="secondary"
+     iconPlacement="end"
+     icon="right-arrow"
+     href="/zh-cn/integrations/cloud/azure/azure-container-registry/azure-container-registry-connect/"
+   >
+     在部署时使用 Azure 容器注册表
+   </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Azure 容器注册表文档](https://learn.microsoft.com/azure/container-registry/)
+- [配置 Azure Container Apps 环境](/zh-cn/integrations/cloud/azure/configure-container-apps/)
+
+<Image
+  src={containerRegistryIcon}
+  alt="Azure 容器注册表徽标"
+  height={80}
+  width={80}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Azure 容器注册表](https://learn.microsoft.com/azure/container-registry)是一项托管的 Docker 容器注册表服务，可简化容器映像的存储、管理和部署。Aspire 集成允许你预配或引用现有 Azure 容器注册表，并将其与应用的计算环境无缝集成。
+
+在本简介中，你将了解如何以简单的配置安装和使用 Aspire Azure 容器注册表集成。如果你已经掌握这些知识，请参阅 [Azure 容器注册表托管集成](/zh-cn/integrations/cloud/azure/azure-container-registry/azure-container-registry-host/)以获取完整的参考详细信息。
+
+<Aside type="note">
+  要遵循本指南，你必须已创建一个可供使用的 Aspire 解决方案。
+  要了解如何创建，请参阅[构建你的第一个 Aspire
+  应用](/zh-cn/get-started/first-app/)。
+</Aside>
+
+## 主要功能
+
+Aspire 应用通常会在本地构建并运行容器映像，但暂存和生产环境需要安全的注册表。Azure 容器注册表集成提供以下功能：
+
+- 预配或引用现有 Azure 容器注册表。
+- 将注册表附加到任何计算环境资源（例如 Azure Container Apps、Docker、Kubernetes），以确保正确的凭据流。
+- 向其他 Azure 资源授予精细的 ACR 角色分配。
+
+## 支持的场景
+
+Azure 容器注册表集成支持以下场景：
+
+- **预配新注册表**：为应用自动创建新的 Azure 容器注册表。
+- **引用现有注册表**：通过提供名称和资源组来使用现有 Azure 容器注册表。
+- **凭据管理**：自动将凭据流转到计算环境，以安全拉取映像。
+- **角色分配**：分配特定角色（例如 `AcrPush`），使服务能够将映像推送到注册表。
+
+## 设置托管集成
+
+首先，在 Aspire AppHost 项目中安装 Aspire Azure 容器注册表托管集成。此集成允许你从 Aspire 托管项目创建和管理 Azure 容器注册表资源：
+
+<InstallPackage packageName="Aspire.Hosting.Azure.ContainerRegistry" />
+
+接下来，在 AppHost 项目中创建 Azure 容器注册表资源并将其连接到计算环境：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add (or reference) the registry
+var acr = builder.AddAzureContainerRegistry("my-acr");
+
+// Wire an environment to that registry
+builder.AddAzureContainerAppEnvironment("env")
+       .WithAzureContainerRegistry(acr);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Add (or reference) the registry
+const acr = await builder.addAzureContainerRegistry('my-acr');
+
+// Wire an environment to that registry
+const env = await builder.addAzureContainerAppEnvironment('env');
+await env.withAzureContainerRegistry(acr);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+// Add (or reference) the registry
+acr := builder.AddAzureContainerRegistry("my-acr")
+
+// Wire an environment to that registry
+env := builder.AddAzureContainerAppEnvironment("env")
+env.WithAzureContainerRegistry(acr)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+前面的代码：
+
+- 创建一个名为 `my-acr` 的新 Azure 容器注册表。
+- 将注册表附加到名为 `env` 的 Azure Container Apps 环境。
+
+## 继续学习
+
+有关 Azure 容器注册表集成工作原理的详细信息，请参阅：
+
+<CardGrid>
+  <LinkCard
+    href="/zh-cn/integrations/cloud/azure/azure-container-registry/azure-container-registry-host/"
+    title="托管集成"
+    description="详细了解托管集成"
+  />
+</CardGrid>

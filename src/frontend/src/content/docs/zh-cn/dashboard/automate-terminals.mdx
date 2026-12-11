@@ -1,0 +1,99 @@
+---
+title: 从 AppHost 自动化终端
+description: 使用 TerminalService 在 AppHost 代码中发送输入、等待输出并检查终端屏幕，支持有界等待和显式所有权。
+---
+
+使用 `TerminalService` 可以从 AppHost 代码自动化交互式进程。你可以创建不带仪表板查看器的终端，或获取现有资源终端的句柄。两者都公开相同的输入和屏幕 API。
+
+本页介绍编程式自动化。有关由 CLI 针对资源终端播放的脚本，请参阅[使用 tape 文件自动化资源终端](/zh-cn/dashboard/terminal-tape-playback/)。
+
+:::caution[实验性 API]
+终端自动化 API 属于实验性功能，并会[发出诊断 `ASPIRETERMINAL001`](/zh-cn/diagnostics/aspireterminal001/)。这些 API 目前尚未导出到 TypeScript，因此示例使用 C#。
+:::
+
+从 AppHost 的依赖注入容器中解析 `TerminalService`，例如资源命令回调中的 `context.Services.GetRequiredService<TerminalService>()`。终端类型位于 `Aspire.Hosting.ApplicationModel` 中，启用隐式 using 时 AppHost 项目会自动导入它。终端创建和启动选项请参阅[从 AppHost 创建临时终端](/zh-cn/dashboard/ephemeral-terminals/)。
+
+## 无查看器自动化
+
+`AspireTerminal` 句柄提供文本和按键输入、有界等待以及当前屏幕的快照：
+
+- `SendTextAsync(text, cancellationToken)` 像人工输入那样发送文本。
+- `SendKeyAsync(AspireTerminalKey.Enter, cancellationToken)` 发送一次按键。其他按键包括 `Tab`、方向键和 `Escape`。可以把修饰键与按键组合，例如 `AspireTerminalKey.Ctrl(AspireTerminalKey.C)` 表示 Ctrl+C。
+- `WaitForTextAsync(text, timeout, cancellationToken)` 等待当前屏幕上出现文本。默认超时为 30 秒；超时会抛出 `TimeoutException`。
+- `GetScreenText()` 返回当前屏幕内容，行之间以换行分隔，它既不是进程退出结果，也不是完整的日志归档。
+
+以下代码在 Linux 或 macOS 上使用 `/bin/sh` 运行。请在异步 AppHost 回调中使用它，其中 `terminals` 从依赖注入中解析，`cancellationToken` 由该回调提供。
+
+```csharp title="AppHost.cs — headless automation"
+#pragma warning disable ASPIRETERMINAL001
+
+await using var terminal = terminals.CreateTerminal(new TerminalLaunchOptions
+{
+    Title = "Headless check",
+    Executable = "/bin/sh",
+    Arguments =
+    [
+        "-c",
+        """
+        printf 'Ready for input\n'
+        read -r answer
+        printf 'Received:%s\n' "$answer"
+        read -r finish
+        """
+    ],
+    Placement = TerminalPlacement.None
+});
+
+terminal.Start();
+await terminal.WaitForTextAsync(
+    "Ready for input", TimeSpan.FromSeconds(10), cancellationToken);
+await terminal.SendTextAsync("hello", cancellationToken);
+await terminal.SendKeyAsync(AspireTerminalKey.Enter, cancellationToken);
+await terminal.WaitForTextAsync(
+    "Received:hello", TimeSpan.FromSeconds(10), cancellationToken);
+
+var screenText = terminal.GetScreenText();
+```
+
+该脚本会在最后的 `read` 处保持存活，直到外围作用域结束、`await using` 释放终端。这一点很重要：**AppHost 拥有的工作负载停止后**，输入和屏幕自动化操作会抛出 `InvalidOperationException`。终端在释放前始终保持注册且可见，但重新打开它时显示的是已结束状态，而不是重放输出。
+
+自动化时请使用独特且完整的回复。等待的文本如果也出现在终端回显的输入中，可能在命令真正执行前就返回成功。轮询循环应设置截止时间并响应取消；不要无限期等待一个可能永远不会出现的提示符。
+
+## 获取资源终端句柄
+
+`TryGetTerminal(string terminalId, out AspireTerminal? terminal)` 可以解析 AppHost 拥有的终端和资源拥有的终端。资源终端 ID 的形式为 `resource:<resource-name>:<replica-index>`，其中副本索引从零开始。
+
+对于配置了 [`WithTerminal()`](/zh-cn/app-host/with-terminal/) 的名为 `shell` 的运行中 shell 资源，以下代码会获取其第一个副本的句柄并发送 Enter 键。请在异步资源命令回调中使用它，其中 `context` 提供服务访问和取消令牌。请在 AppHost 文件顶部添加 `using Microsoft.Extensions.DependencyInjection;`。
+
+```csharp title="AppHost.cs — resource terminal automation"
+#pragma warning disable ASPIRETERMINAL001
+
+var terminals = context.Services.GetRequiredService<TerminalService>();
+if (!terminals.TryGetTerminal("resource:shell:0", out var terminal))
+{
+    throw new InvalidOperationException("The shell terminal isn't registered.");
+}
+
+await using (terminal)
+{
+    await terminal.SendKeyAsync(AspireTerminalKey.Enter, context.CancellationToken);
+}
+```
+
+查找成功只表示终端已注册，并不表示工作负载已准备好接受输入。自动化与该资源的查看器共享同一个实时终端，因此要协调输入，不要覆盖他人的操作。
+
+在资源拥有的终端上，`Start()` 是空操作：工作负载由资源启动。释放此句柄只会释放自动化连接，**不会释放资源或其终端生产者**。之后的查找可以获取新的句柄。
+
+## 驱动真实的 TUI
+
+[终端自动化示例](https://github.com/microsoft/aspire-samples/tree/main/samples/terminals/automation-csharp)将这些 API 应用于 Slumber——一个作为资源终端运行的 REST 客户端。它的[命令实现](https://github.com/microsoft/aspire-samples/blob/main/samples/terminals/automation-csharp/apphost.cs)会获取 `resource:slumber:0`、发送导航按键、等待 HTTP 状态文本，并在每次操作后独立检查 API。
+
+按该示例的 README 启动它，并保留同级的 `basics-csharp` 目录，因为它提供 API 和容器映像来源。选择 **Run terminal walkthrough** 并确认 **Restart and run**。该命令会重启客户端以清除其终端状态，只重置保留的 `automation` 笔记，然后通过 TUI 创建、读取、更新和删除该笔记。[请求集合](https://github.com/microsoft/aspire-samples/blob/main/samples/terminals/automation-csharp/requests.yml)禁用了持久化响应，以免旧结果满足后续运行的等待条件。
+
+该示例还演示了并发保护、取消、有界的自动化截止时间以及记录的命令失败。释放资源终端句柄后，客户端会继续运行并显示最终响应。演练运行期间不要向它的终端输入或调整其大小。
+
+## 另请参阅
+
+- [从 AppHost 创建临时终端](/zh-cn/dashboard/ephemeral-terminals/)
+- [配置资源终端](/zh-cn/app-host/with-terminal/)
+- [使用 tape 文件自动化资源终端](/zh-cn/dashboard/terminal-tape-playback/)

@@ -1,0 +1,312 @@
+---
+title: 在 AppHost 中设置 SQLite
+seoTitle: "在 Aspire AppHost 中设置 SQLite：托管集成"
+description: 了解如何使用 Aspire SQLite 托管集成，在 Aspire 解决方案中协调并配置 SQLite 数据库资源。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Badge, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import sqliteIcon from '@assets/icons/sqlite-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ 社区工具包" variant="tip" size="large" />
+
+<Image
+  src={sqliteIcon}
+  alt="SQLite 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire SQLite 托管集成的参考。它逐一列出用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 SQLite 数据库资源建模的 AppHost API。
+
+如果你刚接触 SQLite 集成，请从 [SQLite 集成入门](/zh-cn/integrations/databases/sqlite/sqlite-get-started/) 指南开始。关于使用方应用如何读取本页公开的连接信息，请参阅[连接到 SQLite](../sqlite-connect/)。
+
+<Aside type="note">
+  SQLite 托管集成是 [Aspire 社区工具包](https://github.com/CommunityToolkit/Aspire) 的一部分，不包含在核心 Aspire SDK 中。
+</Aside>
+
+## 安装
+
+要开始构建使用 SQLite 的 Aspire 应用，请在 AppHost 项目中安装 [📦 CommunityToolkit.Aspire.Hosting.Sqlite](https://nuget.org/packages/CommunityToolkit.Aspire.Hosting.Sqlite) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add sqlite
+```
+
+<LearnMore>
+  请在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package CommunityToolkit.Aspire.Hosting.Sqlite@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="CommunityToolkit.Aspire.Hosting.Sqlite" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add sqlite
+```
+
+<LearnMore>
+  请在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会使用 SQLite 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.Sqlite": "*"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add sqlite
+```
+
+<LearnMore>
+  请在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会使用 SQLite 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.Sqlite": "*"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 SQLite 资源
+
+在 AppHost 项目中安装托管集成后，即可添加 SQLite 资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sqlite = builder.AddSqlite("sqlite");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(sqlite);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const sqlite = await builder.addSqlite("sqlite");
+
+const exampleProject = await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj");
+await exampleProject.withReference(sqlite);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+sqlite := builder.AddSqlite("sqlite")
+
+builder.AddGoApp("apiservice", "./api").
+	WithReference(sqlite)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 当 Aspire 添加 SQLite 资源时（如前面的示例所示），它会在用户的临时目录中创建数据库文件。不会启动容器，因为 SQLite 是嵌入式的基于文件的数据库。
+
+1. AppHost 引用调用会在使用方项目中配置一个连接，其名称与所引用的 SQLite 资源相同，例如前面示例中的 `sqlite`。
+
+</Steps>
+
+<Aside type="note">
+    当你在 AppHost 中引用 SQLite 资源时，Aspire 会以 `SQLITE_DATASOURCE` 环境变量的形式将数据库文件路径提供给使用方项目。有关这些属性的完整列表以及各语言的连接示例，请参阅[连接到 SQLite](../sqlite-connect/)。
+</Aside>
+
+## 使用自定义数据库文件路径添加 SQLite 资源
+
+默认情况下，Aspire 会在用户的临时目录中创建 SQLite 数据库文件。要指定自定义位置，请将目录路径和文件名作为参数传递给 <ApiReference name="Aspire.Hosting.SqliteResourceBuilderExtensions.AddSqlite" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sqlite = builder.AddSqlite("sqlite", "C:\\Database\\Location", "my-database.db");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(sqlite);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const sqlite = await builder.addSqlite("sqlite", {
+    databasePath: "C:\\Database\\Location",
+    databaseFileName: "my-database.db",
+});
+
+const exampleProject = await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj");
+await exampleProject.withReference(sqlite);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+sqlite := builder.AddSqlite("sqlite", aspire.AddSqliteDatabasePath(`C:\Database\Location`),
+	aspire.AddSqliteDatabaseFileName("my-database.db"))
+
+builder.AddGoApp("apiservice", "./api").
+	WithReference(sqlite)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+前面的代码会在 `C:\Database\Location`my-database.db` 处创建 SQLite 数据库文件。如果该文件尚不存在，则会创建它。
+
+## 添加 SQLiteWeb 资源
+
+要在 SQLite 数据库旁添加基于浏览器的管理 UI，请使用 <ApiReference name="Aspire.Hosting.SqliteResourceBuilderExtensions.WithSqliteWeb" /> 扩展方法：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sqlite = builder.AddSqlite("sqlite")
+    .WithSqliteWeb();
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(sqlite);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const sqlite = await builder.addSqlite("sqlite");
+await sqlite.withSqliteWeb();
+
+const exampleProject = await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj");
+await exampleProject.withReference(sqlite);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+sqlite := builder.AddSqlite("sqlite").
+	WithSqliteWeb()
+
+builder.AddGoApp("apiservice", "./api").
+	WithReference(sqlite)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+这会添加一个基于 [`ghcr.io/coleifer/sqlite-web`](https://github.com/coleifer/sqlite-web) 的容器，并连接到同一个数据库文件。每次调用 `WithSqliteWeb` 都会为每个数据库创建一个容器。运行解决方案时，Aspire 仪表板会显示带有终结点的 SQLiteWeb 资源——选择该终结点即可在新的浏览器选项卡中打开 SQLiteWeb UI。
+
+## 连接属性
+
+有关 SQLite 连接属性的完整参考，以及 C#、TypeScript、Python 和 Go 中的使用方应用如何读取这些属性，请参阅[连接到 SQLite](../sqlite-connect/)。
+
+## 托管集成运行状况检查
+
+SQLite 托管集成不注册运行状况检查，因为 SQLite 是嵌入式的基于文件的数据库，没有可轮询的服务器进程。运行状况检查在 [C# 客户端集成](../sqlite-connect/#client-integration-health-checks) 中提供。

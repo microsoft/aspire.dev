@@ -1,0 +1,392 @@
+---
+title: Azure Kubernetes Service (AKS) 集成
+description: 了解如何使用 Aspire.Hosting.Azure.Kubernetes 宿主集成，为 Aspire 应用添加 Azure Kubernetes Service 部署支持。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+import LearnMore from '@components/LearnMore.astro';
+import kubernetesIcon from '@assets/icons/kubernetes.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={kubernetesIcon}
+  alt="Kubernetes 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Azure Kubernetes Service (AKS) 宿主集成的参考文档。它列举了你在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中对 AKS 环境及其节点池建模时使用的 AppHost API —— 同时提供 `AppHost.cs` 和 `apphost.mts` 示例。
+
+Aspire AKS 宿主集成可将应用程序部署到新的或现有的 AKS 集群。默认情况下，Aspire 会预配集群、Azure 容器注册表 (ACR)、集群托管标识以及应用依赖的任何 Azure 资源。你也可以改为引用团队已管理的集群或注册表。
+
+## 宿主集成
+
+若要开始使用 Aspire AKS 宿主集成，请在 AppHost 项目中安装 [📦 Aspire.Hosting.Azure.Kubernetes](https://www.nuget.org/packages/Aspire.Hosting.Azure.Kubernetes) NuGet 包：
+
+<InstallPackage packageName="Aspire.Hosting.Azure.Kubernetes" />
+
+C# 项目示例还需要 [.NET 宿主集成](/zh-cn/integrations/frameworks/dotnet/dotnet-host/)：
+
+<InstallPackage packageName="Aspire.Hosting.Dotnet" />
+
+## 添加 AKS 环境
+
+安装包后，使用 <ApiReference name="Aspire.Hosting.AzureKubernetesEnvironmentExtensions.AddAzureKubernetesEnvironment" /> 向 AppHost 添加 AKS 环境：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var aks = builder.AddAzureKubernetesEnvironment("aks");
+
+var api = builder.AddDotnetProject("api", "../MyApi/MyApi.csproj");
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const aks = await builder.addAzureKubernetesEnvironment('aks');
+
+const api = await builder
+    .addNodeApp('api', './api', 'src/index.ts')
+    .withHttpEndpoint({ env: 'PORT' })
+    .withExternalHttpEndpoints();
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+存在 AKS 环境时，所有计算资源都会自动部署到 AKS —— 无需额外选择加入。
+
+## 使用现有 AKS 集群
+
+从 Aspire 17.0 开始，你可以使用共享的 Azure 现有资源 API 部署到预先预配的 AKS 集群：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const clusterName = await builder.addParameter('cluster-name');
+const resourceGroup = await builder.addParameter('cluster-resource-group');
+const subscription = await builder.addParameter('cluster-subscription');
+
+const aks = await builder.addAzureKubernetesEnvironment('aks');
+await aks.asExistingInResourceGroup(clusterName, resourceGroup, subscription);
+```
+</TabItem>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var clusterName = builder.AddParameter("cluster-name");
+var resourceGroup = builder.AddParameter("cluster-resource-group");
+var subscription = builder.AddParameter("cluster-subscription");
+
+var aks = builder.AddAzureKubernetesEnvironment("aks")
+    .AsExistingInResourceGroup(clusterName, resourceGroup, subscription);
+```
+</TabItem>
+</Tabs>
+
+当 Aspire 在发布或部署期间提示时，请提供现有集群的名称、资源组和订阅 ID。
+
+当集群位于应用程序的 Azure 资源组中时，请在 TypeScript 中使用 `asExisting(clusterName)`，或在 C# 中使用 `AsExisting(clusterName, null)`。`publishAsExisting` / `PublishAsExisting` 和 `publishAsExistingInResourceGroup` / `PublishAsExistingInResourceGroup` 仅在发布或部署时适用。
+
+显式的现有集群资源组和订阅会独立于资源的 `Scope` 选择集群，而 `Scope` 控制部署支持性基础设施的模块。仅指定资源组的集群引用会继承该模块的订阅。未指定作用域的引用还会继承其资源组。凭据检索使用预配返回的集群资源 ID。
+
+### 现有集群的行为
+
+- Aspire 引用集群时不会更改其层级、标识、节点池、网络或加载项。创建集群时的设置不会重新配置该集群。Aspire 不会将工作负载分配到自动创建的 `workload` 节点池。显式的节点池亲和性必须指定一个已存在的节点池。
+- 集群必须具有用于访问注册表的 kubelet 托管标识。使用 Azure 工作负载标识的工作负载还需要事先启用 OIDC 和工作负载标识。
+- 应用程序使用的任何入口加载项必须已安装并配置。
+- 对于禁用了公共 DNS 名称的专用集群，集群 FQDN 输出将回退到专用 DNS 名称；如果两者均不可用，则回退为空字符串。部署仍然需要部署主机具备网络连接和 DNS 解析能力。
+- 除非你[选择另一个注册表](#使用现有容器注册表)，否则 Aspire 仍会预配默认容器注册表。它为集群的现有 kubelet 标识授予 `AcrPull` 访问权限，而不会创建替代的集群标识，并在需要时创建工作负载标识联合凭据。部署标识需要具有创建这些资源和角色分配、检索 AKS 凭据以及部署 Kubernetes 工作负载的权限。
+
+:::caution
+`aspire destroy` 会删除应用程序的工作负载，并删除应用程序的 Azure 资源组。如果现有集群必须在 `aspire destroy` 后保留，请将其放在单独的资源组中。
+:::
+
+## 使用现有容器注册表
+
+使用 AKS 专用的 <ApiReference name="Aspire.Hosting.AzureKubernetesEnvironmentExtensions.WithContainerRegistry" /> API 选择 Azure 容器注册表。这将替换自动创建的注册表，用于映像发布和部署。
+
+以下示例引用部署订阅中另一个资源组内的注册表：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const registry = await builder.addAzureContainerRegistry('registry');
+await registry.publishAsExisting('myregistry', { resourceGroup: 'registry-resource-group' });
+
+const aks = await builder.addAzureKubernetesEnvironment('aks');
+await aks.withContainerRegistry(registry);
+```
+</TabItem>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var registry = builder.AddAzureContainerRegistry("registry")
+    .PublishAsExisting("myregistry", "registry-resource-group");
+
+var aks = builder.AddAzureKubernetesEnvironment("aks")
+    .WithContainerRegistry(registry);
+```
+</TabItem>
+</Tabs>
+
+对于另一个订阅中的注册表，请将现有资源调用替换为：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+await registry.publishAsExistingInResourceGroup(
+    'myregistry', 'registry-resource-group', '<registry-subscription-id>');
+```
+</TabItem>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+registry.PublishAsExistingInResourceGroup(
+    "myregistry", "registry-resource-group", "<registry-subscription-id>");
+```
+</TabItem>
+</Tabs>
+
+从 Aspire 17.0 开始，Aspire 在所选注册表的作用域内为 AKS kubelet 标识授予 `AcrPull`，而与集群的资源组或订阅无关。这同时适用于新集群和现有集群。部署标识必须具有在该作用域创建角色分配以及向注册表推送映像的权限。
+
+:::caution
+`aspire destroy` 会删除整个应用程序资源组，包括使用 `PublishAsExisting` 引用的现有资源。请将共享注册表放在该组之外，以保留它及其映像。外部注册表上的角色分配不会由 `aspire destroy` 或删除 kubelet 标识时移除。不再需要时，请单独移除这些分配。
+:::
+
+`AcrPull` 允许从注册表中的每个存储库拉取映像，包括共享注册表中的无关映像。注册表必须使用 **RBAC 注册表权限**模式。使用 **RBAC 注册表 + ABAC 存储库权限**模式的注册表需要不同的角色，而此集成不会自动配置这些角色。
+
+工作负载有可能通过节点的实例元数据服务 (IMDS) 获取 kubelet 标识令牌。仅使用单独的 kubelet 标识和工作负载标识并不能阻止这种访问。请查看 [AKS IMDS 限制指南](https://learn.microsoft.com/azure/aks/imds-restriction)，包括其预览状态以及对主机网络和特权工作负载的限制。
+
+## 集群标识和权限
+
+对于由 Aspire 预配的集群，Aspire 17.0 会为控制平面和 kubelet 分别创建用户分配的托管标识。两者都继承集群的资源组和订阅作用域，包括通过预配自定义设置的作用域。两者都不是工作负载标识：
+
+| 标识 | 权限 |
+| -------- | ----------- |
+| Kubelet | 在所选注册表上具有 `AcrPull`。 |
+| 控制平面 | 对 kubelet 标识具有 `Managed Identity Operator`；对通过环境或节点池 `WithSubnet` 调用选择的虚拟网络具有 `Network Contributor`。 |
+
+这些角色分配在部署管道和生成的 `main.bicep` 中都会在集群之前预配。AKS 会在 AKS 管理的节点资源组中授予控制平面标识其正常的基础设施权限。Aspire 不会在应用程序资源组或订阅上授予 Contributor 权限。如果预配自定义设置引用了其他外部资源（例如路由表、网络安全组或专用 DNS 区域），请单独配置相应的控制平面权限。请参阅 [AKS 托管标识角色分配](https://learn.microsoft.com/azure/aks/managed-identity-overview#control-plane-managed-identity-role-assignments)。
+
+### 升级由 Aspire 管理的集群
+
+:::caution[标识迁移]
+由较早版本的 Aspire 预配的集群使用系统分配的控制平面标识和 AKS 创建的 kubelet 标识。使用 Aspire 17.0 重新预配会更改这两个标识。更改 kubelet 标识可能会触发节点池升级，从而排空并重置节点映像，并中断工作负载。请安排迁移时间并遵循[预先创建的 kubelet 标识指南](https://learn.microsoft.com/azure/aks/pre-created-kubelet-managed-identity)。
+
+旧标识上的自定义角色分配不会自动转移。请在迁移前向新标识授予额外的权限。在控制平面切换标识并且节点池完成更新之前，请保留旧权限。在缓存令牌过期期间，控制平面可能会继续使用其以前的标识达数小时之久。之后请移除过时的外部分配。
+:::
+
+此迁移适用于由 Aspire 管理集群的情况，而不适用于使用现有资源 API 引用集群的情况。
+
+## 集群层级
+
+从 Aspire 17.0 开始，由 Aspire 预配的集群默认使用 **标准** 控制平面层级。较早版本默认为 **免费**。标准层级提供正常运行时间 SLA，并在底层 Azure 资源成本基础上增加集群管理费用。有关详细信息，请参阅 [AKS 定价层级](https://learn.microsoft.com/azure/aks/free-standard-pricing-tiers)。层级不会更改节点 VM 大小或数量，也不保证应用程序可用性。
+
+:::caution
+将更新的基础设施应用于由 Aspire 管理的集群会将其层级更改为标准层级，除非你显式替代该设置。仅升级集成包不会更改已部署的集群。使用现有资源 API 引用预先预配的集群会使其层级保持不变。
+:::
+
+若要为开发或测试选择免费层级，请自定义生成的基础设施：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+添加实验性的预配集成，以公开类型化的 AKS 基础设施 API：
+
+```bash title="Add ContainerService provisioning APIs"
+aspire add Aspire.Hosting.Azure.Provisioning.ContainerService
+```
+
+```typescript title="apphost.mts"
+import { ManagedClusterSkuTier } from './.aspire/modules/aspire.mjs';
+
+const aks = await builder.addAzureKubernetesEnvironment('aks');
+await aks.configureInfrastructure(async infrastructure => {
+    const cluster = await infrastructure.getContainerServiceManagedCluster();
+    const sku = await cluster.sku.get();
+    await sku.tier.set(ManagedClusterSkuTier.Free);
+});
+```
+
+预配集成是实验性的，并会发出 `ASPIREAZUREPROVISIONING001`。
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+using Azure.Provisioning.ContainerService;
+
+var aks = builder.AddAzureKubernetesEnvironment("aks")
+    .ConfigureInfrastructure(infrastructure =>
+    {
+        var cluster = infrastructure.GetProvisionableResources()
+            .OfType<ContainerServiceManagedCluster>()
+            .Single();
+
+        cluster.Sku.Tier = ManagedClusterSkuTier.Free;
+    });
+```
+</TabItem>
+</Tabs>
+
+## 配置系统节点池
+
+使用 <ApiReference name="Aspire.Hosting.AzureKubernetesEnvironmentExtensions.WithSystemNodePool" /> 自定义 VM 大小、缩放和 OS SKU。从 Aspire 17.0 开始，配置回调支持选择 OS SKU：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const aks = await builder.addAzureKubernetesEnvironment('aks');
+await aks.withSystemNodePool(async pool => {
+    pool.vmSize = 'Standard_D2as_v5';
+    pool.minCount = 1;
+    pool.maxCount = 5;
+    pool.osSku = 'AzureLinux';
+});
+```
+</TabItem>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var aks = builder.AddAzureKubernetesEnvironment("aks")
+    .WithSystemNodePool(pool =>
+    {
+        pool.VmSize = "Standard_D2as_v5";
+        pool.MinCount = 1;
+        pool.MaxCount = 5;
+        pool.OsSku = "AzureLinux";
+    });
+```
+</TabItem>
+</Tabs>
+
+回调接收 `AksNodePoolConfig`，其默认值为 `Standard_D2s_v5`，自动缩放范围为 1-3 个节点。系统节点池至少需要一个节点。每次调用都会替换以前的系统节点池配置，包括其 OS SKU。
+
+未设置 `OsSku` / `osSku` 时，生成的 Bicep 中会省略 `osSKU`，并保留 AKS 的默认值，包括自动创建的节点池。`AzureLinux` 和 `Ubuntu` 等值用于选择 OS SKU，而不是特定映像版本。这些 API 用于配置 Linux 节点池。Azure 会验证 SKU 的可用性和兼容性。
+
+:::caution
+更改现有节点池的 OS SKU 可能会重置节点映像并中断工作负载。请遵循 [AKS OS SKU 迁移指南](https://learn.microsoft.com/azure/aks/upgrade-os-version)。
+:::
+
+:::note[节点池 API 兼容性]
+在 Aspire 17.0 中，TypeScript、Java 和 Python AppHost 对系统节点池和其他节点池使用回调。请用此处展示的回调模式替换旧的标量或选项对象调用。直接在回调内分配属性，不要使用远程 setter 或逐属性 `await`。
+
+基于参数的 C# 调用仍支持 VM 大小和缩放，例如 `.WithSystemNodePool("Standard_D4s_v5", minCount: 1, maxCount: 5)`。请使用回调设置 OS SKU。
+:::
+
+## 添加节点池
+
+使用 <ApiReference name="Aspire.Hosting.AzureKubernetesEnvironmentExtensions.AddNodePool" /> 添加其他节点池，以实现工作负载隔离、GPU 工作负载或专用硬件需求：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const aks = await builder.addAzureKubernetesEnvironment('aks');
+const gpuPool = await aks.addNodePool('gpupool', async pool => {
+    pool.vmSize = 'Standard_NC6s_v3';
+    pool.minCount = 0;
+    pool.maxCount = 5;
+    pool.osSku = 'Ubuntu';
+});
+
+const worker = await builder.addContainer('ml-worker', 'my-ml-image');
+await worker.withNodePool(gpuPool);
+```
+</TabItem>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var aks = builder.AddAzureKubernetesEnvironment("aks");
+var gpuPool = aks.AddNodePool("gpupool", pool =>
+{
+    pool.VmSize = "Standard_NC6s_v3";
+    pool.MinCount = 0;
+    pool.MaxCount = 5;
+    pool.OsSku = "Ubuntu";
+});
+
+builder.AddContainer("ml-worker", "my-ml-image")
+    .WithNodePool(gpuPool);
+```
+</TabItem>
+</Tabs>
+
+其他节点池具有与系统节点池相同的默认 VM 大小和自动缩放范围，但可以缩减到零。诸如 `aks.AddNodePool("gpupool", "Standard_NC6s_v3", minCount: 0, maxCount: 5)` 的基于参数的 C# 调用仍然受支持。
+
+C# 回调接收的是存储在应用模型中的配置，而不是副本。扩展可以在生成基础设施之前通过保留的配置或 `gpuPool.Resource.Config` 组合更改。最终值会在此时进行验证并应用到生成的 Bicep。之后的变更不会更改已生成的产物。
+
+## 添加持久卷
+
+<Aside type="note">
+  持久卷 API 是实验性的。在 C# 中，请抑制 `ASPIRECOMPUTE002` 诊断以使用它们。
+</Aside>
+
+直接在 AKS 环境上调用 <ApiReference name="Aspire.Hosting.AzureKubernetesPersistentVolumeExtensions.AddPersistentVolume" />，以在不深入底层 Kubernetes 集成的情况下为持久存储建模。该调用会转发到 AKS 环境的 Kubernetes 发布器，因此 [Kubernetes 上的持久卷](/zh-cn/deployment/kubernetes/persistent-volumes/)中描述的相同配置方法和工作负载绑定 API 均适用：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var aks = builder.AddAzureKubernetesEnvironment("aks");
+
+var data = aks.AddPersistentVolume("data")
+    .WithCapacity("20Gi");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithPersistentVolume(data, "/data");
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const aks = await builder.addAzureKubernetesEnvironment("aks");
+
+const data = await aks.addPersistentVolume("data");
+await data.withCapacity("20Gi");
+
+const api = await builder
+    .addNodeApp('api', './api', 'src/index.ts')
+    .withHttpEndpoint({ env: 'PORT' })
+    .withExternalHttpEndpoints()
+    .withKubernetesPersistentVolumeMount(data, "/data");
+```
+</TabItem>
+</Tabs>
+
+未设置存储类时，生成的声明会省略 `spec.storageClassName`，以便由集群的默认存储类预配磁盘。标准 AKS 集群会为此类声明动态预配 Azure 托管磁盘。若要显式请求高级 SSD 存储，请在 C# 中调用 `WithStorageClass("managed-csi-premium")`，或在 TypeScript 中调用 `withStorageClass('managed-csi-premium')`。
+
+<Aside type="note">
+  特定于 Azure 文件的 API 被有意推迟，直到能够安全地为托管标识装载建模。
+</Aside>
+
+<LearnMore>
+  有关完整的配置方法集（存储类、容量、访问模式、注释）以及如何将卷绑定到工作负载，请参阅 [Kubernetes 上的持久卷](/zh-cn/deployment/kubernetes/persistent-volumes/)。
+</LearnMore>
+
+## 配置 CPU 和内存请求与限制
+
+AKS 对应用程序工作负载使用 Kubernetes 发布路径。在 C# AppHost 中，使用 `PublishAsKubernetesService` 配置生成的 Pod 容器的调度请求和运行时限制。有关示例和 Kubernetes 数量语法，请参阅[配置 CPU 和内存请求与限制](/zh-cn/integrations/compute/kubernetes/#配置-cpu-和内存请求与限制)。
+
+## 发布和部署
+
+AKS 集成同时支持 [`aspire publish`](/zh-cn/reference/cli/commands/aspire-publish/)（生成 Helm 图表和 Bicep 产物）和 [`aspire deploy`](/zh-cn/reference/cli/commands/aspire-deploy/)（预配 Azure 基础设施并在单个命令中部署）。
+
+有关完整的端到端演练，请参阅[部署到 AKS](/zh-cn/deployment/kubernetes/aks/)。
+
+## 另请参阅
+
+- [部署到 AKS](/zh-cn/deployment/kubernetes/aks/)
+- [部署到 Kubernetes](/zh-cn/deployment/kubernetes/)
+- [Kubernetes 集成](/zh-cn/integrations/compute/kubernetes/)
+- [Kubernetes 上的持久卷](/zh-cn/deployment/kubernetes/persistent-volumes/)
+- [Azure 容器注册表集成](/zh-cn/integrations/cloud/azure/azure-container-registry/azure-container-registry-host/)
+- [Azure 容器应用集成](/zh-cn/integrations/cloud/azure/configure-container-apps/)
+- [部署到 Azure](/zh-cn/deployment/azure/)
+- [Azure 计算集成概述](/zh-cn/integrations/cloud/azure/overview/)
+- [Azure Kubernetes Service 文档](https://learn.microsoft.com/azure/aks/)

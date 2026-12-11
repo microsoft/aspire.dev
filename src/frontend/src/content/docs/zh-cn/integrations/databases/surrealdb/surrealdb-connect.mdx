@@ -1,0 +1,292 @@
+---
+title: 连接到 SurrealDB
+seoTitle: "从 Aspire 应用连接到 SurrealDB（C# 和 Node.js）"
+description: 了解如何在 Aspire 解决方案中从 C#、Go、Python 和 TypeScript 使用方应用连接到 SurrealDB。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import surrealdbIcon from '@assets/icons/surrealdb-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<Image
+  src={surrealdbIcon}
+  alt="SurrealDB 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 SurrealDB 资源。有关 AppHost API 接口 — 添加 SurrealDB 服务器、命名空间、数据库、Surrealist、数据绑定装载等 — 请参阅 [SurrealDB 托管集成](../surrealdb-host/)。
+
+当你从 AppHost 引用 SurrealDB 资源时，Aspire 会将连接信息以环境变量的形式注入使用方应用。你的应用可以直接读取这些环境变量 — 这种模式在任何语言中的工作方式都相同 — 或者在 C# 中使用 Aspire SurrealDB 客户端集成，以实现自动依赖注入、运行状况检查和遥测。
+
+## 连接属性
+
+Aspire 将每个属性作为名为 `[RESOURCE]_[PROPERTY]` 的环境变量公开。例如，名为 `db` 的资源的 `Uri` 属性会变为 `DB_URI`。
+
+SurrealDB 数据库资源公开以下连接属性：
+
+| 属性名称      | 说明 |
+| ------------------ | ----------- |
+| `Host`             | SurrealDB 服务器的主机名或 IP 地址 |
+| `Port`             | SurrealDB 服务器正在侦听的 HTTP/WebSocket 端口（默认值：`8000`） |
+| `Username`         | 用于身份验证的用户名 |
+| `Password`         | 用于身份验证的密码 |
+| `Namespace`        | SurrealDB 命名空间名称 |
+| `Database`         | 数据库名称 |
+| `Uri`              | 完整的 WebSocket RPC 终结点 URL，格式为 `ws://{Host}:{Port}/rpc` |
+
+当你引用 SurrealDB 数据库资源时，Aspire 还会将连接字符串注入使用方应用的 `ConnectionStrings` 配置节，其格式为 `Server=ws://{Host}:{Port}/rpc;User={Username};Password={Password};Namespace={Namespace};Database={Database}`。
+
+**连接字符串示例：**
+
+```
+Server=ws://localhost:8000/rpc;User=root;Password=p%40ssw0rd1;Namespace=ns;Database=db
+```
+
+## 从应用连接
+
+选择使用方应用所用的语言。每个示例都假设你的 AppHost 添加了 SurrealDB 服务器、命名空间和数据库资源（数据库名为 `db`），并在使用方应用中引用它。
+
+<Tabs syncKey="surrealdb-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，推荐的方法是使用 Aspire SurrealDB 客户端集成。它通过依赖注入注册 [`SurrealDbClient`](https://github.com/surrealdb/surrealdb.net)，并自动添加运行状况检查和遥测。如果你更愿意直接读取环境变量，请参阅此选项卡末尾的[读取环境变量](#在-c-中读取环境变量)部分。
+
+### 安装客户端集成
+
+在客户端使用方项目中安装 [📦 CommunityToolkit.Aspire.SurrealDb](https://nuget.org/packages/CommunityToolkit.Aspire.SurrealDb) NuGet 包：
+
+<InstallDotNetPackage packageName="CommunityToolkit.Aspire.SurrealDb" />
+
+### 添加 SurrealDB 客户端
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddSurrealClient` 以注册 `SurrealDbClient`：
+
+```csharp title="Program.cs"
+builder.AddSurrealClient(connectionName: "db");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 SurrealDB 数据库资源名称匹配。有关详细信息，请参阅[添加 SurrealDB 资源](../surrealdb-host/#add-surrealdb-resource)。
+</Aside>
+
+通过依赖注入解析客户端：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(SurrealDbClient client)
+{
+    // Use client...
+}
+```
+
+### 添加键控 SurrealDB 客户端
+
+若要注册多个具有不同连接名称的 `SurrealDbClient` 实例，请使用 `AddKeyedSurrealClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedSurrealClient(name: "products");
+builder.AddKeyedSurrealClient(name: "orders");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("products")] SurrealDbClient productsClient,
+    [FromKeyedServices("orders")] SurrealDbClient ordersClient)
+{
+    // Use clients...
+}
+```
+
+有关键控服务的详细信息，请参阅 [.NET 依赖注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+### 配置
+
+Aspire SurrealDB 客户端集成提供多种方式来提供配置。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddSurrealClient`：
+
+```csharp title="Program.cs"
+builder.AddSurrealClient("db");
+```
+
+连接字符串将从 `ConnectionStrings` 节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "db": "Server=ws://localhost:8000/rpc;User=root;Password=s3cr3t;Namespace=ns;Database=db"
+  }
+}
+```
+
+**配置提供程序。** 客户端集成从 `Aspire:Surreal:Client` 配置节绑定 `SurrealDbClientSettings`。连接详细信息通过前面所示的 `ConnectionStrings` 节提供；此节配置客户端行为，例如运行状况检查：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Surreal": {
+      "Client": {
+        "DisableHealthChecks": false,
+        "HealthCheckTimeout": 10000
+      }
+    }
+  }
+}
+```
+
+**内联委托。** 传递一个操作以内联配置设置，例如禁用运行状况检查：
+
+```csharp title="Program.cs"
+builder.AddSurrealClient(
+    "db",
+    static settings => settings.DisableHealthChecks = true);
+```
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。SurrealDB 客户端集成会添加一个运行状况检查，用于验证 SurrealDB 实例是否可访问以及是否可以执行查询。该运行状况检查集成到 `/health` HTTP 终结点，所有已注册的运行状况检查都必须通过，应用才会被视为已准备好接受流量。
+
+### 在 C\# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境中读取 Aspire 注入的连接字符串，并使用 [📦 SurrealDb.Net](https://www.nuget.org/packages/SurrealDb.Net/) NuGet 包直接构造客户端：
+
+```csharp title="Program.cs"
+using SurrealDb.Net;
+
+var connectionString = Environment.GetEnvironmentVariable("ConnectionStrings__db");
+
+var client = new SurrealDbClient(connectionString!);
+await client.Connect();
+
+// Use client to query the database...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用官方 SurrealDB Go 驱动程序：
+
+```bash title="Terminal"
+go get github.com/surrealdb/surrealdb.go
+```
+
+读取注入的环境变量并连接：
+
+```go title="main.go"
+package main
+
+import (
+    "fmt"
+    "os"
+    surrealdb "github.com/surrealdb/surrealdb.go"
+)
+
+func main() {
+    // Read the Aspire-injected connection properties
+    endpoint := os.Getenv("DB_URI")
+    namespace := os.Getenv("DB_NAMESPACE")
+    database  := os.Getenv("DB_DATABASE")
+    username  := os.Getenv("DB_USERNAME")
+    password  := os.Getenv("DB_PASSWORD")
+
+    db, err := surrealdb.New(endpoint)
+    if err != nil {
+        panic(err)
+    }
+    defer db.Close()
+
+    if _, err = db.SignIn(&surrealdb.Auth{
+        Namespace: namespace,
+        Database:  database,
+        Username:  username,
+        Password:  password,
+    }); err != nil {
+        panic(err)
+    }
+
+    fmt.Println("Connected to SurrealDB")
+    // Use db to query the database...
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装官方 SurrealDB Python 包：
+
+```bash title="Terminal"
+pip install surrealdb
+```
+
+读取注入的环境变量并连接：
+
+```python title="app.py"
+import os
+import asyncio
+from surrealdb import AsyncSurrealDB
+
+async def main():
+    # Read the Aspire-injected connection properties
+    endpoint  = os.getenv("DB_URI")
+    namespace = os.getenv("DB_NAMESPACE")
+    database  = os.getenv("DB_DATABASE")
+    username  = os.getenv("DB_USERNAME")
+    password  = os.getenv("DB_PASSWORD")
+
+    async with AsyncSurrealDB(url=endpoint) as db:
+        await db.signin({"username": username, "password": password})
+        await db.use(namespace, database)
+
+        # Use db to query the database...
+
+asyncio.run(main())
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装官方 SurrealDB JavaScript/TypeScript 包：
+
+```bash title="Terminal"
+npm install surrealdb
+```
+
+读取注入的环境变量并连接：
+
+```typescript title="index.ts"
+import Surreal from 'surrealdb';
+
+// Read Aspire-injected connection properties
+const endpoint  = process.env.DB_URI!;
+const namespace = process.env.DB_NAMESPACE!;
+const database  = process.env.DB_DATABASE!;
+const username  = process.env.DB_USERNAME!;
+const password  = process.env.DB_PASSWORD!;
+
+const db = new Surreal();
+
+await db.connect(endpoint);
+
+await db.signin({ username, password });
+await db.use({ namespace, database });
+
+// Use db to query the database...
+
+await db.close();
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    如果你的应用需要与 Aspire 默认值不同的特定环境变量名称，可以使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 从 AppHost 传递各个连接属性。有关详细信息，请参阅 Aspire AppHost 文档。
+</Aside>

@@ -1,0 +1,180 @@
+---
+title: aspire run 命令
+seoTitle: Aspire CLI 的 aspire run 命令参考
+description: 了解 aspire run 命令，该命令在本地生成并运行 Aspire AppHost 项目，并将日志和遥测数据流式传输到终端。
+---
+
+import Include from '@components/Include.astro';
+import { Steps } from '@astrojs/starlight/components';
+import { Kbd } from 'starlight-kbd/components';
+
+## 名称
+
+`aspire run` - 以开发模式运行 Aspire AppHost。
+
+## 语法
+
+```bash title="Aspire CLI"
+aspire run [options] [[--] <additional arguments>...]
+```
+
+## 描述
+
+`aspire run` 命令以开发模式运行 AppHost 项目：它会配置 Aspire 环境、生成并启动 AppHost 定义的资源、启动 Web 仪表板，并打印终结点列表。
+
+<Include relativePath="zh-cn/reference/cli/includes/project-search-logic-description.md" />
+
+该命令执行以下步骤来运行 Aspire AppHost：
+
+- 创建或更新带根的 `aspire.config.json` 文件，并在其中记录所选的 AppHost。在迁移期间仍会读取旧的 `.aspire/settings.json` 文件。
+- 安装或验证 Aspire 的本地托管证书已安装并受信任。
+- 生成 AppHost 项目及其资源。
+- 启动 AppHost 及其资源。
+- 启动仪表板。
+
+## 停止 AppHost
+
+要停止正在运行的 AppHost 并退出，请按 <Kbd windows="Ctrl+C" mac="⌃+C" linux="Ctrl+C" />（或在 Linux/macOS 上发送 `SIGTERM`）。关闭过程分为三步。如果关闭耗时超过片刻，在你按下 <Kbd windows="Ctrl+C" mac="⌃+C" linux="Ctrl+C" /> 稍后会显示一条 `🛑 Stopping Aspire.` 消息，以确认关闭正在进行中。
+
+<Steps>
+
+1. **协作式取消** — CLI 请求 AppHost 正常停止。
+2. **正常等待** — CLI 等待 AppHost 进程自行干净退出。
+3. **自动强制终止** — 如果 AppHost 未在正常关闭超时内退出，CLI 会自动终止该进程。
+
+</Steps>
+
+如果正常关闭耗时过长且你需要立即退出，请再次按下 <Kbd windows="Ctrl+C" mac="⌃+C" linux="Ctrl+C" />。这会缩短正常关闭窗口并立即开始强制终止序列。
+
+:::note
+在 Windows 上，使用 `tsx` 或 `npm` 启动的 TypeScript/JavaScript AppHost 运行在独立的控制台会话中，以便 Ctrl+C 信号正确传递给 Node.js 进程，而不是传递给无关的前台窗口。
+:::
+
+## 配置启动超时
+
+`aspire run` 在准备完成后连接 AppHost 时使用默认 120 秒超时。如果此连接耗时更长——例如在较慢的机器上或在 CI 环境中——请将 `ASPIRE_CLI_START_TIMEOUT` 环境变量设置为更大的秒数：
+
+```bash title="Aspire CLI"
+export ASPIRE_CLI_START_TIMEOUT=300
+aspire run
+```
+
+如果 `ASPIRE_CLI_START_TIMEOUT` 设置为不是正整数秒的值，`aspire run` 会显示错误并在不启动 AppHost 的情况下退出。此行为同样适用于 `aspire run --detach` 和 `aspire start`。
+
+`ASPIRE_CLI_START_TIMEOUT` 不包括 AppHost 准备，包括还原和生成、来宾依赖项安装和执行前检查，以及扩展拥有的生成。对于基于文件的 C# AppHost，即使在 `--no-build` 下也会执行的必需安全生成同样不包括在内。准备完成后，CLI 拥有配置的完整超时时间来连接 AppHost。
+
+`ASPIRE_CLI_START_TIMEOUT` 控制 `aspire run` 和 `aspire start` 等待 AppHost 启动的时间。它不同于 `aspire wait --timeout`，后者控制 `aspire wait` 等待已运行 AppHost 内的单个*资源*达到目标状态的时间。
+
+## 热重载与监视行为
+
+默认情况下，`aspire run` 只启动一次分布式应用程序。它不会监视 AppHost 或资源源文件。更改 AppHost 代码后，用 <Kbd windows="Ctrl+C" mac="⌃+C" linux="Ctrl+C" /> 停止正在运行的 AppHost，然后再次运行 `aspire run`。对于单个资源的更改，请保持 AppHost 运行，并在需要时从 Aspire CLI 或仪表板重启或重新生成该资源。
+
+Aspire 还提供一个可选择启用的 `defaultWatchEnabled` 功能标志。启用后，Aspire 默认使用监视模式，并在文件更改后自动重启 Aspire 应用程序：
+
+```bash title="Aspire CLI"
+aspire config set features.defaultWatchEnabled true
+```
+
+当你希望 Aspire 在 AppHost 更改后替你重启由 AppHost 管理的应用程序时，请使用 Aspire 监视模式。它同时支持 C# 和 TypeScript AppHost；目前 C# 项目资源也受此设置控制。其他资源的热重载行为取决于支撑该资源的框架或运行时。有关详细信息，请参阅[热重载与监视](/zh-cn/app-host/hot-reload-and-watch/)。
+
+以下片段是 `aspire run` 命令显示的输出示例：
+
+```bash title="Aspire CLI"
+Dashboard:  https://localhost:17244/login?t=9db79f2885dae24ee06c6ef10290b8b2
+
+    Logs:  /home/vscode/.aspire/cli/logs/apphost-5932-2025-08-25-18-37-31.log
+
+        Press CTRL+C to stop the apphost and exit.
+```
+
+## 选项
+
+以下选项可用：
+
+- **`--`**
+
+  分隔 `aspire run` 的参数与要运行的 AppHost 的参数。此分隔符之后的所有参数都会传递给 AppHost 运行。
+
+- **`--detach`**
+
+  在后台运行 AppHost，并在其启动后退出。AppHost 会继续作为后台进程运行。使用 `aspire ps` 列出正在运行的 AppHost，并使用 `aspire stop` 停止它们。
+
+- **`--format <Json|Table>`**
+
+  输出结果格式。仅在配合 `--detach` 使用时有效。使用 `Json` 获得适合脚本和自动化的机器可读输出。
+
+- **`--isolated`**
+
+  使用随机端口和隔离的用户机密运行，允许不同目录中的同一 AppHost 副本（例如单独的 Git 工作树）同时运行。这适用于并行测试或并排比较不同的配置。
+
+  这不会启用来自同一 AppHost 路径的多个并发实例。如果该路径的 AppHost 实例已在运行，`aspire run` 会在启动新实例之前停止它，无论是否使用 `--isolated`。`aspire run`、`aspire run --detach` 和 `aspire start` 都是如此。以这种方式停止某个实例时，不带 `--detach` 的 `aspire run --isolated` 还会打印一条警告，建议从不同目录运行。
+
+- **`--no-build`**
+
+  在运行之前不生成或还原项目。当你已经生成过项目并希望跳过生成步骤以加快启动时使用此选项。
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-project.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-help.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-log-level.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-non-interactive.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-nologo.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-banner.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-wait.md" />
+
+## 示例
+
+- 搜索当前目录结构以查找要生成并运行的 AppHost 项目：
+
+  ```bash title="Aspire CLI"
+  aspire run
+  ```
+
+- 运行特定的 AppHost 项目：
+
+  ```bash title="Aspire CLI"
+  aspire run --apphost './projects/apphost/orchestration.AppHost.csproj'
+  ```
+
+- 使用参数运行特定的 AppHost 项目：
+
+  ```bash title="Aspire CLI"
+  aspire run --apphost './projects/apphost/orchestration.AppHost.csproj' -- -fast
+  ```
+
+- 在后台运行 AppHost：
+
+  ```bash title="Aspire CLI"
+  aspire run --detach
+  ```
+
+- 使用 JSON 输出在后台运行 AppHost：
+
+  ```bash title="Aspire CLI"
+  aspire run --detach --format Json
+  ```
+
+- 并排运行同一 AppHost 的两个副本，第二个来自 Git 工作树。工作树只包含已提交的文件，因此在创建工作树之前请先提交更改。在仓库的主检出中：
+
+  ```bash title="Aspire CLI"
+  git worktree add ../my-app-feature
+  aspire run --isolated
+  ```
+
+  然后，在主检出中打开的第二个终端中：
+
+  ```bash title="Aspire CLI"
+  cd ../my-app-feature
+  aspire run --isolated
+  ```
+
+- 跳过生成并立即运行：
+
+  ```bash title="Aspire CLI"
+  aspire run --no-build
+  ```

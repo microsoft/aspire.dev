@@ -1,0 +1,381 @@
+---
+title: 使用 Entra ID 公开和调用 API
+seoTitle: 在 Aspire 中使用 Microsoft Entra ID 公开和调用 API
+description: 在 AppHost 中声明 Microsoft Entra ID 作用域、API 权限、管理员同意和预先授权的客户端，并调用 Microsoft Graph 或你自己的 API。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+注册通过公开作用域而成为 API，作用域由你显式声明。Aspire 不会从调用方请求的权限推导作用域。客户端注册会声明它需要的权限，只有当你请求同意时才会授予同意。声明、同意和预先授权是彼此独立的设置，Aspire 从不会合并它们。
+
+## 公开作用域
+
+使用 `WithScope` 公开客户端可以请求的委派权限。包含作用域的注册使用 `api://{clientId}` 作为其应用程序 ID URI，除非你设置另一个。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const entraApi = await builder.addEntraIdApplication("entra-api")
+    .withScope("Weather.Read", "Allows the app to read weather forecasts on behalf of the signed-in user.")
+    .withScope("Weather.Read.All", "Allows the app to read the forecasts of all users.", {
+        requiresAdminConsent: true,
+    });
+
+const apiService = await builder.addDotnetProject("apiservice", "../Api/Api.csproj");
+await apiService.withReference(entraApi);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var entraApi = builder.AddEntraIdApplication("entra-api")
+    .WithScope("Weather.Read", "Allows the app to read weather forecasts on behalf of the signed-in user.")
+    .WithScope("Weather.Read.All", "Allows the app to read the forecasts of all users.", scope =>
+    {
+        scope.RequiresAdminConsent = true;
+    });
+
+var apiService = builder.AddDotnetProject("apiservice", "../Api/Api.csproj")
+    .WithReference(entraApi);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+在 TypeScript 中，`withScope` 接受一个选项对象，其中包含 `displayName`、`userConsentDisplayName`、`userConsentDescription`、`requiresAdminConsent`、`isEnabled` 和 `id`。在 C# 中，相同的设置是回调接收的 `EntraIdScope` 的属性。
+
+引用 API 注册会将 `AzureAd__Scopes` 设置为其已启用的作用域名称，你可以使用 `[RequiredScope(RequiredScopesConfigurationKey = "AzureAd:Scopes")]` 要求这些作用域，如[保护 API](/zh-cn/integrations/security/microsoft-entra-id/secure-web-and-api/#保护-api) 中所示。
+
+有关作用域名称的指南，包括 `Resource.Operation[.Constraint]` 模式，请参阅[添加需要管理员和用户同意的作用域](https://learn.microsoft.com/entra/identity-platform/quickstart-configure-app-expose-web-apis#add-a-scope-requiring-admin-and-user-consent)。
+
+### 设置应用程序 ID URI
+
+如果没有自定义 URI，Aspire 会使用 `api://{clientId}`。若要使用其他 URI，请调用 `WithApplicationIdUri`。该 URI 必须在租户中唯一。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+await entraApi.withApplicationIdUri({ applicationIdUri: "api://contoso-orders" });
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+entraApi.WithApplicationIdUri("api://contoso-orders");
+```
+
+</TabItem>
+</Tabs>
+
+调用 `WithApplicationIdUri` 而不传入 URI 会使用默认 URI。严格的租户标识符 URI 策略可能会拒绝自定义 URI 并导致部署失败。有关详细信息，请参阅[标识符 URI 格式错误](https://aka.ms/identifier-uri-formatting-error)。
+
+`GetScopeUri` 返回客户端请求的完整作用域名称，例如 `api://{clientId}/Weather.Read`。该值在应用程序 ID URI 已知后才会解析出来。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const worker = await builder.addContainer("worker", "my-worker-image");
+
+const scopeUri = await entraApi.getScopeUri("Weather.Read");
+await worker.withEnvironment("API_SCOPE", scopeUri);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var worker = builder.AddContainer("worker", "my-worker-image");
+
+var scopeUri = entraApi.Resource.GetScopeUri("Weather.Read");
+worker.WithEnvironment("API_SCOPE", scopeUri);
+```
+
+</TabItem>
+</Tabs>
+
+作用域 ID 在多次部署之间保持不变。设置作用域的 `id` 可以沿用现有作用域。
+
+## 声明权限和同意
+
+客户端注册使用 `WithApiPermissions` 列出它需要的作用域。这只会将它们添加到客户端的 **API 权限**列表中。它不授予任何权限，因此除非管理员同意或 API 预先授权该客户端，否则用户会在应用首次请求该作用域时被提示同意。
+
+`WithAdminConsent` 是显式的选择加入，它会为所有用户授予同意，因此不会提示任何人。在同意某项权限之前，请先声明该权限。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const entraWeb = await builder.addEntraIdApplication("entra-web")
+    .withRedirectUris("https://localhost:7123/signin-oidc")
+    // Lists the scope under the client's API permissions. Grants nothing.
+    .withApiPermissions(entraApi, ["Weather.Read"])
+    // Optional: consent for all users, so that nobody is prompted.
+    .withAdminConsent(entraApi, ["Weather.Read"]);
+
+const webFrontend = await builder.addDotnetProject("webfrontend", "../Web/Web.csproj");
+await webFrontend.withReference(entraWeb);
+await webFrontend.withReference(apiService);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var entraWeb = builder.AddEntraIdApplication("entra-web")
+    .WithRedirectUris("https://localhost:7123/signin-oidc")
+    // Lists the scope under the client's API permissions. Grants nothing.
+    .WithApiPermissions(entraApi, "Weather.Read")
+    // Optional: consent for all users, so that nobody is prompted.
+    .WithAdminConsent(entraApi, "Weather.Read");
+
+var webFrontend = builder.AddDotnetProject("webfrontend", "../Web/Web.csproj")
+    .WithReference(entraWeb)
+    .WithReference(apiService);
+```
+
+</TabItem>
+</Tabs>
+
+创建的客户端也可以向现有 API 声明权限。对于现有客户端，`WithApiPermissions` 只会生成引用应用的 `DownstreamApis` 配置，而 `WithAdminConsent` 会抛出异常，因此请在 Microsoft Entra 管理中心授予同意。有关详细信息，请参阅[现有注册](/zh-cn/integrations/security/microsoft-entra-id/existing-registrations/)。
+
+### 同意所需的特权
+
+不使用 `WithAdminConsent` 时，不需要额外的特权。使用它时，部署标识需要[必需的权限](/zh-cn/integrations/security/microsoft-entra-id/lifecycle-and-permissions/#必需的权限)中列出的同意特权。只授予应用程序所需的权限，因为 `Directory.Read.All` 等应用程序权限会影响整个租户。
+
+:::caution[像对待任何其他特权更改一样审查同意]
+`WithAdminConsent` 代表整个租户授予同意，且不会提示任何人。Aspire 无法授予超出部署标识获准授予范围的权限，但持有这些特权的标识会应用 AppHost 声明的任何内容。
+
+- Microsoft Graph 的应用程序权限允许应用在整个租户中以自身身份行事。使用[托管标识联合](/zh-cn/integrations/security/microsoft-entra-id/client-credentials/#托管标识联合)进行身份验证的已部署应用会通过其托管标识获得这些权限。
+- 将 `Directory.*`、`RoleManagement.*` 和 `AppRoleAssignment.ReadWrite.All` 视为特别享有特权的权限。其他 `*.ReadWrite.All` 应用程序权限仍会授予对其资源类型的广泛访问权限。检查每个权限的作用域，只授予所需的权限。
+- 像审查角色分配的更改一样，在拉取请求中审查 `WithAdminConsent` 和 `WithApiPermissions` 的更改。
+- 在 CI 中使用仅具有 AppHost 所需同意特权的专用标识进行部署，而不是使用拥有广泛特权的管理员帐户。
+:::
+
+### 了解同意会替换哪些内容
+
+`WithAdminConsent` 将客户端到 API 的所有用户授权设置为恰好你传入的作用域。
+
+- 下一次部署会撤销在门户中授予该客户端与 API 对的作用域。
+- 从 `WithAdminConsent` 中移除某个作用域只会撤销该作用域。
+- 一旦该客户端与 API 对不再有任何 `WithAdminConsent` 调用，Aspire 就会停止管理该授权，授权会保留在租户中。
+- 移除对应用程序权限的同意不会删除其应用角色分配。请在 [Microsoft Entra 管理中心](https://entra.microsoft.com)中将其删除。
+
+## 调用方接收的设置
+
+引用客户端注册会为引用应用提供一个 `DownstreamApis` 条目，对应客户端声明了权限的每个 API。
+
+- 委派权限会生成作用域条目，例如值为 `api://{clientId}/Weather.Read` 的 `DownstreamApis__apiservice__Scopes__0`。
+- 条目名称（例如 `apiservice`）是引用该 API 注册的资源的名称。对于第一方 API，名称为 `MicrosoftGraph`、`AzureResourceManager` 或 `AzureStorage`。
+- 应用程序权限会生成带有 `AppOnly` 后缀的单独条目，例如 `MicrosoftGraphAppOnly`，其作用域为 `/.default`，并将 `RequestAppToken` 设置为 `true`。
+- 非 .NET 程序的资源（例如容器和可执行文件）会得到大写蛇形命名，例如 `ENTRA_WEB_DOWNSTREAM_APIS_APISERVICE_SCOPES_0`。
+
+如果两个条目会得到相同的名称，Aspire 会在启动时失败。为其中一个引用指定它自己的 `downstreamApisPrefix`。在 TypeScript 中，使用 `withEntraIdReference` 而不是 `withReference` 来引用注册。在 C# 中，在 `WithReference` 调用中传入 `downstreamApisPrefix`。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+await webFrontend.withEntraIdReference(entraWeb, {
+    connectionName: "AzureAd",
+    downstreamApisPrefix: "MyDownstreamApis",
+});
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+webFrontend.WithReference(entraWeb, connectionName: "AzureAd", downstreamApisPrefix: "MyDownstreamApis");
+```
+
+</TabItem>
+</Tabs>
+
+对于 AppHost 中的 API 注册，条目保存的是作用域而不是 URL，因此你需要自行设置客户端的地址，例如使用服务发现。Microsoft Graph 和 Azure 资源管理器条目还包括 `BaseUrl`。若要将令牌附加到类型化 `HttpClient`，请参阅[让用户登录并调用 API](/zh-cn/integrations/security/microsoft-entra-id/secure-web-and-api/#让用户登录并调用-api)。
+
+一个令牌请求覆盖一个 API 的作用域。请分别请求你的 API 和 Microsoft Graph 的作用域，因为混合请求会失败并返回 `AADSTS28000`。
+
+## 预先授权客户端
+
+`WithPreAuthorizedApplication` 允许受信任的客户端在无同意提示的情况下请求 API 的某些作用域。它与客户端的声明以及同意都是分开的。请将其用于同一组织的第一方客户端。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const entraDaemon = await builder.addEntraIdApplication("entra-daemon");
+
+await entraApi.withPreAuthorizedApplication(entraDaemon, ["Weather.Read"]);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var entraDaemon = builder.AddEntraIdApplication("entra-daemon");
+
+entraApi.WithPreAuthorizedApplication(entraDaemon, "Weather.Read");
+```
+
+</TabItem>
+</Tabs>
+
+一对注册可以使用声明或预先授权，但不能同时使用两者。Aspire 会拒绝第二个调用。请在客户端上使用带有 `WithAdminConsent` 的声明，或仅使用预先授权。现有客户端仍可由 Aspire 创建的注册预先授权。
+
+## 调用 Microsoft Graph 和其他第一方 API
+
+不是 Aspire 资源的 API 通过其应用程序 ID 来标识。Microsoft Graph、Azure 资源管理器和 Azure 存储按名称识别其常用权限，其他权限则需要通过其 ID 传递。Aspire 会在调用运行时拒绝未知名称。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import {
+    EntraIdPermissionType,
+    EntraIdWellKnownApi,
+} from './.aspire/modules/aspire.mjs';
+
+const entraGraphClient = await builder.addEntraIdApplication("entra-graph-client")
+    // Delegated permissions act on behalf of a signed-in user.
+    // Application permissions act as the application itself.
+    .withExternalApiPermissions(EntraIdWellKnownApi.MicrosoftGraph, [
+        { name: "User.Read" },
+        { name: "User.Read.All", type: EntraIdPermissionType.Application },
+    ])
+    // Opt in to consent for both permissions.
+    .withExternalApiAdminConsent(EntraIdWellKnownApi.MicrosoftGraph, [
+        { name: "User.Read" },
+        { name: "User.Read.All", type: EntraIdPermissionType.Application },
+    ]);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+var entraGraphClient = builder.AddEntraIdApplication("entra-graph-client")
+    // Delegated permissions act on behalf of a signed-in user.
+    .WithApiPermissions(EntraIdApi.MicrosoftGraph, EntraIdApiPermission.Delegated("User.Read"))
+    // Application permissions act as the application itself. They're separate
+    // permissions from delegated ones, even with the same name.
+    .WithApiPermissions(EntraIdApi.MicrosoftGraph, EntraIdApiPermission.Application("User.Read.All"))
+    // Opt in to consent. Delegated permissions become a grant for all users, and
+    // application permissions become an app role assignment to the service principal.
+    .WithAdminConsent(
+        EntraIdApi.MicrosoftGraph,
+        EntraIdApiPermission.Delegated("User.Read"),
+        EntraIdApiPermission.Application("User.Read.All"));
+```
+
+</TabItem>
+</Tabs>
+
+委派权限允许应用程序代表已登录用户行事。应用程序权限允许它以其自身身份行事，并且始终需要管理员同意。这两种类型是彼此独立的权限，即使它们同名也是如此。在 TypeScript 中，外部 API 方法接受已知 API 或自定义 API，除非权限的 `type` 为 `EntraIdPermissionType.Application`，否则该权限为委派权限。在 C# 中，`EntraIdApi` 和 `EntraIdApiPermission` 位于 `Aspire.Hosting.Azure` 命名空间中。
+
+对于其他 API，请定义该 API 的应用程序 ID、应用程序 ID URI（即其作用域的前缀）以及可选的基础 URL。当你提供基础 URL 时，Aspire 会在 API 的 `DownstreamApis` 条目中设置 `BaseUrl`。自定义 API 的权限，以及已知 API 未按名称列出的权限，都需要显式 ID。若要查找 ID，请读取该 API 服务主体的 `oauth2PermissionScopes`（用于委派权限）或 `appRoles`（用于应用程序权限），例如使用 `az ad sp show --id 00000003-0000-0000-c000-000000000000`。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const entraGovWeb = await builder.addEntraIdApplication("entra-gov-web")
+    .withExternalApiPermissions(
+        {
+            displayName: "Microsoft Graph",
+            applicationId: "00000003-0000-0000-c000-000000000000",
+            resourceUri: "https://graph.microsoft.us",
+            baseUrl: "https://graph.microsoft.us/v1.0",
+        },
+        [{ name: "User.Read", id: "e1fe6dd8-ba31-4d61-89e7-88639da4683d" }]);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+var graph = EntraIdApi.FromApplicationId(
+    "Microsoft Graph",
+    "00000003-0000-0000-c000-000000000000",
+    "https://graph.microsoft.us",
+    baseUrl: "https://graph.microsoft.us/v1.0");
+
+var entraGovWeb = builder.AddEntraIdApplication("entra-gov-web")
+    .WithApiPermissions(
+        graph,
+        EntraIdApiPermission.Delegated("User.Read", new Guid("e1fe6dd8-ba31-4d61-89e7-88639da4683d")));
+```
+
+</TabItem>
+</Tabs>
+
+此示例面向 Azure 政府云中的 Microsoft Graph。请将其与[面向主权云](/zh-cn/integrations/security/microsoft-entra-id/redirect-uris-and-sign-in/#面向主权云)中所述的 `WithInstance` 配合使用。请使用自定义 Microsoft Graph 定义，而不是已知的 `MicrosoftGraph` API，也不要同时使用两者。同一注册上针对相同应用程序 ID 的权限共享一个 API 定义。
+
+## 验证受众
+
+`WithAudience` 会向引用应用的配置添加一个接受的受众，例如 `api://{clientId}`。它只在该应用中配置令牌验证。它不会更改已创建或现有注册的应用程序 ID URI。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+await entraApi.withAudience("api://contoso-orders");
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+entraApi.WithAudience("api://contoso-orders");
+```
+
+</TabItem>
+</Tabs>
+
+## 停用作用域并了解部署会删除哪些内容
+
+部署会删除哪些内容取决于注册是否声明了 API。
+
+### 停用作用域
+
+Microsoft Graph 不允许删除或重命名已启用的作用域，因此请分两次部署来停用作用域：
+
+1. 在第一次部署中，将该作用域的 `isEnabled` 设置为 `false`，并移除所有指向它的 `WithApiPermissions`、`WithAdminConsent` 和 `WithPreAuthorizedApplication` 引用。已禁用的作用域无法被请求、声明或预先授权；如果仍有引用残留，Aspire 会使部署失败。
+2. 在第二次部署中，移除该作用域。
+
+停用最后一个作用域时，请在第二次部署中保留 `WithApplicationIdUri` 调用（如果你使用自定义 URI，请带上自定义 URI）。
+
+### 部署管理哪些内容
+
+当注册声明了 API（即它具有作用域或 `WithApplicationIdUri` 调用）时，AppHost 会定义其应用程序 ID URI、作用域和预先授权客户端的完整列表。在其他位置所做的更改（例如在门户中预先授权的客户端）会被下一次部署删除。一旦没有任何内容声明该 API，Aspire 就会停止管理这些设置，它们会保留在租户中。
+
+## 现有 API 注册
+
+若要调用现有 API，请按[描述现有 API](/zh-cn/integrations/security/microsoft-entra-id/existing-registrations/#描述现有-api) 中所述描述其应用程序 ID URI 和作用域。
+
+## 另请参阅
+
+- [应用程序角色](/zh-cn/integrations/security/microsoft-entra-id/app-roles/)
+- [保护 Web 应用和 API](/zh-cn/integrations/security/microsoft-entra-id/secure-web-and-api/)
+- [生命周期和权限](/zh-cn/integrations/security/microsoft-entra-id/lifecycle-and-permissions/)
+- [公开 Web API](https://learn.microsoft.com/entra/identity-platform/quickstart-configure-app-expose-web-apis)
+- [从 Web 应用调用下游 Web API](https://learn.microsoft.com/entra/identity-platform/scenario-web-app-call-api-overview)

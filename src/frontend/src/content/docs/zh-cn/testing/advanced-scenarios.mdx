@@ -1,0 +1,195 @@
+---
+title: 高级测试场景
+seoTitle: 面向 AppHost 的高级 Aspire 集成测试场景
+description: DistributedApplicationTestingBuilder 的高级模式 —— 有选择地禁用资源、覆盖配置，并编写有韧性的 Aspire 集成测试。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+本文介绍测试 Aspire 应用程序的高级模式，包括在测试期间有选择地禁用资源、覆盖环境变量，以及针对特定测试场景自定义 AppHost。
+
+## 在测试中有选择地禁用资源
+
+运行集成测试时，你可能希望排除某些资源以降低测试复杂度或成本 —— 例如，禁用监视仪表板，或跳过与某个特定测试无关的 sidecar 资源。
+
+### 使用 `WithExplicitStart` 控制资源启动
+
+使资源变为可选资源的推荐方式是在 AppHost 中使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithExplicitStart" />，然后让测试决定是否启动该资源。标记了 `WithExplicitStart` 的资源会被创建，但不会随应用程序的其余部分自动启动。
+
+在 AppHost 中，将资源标记为显式启动：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj");
+
+// This resource is optional and won't start automatically
+builder.AddContainer("monitoring", "grafana/grafana")
+    .WithExplicitStart();
+
+builder.Build().Run();
+```
+
+在测试中，你可以根据需要手动启动该资源，也可以让它保持停止状态：
+
+```csharp title="IntegrationTest.cs"
+[Fact]
+public async Task ApiWorksWithoutMonitoring()
+{
+    var appHost = await DistributedApplicationTestingBuilder
+        .CreateAsync<Projects.MyAppHost>();
+
+    await using var app = await appHost.BuildAsync();
+    await app.StartAsync();
+
+    // The "monitoring" resource is not started—only "api" is running
+    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    await app.ResourceNotifications.WaitForResourceHealthyAsync("api", cts.Token);
+
+    using var httpClient = app.CreateHttpClient("api");
+    using var response = await httpClient.GetAsync("/health");
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+}
+```
+
+### 根据配置有条件地添加资源
+
+另一种方法是在 AppHost 中使用配置来有条件地添加资源。这让测试可以控制包含哪些资源：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj");
+
+// Only add the database resource if not explicitly disabled
+if (builder.Configuration.GetValue("AddDatabase", true))
+{
+    var db = builder.AddPostgres("postgres").AddDatabase("mydb");
+    api.WithReference(db);
+}
+
+builder.Build().Run();
+```
+
+在测试中，传递配置参数以跳过数据库：
+
+```csharp title="IntegrationTest.cs"
+[Fact]
+public async Task ApiStartsWithoutDatabase()
+{
+    var appHost = await DistributedApplicationTestingBuilder
+        .CreateAsync<Projects.MyAppHost>(["AddDatabase=false"]);
+
+    // Assert that the "postgres" resource doesn't exist
+    Assert.DoesNotContain(appHost.Resources, r => r.Name == "postgres");
+
+    await using var app = await appHost.BuildAsync();
+    await app.StartAsync();
+
+    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    await app.ResourceNotifications.WaitForResourceAsync(
+        "api", KnownResourceStates.Running, cts.Token);
+}
+```
+
+### 在测试中移除等待注解
+
+Aspire 中的资源可以有等待依赖关系（通过 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitFor" /> 或 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitForCompletion" />）。在某些测试中，你可能希望移除这些等待注解，以加快测试启动速度，或测试依赖资源不可用时的行为。
+
+你可以在构建测试构建器之后、调用 `BuildAsync` 之前移除 `WaitAnnotation` 实例：
+
+```csharp title="IntegrationTest.cs"
+using Aspire.Hosting.ApplicationModel;
+
+[Fact]
+public async Task ApiStartsWithoutWaitingForDatabase()
+{
+    var appHost = await DistributedApplicationTestingBuilder
+        .CreateAsync<Projects.MyAppHost>();
+
+    // Remove wait annotations from all resources so they start immediately
+    foreach (var resource in appHost.Resources)
+    {
+        var waitAnnotations = resource.Annotations.OfType<WaitAnnotation>().ToList();
+        foreach (var annotation in waitAnnotations)
+        {
+            resource.Annotations.Remove(annotation);
+        }
+    }
+
+    await using var app = await appHost.BuildAsync();
+    await app.StartAsync();
+
+    // Resources start without waiting for dependencies
+}
+```
+
+<Aside type="note">
+移除等待注解意味着资源会立即启动，即使其依赖项尚未就绪。请谨慎使用此技术 —— 仅当你有意测试缺少正确启动顺序时的行为时才使用。
+</Aside>
+
+## 在测试中覆盖环境变量
+
+由于 Aspire 测试在单独的进程中运行服务，因此无法通过依赖注入直接注入服务。不过，你可以通过环境变量或配置影响应用程序行为。
+
+### 通过 AppHost 构建器覆盖环境变量
+
+在创建测试构建器之后，对资源构建器使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 来为特定资源配置环境变量。你可以通过 `CreateResourceBuilder` 方法访问资源构建器：
+
+```csharp title="IntegrationTest.cs"
+using Aspire.Hosting.Dotnet;
+
+[Fact]
+public async Task ApiUsesTestFeatureFlag()
+{
+    var appHost = await DistributedApplicationTestingBuilder
+        .CreateAsync<Projects.MyAppHost>();
+
+    // Override an environment variable for the "api" resource
+    appHost.CreateResourceBuilder<DotnetProjectResource>("api")
+        .WithEnvironment("FeatureFlags__NewCheckout", "true");
+
+    await using var app = await appHost.BuildAsync();
+    await app.StartAsync();
+
+    // The "api" service now runs with the overridden feature flag
+}
+```
+
+### 使用 AppHost 参数覆盖配置
+
+你也可以向 AppHost 传递参数来覆盖配置值。参数会传递给 .NET 配置系统，因此可以覆盖 `appsettings.json` 中的值。有关详细信息，请参阅[向 AppHost 传递参数](/zh-cn/testing/manage-app-host/#向-apphost-传递参数)。
+
+### 在创建资源之前覆盖 AppHost 配置
+
+若要在创建任何资源之前更好地控制 AppHost 配置，请使用 `DistributedApplicationFactory` 类并重写 `OnBuilderCreating` 生命周期方法。有关详细信息，请参阅[使用 `DistributedApplicationFactory` 类](/zh-cn/testing/manage-app-host/#使用-distributedapplicationfactory-类)。
+
+<LearnMore>
+有关参数传递和 `DistributedApplicationFactory` 生命周期的完整文档，请参阅[在测试中管理 AppHost](/zh-cn/testing/manage-app-host/)。
+</LearnMore>
+
+## 基于文件的 AppHost 限制
+
+Aspire CLI 支持**基于文件的 AppHost** —— 一个轻量的 `apphost.cs` 文件，没有 `.csproj` 项目文件。这些 AppHost 由 `aspire init` 或 `aspire-apphost-singlefile` 模板创建，并可直接通过 `aspire run` 运行。
+
+<Aside type="caution">
+基于文件的 AppHost（没有 `.csproj` 的 `apphost.cs`）**无法**使用 `DistributedApplicationTestingBuilder` 进行测试。因为它们没有项目文件，所以不会出现在自动生成的 `Projects` 命名空间中，也没有可以传递给 `CreateAsync<T>()` 的项目引用。
+</Aside>
+
+`DistributedApplicationTestingBuilder.CreateAsync<T>()` 方法要求类型来自 `Projects` 命名空间：
+
+```csharp title="IntegrationTest.cs"
+// This requires Projects.MyAppHost to exist — only available via ProjectReference
+var appHost = await DistributedApplicationTestingBuilder
+    .CreateAsync<Projects.MyAppHost>();
+```
+
+`Projects` 命名空间条目只会为测试项目中的 `<ProjectReference>` 项生成。基于文件的 `apphost.cs` 不会产生此类条目。
+
+## 另请参阅
+
+- [在测试中管理 AppHost](/zh-cn/testing/manage-app-host/)
+- [在测试中访问资源](/zh-cn/testing/accessing-resources/)
+- [测试概述](/zh-cn/testing/overview/)

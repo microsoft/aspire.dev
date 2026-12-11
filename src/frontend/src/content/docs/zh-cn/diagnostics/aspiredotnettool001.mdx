@@ -1,0 +1,73 @@
+---
+title: 编译器警告 ASPIREDOTNETTOOL001
+seoTitle: 'ASPIREDOTNETTOOL001：.NET 工具资源类型和成员'
+description: 了解导致 Aspire 编译器警告 ASPIREDOTNETTOOL001 的原因，以及如何修复它，使你的 AppHost 能够干净构建。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge
+  text="Version introduced: 13.2"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> .NET tool resource types and members are for evaluation purposes only and are subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+当在 Aspire 中使用实验性的 .NET 工具资源 API 时，会报告此诊断警告，这些 API 包括：
+
+- `DotnetToolResource`
+- `DotnetToolAnnotation`
+- <ApiReference name="Aspire.Hosting.DotnetToolResourceExtensions.AddDotnetTool" /> 扩展方法
+
+:::note[应抑制哪个 ID？]
+Aspire 以不带数字后缀的 `ASPIREDOTNETTOOL` 发出此诊断。本文档使用 `ASPIREDOTNETTOOL001` 作为规范 slug，以与所有其他 `ASPIRE*` 诊断保持一致。请抑制构建输出中出现的 `ASPIREDOTNETTOOL` ID；下面的示例会同时抑制这两个 ID，这样即使发出的 ID 将来发生变化，它们也能继续工作。
+:::
+
+## 示例
+
+以下代码会生成 `ASPIREDOTNETTOOL`（在本文档中记为 `ASPIREDOTNETTOOL001`）：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var tool = builder.AddDotnetTool("my-tool", "dotnet-tool-package");
+
+builder.Build().Run();
+```
+
+## 更正此警告
+
+可通过以下任一方法抑制此警告：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREDOTNETTOOL.severity = none
+  dotnet_diagnostic.ASPIREDOTNETTOOL001.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREDOTNETTOOL;ASPIREDOTNETTOOL001</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 使用 `#pragma warning disable` 指令在代码中抑制：
+
+  ```csharp title="Suppressing the warning"
+  #pragma warning disable ASPIREDOTNETTOOL, ASPIREDOTNETTOOL001
+  var tool = builder.AddDotnetTool("my-tool", "dotnet-tool-package");
+  #pragma warning restore ASPIREDOTNETTOOL, ASPIREDOTNETTOOL001
+  ```
+
+## 另请参阅
+
+- [可执行文件](/zh-cn/app-host/executable-resources/) - 了解可执行文件资源

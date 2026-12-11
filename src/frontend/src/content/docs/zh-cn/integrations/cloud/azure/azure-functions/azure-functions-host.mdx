@@ -1,0 +1,725 @@
+---
+title: 在 AppHost 中设置 Azure Functions
+description: 了解如何使用 Aspire Azure Functions 托管集成，在 Aspire 解决方案中编排和配置 Azure Functions 项目资源。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import ContainerImages from '@components/ContainerImages.astro';
+import LearnMore from '@components/LearnMore.astro';
+import functionsIcon from '@assets/icons/azure-functionapps-icon.png';
+import vsAzureFunctionsOptions from '@assets/integrations/cloud/azure/functions/visual-studio-azure-functions-options.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={functionsIcon}
+  alt="Azure Functions 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Azure Functions 托管集成的参考文档。它列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Azure Functions 项目资源建模的 AppHost API，并提供了 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 的示例。
+
+如果你不熟悉 Azure Functions 集成，请从 [Azure Functions 集成入门](/zh-cn/integrations/cloud/azure/azure-functions/azure-functions-get-started/)指南开始。有关 Functions 代码如何读取本页所设置的连接信息，请参阅 [Azure Functions 运行时配置](../azure-functions-connect/)。
+
+## 项目约束
+
+Aspire Azure Functions 集成对 .NET Functions 项目有以下项目约束：
+
+- 必须面向 .NET 8.0 或更高版本。
+- 必须使用 .NET 9 SDK 或更高版本。
+- 目前仅支持采用[独立工作进程模型](https://learn.microsoft.com/azure/azure-functions/dotnet-isolated-process-guide)的 .NET 工作进程。
+- 需要以下 NuGet 包：
+  - [📦 Microsoft.Azure.Functions.Worker](https://www.nuget.org/packages/Microsoft.Azure.Functions.Worker)：使用 `FunctionsApplicationBuilder`。
+  - [📦 Microsoft.Azure.Functions.Worker.Sdk](https://www.nuget.org/packages/Microsoft.Azure.Functions.Worker.Sdk)：为 [`aspire run`](/zh-cn/reference/cli/commands/aspire-run/) 和 [`aspire deploy`](/zh-cn/reference/cli/commands/aspire-deploy/) 添加支持。
+  - [📦 Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore](https://www.nuget.org/packages/Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore)：添加支持 HTTP 触发器的 API。
+
+:::tip[Visual Studio 工具]
+如果在 Visual Studio 中遇到错误 **"There is no Functions runtime available that matches the version specified in the project"**，请检查 Azure Functions 工具是否有更新。打开**选项**对话框，导航到**项目和解决方案**，然后选择 **Azure Functions**。选择**检查更新**以获取最新版本。
+
+<Image
+  src={vsAzureFunctionsOptions}
+  alt="Visual Studio：选项 / 项目和解决方案 / Azure Functions。" />
+:::
+
+## 安装
+
+若要开始构建使用 Azure Functions 的 Aspire 应用，请安装 [📦 Aspire.Hosting.Azure.Functions](https://www.nuget.org/packages/Aspire.Hosting.Azure.Functions) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add azure-functions
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Azure.Functions@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Azure.Functions" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add azure-functions
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息。
+</LearnMore>
+
+这会使用 Azure Functions 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.Functions": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add azure-functions
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息。
+</LearnMore>
+
+这会使用 Azure Functions 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.Functions": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Azure Functions 资源
+
+Azure Functions 托管集成将 Azure Functions 项目建模为 `AzureFunctionsProjectResource` 类型。在 `builder` 实例上调用 <ApiReference name="Aspire.Hosting.AzureFunctionsProjectResourceExtensions.AddAzureFunctionsProject" /> 以将 Azure Functions 项目资源添加到应用模型。
+
+在 C# 中有两种方式添加 Azure Functions 项目，具体取决于 Functions 项目是否由 AppHost 项目引用。TypeScript AppHost 始终使用文件路径方式。
+
+<Aside type="note">
+  对于没有 .NET 项目文件的 TypeScript 或 JavaScript Azure Functions 应用，请改用 `AddAzureFunctionsApp`（或 `addAzureFunctionsApp`）——请参阅 [TypeScript 和 JavaScript Functions 应用](#typescript-和-javascript-functions-应用)。
+</Aside>
+
+### 添加引用的 Functions 项目（仅 C#）
+
+如果 Azure Functions 项目已在 C# AppHost 项目中被引用，请使用 `AddAzureFunctionsProject` 的泛型重载：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var functions = builder.AddAzureFunctionsProject<Projects.ExampleFunctions>("functions")
+    .WithExternalHttpEndpoints();
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(functions)
+    .WaitFor(functions);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+### 按文件路径添加 Functions 项目
+
+如果 Azure Functions 项目未在 AppHost 项目中被引用（或者你使用的是 TypeScript AppHost），请指定项目文件的路径：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var functions = builder.AddAzureFunctionsProject("functions", "../MyFunctions/MyFunctions.csproj")
+    .WithExternalHttpEndpoints();
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(functions)
+    .WaitFor(functions);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const functions = await builder.addAzureFunctionsProject(
+    "functions",
+    "../MyFunctions/MyFunctions.csproj"
+);
+await functions.withExternalHttpEndpoints();
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(functions)
+    .waitFor(functions);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+functions := builder.AddAzureFunctionsProject("functions", "../MyFunctions/MyFunctions.csproj").
+	WithExternalHttpEndpoints()
+
+api := builder.AddGoApp("api", "./api").
+	WithReference(functions).
+	WaitFor(functions)
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. Functions 项目文件的路径相对于 AppHost 项目目录。如果路径不是绝对路径，则相对于 AppHost 目录解析。
+
+1. `functions` 资源可被其他项目资源引用。<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 方法会在使用方项目中配置名为 `"functions"` 的连接。
+
+1. 如果 Functions 项目公开 HTTP 触发器，并且你调用了 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithExternalHttpEndpoints" />，则部署后该触发器终结点可公开访问。
+
+</Steps>
+
+<Aside type="note">
+    在 AppHost 中引用 Azure Functions 资源时，Aspire 会将所有被引用的 Azure 资源的连接信息作为环境变量注入到 Functions 主机中。有关函数代码如何读取这些值的详细信息，请参阅 [Azure Functions 运行时配置](../azure-functions-connect/)。
+</Aside>
+
+## 添加带主机存储的 Azure Functions 资源
+
+Azure Functions 需要一个 Azure 存储账户作为主机存储，用于检查点、租约和其他内部状态。默认情况下，Aspire 会自动创建隐式主机存储资源。若要使用特定存储账户，请在 Azure Functions 资源上调用 <ApiReference
+  name="Aspire.Hosting.AzureFunctionsProjectResourceExtensions.WithHostStorage"
+  parameterTypes={[
+    'Aspire.Hosting.ApplicationModel.IResourceBuilder<Aspire.Hosting.Azure.AzureFunctionsProjectResource>',
+    'Aspire.Hosting.ApplicationModel.IResourceBuilder<Aspire.Hosting.Azure.AzureStorageResource>',
+  ]}
+/>：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.AddAzureStorage("storage")
+    .RunAsEmulator();
+
+var functions = builder.AddAzureFunctionsProject<Projects.ExampleFunctions>("functions")
+    .WithHostStorage(storage);
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(functions)
+    .WaitFor(functions);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const storage = await builder.addAzureStorage("storage");
+await storage.runAsEmulator();
+
+const functions = await builder.addAzureFunctionsProject(
+    "functions",
+    "../MyFunctions/MyFunctions.csproj"
+);
+await functions.withHostStorage(storage);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+storage := builder.AddAzureStorage("storage").
+	RunAsEmulator()
+
+functions := builder.AddAzureFunctionsProject("functions", "../MyFunctions/MyFunctions.csproj").
+	WithHostStorage(storage)
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+前面的代码依赖 [📦 Aspire.Hosting.Azure.Storage](https://www.nuget.org/packages/Aspire.Hosting.Azure.Storage) NuGet 包来添加以模拟器方式运行的 Azure 存储资源。`storage` 资源被传递给 `WithHostStorage`，从而将主机存储设置为模拟账户。
+
+<Aside type="note">
+如果你不使用隐式主机存储，则必须为已部署的实例手动将 `StorageAccountContributor` 角色分配给你的资源。隐式主机存储会自动配置以下角色：
+
+- `StorageBlobDataContributor`
+- `StorageTableDataContributor`
+- `StorageQueueDataContributor`
+- `StorageAccountContributor`
+
+对于生产环境，请显式注册存储账户并分配最小角色集：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.AddAzureStorage("storage");
+
+builder.AddAzureFunctionsProject<Projects.ExampleFunctions>("functions")
+       .WithHostStorage(storage)
+       .WithRoleAssignments(storage, StorageBuiltInRole.StorageBlobDataReader,
+                                    StorageBuiltInRole.StorageQueueDataReader);
+```
+
+:::caution[TypeScript 功能缺口]
+`WithRoleAssignments` 仅在 C# AppHost 中可用。TypeScript AppHost 目前未针对 Azure Functions 资源的作用域角色分配提供等效 API。
+:::
+</Aside>
+
+## 在 Azure Functions 中引用资源
+
+若要将 Azure Functions 触发器和绑定连接到其他 Azure 资源，请在 Azure Functions 项目资源上链式调用 `WithReference`（或 `withReference`）：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.AddAzureStorage("storage").RunAsEmulator();
+var blobs = storage.AddBlobs("blobs");
+
+builder.AddAzureFunctionsProject<Projects.ExampleFunctions>("functions")
+    .WithHostStorage(storage)
+    .WithReference(blobs);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const storage = await builder.addAzureStorage("storage");
+await storage.runAsEmulator();
+const blobs = await storage.addBlobs("blobs");
+
+const functions = await builder.addAzureFunctionsProject(
+    "functions",
+    "../MyFunctions/MyFunctions.csproj"
+);
+await functions.withHostStorage(storage);
+await functions.withReference(blobs);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+storage := builder.AddAzureStorage("storage").
+	RunAsEmulator()
+blobs := storage.AddBlobs("blobs")
+
+functions := builder.AddAzureFunctionsProject("functions", "../MyFunctions/MyFunctions.csproj").
+	WithHostStorage(storage).
+	WithReference(blobs)
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+连接到 `blobs` 资源所需的连接信息会自动注入到 Azure Functions 项目中，使该项目能够定义使用 `blobs` 资源的 `BlobTrigger`。有关函数代码如何读取注入的连接信息，请参阅 [Azure Functions 运行时配置](../azure-functions-connect/)。
+
+## 添加外部 HTTP 终结点
+
+若要使 HTTP 触发器在部署后可公开访问，请在 Azure Functions 资源上调用 `WithExternalHttpEndpoints`（或 `withExternalHttpEndpoints`）：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var functions = builder.AddAzureFunctionsProject<Projects.ExampleFunctions>("functions")
+    .WithExternalHttpEndpoints();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const functions = await builder.addAzureFunctionsProject(
+    "functions",
+    "../MyFunctions/MyFunctions.csproj"
+);
+await functions.withExternalHttpEndpoints();
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+functions := builder.AddAzureFunctionsProject("functions", "../MyFunctions/MyFunctions.csproj").
+	WithExternalHttpEndpoints()
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+## TypeScript 和 JavaScript Functions 应用
+
+:::caution[实验性 API]
+基于目录的 Functions 应用 API——`AddAzureFunctionsApp`、`AzureFunctionsAppResource`、`AzureFunctionsLanguage`，以及应用特定的 `WithHostStorage` 和 `WithReference` 重载——为实验性 API，尚待 API 评审，可能会更改或移除。在 C# AppHost 中，请抑制诊断 `ASPIREAZUREFUNCTIONS001` 以选择启用，例如使用 `#pragma warning disable ASPIREAZUREFUNCTIONS001`。有关抑制选项，请参阅 [ASPIREAZUREFUNCTIONS001](/zh-cn/diagnostics/aspireazurefunctions001/)。现有的 .NET 项目 API（如 `AddAzureFunctionsProject`）不受影响。
+:::
+
+使用 `AddAzureFunctionsApp`（或 `addAzureFunctionsApp`）可为没有 .NET 项目文件的 TypeScript 或 JavaScript Azure Functions 应用建模。基于目录的应用在 Azure Functions Node 语言工作进程上运行——Aspire 会为你将 `FUNCTIONS_WORKER_RUNTIME` 设置为 `node`：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+#pragma warning disable ASPIREAZUREFUNCTIONS001
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.AddAzureStorage("storage").RunAsEmulator();
+var blob = storage.AddBlobs("blob");
+
+builder.AddAzureFunctionsApp("functions", "../functions", AzureFunctionsLanguage.TypeScript)
+    .WithReference(blob);
+
+builder.Build().Run();
+
+#pragma warning restore ASPIREAZUREFUNCTIONS001
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { AzureFunctionsLanguage, createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const storage = await builder.addAzureStorage("storage");
+await storage.runAsEmulator();
+const blob = await storage.addBlobs("blob");
+
+const functions = await builder.addAzureFunctionsApp(
+    "functions",
+    "../functions",
+    AzureFunctionsLanguage.TypeScript
+);
+await functions.withReference(blob);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+    "log"
+
+    "apphost/modules/aspire"
+)
+
+func main() {
+    builder, err := aspire.CreateBuilder()
+    if err != nil {
+        log.Fatal(aspire.FormatError(err))
+    }
+
+    storage := builder.AddAzureStorage("storage").RunAsEmulator()
+    blob := storage.AddBlobs("blob")
+    builder.AddAzureFunctionsApp("functions", "../functions", aspire.AzureFunctionsLanguageTypeScript).
+        WithReference(blob)
+
+    app, err := builder.Build()
+    if err != nil {
+        log.Fatal(aspire.FormatError(err))
+    }
+    if err := app.Run(); err != nil {
+        log.Fatal(aspire.FormatError(err))
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. Functions 应用目录的路径相对于 AppHost 项目目录。
+
+1. `AzureFunctionsLanguage` 有两个值：`TypeScript` 和 `JavaScript`。在 Go 中，请使用 `AzureFunctionsLanguageTypeScript` 或 `AzureFunctionsLanguageJavaScript`。两者都在 Node 语言工作进程上运行。
+
+1. TypeScript 应用通过 `npm run start -- --port <port>` 启动，因此标准的 Azure Functions Core Tools 生成的 `prestart` 脚本可以在主机启动前构建应用。`start` 脚本应能从应用的本地 npm 依赖项解析 Azure Functions Core Tools，例如通过依赖 `devDependencies` 中的 `azure-functions-core-tools` 包。JavaScript 应用直接通过 `func host start --port <port>` 启动，并要求 `func` 在 `PATH` 上可用。
+
+1. 与 .NET Functions 项目一样，默认情况下 Aspire 会为宿主存储预配隐式 Azure 存储账户。请改为调用 `WithHostStorage`（或 `withHostStorage`）以使用特定存储账户——请参阅[添加带主机存储的 Azure Functions 资源](#添加带主机存储的-azure-functions-资源)。
+
+</Steps>
+
+基于目录的 Functions 应用的 `package.json` 应包含与标准 Azure Functions TypeScript 模板类似的脚本：
+
+```json title="package.json"
+{
+  "scripts": {
+    "build": "tsc",
+    "prestart": "npm run build",
+    "start": "func start"
+  },
+  "devDependencies": {
+    "azure-functions-core-tools": "^4.0.0",
+    "typescript": "^5.0.0"
+  }
+}
+```
+
+### 调试 TypeScript 和 JavaScript Functions 应用
+
+使用 Aspire VS Code 扩展以调试方式启动 AppHost。在 JavaScript 或 TypeScript 源代码中设置断点，然后调用函数以在这些断点处暂停。Aspire 会将 VS Code JavaScript 调试器附加到 Functions Node 工作进程。
+
+对于 TypeScript，请启用源映射并在调用函数之前构建应用。默认情况下，调试器会在 Functions 应用目录下的 `dist/**/*.js` 中查找编译后的 JavaScript。如果你的构建使用其他目录，请在 Aspire 启动配置中的 `debuggers.azure-functions-node` 下设置 `outFiles`。例如，将以下属性添加到 `.vscode/launch.json` 中的 `type: "aspire"` 配置中，并根据你的应用调整路径：
+
+```json
+{
+  "debuggers": {
+    "azure-functions-node": {
+      "outFiles": ["${workspaceFolder}/functions/build/**/*.js"]
+    }
+  }
+}
+```
+
+## Durable Task Scheduler 集成
+
+:::caution[实验性 API]
+Durable Task 调度程序和任务中心 API 在此版本中为实验性。它们使用 `[Experimental("ASPIREDURABLETASK001")]` 特性标记，在正式发布 (GA) 之前可能发生更改。
+
+若要在没有编译器警告的情况下使用这些 API，请抑制 `ASPIREDURABLETASK001` 诊断。有关抑制选项，请参阅 [ASPIREDURABLETASK001](/zh-cn/diagnostics/aspiredurabletask001/)。
+:::
+
+`Aspire.Hosting.Azure.Functions` 包包含对 [Azure Durable Task Scheduler](https://learn.microsoft.com/azure/azure-functions/durable/durable-task-scheduler/durable-task-scheduler) 的支持，它为 Durable Functions 业务流程提供托管后端。使用 <ApiReference name="Aspire.Hosting.DurableTaskResourceExtensions.AddDurableTaskScheduler" /> 添加调度程序资源，并使用 <ApiReference name="Aspire.Hosting.DurableTaskResourceExtensions.AddTaskHub" /> 将任务中心与其关联。
+
+### 添加 Durable Task 调度程序和任务中心
+
+在 `builder` 实例上调用 `AddDurableTaskScheduler` 以添加调度程序资源，然后调用 `AddTaskHub` 创建任务中心，并将其引用传递给 Azure Functions 项目：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREDURABLETASK001
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.AddAzureStorage("storage")
+    .RunAsEmulator();
+
+var scheduler = builder.AddDurableTaskScheduler("scheduler")
+    .RunAsEmulator();
+
+var taskHub = scheduler.AddTaskHub("taskhub");
+
+builder.AddAzureFunctionsProject<Projects.ExampleFunctions>("functions")
+    .WithHostStorage(storage)
+    .WithReference(taskHub);
+
+builder.Build().Run();
+
+#pragma warning restore ASPIREDURABLETASK001
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const storage = await builder.addAzureStorage("storage");
+await storage.runAsEmulator();
+
+const scheduler = await builder.addDurableTaskScheduler("scheduler");
+await scheduler.runAsEmulator();
+
+const taskHub = await scheduler.addTaskHub("taskhub");
+
+const functions = await builder.addAzureFunctionsProject(
+    "functions",
+    "../MyFunctions/MyFunctions.csproj"
+);
+await functions.withHostStorage(storage);
+await functions.withReference(taskHub);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+storage := builder.AddAzureStorage("storage").
+	RunAsEmulator()
+
+scheduler := builder.AddDurableTaskScheduler("scheduler").
+	RunAsEmulator()
+
+taskHub := scheduler.AddTaskHub("taskhub")
+
+functions := builder.AddAzureFunctionsProject("functions", "../MyFunctions/MyFunctions.csproj").
+	WithHostStorage(storage).
+	WithReference(taskHub)
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+在前面的示例中：
+
+- `AddDurableTaskScheduler`（或 `addDurableTaskScheduler`）向应用模型添加 `DurableTaskSchedulerResource`。
+- <ApiReference name="Aspire.Hosting.DurableTaskResourceExtensions.RunAsEmulator" /> 将调度程序配置为使用本地 Durable Task 模拟器进行开发和测试。
+- `AddTaskHub`（或 `addTaskHub`）创建与调度程序关联的 `DurableTaskHubResource`。
+- `WithReference(taskHub)`（或 `withReference(taskHub)`）将任务中心连接信息注入到 Azure Functions 项目中。
+
+使用 `RunAsEmulator()` 时，Aspire 会启动运行 DTS 模拟器的本地容器，并自动提供：
+
+- 调度程序资源上的**调度程序仪表板** URL。
+- 每个任务中心资源上的**任务中心仪表板** URL。
+- 模拟器容器上的 `DTS_TASK_HUB_NAMES` 环境变量，其中列出关联的任务中心名称。
+
+<ContainerImages package="Aspire.Hosting.Azure.Functions" title="Durable Task Scheduler 模拟器映像" />
+
+### 使用现有调度程序
+
+若要连接到已部署的 Durable Task Scheduler 实例而不是预配新实例，请使用 <ApiReference name="Aspire.Hosting.DurableTaskResourceExtensions.RunAsExisting" />。该重载接受纯 `string` 连接字符串，或接受 `IResourceBuilder<ParameterResource>` 以在运行时安全地提供该值：
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREDURABLETASK001
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var connectionString = builder.AddParameter("dts-connection-string", secret: true);
+
+var scheduler = builder.AddDurableTaskScheduler("scheduler")
+    .RunAsExisting(connectionString);
+
+var taskHubNameParam = builder.AddParameter("taskhub-name");
+var taskHub = scheduler.AddTaskHub("taskhub").WithTaskHubName(taskHubNameParam);
+
+builder.AddAzureFunctionsProject<Projects.ExampleFunctions>("functions")
+    .WithReference(taskHub);
+
+builder.Build().Run();
+
+#pragma warning restore ASPIREDURABLETASK001
+```
+
+<Aside type="note">
+  Durable Task Scheduler 部署支持（清单和部署）尚未包含。目前仅支持使用模拟器或现有调度程序实例进行本地开发。
+</Aside>
+
+## 部署
+
+支持使用 `Microsoft.Azure.Functions.Worker.Sdk` 中的 SDK 容器发布功能部署到 Azure 容器应用 (ACA)。部署到 Azure 容器应用时，会自动为你的函数配置基于 KEDA 的自动缩放规则。
+
+有关详细信息，请参阅 [Azure Functions 与 Aspire 集成](https://learn.microsoft.com/azure/azure-functions/dotnet-aspire-integration)。
+
+### 部署 TypeScript 和 JavaScript Functions 应用
+
+当基于目录的 Functions 应用尚不包含 `Dockerfile` 时，`aspire publish` 会生成一个使用官方 Azure Functions Node 映像的 Dockerfile，将应用复制到 `/home/site/wwwroot`，安装 npm 依赖项，并（对于 TypeScript 应用）运行 `npm run build`。构建步骤完成后，Aspire 会运行 `npm prune --omit=dev`，以便部署的容器仅保留生产依赖项。
+
+如果 Functions 应用目录已包含 `Dockerfile`，Aspire 会按原样使用它，而不会生成新的 Dockerfile——可用于选择不同的 Azure Functions Node 映像、固定 Node 版本或添加项目特定的构建步骤。
+
+部署到 Azure 容器应用时，基于目录的 Functions 资源在发布时会将容器应用的 `kind` 设置为 `functionapp`，并将容器的 HTTP 端口设置为 `80`，以与 Azure Functions Node 主机映像的形态保持一致。
+
+如果你的订阅限制了存储网络访问，请为容器应用环境和存储配置专用网络。某些策略还要求禁用匿名 blob 访问。请参阅 [Azure 虚拟网络集成](/zh-cn/integrations/cloud/azure/azure-virtual-network/#添加专用终结点)和[自定义 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)。
+
+## 连接属性
+
+有关使用方应用和 Functions 代码如何读取 Aspire 注入的连接信息的完整参考，请参阅 [Azure Functions 运行时配置](../azure-functions-connect/)。

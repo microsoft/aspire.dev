@@ -1,0 +1,319 @@
+---
+title: 连接到 Elasticsearch
+seoTitle: 使用 Aspire 从 .NET 应用连接到 Elasticsearch
+description: 了解如何在 Aspire 解决方案中从 C#、Go、Python 和 TypeScript 使用方应用连接到 Elasticsearch。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import elasticIcon from '@assets/icons/elastic-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={elasticIcon}
+  alt="Elasticsearch 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 Elasticsearch 资源。有关 AppHost API 面（添加 Elasticsearch 资源、数据卷、密码参数等），请参阅 [Elasticsearch 托管集成](../elasticsearch-host/)。
+
+当你从 AppHost 引用 Elasticsearch 资源时，Aspire 会将连接信息作为环境变量注入到使用方应用中。你的应用可以直接读取这些环境变量（此模式在任何语言中用法相同），也可以在 C# 中使用 Aspire Elasticsearch 客户端集成，自动获得依赖项注入、运行状况检查和遥测。
+
+这些连接属性在 AppHost 为类型化 Elasticsearch 资源建模（例如 `AddElasticsearch("elasticsearch")`）并从使用方应用引用它时可用。如果 AppHost 使用 `AddConnectionString("elasticsearch")` 或 `addConnectionString("elasticsearch")`，使用方应用将收到单个 `ConnectionStrings` 值（`ConnectionStrings:elasticsearch` / `ConnectionStrings__elasticsearch`），而不是 `ELASTICSEARCH_URI` 等解构后的资源变量。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `elasticsearch` 的资源的 `Uri` 属性会变成 `ELASTICSEARCH_URI`。
+
+Elasticsearch 资源公开以下连接属性：
+
+| 属性名称 | 说明 |
+| ------------- | ----------- |
+| `Uri` | 连接 URI，格式为 `http://elastic:{Password}@{Host}:{Port}` |
+
+**示例连接字符串：**
+
+```
+Uri: http://elastic:p%40ssw0rd1@localhost:9200
+```
+
+## 环境变量和连接字符串格式
+
+Aspire 公开连接信息的方式取决于 Elasticsearch 资源在 AppHost 中的建模方式：
+
+### 使用 `WithReference`（类型化 Elasticsearch 资源）
+
+当 AppHost 使用 `builder.AddElasticsearch("elasticsearch")` 添加类型化 Elasticsearch 资源并使用 `.WithReference(elasticsearch)` 引用它时，Aspire 会使用 `[RESOURCE]_[PROPERTY]` 格式将**各个连接属性**作为环境变量注入：
+
+- `ELASTICSEARCH_URI` = 完整连接 URI
+
+这是**推荐的方法**，因为 Aspire 管理资源生命周期和配置，并提供类型化客户端集成。
+
+### 使用 `AddConnectionString`（外部连接字符串）
+
+当 AppHost 使用 `builder.AddConnectionString("elasticsearch")` 引用 Aspire 控制之外的现有预配置 Elasticsearch 实例时，只会注入**单个连接字符串**环境变量：
+
+- `ConnectionStrings__elasticsearch` = 提供给 <ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.AddConnectionString" /> 的完整连接字符串
+
+使用此方法时，**没有单独的属性变量**（`ELASTICSEARCH_URI`）。使用方应用必须直接使用连接字符串，或自行分析它以提取所需的连接详细信息。
+
+## 从应用连接
+
+选择使用方应用所用的语言。每个示例都假设 AppHost 添加了名为 `elasticsearch` 的 Elasticsearch 资源，并从使用方应用引用它。
+
+<Tabs syncKey="elasticsearch-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，推荐的方法是 Aspire Elasticsearch 客户端集成。它通过依赖项注入注册 [`ElasticsearchClient`](https://github.com/elastic/elasticsearch-net)，并自动添加运行状况检查和遥测。如果你更愿意直接读取环境变量，请参阅此选项卡末尾的[读取环境变量](#在-c-中读取环境变量)部分。
+
+### 安装客户端集成
+
+在客户端使用方项目中安装 [📦 Aspire.Elastic.Clients.Elasticsearch](https://www.nuget.org/packages/Aspire.Elastic.Clients.Elasticsearch) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Elastic.Clients.Elasticsearch" />
+
+### 添加 Elasticsearch 客户端
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddElasticsearchClient`，以注册 `ElasticsearchClient`：
+
+```csharp title="Program.cs"
+builder.AddElasticsearchClient(connectionName: "elasticsearch");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 Elasticsearch 资源名称匹配。有关详细信息，请参阅[添加 Elasticsearch 资源](../elasticsearch-host/#add-elasticsearch-resource)。
+</Aside>
+
+通过依赖项注入解析客户端：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(ElasticsearchClient client)
+{
+    // Use client...
+}
+```
+
+### 添加键控 Elasticsearch 客户端
+
+若要使用不同的连接名称注册多个 `ElasticsearchClient` 实例，请使用 `AddKeyedElasticsearchClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedElasticsearchClient(name: "products");
+builder.AddKeyedElasticsearchClient(name: "orders");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("products")] ElasticsearchClient productsClient,
+    [FromKeyedServices("orders")] ElasticsearchClient ordersClient)
+{
+    // Use clients...
+}
+```
+
+有关键控服务的详细信息，请参阅 [.NET 依赖项注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+### 配置
+
+Aspire Elasticsearch 客户端集成提供多种配置方式。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddElasticsearchClient`：
+
+```csharp title="Program.cs"
+builder.AddElasticsearchClient("elasticsearch");
+```
+
+连接字符串从 `ConnectionStrings` 节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "elasticsearch": "http://elastic:password@localhost:9200"
+  }
+}
+```
+
+**配置提供程序。** 该客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:Elastic:Clients:Elasticsearch` 键从 _appsettings.json_（或任何其他配置源）加载 `ElasticClientsElasticsearchSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Elastic": {
+      "Clients": {
+        "Elasticsearch": {
+          "DisableHealthChecks": false,
+          "DisableTracing": false,
+          "HealthCheckTimeout": "00:00:03",
+          "ApiKey": "<Valid ApiKey>",
+          "Endpoint": "http://elastic:password@localhost:9200",
+          "CloudId": "<Valid CloudId>"
+        }
+      }
+    }
+  }
+}
+```
+
+**内联委托。** 传入 `Action<ElasticClientsElasticsearchSettings>` 以内联方式配置设置：
+
+```csharp title="Program.cs"
+builder.AddElasticsearchClient(
+    "elasticsearch",
+    static settings =>
+        settings.Endpoint = new Uri("http://elastic:password@localhost:9200"));
+```
+
+**Elastic Cloud。** 使用 [Elastic Cloud](https://www.elastic.co/cloud) 时，可以提供 `CloudId` 和 `ApiKey`：
+
+```csharp title="Program.cs"
+builder.AddElasticsearchClient(
+    "elasticsearch",
+    static settings =>
+    {
+        settings.ApiKey = "<Valid ApiKey>";
+        settings.CloudId = "<Valid CloudId>";
+    });
+```
+
+或者通过配置提供程序：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Elastic": {
+      "Clients": {
+        "Elasticsearch": {
+          "ApiKey": "<Valid ApiKey>",
+          "CloudId": "<Valid CloudId>"
+        }
+      }
+    }
+  }
+}
+```
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。Elasticsearch 客户端集成使用配置的客户端执行 `PingAsync`。如果结果为 HTTP 200 OK，则运行状况检查被视为正常；否则视为不正常。该运行状况检查接入 `/health` HTTP 终结点；在应用被视为准备好接受流量之前，所有已注册的运行状况检查都必须通过。
+
+### 可观测性和遥测
+
+Aspire Elasticsearch 客户端集成通过 OpenTelemetry 自动配置跟踪。
+
+**跟踪**活动：
+
+- `Elastic.Transport`
+
+上述任何遥测功能都可以通过上面的配置选项禁用。
+
+### 在 C\# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境中读取 Aspire 注入的连接 URI，并直接将其传递给 [📦 Elastic.Clients.Elasticsearch](https://www.nuget.org/packages/Elastic.Clients.Elasticsearch/) NuGet 包：
+
+```csharp title="Program.cs"
+using Elastic.Clients.Elasticsearch;
+
+var uri = Environment.GetEnvironmentVariable("ELASTICSEARCH_URI");
+
+var client = new ElasticsearchClient(new Uri(uri!));
+
+// Use client to interact with Elasticsearch...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用 [`go-elasticsearch`](https://github.com/elastic/go-elasticsearch)，这是 Elasticsearch 的官方 Go 客户端：
+
+```bash title="Terminal"
+go get github.com/elastic/go-elasticsearch/v8
+```
+
+读取注入的环境变量并连接：
+
+```go title="main.go"
+package main
+
+import (
+    "os"
+    elasticsearch8 "github.com/elastic/go-elasticsearch/v8"
+)
+
+func main() {
+    // Read the Aspire-injected connection URI
+    cfg := elasticsearch8.Config{
+        Addresses: []string{os.Getenv("ELASTICSEARCH_URI")},
+    }
+
+    es, err := elasticsearch8.NewClient(cfg)
+    if err != nil {
+        panic(err)
+    }
+
+    res, err := es.Info()
+    if err != nil {
+        panic(err)
+    }
+    defer res.Body.Close()
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装 [`elasticsearch`](https://github.com/elastic/elasticsearch-py)，这是 Elasticsearch 的官方 Python 客户端：
+
+```bash title="Terminal"
+pip install elasticsearch
+```
+
+读取注入的环境变量并连接：
+
+```python title="app.py"
+import os
+from elasticsearch import Elasticsearch
+
+# Read the Aspire-injected connection URI
+es = Elasticsearch(os.getenv("ELASTICSEARCH_URI"))
+
+# Use client to interact with Elasticsearch...
+response = es.ping()
+print(f"Elasticsearch connection status: {response}")
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 [`@elastic/elasticsearch`](https://github.com/elastic/elasticsearch-js)，这是 Elasticsearch 的官方 Node.js 客户端：
+
+```bash title="Terminal"
+npm install @elastic/elasticsearch
+```
+
+读取注入的环境变量并连接：
+
+```typescript title="index.ts"
+import { Client } from '@elastic/elasticsearch';
+
+// Read the Aspire-injected connection URI
+const client = new Client({
+    node: process.env.ELASTICSEARCH_URI,
+});
+
+// Use client to interact with Elasticsearch...
+const response = await client.ping();
+console.log('Elasticsearch connection status:', response);
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    如果你的应用期望的环境变量名称与 Aspire 默认值不同，你可以使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 从 AppHost 传递各个连接属性。有关详细信息，请参阅[外部参数](/zh-cn/get-started/resources/)。
+</Aside>

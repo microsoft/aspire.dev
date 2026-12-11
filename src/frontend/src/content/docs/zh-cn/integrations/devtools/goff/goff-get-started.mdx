@@ -1,0 +1,92 @@
+---
+title: GO Feature Flag 集成入门
+description: 了解 Aspire 如何托管 GO Feature Flag 中继代理，并通过 OpenFeature 提供程序连接 C#、TypeScript、Python 和 Go 应用。
+---
+
+import { Image } from 'astro:assets';
+import { Badge, LinkButton, Steps } from '@astrojs/starlight/components';
+import goffIcon from '@assets/icons/go-feature-flag.png';
+
+<Badge text="⭐ 社区工具包" variant="tip" size="large" />
+
+<Image
+  src={goffIcon}
+  alt="GO Feature Flag 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[GO Feature Flag](https://gofeatureflag.org/) 是一个简单、开源的功能标志解决方案，充当符合 [OpenFeature](https://openfeature.dev/) 规范的中继代理。它让你无需部署新代码即可修改系统行为——每天都可以部署，准备好后再发布，并支持定向推出和多语言 SDK。Aspire GO Feature Flag 集成让你在 AppHost 中将中继代理建模为资源，然后把连接信息交给任何使用方应用——无论使用何种语言。
+
+## 为什么将 GO Feature Flag 与 Aspire 一起使用
+
+通过 Aspire 添加 GO Feature Flag——而不是手动连接容器和连接字符串——可以带来：
+
+- **零配置本地开发。** Aspire 会自动从 [`docker.io/gofeatureflag/go-feature-flag`](https://hub.docker.com/r/gofeatureflag/go-feature-flag) 容器映像运行中继代理。
+- **跨语言一致的连接信息。** 一旦你从使用方应用引用中继代理资源，Aspire 就会以可预测的格式将终结点作为环境变量注入，该格式适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **内置运行状况检查。** 托管集成会自动针对中继代理的 `/health` 终结点注册运行状况检查，以便仪表板能够判断其何时就绪。
+- **仪表板可观测性。** GO Feature Flag 资源会与其他服务一起显示在 Aspire 仪表板中，并带有日志、状态和遥测。
+- **OpenTelemetry 导出。** 中继代理会自动配置为通过 Aspire OTLP 导出器导出跟踪和指标。
+- **每个应用都有客户端选项。** C# 应用可以使用专用的 `CommunityToolkit.Aspire.GoFeatureFlag` 客户端集成来实现依赖注入和运行状况检查。TypeScript、Python 和 Go 应用则直接使用稳定的 OpenFeature 提供程序。
+
+## 各部分如何协同工作
+
+GO Feature Flag 集成有两部分：你在 AppHost 中用于为中继代理资源建模的**托管集成**，以及引用该资源的使用方应用的**连接方式**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service goff(aspire:go-feature-flag)[GO Feature Flag relay proxy] in apphost
+
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:goff
+  goff:R --> L:app
+```
+
+**托管集成**位于 AppHost 项目中，将 GO Feature Flag 中继代理建模为资源。使用方应用使用 Aspire 注入的终结点信息通过中继代理评估功能标志。
+
+要达到这一目标需要两个步骤：在 AppHost 中为 GO Feature Flag 资源建模，然后从每个需要它的应用连接到中继代理。
+
+<Steps>
+
+1. ### 在 AppHost 中为 GO Feature Flag 建模
+
+   将 GO Feature Flag 托管集成添加到 AppHost，然后声明中继代理资源，并从需要评估标志的应用中引用它。[GO Feature Flag 托管集成](/zh-cn/integrations/devtools/goff/goff-host/)一文介绍了所有功能——绑定挂载、数据卷、日志级别、自定义端口等。
+
+   <LinkButton
+     variant="secondary"
+     iconPlacement="end"
+     icon="right-arrow"
+     href="/zh-cn/integrations/devtools/goff/goff-host/"
+   >
+     在 AppHost 中设置 GO Feature Flag
+   </LinkButton>
+
+2. ### 从使用方应用连接
+
+   当你从使用方应用引用 GO Feature Flag 资源时，Aspire 会将其终结点作为环境变量注入。有关连接属性参考、专用 C# 客户端集成以及 Go、Python 和 TypeScript 的直接客户端示例，请参阅[连接到 GO Feature Flag](/zh-cn/integrations/devtools/goff/goff-connect/)。
+
+   <LinkButton
+     variant="secondary"
+     iconPlacement="end"
+     icon="right-arrow"
+     href="/zh-cn/integrations/devtools/goff/goff-connect/"
+   >
+     连接到 GO Feature Flag
+   </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [GO Feature Flag 文档](https://gofeatureflag.org/)
+- [OpenFeature 文档](https://openfeature.dev)
+- [Aspire 社区工具包](https://github.com/CommunityToolkit/Aspire)

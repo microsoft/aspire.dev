@@ -1,0 +1,365 @@
+---
+title: 连接到 SQL Server
+seoTitle: 使用 Aspire 从 .NET 应用连接到 SQL Server
+description: "了解如何在 Aspire AppHost 中的 Aspire 解决方案中从 C#、Go、Python 和 TypeScript 使用方应用连接到 SQL Server。"
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import sqlIcon from '@assets/icons/sql-icon.png';
+
+<Image
+  src={sqlIcon}
+  alt="SQL Server 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 SQL Server 资源。有关 AppHost API 表面（添加 SQL Server 实例、数据库、数据卷、绑定装载等）的信息，请参阅 [SQL Server 托管集成](../sql-server-host/)。
+
+当从 AppHost 引用 SQL Server 资源时，Aspire 会以环境变量的形式将连接信息注入到使用方应用。你的应用可以直接读取这些环境变量（该模式在任何语言中的工作方式都相同），或者在 C# 中使用 Aspire SQL Server 客户端集成，以自动获得依赖项注入、运行状况检查和遥测。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `sqldb` 的资源的 `Uri` 属性会变成 `SQLDB_URI`。
+
+### SQL Server 服务器资源
+
+SQL Server 服务器资源公开以下连接属性：
+
+| 属性名称 | 描述 |
+| ---------------------- | ----------- |
+| `Host`                 | SQL Server 实例的主机名或 IP 地址 |
+| `Port`                 | SQL Server 实例正在侦听的端口号 |
+| `Username`             | 用于身份验证的用户名 |
+| `Password`             | 用于身份验证的密码 |
+| `Uri`                  | mssql:// 格式的连接 URI，格式为 `mssql://{Username}:{Password}@{Host}:{Port}` |
+| `JdbcConnectionString` | JDBC 格式的连接字符串，格式为 `jdbc:sqlserver://{Host}:{Port};trustServerCertificate=true`。用户名和密码凭据作为单独的 `Username` 和 `Password` 属性提供。 |
+
+**示例连接字符串：**
+
+```
+Uri: mssql://sa:p%40ssw0rd1@localhost:1433
+JdbcConnectionString: jdbc:sqlserver://localhost:1433;trustServerCertificate=true
+```
+
+### SQL Server 数据库资源
+
+SQL Server 数据库资源继承其父服务器资源的所有属性，并新增：
+
+| 属性名称 | 描述 |
+| ---------------------- | ----------- |
+| `Uri`                  | 包含数据库名称的连接 URI，格式为 `mssql://{Username}:{Password}@{Host}:{Port}/{DatabaseName}` |
+| `JdbcConnectionString` | 包含数据库名称的 JDBC 连接字符串，格式为 `jdbc:sqlserver://{Host}:{Port};trustServerCertificate=true;databaseName={DatabaseName}`。用户名和密码凭据作为单独的 `Username` 和 `Password` 属性提供。 |
+| `DatabaseName`         | 数据库的名称 |
+
+**示例连接字符串：**
+
+```
+Uri: mssql://sa:p%40ssw0rd1@localhost:1433/catalog
+JdbcConnectionString: jdbc:sqlserver://localhost:1433;trustServerCertificate=true;databaseName=catalog
+```
+
+## 从应用进行连接
+
+请选择使用方应用所使用的语言。每个示例都假设你的 AppHost 添加了名为 `sqldb` 的 SQL Server 数据库资源，并从使用方应用引用了它。
+
+<Tabs syncKey="sql-server-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，建议使用 Aspire SQL Server 客户端集成。它通过依赖项注入注册 [`SqlConnection`](https://learn.microsoft.com/dotnet/api/microsoft.data.sqlclient.sqlconnection)，并自动添加运行状况检查和遥测。如果你更愿意直接读取环境变量，请参阅此选项卡末尾的[在 C# 中读取环境变量](#在-c-中读取环境变量)部分。
+
+### 安装客户端集成
+
+在客户端使用方项目中安装 [📦 Aspire.Microsoft.Data.SqlClient](https://www.nuget.org/packages/Aspire.Microsoft.Data.SqlClient) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Microsoft.Data.SqlClient" />
+
+### 添加 SQL Server 客户端
+
+在 _Program.cs_ 中，在 `IHostApplicationBuilder` 上调用 `AddSqlServerClient` 以注册 `SqlConnection`：
+
+```csharp title="Program.cs"
+builder.AddSqlServerClient(connectionName: "sqldb");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 SQL Server 数据库资源名称匹配。有关详细信息，请参阅[添加 SQL Server 资源](../sql-server-host/#add-sql-server-resource)。
+</Aside>
+
+通过依赖项注入解析连接：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(SqlConnection connection)
+{
+    // Use connection...
+}
+```
+
+有关依赖项注入的详细信息，请参阅 [.NET 依赖项注入](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection)。
+
+### 添加键控 SQL Server 客户端
+
+若要使用不同的连接名称注册多个 `SqlConnection` 实例，请使用 `AddKeyedSqlServerClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedSqlServerClient(name: "mainDb");
+builder.AddKeyedSqlServerClient(name: "loggingDb");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("mainDb")] SqlConnection mainDbConnection,
+    [FromKeyedServices("loggingDb")] SqlConnection loggingDbConnection)
+{
+    // Use connections...
+}
+```
+
+有关键控服务的详细信息，请参阅 [.NET 依赖项注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+### 配置
+
+Aspire SQL Server 客户端集成提供多种配置方式。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddSqlServerClient`：
+
+```csharp title="Program.cs"
+builder.AddSqlServerClient("sqldb");
+```
+
+连接字符串从 `ConnectionStrings` 节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "sqldb": "Data Source=myserver;Initial Catalog=sqldb"
+  }
+}
+```
+
+有关连接字符串格式的详细信息，请参阅 [SqlConnection.ConnectionString](https://learn.microsoft.com/dotnet/api/system.data.sqlclient.sqlconnection.connectionstring#remarks)。
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:Microsoft:Data:SqlClient` 键从 _appsettings.json_（或任何其他配置源）加载 `MicrosoftDataSqlClientSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Microsoft": {
+      "Data": {
+        "SqlClient": {
+          "ConnectionString": "Data Source=myserver;Initial Catalog=sqldb",
+          "DisableHealthChecks": false,
+          "DisableMetrics": false
+        }
+      }
+    }
+  }
+}
+```
+
+有关 SQL Server 客户端集成的完整 JSON 架构，请参阅 [Aspire.Microsoft.Data.SqlClient/ConfigurationSchema.json](https://github.com/microsoft/aspire/blob/main/src/Components/Aspire.Microsoft.Data.SqlClient/ConfigurationSchema.json)。
+
+**内联委托。** 传递 `Action<MicrosoftDataSqlClientSettings>` 以以内联方式配置设置，例如禁用运行状况检查：
+
+```csharp title="Program.cs"
+builder.AddSqlServerClient(
+    "sqldb",
+    static settings => settings.DisableHealthChecks = true);
+```
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。SQL Server 客户端集成会添加：
+
+- 一项运行状况检查，用于尝试连接到 SQL Server 实例并执行命令。
+- 与 `/health` HTTP 终结点的集成：所有已注册的运行状况检查都必须通过，应用才会被视为已准备好接受流量。
+
+### 可观测性和遥测
+
+Aspire SQL Server 客户端集成通过 OpenTelemetry 自动配置日志记录、跟踪和指标。
+
+**日志记录：** 由于 `SqlClient` 的限制，SQL Server 客户端集成目前默认不启用日志记录。
+
+**跟踪**活动：
+
+- `OpenTelemetry.Instrumentation.SqlClient`
+
+**指标**（来自 `Microsoft.Data.SqlClient.EventSource`）：
+
+- `active-hard-connections`
+- `hard-connects`
+- `hard-disconnects`
+- `active-soft-connects`
+- `soft-connects`
+- `soft-disconnects`
+- `number-of-non-pooled-connections`
+- `number-of-pooled-connections`
+- `number-of-active-connection-pool-groups`
+- `number-of-inactive-connection-pool-groups`
+- `number-of-active-connection-pools`
+- `number-of-inactive-connection-pools`
+- `number-of-active-connections`
+- `number-of-free-connections`
+- `number-of-stasis-connections`
+- `number-of-reclaimed-connections`
+
+这些遥测功能中的任何一项都可以通过上述配置选项禁用。
+
+### 在 C# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境读取 Aspire 注入的连接 URI，并使用 [📦 Microsoft.Data.SqlClient](https://www.nuget.org/packages/Microsoft.Data.SqlClient/) 打开连接：
+
+```csharp title="Program.cs"
+using Microsoft.Data.SqlClient;
+
+var connectionString = Environment.GetEnvironmentVariable("SQLDB_URI");
+
+await using var connection = new SqlConnection(connectionString);
+await connection.OpenAsync();
+
+// Use connection to query the database...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用 [`microsoft/go-mssqldb`](https://github.com/microsoft/go-mssqldb) 驱动程序，这是 Microsoft 官方维护的 SQL Server Go 驱动程序：
+
+```bash title="Terminal"
+go get github.com/microsoft/go-mssqldb
+```
+
+读取注入的环境变量并进行连接：
+
+```go title="main.go"
+package main
+
+import (
+    "context"
+    "database/sql"
+    "os"
+
+    _ "github.com/microsoft/go-mssqldb"
+)
+
+func main() {
+    // Read the Aspire-injected connection URI
+    connStr := os.Getenv("SQLDB_URI")
+
+    db, err := sql.Open("mssql", connStr)
+    if err != nil {
+        panic(err)
+    }
+    defer db.Close()
+
+    if err := db.PingContext(context.Background()); err != nil {
+        panic(err)
+    }
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装 [`pyodbc`](https://github.com/mkleehammer/pyodbc) 和 [Microsoft ODBC Driver 18 for SQL Server](https://learn.microsoft.com/sql/connect/odbc/download-odbc-driver-for-sql-server)：
+
+```bash title="Terminal"
+pip install pyodbc
+```
+
+<Aside type="note">
+你还需要单独安装 ODBC 驱动程序。有关特定于平台的说明，请参阅 [Microsoft ODBC Driver for SQL Server](https://learn.microsoft.com/sql/connect/odbc/download-odbc-driver-for-sql-server)。
+</Aside>
+
+读取注入的环境变量并进行连接：
+
+```python title="app.py"
+import os
+import pyodbc
+
+# Read Aspire-injected connection properties
+sql_host = os.getenv("SQLDB_HOST")
+sql_port = os.getenv("SQLDB_PORT", "1433")
+sql_user = os.getenv("SQLDB_USERNAME")
+sql_password = os.getenv("SQLDB_PASSWORD")
+sql_database = os.getenv("SQLDB_DATABASENAME")
+
+connection_string = (
+    f"DRIVER={{ODBC Driver 18 for SQL Server}};"
+    f"SERVER={sql_host},{sql_port};"
+    f"DATABASE={sql_database};"
+    f"UID={sql_user};"
+    f"PWD={sql_password};"
+)
+
+conn = pyodbc.connect(connection_string)
+cursor = conn.cursor()
+
+# Use cursor to query the database...
+```
+
+或者直接使用连接 URI：
+
+```python title="Connect with URI"
+import os
+import pyodbc
+
+# Read the Aspire-injected connection URI
+uri = os.getenv("SQLDB_URI")
+
+# pyodbc requires an ODBC-style connection string — build it from the URI
+# or use individual properties as shown above
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 [`mssql`](https://github.com/tediousjs/node-mssql) npm 包，这是 Node.js 中最流行的 SQL Server 客户端：
+
+```bash title="Terminal"
+npm install mssql
+npm install --save-dev @types/mssql
+```
+
+读取注入的环境变量并进行连接：
+
+```typescript title="index.ts"
+import sql from 'mssql';
+
+// Read Aspire-injected connection properties
+const config: sql.config = {
+    server: process.env.SQLDB_HOST!,
+    port: Number(process.env.SQLDB_PORT),
+    user: process.env.SQLDB_USERNAME,
+    password: process.env.SQLDB_PASSWORD,
+    database: process.env.SQLDB_DATABASENAME,
+    options: {
+        trustServerCertificate: true,
+    },
+};
+
+const pool = await sql.connect(config);
+
+// Use pool to query the database...
+```
+
+或者直接使用连接 URI：
+
+```typescript title="Connect with URI"
+import sql from 'mssql';
+
+const pool = await sql.connect(process.env.SQLDB_URI!);
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    如果你的应用期望的环境变量名称不同于 Aspire 默认名称，可以从 AppHost 传递各个连接属性。请参阅托管集成参考中的[传递自定义环境变量](../sql-server-host/#pass-custom-environment-variables)。
+</Aside>

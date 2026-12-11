@@ -1,0 +1,209 @@
+---
+title: Aspire 是什么？
+seoTitle: Aspire 是什么？让分布式应用变简单
+description: "了解 Aspire 如何借助面向 C#、TypeScript、Python、JavaScript 和 Java 的代码优先、面向智能体的 AppHost，帮助你组合、调试和部署分布式应用。"
+tableOfContents: true
+lastUpdated: true
+next:
+  label: 构建你的第一个应用
+  link: /zh-cn/get-started/first-app/
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import { Kbd } from 'starlight-kbd/components'
+import LearnMore from '@components/LearnMore.astro';
+
+Aspire 是面向分布式应用的代码优先编排与可观测性层。它是采用 [MIT 许可证](https://github.com/microsoft/aspire/blob/main/LICENSE.TXT) 的开源软件。
+
+使用 Aspire 为构成应用的各项服务、前端、数据库、队列、缓存、容器和云依赖建模。在生产环境中，它们作为一个系统协同工作；但在开发过程中，它们往往需要分别启动、手工配置，并跨多个终端和仪表板进行调试。Aspire 为你提供一个定义该系统的统一位置、一条运行它的命令，以及一套观测它的工具链。
+
+## Aspire 是什么，不是什么
+
+- **Aspire 是** 一个产品层，让你在一个地方为分布式应用建模、运行和观测。
+- **Aspire 是** 多语言的：你可以选择 C# 或 TypeScript AppHost，然后连接跨多种运行时的工作负载。
+- **Aspire 不是** 应用框架的替代品。
+- **Aspire 不是** 云提供商或生产运行时。
+- **Aspire 不只** 适用于纯 .NET 解决方案。请参阅[语言与运行时](/zh-cn/languages-and-runtimes/)。
+
+你在 [AppHost](/zh-cn/get-started/app-host/) 中描述架构，使用 [`aspire run`](/zh-cn/reference/cli/commands/aspire-run/) 在本地运行，在 [Aspire 仪表板](/zh-cn/dashboard/) 中查看，并把同一应用模型[部署](/zh-cn/deployment/)到目标环境。Aspire 目前支持以 **C#** 和 **TypeScript** 编写 AppHost，同时帮助你编排用 C#、JavaScript、Python、Go、Java、Rust、PowerShell 等语言编写的工作负载。AI 编码工具可通过 Aspire CLI、技能文件和 MCP 服务器构建在同一模型之上。
+
+## 为什么选择 Aspire？
+
+构建现代应用意味着要协调多个资源、运行时和工作流。下面是**不使用** Aspire 时的情形：
+
+### 分布式开发的痛点
+
+| 问题 | 不使用 Aspire | 使用 Aspire |
+|---------|----------------|-------------|
+| **启动服务** | 打开 5 个终端，运行 5 条不同的命令，祈祷它们按正确顺序启动 | 运行 `aspire run`——一切自动启动。请参阅 [AppHost 概览](/zh-cn/get-started/app-host/)。 |
+| **连接字符串** | 到处硬编码 `localhost:5432`，导致生产部署失败 | 服务发现会处理它——同一份代码在本地和生产环境都能运行。请参阅[服务发现](/zh-cn/fundamentals/service-discovery/)。 |
+| **“在我机器上能跑”** | 团队成员端口不同、配置各异 | 一份 AppHost 定义，所有人运行相同的配置。请参阅[第一个应用教程](/zh-cn/get-started/first-app/)。 |
+| **调试** | 逐个服务附加调试器 | 用单个 <Kbd windows="F5" mac="F5" linux="F5" /> 调试整个技术栈。 |
+| **查找日志** | 检查 5 个不同的终端窗口 | Aspire 仪表板在一个地方显示所有日志。请参阅[仪表板概览](/zh-cn/dashboard/overview/)。 |
+| **添加数据库** | 本地安装、配置连接，并祈祷版本匹配 | `builder.AddPostgres("db")`——容器化、版本化、一致。请参阅[集成](/zh-cn/integrations/overview/)。 |
+| **跨语言协作** | 为 C#、Node.js、Python 等拼凑不同的脚本和约定 | 用单个 AppHost 为同一分布式应用建模，包括多语言技术栈。请参阅[语言与运行时](/zh-cn/languages-and-runtimes/)。 |
+| **使用 AI 编码智能体** | 智能体只能看到你配置的片段，并猜测运行时状态 | `aspire agent init` 为智能体提供对应用模型、日志、跟踪和资源的结构化访问。请参阅[使用 AI 编码智能体](/zh-cn/get-started/ai-coding-agents/)。 |
+
+### 前后对比
+
+**不使用 Aspire** 时，你的启动流程可能像这样：
+
+<Steps>
+
+1. 启动数据库容器
+
+   ```bash frame="terminal" data-disable-copy
+   docker run -d -p 5432:5432 -e POSTGRES_PASSWORD=secret postgres:15
+   ```
+
+2. 启动 C# API 服务
+
+   ```bash frame="terminal" data-disable-copy
+   cd api && dotnet run
+   ```
+
+3. 启动 Python 工作进程
+
+   ```bash frame="terminal" data-disable-copy
+   cd worker && source .venv/bin/activate && python main.py
+   ```
+
+4. 启动 JavaScript 前端
+
+   ```bash frame="terminal" data-disable-copy
+   cd frontend && npm run dev
+   ```
+
+5. 手动确认它们都能连接……
+
+   随之而来的是挫败感。🙁
+
+</Steps>
+
+**使用 Aspire**，只需：
+
+```bash
+aspire run
+```
+
+而且你的 AppHost 用代码定义整个系统，即使是多语言技术栈：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="apphost.cs"
+#:package Aspire.Hosting.AppHost
+#:package Aspire.Hosting.Dotnet
+#:package Aspire.Hosting.JavaScript
+#:package Aspire.Hosting.PostgreSQL
+#:package Aspire.Hosting.Python
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var db = builder.AddPostgres("db");
+
+var api = builder.AddDotnetProject("api", "../api/Api.csproj")
+    .WithReference(db);
+
+var worker = builder.AddPythonApp("worker", "../worker", "main.py")
+    .WithReference(db);
+
+builder.AddViteApp("frontend", "../frontend")
+    .WithReference(api);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const db = await builder.addPostgres("db");
+
+const api = await builder
+  .addNodeApp("api", "../api", "server.js")
+  .withReference(db);
+
+const worker = await builder
+  .addPythonApp("worker", "../worker", "main.py")
+  .withReference(db);
+
+await builder
+  .addViteApp("frontend", "../frontend")
+  .withReference(api);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip" title="真正的收益">
+你的 AppHost 成为应用架构的唯一事实来源。新团队成员只需阅读一个文件，就能理解你的整个系统。
+</Aside>
+
+<LearnMore>
+    想把这个应用模型提供给 AI 编码工具？请参阅[使用 AI 编码智能体](/zh-cn/get-started/ai-coding-agents/)。
+</LearnMore>
+
+## 主要优势
+
+- **用代码组合**：在 AppHost 中定义资源、引用和依赖关系，而不是把架构分散到脚本和配置文件中。
+- **调试整个系统**：用一条命令启动应用，在一个地方查看日志和跟踪，并使用 Aspire 仪表板调试整个技术栈。
+- **部署同一模型**：为本地开发和 Kubernetes、云平台或你自己的基础设施等部署目标使用相同的架构定义。
+- **跨语言协作**：无论你的服务用 C#、Node.js、Python 还是其他受支持的语言编写，都使用相同的分布式应用模型。
+- **赋能 AI 智能体**：通过 Aspire CLI 工作流、技能文件和 MCP，让编码智能体以结构化方式访问你的应用。
+- **扩展运行内容**：通过 Aspire 集成添加数据库、缓存、消息系统和云服务。
+
+## Aspire 的工作原理
+
+Aspire 采用**代码优先的方法**来定义应用架构。你无需管理复杂的配置文件，而是在代码中直接描述服务、数据库、前端和依赖关系。
+
+该 AppHost 成为分布式应用组合方式的模型：
+
+- **资源**：添加项目、可执行文件、容器、数据库、缓存和云服务。
+- **关系**：表达引用、依赖顺序和服务发现连接。
+- **执行**：让 Aspire 编排本地启动、环境变量连线、健康检查和诊断。
+- **操作**：通过 CLI、仪表板和 AI 智能体工具使用同一模型。
+
+即使更换 AppHost 语言，Aspire 也能保持该模型一致。TypeScript AppHost 采用来宾/宿主（guest/host）架构，访问与 C# AppHost 相同的编排引擎、集成、服务发现和诊断。
+
+这种方法带来多项优势：
+
+- **类型安全**：在编译时捕获配置错误。
+- **语句补全支持**：在定义架构时获得代码补全和文档。
+- **版本控制**：基础设施定义与代码一同存放。
+- **重构**：使用熟悉的开发工具重构应用架构。
+- **共享工具**：开发人员和 AI 智能体可以检查相同的资源、日志和跟踪。
+
+<LearnMore>
+  了解 Aspire 如何通过
+  [`AppHost`](/zh-cn/get-started/app-host/) 为你的应用提供支持。
+</LearnMore>
+
+<Aside type="note" title="同一模型，不同 AppHost 语言">
+无论你用 C# 还是 TypeScript 编写 AppHost，Aspire 都为资源、服务发现、诊断和部署使用相同的底层编排模型。
+</Aside>
+
+## 开发与生产
+
+Aspire 弥合开发环境与生产环境之间的差距：
+
+- **开发**：在本地运行服务，自动管理依赖、服务发现和集中式诊断。
+- **生产**：将相同的架构定义部署到云平台、Kubernetes 或你自己的环境。
+- **一致性**：让本地拓扑与你打算部署的内容保持一致。
+- **自动化**：让人类开发者和 AI 智能体基于同一事实来源工作。
+
+Aspire 不会取代你现有的部署工作流——它通过提供一种跨环境定义和管理应用架构的一致方式，来增强这些工作流。
+
+<LearnMore>
+  详细了解[管道与应用拓扑](/zh-cn/deployment/pipelines/)。
+</LearnMore>
+
+<Aside type="tip" title="配合智能体与多语言技术栈">
+对于 AI 辅助工作流，请运行 `aspire agent init`。对于使用其他语言编写的 AppHost，请参阅[多语言架构](/zh-cn/architecture/multi-language-architecture/)。
+</Aside>

@@ -1,0 +1,293 @@
+---
+title: 连接到 KurrentDB
+seoTitle: "从 Aspire 应用连接到 KurrentDB（C#、Node.js）"
+description: 了解如何在 Aspire 解决方案中从 C#、Go、Python 和 TypeScript 使用方应用连接到 KurrentDB。
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+import kurrentIcon from '@assets/icons/kurrent-icon.png';
+import kurrentLightIcon from '@assets/icons/kurrent-light-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<ThemeImage
+  light={kurrentLightIcon}
+  dark={kurrentIcon}
+  alt="KurrentDB 徽标"
+  width={100}
+  height={100}
+  zoomable={false}
+  classOverride="float-inline-left icon"
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 KurrentDB 资源。有关 AppHost API 接口 — 添加 KurrentDB 资源、数据卷、数据绑定装载等 — 请参阅 [KurrentDB 托管集成](../kurrentdb-host/)。
+
+当你从 AppHost 引用 KurrentDB 资源时，Aspire 会将连接信息以环境变量的形式注入使用方应用。你的应用可以直接读取这些环境变量 — 这种模式在任何语言中的工作方式都相同 — 或者在 C# 中使用 Aspire KurrentDB 客户端集成，以实现自动依赖注入、运行状况检查和遥测。
+
+## 连接属性
+
+Aspire 将每个属性作为名为 `[RESOURCE]_[PROPERTY]` 的环境变量公开。例如，名为 `kurrentdb` 的资源的 `Uri` 属性会变为 `KURRENTDB_URI`。
+
+KurrentDB 资源公开以下连接属性：
+
+| 属性名称 | 说明 |
+| ------------- | ----------- |
+| `Host`        | KurrentDB 服务器的主机名或 IP 地址 |
+| `Port`        | KurrentDB 服务器正在侦听的 gRPC 端口（默认值：`2113`） |
+| `Uri`         | 连接 URI，格式为 `kurrentdb://{Host}:{Port}` |
+
+**连接字符串示例：**
+
+```
+Uri: kurrentdb://localhost:2113?tls=false
+```
+
+## 从应用连接
+
+选择使用方应用所用的语言。每个示例都假设你的 AppHost 添加了名为 `kurrentdb` 的 KurrentDB 资源，并在使用方应用中引用它。
+
+<Tabs syncKey="kurrentdb-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，推荐的方法是使用 Aspire KurrentDB 客户端集成。它通过依赖注入注册 [`KurrentDBClient`](https://github.com/kurrent-io/KurrentDB-Client-Dotnet)，并自动添加运行状况检查和遥测。如果你更愿意直接读取环境变量，请参阅此选项卡末尾的[读取环境变量](#在-c-中读取环境变量)部分。
+
+### 安装客户端集成
+
+在客户端使用方项目中安装 [📦 CommunityToolkit.Aspire.KurrentDB](https://nuget.org/packages/CommunityToolkit.Aspire.KurrentDB) NuGet 包：
+
+<InstallDotNetPackage packageName="CommunityToolkit.Aspire.KurrentDB" />
+
+### 添加 KurrentDB 客户端
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddKurrentDBClient` 以注册 `KurrentDBClient`：
+
+```csharp title="Program.cs"
+builder.AddKurrentDBClient(connectionName: "kurrentdb");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 KurrentDB 资源名称匹配。有关详细信息，请参阅[添加 KurrentDB 资源](../kurrentdb-host/#add-kurrentdb-resource)。
+</Aside>
+
+通过依赖注入解析客户端：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(KurrentDBClient client)
+{
+    // Use client...
+}
+```
+
+### 添加键控 KurrentDB 客户端
+
+若要注册多个具有不同连接名称的 `KurrentDBClient` 实例，请使用 `AddKeyedKurrentDBClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedKurrentDBClient(name: "events");
+builder.AddKeyedKurrentDBClient(name: "audit");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("events")] KurrentDBClient eventsClient,
+    [FromKeyedServices("audit")] KurrentDBClient auditClient)
+{
+    // Use clients...
+}
+```
+
+有关键控服务的详细信息，请参阅 [.NET 依赖注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+### 配置
+
+Aspire KurrentDB 客户端集成提供多种方式来提供配置。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddKurrentDBClient`：
+
+```csharp title="Program.cs"
+builder.AddKurrentDBClient("kurrentdb");
+```
+
+连接字符串将从 `ConnectionStrings` 节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "kurrentdb": "kurrentdb://localhost:2113?tls=false"
+  }
+}
+```
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:KurrentDB:Client` 键从 _appsettings.json_（或任何其他配置源）加载 `KurrentDBSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "KurrentDB": {
+      "Client": {
+        "ConnectionString": "kurrentdb://localhost:2113?tls=false",
+        "DisableHealthChecks": false,
+        "DisableTracing": false
+      }
+    }
+  }
+}
+```
+
+**内联委托。** 传递 `Action<KurrentDBSettings>` 以内联配置设置，例如禁用运行状况检查：
+
+```csharp title="Program.cs"
+builder.AddKurrentDBClient(
+    "kurrentdb",
+    static settings => settings.DisableHealthChecks = true);
+```
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。KurrentDB 客户端集成会添加一个运行状况检查，用于验证 KurrentDB 实例是否可访问以及是否可以执行命令。该运行状况检查集成到 `/health` HTTP 终结点，所有已注册的运行状况检查都必须通过，应用才会被视为已准备好接受流量。
+
+### 可观测性和遥测
+
+Aspire KurrentDB 客户端集成通过 OpenTelemetry 自动配置日志记录和跟踪。
+
+**日志记录**类别：
+
+- `Aspire.KurrentDB`
+
+**跟踪**活动：
+
+- `Aspire.KurrentDB` — 在未通过配置禁用跟踪时发出。
+
+可以通过上述配置选项禁用任何这些遥测功能。
+
+### 在 C\# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境中读取 Aspire 注入的连接 URI，并将其直接传递给 [📦 KurrentDB.Client](https://www.nuget.org/packages/KurrentDB.Client/) NuGet 包：
+
+```csharp title="Program.cs"
+using KurrentDB.Client;
+
+var connectionString = Environment.GetEnvironmentVariable("KURRENTDB_URI");
+
+var settings = KurrentDBClientSettings.Create(connectionString!);
+var client = new KurrentDBClient(settings);
+
+// Use client to read and write events...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用官方 KurrentDB Go 客户端：
+
+```bash title="Terminal"
+go get github.com/kurrent-io/KurrentDB-Client-Go/kurrentdb
+```
+
+读取注入的环境变量并连接：
+
+```go title="main.go"
+package main
+
+import (
+    "context"
+    "os"
+    "github.com/kurrent-io/KurrentDB-Client-Go/kurrentdb"
+)
+
+func main() {
+    // Read the Aspire-injected connection URI
+    config, err := kurrentdb.ParseConnectionString(os.Getenv("KURRENTDB_URI"))
+    if err != nil {
+        panic(err)
+    }
+
+    client, err := kurrentdb.NewClient(config)
+    if err != nil {
+        panic(err)
+    }
+    defer client.Close()
+
+    _ = client.AppendToStream(context.Background(), "example-stream",
+        kurrentdb.AppendToStreamOptions{},
+        // events...
+    )
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装 KurrentDB Python 客户端：
+
+```bash title="Terminal"
+pip install kurrentdbclient
+```
+
+<Aside type="note">
+    如果你的平台或 Python 版本无法使用 `kurrentdbclient`，请改用 `esdbclient` — 它是前身包，使用相同的 gRPC 协议。
+</Aside>
+
+读取注入的环境变量并连接：
+
+```python title="app.py"
+import os
+from kurrentdbclient import KurrentDBClient
+
+# Read the Aspire-injected connection URI
+connection_string = os.getenv("KURRENTDB_URI")
+
+client = KurrentDBClient(uri=connection_string)
+
+# Use client to read and write events...
+client.close()
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 KurrentDB TypeScript/JavaScript 客户端：
+
+```bash title="Terminal"
+npm install @kurrent/kurrentdb-client
+```
+
+<Aside type="note">
+    如果你要处理较旧的 EventStoreDB 兼容部署，也可以使用 `@eventstore/db-client`，它使用相同的 gRPC 协议。
+</Aside>
+
+读取注入的环境变量并连接：
+
+```typescript title="index.ts"
+import { KurrentDBClient } from '@kurrent/kurrentdb-client';
+
+// Read Aspire-injected connection URI
+const client = KurrentDBClient.connectionString(
+    process.env.KURRENTDB_URI!
+);
+
+// Use client to read and write events...
+client.dispose();
+```
+
+或从各个连接属性构造客户端：
+
+```typescript title="Connect with properties"
+import { KurrentDBClient } from '@kurrent/kurrentdb-client';
+
+const client = KurrentDBClient.connectionString(
+    `kurrentdb://${process.env.KURRENTDB_HOST}:${process.env.KURRENTDB_PORT}?tls=false`
+);
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    如果你的应用需要与 Aspire 默认值不同的特定环境变量名称，可以使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 从 AppHost 传递各个连接属性。有关详细信息，请参阅 Aspire AppHost 文档。
+</Aside>

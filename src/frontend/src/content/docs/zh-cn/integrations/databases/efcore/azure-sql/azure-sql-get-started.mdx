@@ -1,0 +1,90 @@
+---
+title: Azure SQL EF Core 集成入门
+description: 了解为何使用 Aspire Azure SQL EF Core 集成，以及它们如何在 Aspire AppHost 中协同工作。
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import sqlServerIcon from '@assets/icons/azure-sqlserver-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={sqlServerIcon}
+  alt="Azure SQL 数据库徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Azure SQL](https://azure.microsoft.com/products/azure-sql) 是基于 SQL Server 构建、在 Azure 云中运行的一系列托管关系数据库服务。Aspire Azure SQL 集成让你在 AppHost 中将 Azure SQL 服务器及其数据库建模为一等资源，然后把连接信息交给使用 Entity Framework Core（EF Core）的 C# 使用方应用。
+
+## 为什么将 Azure SQL 与 Aspire 一起使用
+
+通过 Aspire 添加 Azure SQL——而不是手动管理连接字符串和 Azure 资源——可为你带来：
+
+- **零配置本地开发。** Aspire 可以通过 <ApiReference name="Aspire.Hosting.AzureSqlExtensions.RunAsContainer" /> 使用 SQL Server 容器映像在本地运行 Azure SQL，并自动生成凭据。
+- **无缝云部署。** 当你准备好部署时，同一个 AppHost 模型会预配一个真实的、具有托管标识访问权限的 Azure SQL 数据库——无需更改代码。
+- **一致的连接信息。** 一旦你从使用方应用引用该数据库，Aspire 就会以可预测的格式将连接属性作为环境变量注入。
+- **内置运行状况检查。** 托管集成会自动注册运行状况检查，以便 Aspire 仪表板和你的编排器判断服务器何时就绪。
+- **仪表板可观测性。** 数据库资源会与其他服务一起显示在 Aspire 仪表板中，并带有日志、状态和遥测。
+- **一流的 C# EF Core 客户端集成。** C# 应用可以使用 `Aspire.Microsoft.EntityFrameworkCore.SqlServer` 包实现依赖注入、运行状况检查和 OpenTelemetry，所有这些都通过同一个资源名称连接。
+
+## 各部分如何协同工作
+
+Azure SQL EF Core 集成有两个方面：你在 AppHost 中用来为数据库资源建模的**托管集成**，以及引用该资源的使用方应用的 **C# EF Core 客户端集成**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service sql(aspire:azure-sql)[Azure SQL server] in apphost
+  service db(database)[database] in apphost
+
+  service client(iconoir:server-connection)[EF Core client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:sql
+  sql:R --> L:db
+  db:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，将 Azure SQL 服务器和数据库建模为资源。**EF Core 客户端集成**位于每个 C# 使用方应用中，使用 Aspire 注入的连接信息通过 Entity Framework Core 与数据库通信。
+
+达成目标需要两个步骤：在 AppHost 中为 Azure SQL 资源建模，然后从每个需要它的 C# 应用连接到数据库。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Azure SQL 建模
+
+   将 Azure SQL 托管集成添加到你的 AppHost，然后声明一个 Azure SQL 服务器、一个或多个数据库，并从需要与该数据库通信的应用中引用它们。[Azure SQL 托管集成](/zh-cn/integrations/databases/efcore/azure-sql/azure-sql-host/)一文通过并排的 C# 和 TypeScript 示例介绍了每一项能力——添加数据库、连接到现有服务器、作为容器运行、自定义预配基础结构等。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/databases/efcore/azure-sql/azure-sql-host/'>
+        在 AppHost 中设置 Azure SQL
+    </LinkButton>
+
+2. ### 从 C# 应用使用 EF Core 连接
+
+   当你从 C# 使用方应用引用 Azure SQL 数据库时，Aspire 会注入其连接信息。请参阅[使用 EF Core 连接到 Azure SQL](/zh-cn/integrations/databases/efcore/azure-sql/azure-sql-connect/)，了解完整的 EF Core 注册参考，包括 `DbContext` 设置、配置选项、运行状况检查和可观测性。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/databases/efcore/azure-sql/azure-sql-connect/'>
+        使用 EF Core 连接到 Azure SQL
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Azure SQL 数据库托管集成（云）](/zh-cn/integrations/cloud/azure/azure-sql-database/azure-sql-database-get-started/)——独立的 Azure SQL 数据库托管集成，涵盖 AppHost API、预配的 Bicep 和多语言连接示例。

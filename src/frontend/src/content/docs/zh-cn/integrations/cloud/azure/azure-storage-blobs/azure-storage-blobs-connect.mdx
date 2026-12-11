@@ -1,0 +1,368 @@
+---
+title: 连接到 Azure Blob Storage
+seoTitle: 使用 Aspire 从 .NET 应用连接到 Azure Blob Storage
+description: 了解如何在 Aspire 解决方案中从 C#、Go、Python 和 TypeScript 使用方应用连接到 Azure Blob Storage。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import storageIcon from '@assets/icons/azure-storagecontainer-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={storageIcon}
+  alt="Azure Blob Storage 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在你的 AppHost 中建模的 Azure Blob Storage 资源。有关 AppHost API 表面——添加存储账户、Blob 资源、Blob 容器、Azurite 模拟器、基于角色的访问等——请参阅 [Azure Blob Storage 托管集成](../azure-storage-blobs-host/)。
+
+当你在 AppHost 中引用 Azure Blob Storage 资源时，Aspire 会以环境变量的形式将连接信息注入到使用方应用中。你的应用可以直接读取这些环境变量（该模式在任何语言中的工作方式都相同），或者在 C# 中使用 Aspire Azure Blob Storage 客户端集成，以实现自动依赖关系注入、运行状况检查和遥测。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `blobs` 的资源的 `Uri` 属性会变为 `BLOBS_URI`。
+
+### Blob 存储资源
+
+Blob 存储资源（<ApiReference name="Aspire.Hosting.AzureStorageExtensions.AddBlobs" />）公开以下连接属性：
+
+| 属性名称 | 说明 |
+| ------------------ | ----------- |
+| `Uri` | Blob 服务终结点，格式为 `https://{account}.blob.core.windows.net/` |
+| `ConnectionString` | **仅限模拟器。** Azurite 模拟器的完整连接字符串 |
+
+**示例：**
+
+```
+Uri: https://mystorageaccount.blob.core.windows.net/
+```
+
+### Blob 容器资源
+
+Blob 容器资源（<ApiReference name="Aspire.Hosting.AzureStorageExtensions.AddBlobContainer" />）继承其父 Blob 存储资源的所有属性，并添加：
+
+| 属性名称 | 说明 |
+| ------------------- | ----------- |
+| `BlobContainerName` | Azure 存储中 Blob 容器的名称 |
+
+**示例：**
+
+```
+Uri: https://mystorageaccount.blob.core.windows.net/
+BlobContainerName: upload-data
+```
+
+## 从应用连接
+
+选择使用方应用所采用的语言。每个示例都假定你的 AppHost 添加了 Azure 存储资源、添加了名为 `blobs` 的 Blob 服务资源，并从使用方应用引用了它。
+
+<Tabs syncKey="azure-storage-blobs-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，推荐的做法是使用 Aspire Azure Blob Storage 客户端集成。它通过依赖关系注入注册 [`BlobServiceClient`](https://learn.microsoft.com/dotnet/api/azure.storage.blobs.blobserviceclient)，并自动添加运行状况检查和遥测。如果你更愿意直接读取环境变量，请参阅此选项卡末尾的[在 C# 中读取环境变量](#在-c-中读取环境变量)一节。
+
+### 安装客户端集成
+
+在客户端使用方项目中安装 [📦 Aspire.Azure.Storage.Blobs](https://www.nuget.org/packages/Aspire.Azure.Storage.Blobs) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Azure.Storage.Blobs" />
+
+### 添加 Blob 存储客户端
+
+在 _Program.cs_ 中，在 `IHostApplicationBuilder` 上调用 `AddAzureBlobServiceClient` 以注册 `BlobServiceClient`：
+
+```csharp title="Program.cs"
+builder.AddAzureBlobServiceClient(connectionName: "blobs");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 Blob 资源名称匹配。有关详细信息，请参阅[添加 Blob 资源](../azure-storage-blobs-host/#add-blob-resource)。
+</Aside>
+
+通过依赖关系注入解析客户端：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(BlobServiceClient client)
+{
+    // Use client...
+}
+```
+
+### 添加键控 Blob 存储客户端
+
+若要使用不同的连接名称注册多个 `BlobServiceClient` 实例，请使用 `AddKeyedAzureBlobServiceClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedAzureBlobServiceClient(name: "images");
+builder.AddKeyedAzureBlobServiceClient(name: "documents");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("images")] BlobServiceClient imagesClient,
+    [FromKeyedServices("documents")] BlobServiceClient documentsClient)
+{
+    // Use clients...
+}
+```
+
+有关详细信息，请参阅 [.NET 依赖关系注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+### 配置
+
+Aspire Azure Blob Storage 客户端集成提供多种配置方式。
+
+**连接字符串。** 当使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddAzureBlobServiceClient`：
+
+```csharp title="Program.cs"
+builder.AddAzureBlobServiceClient("blobs");
+```
+
+支持两种连接格式：
+
+_服务 URI_（推荐用于使用托管标识或默认凭据的生产环境）：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "blobs": "https://{account_name}.blob.core.windows.net/"
+  }
+}
+```
+
+_连接字符串_（适用于使用 Azurite 的本地开发）：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "blobs": "AccountName=devstoreaccount1;AccountKey=...;BlobEndpoint=http://localhost:10000/devstoreaccount1"
+  }
+}
+```
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:Azure:Storage:Blobs` 键从 _appsettings.json_ 加载 `AzureStorageBlobsSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Azure": {
+      "Storage": {
+        "Blobs": {
+          "DisableHealthChecks": false,
+          "DisableTracing": false,
+          "ClientOptions": {
+            "Diagnostics": {
+              "ApplicationId": "myapp"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+**内联委托。** 传递 `Action<AzureStorageBlobsSettings>` 以就地配置设置：
+
+```csharp title="Program.cs"
+builder.AddAzureBlobServiceClient(
+    "blobs",
+    settings => settings.DisableHealthChecks = true);
+```
+
+你还可以配置 `BlobClientOptions`：
+
+```csharp title="Program.cs"
+builder.AddAzureBlobServiceClient(
+    "blobs",
+    configureClientBuilder: clientBuilder =>
+        clientBuilder.ConfigureOptions(
+            options => options.Diagnostics.ApplicationId = "myapp"));
+```
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。Azure Blob Storage 客户端集成：
+
+- 当 `DisableHealthChecks` 为 `false` 时添加运行状况检查，该检查会尝试连接到 Azure Blob Storage 服务。
+- 与 `/health` HTTP 终结点集成，只有所有已注册的运行状况检查都通过，应用才会被视为已准备好接受流量。
+
+### 可观测性和遥测
+
+Aspire Azure Blob Storage 客户端集成通过 OpenTelemetry 自动配置日志记录、跟踪和指标。
+
+**日志记录**类别：
+
+- `Azure.Core`
+- `Azure.Identity`
+
+**跟踪**活动：
+
+- `Azure.Storage.Blobs.BlobContainerClient`
+
+由于 Azure SDK 的限制，**指标**默认不会发出。
+
+### 在 C\# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境读取 Aspire 注入的 Blob 终结点，并使用 [📦 Azure.Storage.Blobs](https://www.nuget.org/packages/Azure.Storage.Blobs/) NuGet 包直接创建 `BlobServiceClient`：
+
+```csharp title="Program.cs"
+using Azure.Identity;
+using Azure.Storage.Blobs;
+
+var blobEndpoint = Environment.GetEnvironmentVariable("BLOBS_URI");
+
+var client = new BlobServiceClient(
+    new Uri(blobEndpoint!),
+    new DefaultAzureCredential());
+
+// Use client to interact with Azure Blob Storage...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+安装[适用于 Go 的 Azure Storage Blobs SDK](https://pkg.go.dev/github.com/Azure/azure-sdk-for-go/sdk/storage/azblob)：
+
+```bash title="Terminal"
+go get github.com/Azure/azure-sdk-for-go/sdk/storage/azblob
+go get github.com/Azure/azure-sdk-for-go/sdk/azidentity
+```
+
+读取注入的环境变量并连接：
+
+```go title="main.go"
+package main
+
+import (
+    "os"
+    "github.com/Azure/azure-sdk-for-go/sdk/azidentity"
+    "github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
+)
+
+func main() {
+    // Read the Aspire-injected blob service endpoint
+    blobEndpoint := os.Getenv("BLOBS_URI")
+
+    cred, err := azidentity.NewDefaultAzureCredential(nil)
+    if err != nil {
+        panic(err)
+    }
+
+    client, err := azblob.NewClient(blobEndpoint, cred, nil)
+    if err != nil {
+        panic(err)
+    }
+
+    _ = client
+    // Use client to interact with Azure Blob Storage...
+}
+```
+
+针对 Azurite 模拟器运行时，请改用 `ConnectionString` 环境变量：
+
+```go title="main.go (Azurite)"
+package main
+
+import (
+    "os"
+    "github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
+)
+
+func main() {
+    connStr := os.Getenv("BLOBS_CONNECTIONSTRING")
+
+    client, err := azblob.NewClientFromConnectionString(connStr, nil)
+    if err != nil {
+        panic(err)
+    }
+
+    _ = client
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装[适用于 Python 的 Azure Storage Blobs SDK](https://pypi.org/project/azure-storage-blob/)：
+
+```bash title="Terminal"
+pip install azure-storage-blob azure-identity
+```
+
+读取注入的环境变量并连接：
+
+```python title="app.py"
+import os
+from azure.identity import DefaultAzureCredential
+from azure.storage.blob import BlobServiceClient
+
+# Read the Aspire-injected blob service endpoint
+blob_endpoint = os.getenv("BLOBS_URI")
+
+credential = DefaultAzureCredential()
+client = BlobServiceClient(account_url=blob_endpoint, credential=credential)
+
+# Use client to interact with Azure Blob Storage...
+```
+
+针对 Azurite 模拟器运行时，请改用 `ConnectionString` 环境变量：
+
+```python title="app.py (Azurite)"
+import os
+from azure.storage.blob import BlobServiceClient
+
+conn_str = os.getenv("BLOBS_CONNECTIONSTRING")
+client = BlobServiceClient.from_connection_string(conn_str)
+
+# Use client to interact with Azure Blob Storage...
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装[适用于 JavaScript 的 Azure Storage Blobs SDK](https://www.npmjs.com/package/@azure/storage-blob)：
+
+```bash title="Terminal"
+npm install @azure/storage-blob @azure/identity
+```
+
+读取注入的环境变量并连接：
+
+```typescript title="index.ts"
+import { BlobServiceClient } from '@azure/storage-blob';
+import { DefaultAzureCredential } from '@azure/identity';
+
+// Read the Aspire-injected blob service endpoint
+const blobEndpoint = process.env.BLOBS_URI!;
+
+const credential = new DefaultAzureCredential();
+const client = new BlobServiceClient(blobEndpoint, credential);
+
+// Use client to interact with Azure Blob Storage...
+```
+
+针对 Azurite 模拟器运行时，请改用 `ConnectionString` 环境变量：
+
+```typescript title="index.ts (Azurite)"
+import { BlobServiceClient } from '@azure/storage-blob';
+
+const connStr = process.env.BLOBS_CONNECTIONSTRING!;
+const client = BlobServiceClient.fromConnectionString(connStr);
+
+// Use client to interact with Azure Blob Storage...
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    如果你的应用需要与 Aspire 默认值不同的特定环境变量名称，可以使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 从 AppHost 传递单个连接属性。有关详细信息，请参阅[自定义 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)。
+</Aside>

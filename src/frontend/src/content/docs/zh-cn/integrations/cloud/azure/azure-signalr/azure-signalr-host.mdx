@@ -1,0 +1,558 @@
+---
+title: 在 AppHost 中设置 Azure SignalR Service
+description: 了解如何使用 Aspire Azure SignalR Service 托管集成在 Aspire 解决方案中协调和配置 Azure SignalR Service 资源。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import ContainerImages from '@components/ContainerImages.astro';
+import LearnMore from '@components/LearnMore.astro';
+import signalrIcon from '@assets/icons/azure-signalr-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={signalrIcon}
+  alt="Azure SignalR Service 图标"
+  height={80}
+  width={80}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Azure SignalR Service 托管集成的参考。它逐一列出用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Azure SignalR Service 资源建模的 AppHost API（同时提供 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 示例）。
+
+如果你是初次接触 Azure SignalR Service 集成，请从 [Azure SignalR Service 集成入门](/zh-cn/integrations/cloud/azure/azure-signalr/azure-signalr-get-started/)指南开始。关于使用方应用如何读取此页公开的连接信息，请参阅[连接到 Azure SignalR Service](../azure-signalr-connect/)。
+
+## 安装
+
+要开始构建使用 Azure SignalR Service 的 Aspire 应用，请安装 [📦 Aspire.Hosting.Azure.SignalR](https://www.nuget.org/packages/Aspire.Hosting.Azure.SignalR) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add azure-signalr
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Azure.SignalR@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Azure.SignalR" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add azure-signalr
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会使用 Azure SignalR Service 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.SignalR": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add azure-signalr
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会使用 Azure SignalR Service 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.SignalR": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Azure SignalR Service 资源
+
+在 AppHost 项目中安装托管集成后，即可添加 Azure SignalR Service 资源，如下例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var signalR = builder.AddAzureSignalR("signalr");
+
+var api = builder.AddDotnetProject("api", "../ApiService/ApiService.csproj")
+    .WithReference(signalR)
+    .WaitFor(signalR);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const signalR = await builder.addAzureSignalR("signalr");
+
+await builder.addDotnetProject("api", "../ApiService/ApiService.csproj")
+    .withReference(signalR)
+    .waitFor(signalR);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+signalR := builder.AddAzureSignalR("signalr")
+
+builder.AddGoApp("api", "./api").
+	WithReference(signalR).
+	WaitFor(signalR)
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+<Aside type="caution">
+  当你调用 <ApiReference name="Aspire.Hosting.AzureSignalRExtensions.AddAzureSignalR" /> 时，它会隐式调用 <ApiReference name="Aspire.Hosting.AzureProvisionerExtensions.AddAzureProvisioning" /> — 这会在应用启动期间添加对动态生成 Azure 资源的支持。应用必须配置适当的订阅和位置。有关详细信息，请参阅[本地预配：配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)。
+</Aside>
+
+<Aside type="note">
+  当你在 AppHost 中引用 Azure SignalR Service 资源时，Aspire 会将该服务终结点以环境变量形式提供给使用方项目。有关这些属性的完整列表和各语言连接示例，请参阅[连接到 Azure SignalR Service](../azure-signalr-connect/)。
+</Aside>
+
+## Azure SignalR Service 模式
+
+Azure SignalR Service 支持不同的服务模式，这些模式会影响客户端与服务器之间的通信方式：
+
+- **默认模式** — 客户端连接通过中心服务器代理。传统的 ASP.NET Core SignalR 中心在此模式下可正常工作。
+- **无服务器模式** — 没有中心服务器；客户端直接与服务协商，服务器通过 REST API 或管理 SDK 通信。
+
+有关详细信息，请参阅 [Azure SignalR Service 模式](https://learn.microsoft.com/azure/azure-signalr/concept-service-mode)。
+
+### 设置服务模式
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+添加资源时传递 `AzureSignalRServiceMode` 枚举值：
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var signalR = builder.AddAzureSignalR(
+    "signalr",
+    AzureSignalRServiceMode.Serverless);
+
+builder.AddDotnetProject("api", "../ApiService/ApiService.csproj")
+    .WithReference(signalR)
+    .WaitFor(signalR);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+可用的模式包括：
+
+- `AzureSignalRServiceMode.Default` — 默认的中心服务器代理模式。
+- `AzureSignalRServiceMode.Serverless` — 没有中心服务器；客户端直接与服务协商。
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+TypeScript `addAzureSignalR` API 不公开服务模式参数。要在 TypeScript AppHost 中配置无服务器模式，请使用 `configureInfrastructure` 修改生成的 Bicep：
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const signalR = await builder.addAzureSignalR("signalr");
+await signalR.configureInfrastructure(async (infra) => {
+    // Use infra.getProvisionableResources() to access the SignalRService object
+    // and set features[ServiceMode] = 'Serverless' on the Bicep resource.
+});
+
+await builder.build().run();
+```
+
+<Aside type="note">
+  `AzureSignalRServiceMode` 不作为 TypeScript 参数提供。完整的服务模式配置需要通过 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> 修改 Bicep 对象模型。有关示例，请参阅[自定义预配基础设施](#自定义预配基础设施)。
+</Aside>
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+Go `AddAzureSignalR` API 不公开服务模式参数。要在 Go AppHost 中配置无服务器模式，请使用 `ConfigureInfrastructure` 修改生成的 Bicep：
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+signalR := builder.AddAzureSignalR("signalr")
+signalR.ConfigureInfrastructure(func(infra aspire.AzureResourceInfrastructure) {
+	// Use infra to customize the generated Bicep.
+})
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+:::important
+Azure SignalR Service 模拟器仅在 _无服务器_ 模式下工作。`AddNamedAzureSignalR` 方法（用于默认模式的中心服务器）不支持该模拟器。
+:::
+
+## 添加 Azure SignalR Service 模拟器资源
+
+Azure SignalR Service 模拟器允许在不需要 Azure 订阅的情况下进行本地开发和测试。该模拟器仅支持[无服务器模式](https://learn.microsoft.com/azure/azure-signalr/concept-service-mode#serverless-mode)。
+
+要使用模拟器，请链式调用 <ApiReference name="Aspire.Hosting.AzureSignalRExtensions.RunAsEmulator" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var signalR = builder.AddAzureSignalR("signalr", AzureSignalRServiceMode.Serverless)
+    .RunAsEmulator();
+
+builder.AddDotnetProject("api", "../ApiService/ApiService.csproj")
+    .WithReference(signalR)
+    .WaitFor(signalR);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const signalR = await builder.addAzureSignalR("signalr")
+    .runAsEmulator();
+
+await builder.addDotnetProject("api", "../ApiService/ApiService.csproj")
+    .withReference(signalR)
+    .waitFor(signalR);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+signalR := builder.AddAzureSignalR("signalr").
+	RunAsEmulator()
+
+builder.AddGoApp("api", "./api").
+	WithReference(signalR).
+	WaitFor(signalR)
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+`RunAsEmulator` 调用会将 Azure SignalR Service 资源配置为使用 `mcr.microsoft.com/signalr/signalr-emulator:latest` 容器映像进行本地开发。模拟器在 AppHost 运行时启动，并在其停止时停止。
+
+<ContainerImages package="Aspire.Hosting.Azure.SignalR" />
+
+## 连接到现有 Azure SignalR 实例
+
+你可能已有想要连接的 Azure SignalR Service。请使用 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.AsExisting" /> 将 `AzureSignalRResource` 标注为现有资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var existingSignalRName = builder.AddParameter("existingSignalRName");
+var existingSignalRResourceGroup = builder.AddParameter("existingSignalRResourceGroup");
+
+var signalR = builder.AddAzureSignalR("signalr")
+    .AsExisting(existingSignalRName, existingSignalRResourceGroup);
+
+builder.AddDotnetProject("api", "../ApiService/ApiService.csproj")
+    .WithReference(signalR);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const existingName = await builder.addParameter("existingSignalRName");
+const existingRG = await builder.addParameter("existingSignalRResourceGroup");
+
+const signalR = await builder.addAzureSignalR("signalr")
+    .asExisting(existingName, { resourceGroup: existingRG });
+
+await builder.addDotnetProject("api", "../ApiService/ApiService.csproj")
+    .withReference(signalR);
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+existingName := builder.AddParameter("existingSignalRName")
+existingRG := builder.AddParameter("existingSignalRResourceGroup")
+
+signalR := builder.AddAzureSignalR("signalr").
+	AsExisting(existingName, aspire.AsExistingResourceGroup(existingRG))
+
+builder.AddGoApp("api", "./api").
+	WithReference(signalR)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+有关将 Azure SignalR 资源视为现有资源的详细信息，请参阅[使用现有 Azure 资源](/zh-cn/integrations/cloud/azure/overview/#使用现有-azure-资源)。
+
+<Aside type="note">
+  或者，你可以不表示 Azure SignalR 资源，而是向 AppHost 添加连接字符串。这种方法属于弱类型，不适用于角色分配或基础设施自定义。
+</Aside>
+
+## 预配生成的 Bicep
+
+添加 Azure SignalR Service 资源时，Aspire 使用 [Bicep](https://learn.microsoft.com/azure/azure-resource-manager/bicep/overview) 生成预配基础设施。生成的 Bicep 包含位置、SKU 和角色分配的默认值：
+
+```bicep title="signalr.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+resource signalr 'Microsoft.SignalRService/signalR@2024-03-01' = {
+  name: take('signalr-${uniqueString(resourceGroup().id)}', 63)
+  location: location
+  properties: {
+    cors: {
+      allowedOrigins: [
+        '*'
+      ]
+    }
+    disableLocalAuth: true
+    features: [
+      {
+        flag: 'ServiceMode'
+        value: 'Default'
+      }
+    ]
+  }
+  kind: 'SignalR'
+  sku: {
+    name: 'Free_F1'
+    capacity: 1
+  }
+  tags: {
+    'aspire-resource-name': 'signalr'
+  }
+}
+
+output hostName string = signalr.properties.hostName
+
+output name string = signalr.name
+```
+
+前面的 Bicep 预配 Azure SignalR Service 资源。此外，角色分配在单独的模块中创建：
+
+```bicep title="signalr-roles.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+param signalr_outputs_name string
+
+param principalType string
+
+param principalId string
+
+resource signalr 'Microsoft.SignalRService/signalR@2024-03-01' existing = {
+  name: signalr_outputs_name
+}
+
+resource signalr_SignalRAppServer 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(signalr.id, principalId, subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '420fcaa2-552c-430f-98ca-3264be4806c7'))
+  properties: {
+    principalId: principalId
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '420fcaa2-552c-430f-98ca-3264be4806c7')
+    principalType: principalType
+  }
+  scope: signalr
+}
+```
+
+生成的 Bicep 只是一个起点，并会受到 C# 中预配基础设施更改的影响。直接编辑 Bicep 文件会被覆盖，因此请通过 C# 预配 API 进行更改。
+
+### 自定义预配基础设施
+
+所有 Aspire Azure 资源都是 `AzureProvisioningResource` 类型的子类。该类型允许通过 `ConfigureInfrastructure` API 自定义生成的 Bicep：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureSignalR("signalr")
+    .ConfigureInfrastructure(infra =>
+    {
+        var signalRService = infra.GetProvisionableResources()
+                                  .OfType<SignalRService>()
+                                  .Single();
+
+        signalRService.Sku.Name = "Premium_P1";
+        signalRService.Sku.Capacity = 10;
+        signalRService.PublicNetworkAccess = "Enabled";
+        signalRService.Tags.Add("ExampleKey", "Example value");
+    });
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addAzureSignalR("signalr")
+    .configureInfrastructure(async (infra) => {
+        // Use infra to customize the generated Bicep
+    });
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddAzureSignalR("signalr").
+	ConfigureInfrastructure(func(infra aspire.AzureResourceInfrastructure) {
+		// Use infra to customize the generated Bicep.
+	})
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+前面的 C# 代码：
+
+- 从可预配资源中检索单个 `SignalRService` 资源。
+- 将 SKU 名称设置为 `Premium_P1`，容量设置为 `10`。
+- 启用公共网络访问。
+- 添加键为 `ExampleKey`、值为 `Example value` 的标记。
+
+有关详细信息，请参阅 [Azure.Provisioning 自定义](/zh-cn/integrations/cloud/azure/customize-resources/#azureprovisioning-自定义)。
+
+## 连接属性
+
+当使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 引用 Azure SignalR Service 资源时，以下连接属性对使用方项目可用：
+
+| 属性名称 | 说明 |
+| ------------- | ----------- |
+| `Uri` | SignalR 服务的终结点 URI，在 Azure 中格式为 `https://{host}`（通常为 `https://<resource-name>.service.signalr.net`），本地运行时则为模拟器提供的终结点 |
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `signalr` 的资源的 `Uri` 属性会变为 `SIGNALR_URI`。
+
+此外，Aspire 还设置 `ConnectionStrings__signalr`（在 .NET 配置中映射为 `ConnectionStrings:signalr`），供默认模式中心服务器项目中的 `AddNamedAzureSignalR` 使用。
+
+有关连接属性的完整参考和各语言连接示例，请参阅[连接到 Azure SignalR Service](../azure-signalr-connect/)。
+
+## 托管集成运行状况检查
+
+Azure SignalR Service 托管集成在连接到云服务时不会注册基于容器的运行状况检查。在本地运行模拟器时，Aspire 会监视容器生命周期以确定就绪状态。

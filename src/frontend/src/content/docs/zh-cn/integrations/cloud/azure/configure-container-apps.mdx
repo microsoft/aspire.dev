@@ -1,0 +1,605 @@
+---
+title: 配置 Azure 容器应用环境
+description: 了解如何为部署到 Azure 的 Aspire AppHost 项目配置 Azure 容器应用环境设置、缩放规则和入口。
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import containerAppsIcon from '@assets/icons/azure-container-apps-environments.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={containerAppsIcon}
+  alt="Azure 容器应用徽标"
+  height={80}
+  width={80}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Aspire AppHost](/zh-cn/get-started/app-host/) 通过生成用于为应用创建 Azure 资源的代码来简化基础结构预配。这种方法使你能够在 AppHost 中直接为与部署相关的方面建模和配置，从而减少对 Bicep 等工具的依赖。这些方面包括配置 ACA 环境，它为运行容器化应用提供无服务器平台。
+
+使用 `Aspire.Hosting.Azure.AppContainers` 集成，你可以通过 <ApiReference name="Aspire.Hosting.AzureContainerAppExtensions.AddAzureContainerAppEnvironment" /> 添加 ACA 环境，从而将计算资源部署到 Azure 容器应用。仅当你想要为项目、容器或可执行文件自定义生成的容器应用资源时，才使用 `PublishAsAzureContainerApp`，它不会创建 ACA 环境。请先添加 ACA 环境，然后使用回叫自定义生成的容器应用资源。
+
+通过使用 `Azure.Provisioning` API（在[自定义 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)中有所说明），你可以配置和自定义 ACA 环境以及相关资源，例如容器注册表和文件共享卷。任何可用的部署设置都可以配置。有关可用设置的详细信息，请参阅 [Microsoft.App managedEnvironments](https://learn.microsoft.com/azure/templates/microsoft.app/managedenvironments)。
+
+<Aside type="note">
+  当部署的资源使用卷或绑定装载时，Aspire 会为 ACA
+  环境预配 Azure 存储文件共享和托管环境存储条目。在部署期间，
+  这两种装载类型都会转换为由 Azure 文件支持的装载，
+  因此本地主机绑定装载语义不会延续到
+  Azure 容器应用。
+</Aside>
+
+<Aside type="note">
+  当 Aspire 为部署到 Azure 容器应用的资源配置托管标识时，
+  它会将 `AZURE_TOKEN_CREDENTIALS` 环境变量设置为
+  `ManagedIdentityCredential`。这可确保 `DefaultAzureCredential`
+  仅使用 `ManagedIdentityCredential` 进行身份验证，
+  遵循 [Azure SDK 最佳
+  做法](https://learn.microsoft.com/dotnet/azure/sdk/authentication/best-practices?tabs=aspdotnet#use-deterministic-credentials-in-production-environments)。
+  如果需要使用其他凭据类型，请通过使用
+  `PublishAsAzureContainerApp` 自定义生成的容器应用来移除此环境
+  变量。有关详细信息，请参阅
+  [Azure 部署中的 DefaultAzureCredential
+  行为](/zh-cn/whats-new/aspire-13/#azure-部署中的-defaultazurecredential-行为)。
+</Aside>
+
+## 添加 ACA 环境
+
+`AzureContainerAppEnvironmentResource` 类型为 ACA 环境资源建模。调用 `AddAzureContainerAppEnvironment` 方法时，它会创建此类型的实例（包装在 `IResourceBuilder<AzureContainerAppEnvironmentResource>` 中）。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var acaEnv = builder.AddAzureContainerAppEnvironment("aca-env");
+
+// Omitted for brevity...
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const acaEnv = await builder.addAzureContainerAppEnvironment("aca-env");
+
+// Omitted for brevity...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddAzureContainerAppEnvironment("aca-env")
+
+	// Omitted for brevity...
+}
+```
+</TabItem>
+</Tabs>
+
+默认情况下，调用此 API 添加 ACA 环境会生成以下预配 Bicep 模块：
+
+```bicep title="aca-env.module.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+param userPrincipalId string
+
+param tags object = { }
+
+resource aca_env_mi 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: take('aca_env_mi-${uniqueString(resourceGroup().id)}', 128)
+  location: location
+  tags: tags
+}
+
+resource aca_env_acr 'Microsoft.ContainerRegistry/registries@2023-07-01' = {
+  name: take('acaenvacr${uniqueString(resourceGroup().id)}', 50)
+  location: location
+  sku: {
+    name: 'Basic'
+  }
+  tags: tags
+}
+
+resource aca_env_acr_aca_env_mi_AcrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(aca_env_acr.id, aca_env_mi.id, subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d'))
+  properties: {
+    principalId: aca_env_mi.properties.principalId
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')
+    principalType: 'ServicePrincipal'
+  }
+  scope: aca_env_acr
+}
+
+resource aca_env_law 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
+  name: take('acaenvlaw-${uniqueString(resourceGroup().id)}', 63)
+  location: location
+  properties: {
+    sku: {
+      name: 'PerGB2018'
+    }
+  }
+  tags: tags
+}
+
+resource aca_env 'Microsoft.App/managedEnvironments@2024-03-01' = {
+  name: take('acaenv${uniqueString(resourceGroup().id)}', 24)
+  location: location
+  properties: {
+    appLogsConfiguration: {
+      destination: 'log-analytics'
+      logAnalyticsConfiguration: {
+        customerId: aca_env_law.properties.customerId
+        sharedKey: aca_env_law.listKeys().primarySharedKey
+      }
+    }
+    workloadProfiles: [
+      {
+        name: 'consumption'
+        workloadProfileType: 'Consumption'
+      }
+    ]
+  }
+  tags: tags
+}
+
+resource aspireDashboard 'Microsoft.App/managedEnvironments/dotNetComponents@2024-10-02-preview' = {
+  name: 'aspire-dashboard'
+  properties: {
+    componentType: 'AspireDashboard'
+  }
+  parent: aca_env
+}
+
+resource aca_env_Contributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(aca_env.id, userPrincipalId, subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b24988ac-6180-42a0-ab88-20f7382dd24c'))
+  properties: {
+    principalId: userPrincipalId
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b24988ac-6180-42a0-ab88-20f7382dd24c')
+  }
+  scope: aca_env
+}
+
+output MANAGED_IDENTITY_NAME string = aca_env_mi.name
+
+output MANAGED_IDENTITY_PRINCIPAL_ID string = aca_env_mi.properties.principalId
+
+output AZURE_LOG_ANALYTICS_WORKSPACE_NAME string = aca_env_law.name
+
+output AZURE_LOG_ANALYTICS_WORKSPACE_ID string = aca_env_law.id
+
+output AZURE_CONTAINER_REGISTRY_NAME string = aca_env_acr.name
+
+output AZURE_CONTAINER_REGISTRY_ENDPOINT string = aca_env_acr.properties.loginServer
+
+output AZURE_CONTAINER_REGISTRY_MANAGED_IDENTITY_ID string = aca_env_mi.id
+
+output AZURE_CONTAINER_APPS_ENVIRONMENT_NAME string = aca_env.name
+
+output AZURE_CONTAINER_APPS_ENVIRONMENT_ID string = aca_env.id
+
+output AZURE_CONTAINER_APPS_ENVIRONMENT_DEFAULT_DOMAIN string = aca_env.properties.defaultDomain
+```
+
+此模块配置：
+
+- 用于 ACA 环境的用户分配托管标识。
+- 用于 ACA 环境的 Azure 容器注册表 (ACR)。
+- 用于 ACA 环境的 Log Analytics 工作区。
+- 一个 Azure 容器应用环境。
+- 用于 ACA 环境的 [Aspire 仪表板](/zh-cn/dashboard/overview/)。
+- 用于将用户主体 ID 分配到 ACA 环境的角色分配。
+- ACA 环境的各种输出。
+
+使用 `acaEnv` 变量，你可以链式调用 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> API，按需自定义 ACA 环境。有关详细信息，请参阅[配置基础结构](/zh-cn/integrations/cloud/azure/customize-resources/)。
+
+## 使用现有 ACA 环境
+
+如果你已预配 Azure 容器应用环境，可在 `AddAzureContainerAppEnvironment` 上链接 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.AsExisting" />，将容器应用部署到其中，而不是创建新环境：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var existingEnvName = builder.AddParameter("existingEnvName");
+var existingEnvResourceGroup = builder.AddParameter("existingEnvResourceGroup");
+
+var acaEnv = builder.AddAzureContainerAppEnvironment("aca-env")
+    .AsExisting(existingEnvName, existingEnvResourceGroup);
+
+builder.AddDotnetProject("api", "../ApiService/ApiService.csproj");
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const existingEnvName = await builder.addParameter("existingEnvName");
+const existingEnvResourceGroup = await builder.addParameter("existingEnvResourceGroup");
+
+const acaEnv = await builder.addAzureContainerAppEnvironment("aca-env");
+await acaEnv.asExisting(existingEnvName, { resourceGroup: existingEnvResourceGroup });
+
+await builder.addDotnetProject("api", "../ApiService/ApiService.csproj");
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	existingEnvName := builder.AddParameter("existingEnvName")
+	existingEnvResourceGroup := builder.AddParameter("existingEnvResourceGroup")
+
+	acaEnv := builder.AddAzureContainerAppEnvironment("aca-env")
+	acaEnv.AsExisting(existingEnvName, aspire.AsExistingResourceGroup(existingEnvResourceGroup))
+
+	api := builder.AddDotnetProject("api", "../ApiService/ApiService.csproj")
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+</TabItem>
+</Tabs>
+
+当环境标记为现有环境时，Aspire 会生成一个精简的 Bicep 模块，按名称引用现有托管环境。它不会生成新的托管环境、Log Analytics 工作区或 Aspire 仪表板组件——现有环境已拥有这些内容。有关 `AsExisting` API 系列的背景信息，请参阅[使用现有 Azure 资源](/zh-cn/integrations/cloud/azure/overview/#使用现有-azure-资源)。
+
+某些配置与现有环境不兼容，会在发布时被拒绝：
+
+- <ApiReference name="Aspire.Hosting.AzureVirtualNetworkExtensions.WithDelegatedSubnet" /> —— VNet 集成是托管环境的属性，无法在现有环境上重新配置。
+- <ApiReference name="Aspire.Hosting.AzureContainerAppExtensions.WithAzureLogAnalyticsWorkspace" /> —— 现有环境已拥有其工作区。
+- 针对该环境的容器应用上的卷装载 —— Azure 文件存储会附加到托管环境，而 Aspire 无法在现有环境上更改它。
+
+### 自带 ACR 拉取标识
+
+默认情况下，即使环境是现有环境，Aspire 仍会生成新的用户分配托管标识，并在容器注册表上生成 `AcrPull` 角色分配，以便新部署的容器应用能够拉取其映像。如果你的部署主体无法创建标识或角色分配，或者你有想要重用的现有标识，请使用 <ApiReference name="Aspire.Hosting.AzureContainerAppExtensions.WithAcrPullIdentity" /> 提供预先存在的标识：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var existingEnvName = builder.AddParameter("existingEnvName");
+var existingAcrName = builder.AddParameter("existingAcrName");
+var existingIdentityName = builder.AddParameter("existingIdentityName");
+var existingResourceGroup = builder.AddParameter("existingResourceGroup");
+
+var acr = builder.AddAzureContainerRegistry("acr")
+    .AsExisting(existingAcrName, existingResourceGroup);
+
+var pullIdentity = builder.AddAzureUserAssignedIdentity("acr-pull")
+    .AsExisting(existingIdentityName, existingResourceGroup);
+
+builder.AddAzureContainerAppEnvironment("aca-env")
+    .AsExisting(existingEnvName, existingResourceGroup)
+    .WithAzureContainerRegistry(acr)
+    .WithAcrPullIdentity(pullIdentity);
+
+builder.AddDotnetProject("api", "../ApiService/ApiService.csproj");
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const existingEnvName = await builder.addParameter("existingEnvName");
+const existingAcrName = await builder.addParameter("existingAcrName");
+const existingIdentityName = await builder.addParameter("existingIdentityName");
+const existingResourceGroup = await builder.addParameter("existingResourceGroup");
+
+const acr = await builder.addAzureContainerRegistry("acr");
+await acr.asExisting(existingAcrName, { resourceGroup: existingResourceGroup });
+
+const pullIdentity = await builder.addAzureUserAssignedIdentity("acr-pull");
+await pullIdentity.asExisting(existingIdentityName, { resourceGroup: existingResourceGroup });
+
+const acaEnv = await builder.addAzureContainerAppEnvironment("aca-env");
+await acaEnv.asExisting(existingEnvName, { resourceGroup: existingResourceGroup });
+await acaEnv.withAzureContainerRegistry(acr);
+await acaEnv.withAcrPullIdentity(pullIdentity);
+
+await builder.addDotnetProject("api", "../ApiService/ApiService.csproj");
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	existingEnvName := builder.AddParameter("existingEnvName")
+	existingAcrName := builder.AddParameter("existingAcrName")
+	existingIdentityName := builder.AddParameter("existingIdentityName")
+	existingResourceGroup := builder.AddParameter("existingResourceGroup")
+
+	acr := builder.AddAzureContainerRegistry("acr")
+	acr.AsExisting(existingAcrName, aspire.AsExistingResourceGroup(existingResourceGroup))
+
+	pullIdentity := builder.AddAzureUserAssignedIdentity("acr-pull")
+	pullIdentity.AsExisting(existingIdentityName, aspire.AsExistingResourceGroup(existingResourceGroup))
+
+	acaEnv := builder.AddAzureContainerAppEnvironment("aca-env")
+	acaEnv.AsExisting(existingEnvName, aspire.AsExistingResourceGroup(existingResourceGroup))
+	acaEnv.WithAzureContainerRegistry(acr)
+	acaEnv.WithAcrPullIdentity(pullIdentity)
+
+	api := builder.AddDotnetProject("api", "../ApiService/ApiService.csproj")
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+</TabItem>
+</Tabs>
+
+:::caution[角色分配由你负责]
+提供的标识必须已在注册表上具有 `AcrPull` 角色。使用 `WithAcrPullIdentity` 时，Aspire 不会创建该角色分配——标识的角色关联由你负责（例如，在添加标识时链接 `.WithRoleAssignments(acr, ContainerRegistryBuiltInRole.AcrPull)`）。
+:::
+
+### 组合及输出内容
+
+环境、容器注册表和 ACR 拉取标识都可以分别是新资源或现有资源。组合决定 Aspire 是否会在引用现有资源的同时生成新资源：
+
+| 环境 | 容器注册表 | 拉取标识 (`WithAcrPullIdentity`) | 除引用外还会输出的内容 |
+|-------------|--------------------|---------------------------------------|---------------------------------------------|
+| 新 | 新（默认或用户添加） | 未提供 | 新环境、Log Analytics、Aspire 仪表板、标识、`AcrPull` 角色分配 |
+| 新 | 新 | 已提供 | 新环境、Log Analytics、Aspire 仪表板。环境模块中没有标识或角色分配——请自行在标识上关联角色 |
+| 新 | 现有 | 未提供 | 新环境、Log Analytics、Aspire 仪表板、标识、现有注册表上的 `AcrPull` 角色分配 |
+| 新 | 现有 | 已提供 | 新环境、Log Analytics、Aspire 仪表板。环境模块中没有标识或角色分配 |
+| 现有 | 新 | 未提供 | 新标识、新注册表、`AcrPull` 角色分配 |
+| 现有 | 新 | 已提供 | 新注册表。环境模块中没有标识或角色分配 |
+| 现有 | 现有 | 未提供 | 新标识、现有注册表上的 `AcrPull` 角色分配 |
+| 现有 | 现有 | 已提供 | 无——只有对现有资源的引用 |
+
+最后一行是环境模块不输出任何新标识、角色分配或支持资源的唯一配置。当你已经预配了所有必需资源时，请使用它。
+
+## 使用 PublishAsAzureContainerApp
+
+以下 `PublishAsAzureContainerApp` 重载让你可以为项目、容器或可执行文件自定义生成的容器应用资源：
+
+- [`AzureContainerAppProjectExtensions.PublishAsAzureContainerApp`](https://learn.microsoft.com/dotnet/api/aspire.hosting.azurecontainerappprojectextensions.publishasazurecontainerapp)
+- [`AzureContainerAppContainerExtensions.PublishAsAzureContainerApp`](https://learn.microsoft.com/dotnet/api/aspire.hosting.azurecontainerappcontainerextensions.publishasazurecontainerapp)
+- [`AzureContainerAppExecutableExtensions.PublishAsAzureContainerApp`](https://learn.microsoft.com/dotnet/api/aspire.hosting.azurecontainerappexecutableextensions.publishasazurecontainerapp)
+
+回叫会收到 `AzureResourceInfrastructure` 实例和强类型 `ContainerApp` 资源。这使你可以在生成 Bicep 之前设置 Azure 容器应用支持的任何属性——例如缩放规则、入口设置或环境变量。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureContainerAppEnvironment("aca-env");
+
+builder.AddDotnetProject("api", "../ApiService/ApiService.csproj")
+    .PublishAsAzureContainerApp((infrastructure, containerApp) =>
+    {
+        containerApp.Template.Value!.Scale = new ContainerAppScale
+        {
+            MinReplicas = 1,
+            MaxReplicas = 10
+        };
+    });
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+<Aside type="note">
+  `PublishAsAzureContainerApp` 回叫接收来自
+  `Azure.Provisioning.AppContainers` 包的强类型 Azure SDK 类型——例如
+  `ContainerApp`、`ContainerAppScale` 和 `ContainerAppIngressConfiguration`
+  ——这些类型是 C# 特有的，没有 TypeScript 等价物。若要从 TypeScript AppHost
+  自定义已部署的容器应用，请使用带原始 Bicep 替代内容的
+  `configureInfrastructure`，或者通过 Azure 门户或单独的 Bicep/ARM 模板
+  应用自定义设置。
+</Aside>
+</TabItem>
+</Tabs>
+
+## 处理命名约定
+
+默认情况下，`AddAzureContainerAppEnvironment` 使用与 [Azure Developer CLI (`azd`)](https://learn.microsoft.com/azure/developer/azure-developer-cli/) 不同的 Azure 资源命名方案。如果你要升级以前使用 `azd` 的现有部署，可能会看到重复的 Azure 资源。为避免此问题，请调用 <ApiReference name="Aspire.Hosting.AzureContainerAppExtensions.WithAzdResourceNaming" /> 方法恢复为 `azd` 使用的命名约定：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var acaEnv = builder.AddAzureContainerAppEnvironment("aca-env")
+    .WithAzdResourceNaming();
+
+// Omitted for brevity...
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const acaEnv = await builder.addAzureContainerAppEnvironment("aca-env");
+await acaEnv.withAzdResourceNaming();
+
+// Omitted for brevity...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	acaEnv := builder.AddAzureContainerAppEnvironment("aca-env")
+	acaEnv.WithAzdResourceNaming()
+
+	// Omitted for brevity...
+}
+```
+</TabItem>
+</Tabs>
+
+调用此 API 可确保现有 Azure 资源保持一致并防止重复。
+
+## 避免托管环境名称冲突
+
+默认情况下，生成的托管环境 `name` 仅保留资源名称中的小写字母，因此一旦去掉数字，`AddAzureContainerAppEnvironment("cae1")` 和 `AddAzureContainerAppEnvironment("cae2")` 都会生成相同的 Bicep 表达式。如果将这两个环境部署到*同一资源组*，它们会合并为单个物理 Azure 容器应用环境，并且并发部署可能会失败并出现 `ManagedEnvironmentOperationInProgress`。
+
+发布和部署会预先检测此冲突并失败，同时提示在冲突的环境上调用 <ApiReference name="Aspire.Hosting.AzureContainerAppExtensions.WithUniqueResourceNaming" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var env1 = builder.AddAzureContainerAppEnvironment("cae1")
+    .WithUniqueResourceNaming();
+
+var env2 = builder.AddAzureContainerAppEnvironment("cae2")
+    .WithUniqueResourceNaming();
+
+// Omitted for brevity...
+
+builder.Build().Run();
+```
+</TabItem>
+</Tabs>
+
+`WithUniqueResourceNaming` 在计算托管环境 `name` 时会保留资源名称中的数字，因此 `cae1` 和 `cae2` 会生成不同的名称，并可在同一资源组中共存。
+
+<Aside type="caution">
+  此方法会更改其所应用环境的托管环境 `name`。将其应用于*已部署的*单个环境会更改其名称，导致 Azure 重新创建该资源。仅在将多个环境部署到单个资源组时，或对新部署应用此方法。
+</Aside>
+
+`WithUniqueResourceNaming` 会作为回退，在使用 `AzureProvisioningOptions.ProvisioningBuildOptions` 显式配置任何名称解析器之后生效；当使用 `WithAzdResourceNaming` 时它不起作用，因为 `azd` 命名会显式设置环境名称。
+
+## 使用 Azure Front Door 限制访问
+
+若要使环境仅可通过 [Azure Front Door](/zh-cn/integrations/cloud/azure/azure-front-door/) 访问，请在环境上调用 `WithAzureFrontDoorPrivateLink`（TypeScript 中为 `withAzureFrontDoorPrivateLink`）。不支持现有环境和 Express 环境。有关示例和审批步骤，请参阅 [Private Link 源](/zh-cn/integrations/cloud/azure/azure-front-door/#专用链接源)。
+
+## 自定义预配基础结构
+
+所有 Azure 资源都是 `AzureProvisioningResource` 类型的子类。这样便可以通过提供用于配置 Azure 资源的 Fluent API 来自定义生成的 Bicep，即使用 `ConfigureInfrastructure` API：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var acaEnv = builder.AddAzureContainerAppEnvironment("aca-env");
+
+acaEnv.ConfigureInfrastructure(infra =>
+{
+    var resources = infra.GetProvisionableResources();
+    var containerEnvironment = resources.OfType<ContainerAppManagedEnvironment>().FirstOrDefault();
+
+    containerEnvironment.Tags.Add("ExampleKey", "Example value");
+});
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+<Aside type="note">
+  `ConfigureInfrastructure` 使用来自 `Azure.Provisioning.AppContainers` 包的
+  强类型 Azure SDK 类型——例如 `ContainerAppManagedEnvironment`——
+  这些类型是 C# 特有的，没有 TypeScript 等价物。
+  这种类型的基础结构自定义仅可从 C# AppHost 执行。有关详细信息，请参阅
+  [自定义 Azure
+  资源](/zh-cn/integrations/cloud/azure/customize-resources/)。
+</Aside>
+</TabItem>
+</Tabs>
+
+前面的 C# 代码：
+
+- 链式调用 `ConfigureInfrastructure` API：
+  - `infra` 参数是 `AzureResourceInfrastructure` 类型的实例。
+  - 通过调用 `GetProvisionableResources` 方法检索可预配资源。
+  - 检索单个 `ContainerAppManagedEnvironment` 资源。
+  - 向 Azure 容器应用环境资源添加一个标记，其键为 `ExampleKey`，值为 `Example value`。
+
+## 另请参阅
+
+- [Azure 集成概述](/zh-cn/integrations/cloud/azure/overview/)
+- [部署到 Azure 容器应用](/zh-cn/get-started/deploy-first-app/)
+- [自定义 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)
+- [Azure Front Door Private Link 源](/zh-cn/integrations/cloud/azure/azure-front-door/#专用链接源)
+- [Azure 容器应用文档](https://learn.microsoft.com/azure/container-apps/)
+- [容器应用定价](https://learn.microsoft.com/azure/container-apps/billing)

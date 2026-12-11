@@ -1,0 +1,593 @@
+---
+title: AppHost 事件 API
+seoTitle: Aspire AppHost 项目中的 AppHost 事件 API
+description: 使用 Aspire AppHost 事件 API 处理生命周期事件、发布自定义事件，并在运行时对资源状态转换做出响应式集成。
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+在 Aspire 中，事件机制允许你在 AppHost 的各个生命周期期间发布和订阅事件。事件机制比生命周期事件更灵活。两者都允许在事件回调期间运行任意代码，但事件机制对事件时机和发布提供更精细的控制，并支持自定义事件。
+
+## AppHost 事件
+
+AppHost 中提供了以下事件，它们按下列顺序发生：
+
+<Steps>
+
+1. `BeforeStartEvent`：此事件在 AppHost 启动之前引发。
+1. `ResourceEndpointsAllocatedEvent`：此事件在资源的终结点完成分配后按资源引发。
+1. `AfterResourcesCreatedEvent`：此事件在资源创建之后引发。
+
+</Steps>
+
+### 订阅 AppHost 事件
+
+要订阅 AppHost 的内置事件，请使用每个事件提供的强类型 API。C# 为选定的事件提供生成器扩展方法，其他事件则使用较低级别的 `Eventing.Subscribe<T>()` API。TypeScript 提供具名订阅方法：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.OnBeforeStart(static (@event, cancellationToken) =>
+{
+    var logger = @event.Services.GetRequiredService<ILogger<Program>>();
+    logger.LogInformation("BeforeStartEvent");
+    return Task.CompletedTask;
+});
+
+builder.Eventing.Subscribe<AfterResourcesCreatedEvent>(
+    static (@event, cancellationToken) =>
+    {
+        var logger = @event.Services.GetRequiredService<ILogger<Program>>();
+        logger.LogInformation("AfterResourcesCreatedEvent");
+        return Task.CompletedTask;
+    });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.subscribeBeforeStart(async () => {
+  console.log('BeforeStartEvent');
+});
+
+await builder.subscribeAfterResourcesCreated(async () => {
+  console.log('AfterResourcesCreatedEvent');
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+AppHost 事件可使用以下 C# 生成器级帮助器方法：
+
+| 方法              | 事件                                                          |
+| ----------------- | ------------------------------------------------------------- |
+| `OnBeforeStart`   | `BeforeStartEvent` — 在 AppHost 启动之前引发                  |
+| `OnBeforePublish` | `BeforePublishEvent` — 在清单发布开始之前引发                 |
+| `OnAfterPublish`  | `AfterPublishEvent` — 在清单发布完成之后引发                  |
+
+完整的 API 接口请参阅 [C# `DistributedApplicationEventingExtensions` API 参考](/zh-cn/reference/api/csharp/aspire.hosting/distributedapplicationeventingextensions/)
+和 [TypeScript `Aspire.Hosting` API 参考](/zh-cn/reference/api/typescript/aspire.hosting/)。
+
+如果你需要直接通过 `IDistributedApplicationEventing` 订阅（例如在 `IDistributedApplicationEventingSubscriber` 内部），可以使用较低级别的 `Eventing.Subscribe<T>()` API：
+
+```csharp title="AppHost.cs"
+builder.Eventing.Subscribe<BeforeStartEvent>(
+    static (@event, cancellationToken) =>
+    {
+        var logger = @event.Services.GetRequiredService<ILogger<Program>>();
+        logger.LogInformation("BeforeStartEvent");
+        return Task.CompletedTask;
+    });
+
+builder.Eventing.Subscribe<AfterResourcesCreatedEvent>(
+    static (@event, cancellationToken) =>
+    {
+        var logger = @event.Services.GetRequiredService<ILogger<Program>>();
+        logger.LogInformation("AfterResourcesCreatedEvent");
+        return Task.CompletedTask;
+    });
+```
+
+<Aside type="note">
+  TypeScript AppHost 不公开泛型
+  `builder.Eventing.Subscribe<TEvent>()` API。请使用为每个受支持事件生成的具名回调
+  API，例如 `subscribeBeforeStart`、
+  `subscribeAfterResourcesCreated`、`addEventingSubscriber`，以及类似
+  <ApiReference name="Aspire.Hosting.DistributedApplicationEventingExtensions.OnResourceReady" /> 的资源回调。
+</Aside>
+
+<Aside type="caution">
+  `Eventing.Subscribe<T>()` 要求 `T` 是具体的事件类型。
+  订阅接口或抽象类会引发 `ArgumentException`。
+  对于 `IDistributedApplicationEvent`，异常消息为
+  `Cannot subscribe to interface or abstract type 'IDistributedApplicationEvent'. Subscribe to a concrete event type instead.`
+  请改用具体事件类型，例如 `BeforeStartEvent` 或
+  `AfterResourcesCreatedEvent`。
+</Aside>
+
+AppHost 运行时，等到 Aspire 仪表板显示出来时，你应该会在控制台中看到以下日志输出：
+
+```plaintext {2,12} data-disable-copy
+info: Program[0]
+      BeforeStartEvent
+info: Aspire.Hosting.DistributedApplication[0]
+      Aspire version: %ASPIRE_VERSION%
+info: Aspire.Hosting.DistributedApplication[0]
+      Distributed application starting.
+info: Aspire.Hosting.DistributedApplication[0]
+      Application host directory is: ../AspireApp/AspireApp.AppHost
+info: Aspire.Hosting.DistributedApplication[0]
+      Now listening on: https://localhost:17178
+info: Aspire.Hosting.DistributedApplication[0]
+      Login to the dashboard at https://localhost:17178/login?t=<YOUR_TOKEN>
+info: Program[0]
+      AfterResourcesCreatedEvent
+info: Aspire.Hosting.DistributedApplication[0]
+      Distributed application started. Press Ctrl+C to shut down.
+```
+
+日志输出确认事件处理程序按 AppHost 生命周期事件的顺序执行。订阅顺序不影响执行顺序。`BeforeStartEvent` 在 AppHost 启动之前触发，`AfterResourcesCreatedEvent` 在资源创建之后触发。
+
+## 资源事件
+
+除了 AppHost 事件之外，你还可以订阅资源事件。资源事件针对单个资源引发。资源事件定义为 `IDistributedApplicationResourceEvent` 接口的实现。以下资源事件按所列顺序提供：
+
+<Steps>
+
+1. `InitializeResourceEvent`：由协调器引发，用于向资源发出应自行初始化的信号。
+1. `ResourceEndpointsAllocatedEvent`：当协调器为资源分配终结点时引发。
+1. `ConnectionStringAvailableEvent`：当资源有可用的连接字符串时引发。
+1. `BeforeResourceStartedEvent`：在协调器启动新资源之前引发。
+1. `ResourceReadyEvent`：当资源首次转换为就绪状态时引发。
+
+</Steps>
+
+### 订阅资源事件
+
+要订阅资源事件，请使用便捷的扩展方法。获取分布式应用程序生成器实例和资源生成器之后，回溯到该实例并链式调用所需的事件 API：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddRedis("cache");
+
+cache.OnResourceReady(static (resource, @event, cancellationToken) =>
+    {
+        var logger = @event.Services.GetRequiredService<ILogger<Program>>();
+        logger.LogInformation("5. OnResourceReady");
+
+        return Task.CompletedTask;
+    });
+
+cache.OnInitializeResource(
+    static (resource, @event, cancellationToken) =>
+    {
+        var logger = @event.Services.GetRequiredService<ILogger<Program>>();
+        logger.LogInformation("1. OnInitializeResource");
+
+        return Task.CompletedTask;
+    });
+
+cache.OnBeforeResourceStarted(
+    static (resource, @event, cancellationToken) =>
+    {
+        var logger = @event.Services.GetRequiredService<ILogger<Program>>();
+        logger.LogInformation("4. OnBeforeResourceStarted");
+
+
+        return Task.CompletedTask;
+    });
+
+cache.OnResourceEndpointsAllocated(
+    static (resource, @event, cancellationToken) =>
+    {
+        var logger = @event.Services.GetRequiredService<ILogger<Program>>();
+        logger.LogInformation("2. OnResourceEndpointsAllocated");
+
+        return Task.CompletedTask;
+    });
+
+cache.OnConnectionStringAvailable(
+    static (resource, @event, cancellationToken) =>
+    {
+        var logger = @event.Services.GetRequiredService<ILogger<Program>>();
+        logger.LogInformation("3. OnConnectionStringAvailable");
+
+        return Task.CompletedTask;
+    });
+
+var apiService = builder.AddDotnetProject("apiservice", "../AspireApp.ApiService/AspireApp.ApiService.csproj");
+
+builder.AddDotnetProject("webfrontend", "../AspireApp.Web/AspireApp.Web.csproj")
+    .WithExternalHttpEndpoints()
+    .WithReference(cache)
+    .WaitFor(cache)
+    .WithReference(apiService)
+    .WaitFor(apiService);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addRedis('cache');
+
+await cache.onInitializeResource(async () => {
+  console.log('1. onInitializeResource');
+});
+
+await cache.onResourceEndpointsAllocated(async (event) => {
+  const resource = await event.resource();
+  console.log(`2. endpoints allocated for ${resource.getResourceName()}`);
+});
+
+await cache.onConnectionStringAvailable(async (event) => {
+  const resource = await event.resource();
+  console.log(
+    `3. connection string available for ${resource.getResourceName()}`
+  );
+});
+
+await cache.onBeforeResourceStarted(async () => {
+  console.log('4. onBeforeResourceStarted');
+});
+
+await cache.onResourceReady(async () => {
+  console.log('5. onResourceReady');
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+前面的代码订阅了 `cache` 资源上的 `InitializeResourceEvent`、`ResourceReadyEvent`、`ResourceEndpointsAllocatedEvent`、`ConnectionStringAvailableEvent` 和 `BeforeResourceStartedEvent` 事件。链式调用这些事件方法即可订阅同一资源上的多个事件。
+
+<Aside type="note">
+  TypeScript 回调会接收事件对象。需要资源或服务提供程序时，请使用 `await event.resource()`
+  和 `await event.services()`。
+</Aside>
+
+- <ApiReference name="Aspire.Hosting.DistributedApplicationEventingExtensions.OnInitializeResource" />：订阅 `InitializeResourceEvent`。
+- <ApiReference name="Aspire.Hosting.DistributedApplicationEventingExtensions.OnResourceEndpointsAllocated" />：订阅 `ResourceEndpointsAllocatedEvent` 事件。
+- <ApiReference name="Aspire.Hosting.DistributedApplicationEventingExtensions.OnConnectionStringAvailable" />：订阅 `ConnectionStringAvailableEvent` 事件。
+- <ApiReference name="Aspire.Hosting.DistributedApplicationEventingExtensions.OnBeforeResourceStarted" />：订阅 `BeforeResourceStartedEvent` 事件。
+- `OnResourceReady` / `onResourceReady`：订阅 `ResourceReadyEvent` 事件。
+- <ApiReference name="Aspire.Hosting.DistributedApplicationEventingExtensions.OnResourceStopped" />：订阅 `ResourceStoppedEvent` 事件。
+
+AppHost 运行时，等到 Aspire 仪表板显示出来时，你应该会在控制台中看到以下日志输出：
+
+```plaintext {8,10,12,14,20} data-disable-copy
+info: Aspire.Hosting.DistributedApplication[0]
+      Aspire version: %ASPIRE_VERSION%
+info: Aspire.Hosting.DistributedApplication[0]
+      Distributed application starting.
+info: Aspire.Hosting.DistributedApplication[0]
+      Application host directory is: ../AspireApp/AspireApp.AppHost
+info: Program[0]
+      1. OnInitializeResource
+info: Program[0]
+      2. OnResourceEndpointsAllocated
+info: Program[0]
+      3. OnConnectionStringAvailable
+info: Program[0]
+      4. OnBeforeResourceStarted
+info: Aspire.Hosting.DistributedApplication[0]
+      Now listening on: https://localhost:17222
+info: Aspire.Hosting.DistributedApplication[0]
+      Login to the dashboard at https://localhost:17222/login?t=<YOUR_TOKEN>
+info: Program[0]
+      5. OnResourceReady
+info: Aspire.Hosting.DistributedApplication[0]
+      Distributed application started. Press Ctrl+C to shut down.
+```
+
+<Aside type="note">
+  某些事件会阻止执行。例如，当发布
+  `BeforeResourceStartedEvent` 时，资源启动会一直阻止，直到该资源上
+  该事件的所有订阅完成执行。事件是否阻止执行
+  取决于你如何发布它（参见下一节）。
+</Aside>
+
+## 发布事件
+
+订阅任何内置事件时，你不需要自己发布事件，因为 AppHost 协调器会代你发布内置事件。不过，你可以使用事件 API 发布自定义事件。要发布事件，首先要将事件定义为 `IDistributedApplicationEvent` 或 `IDistributedApplicationResourceEvent` 接口的实现。你需要根据事件是全局 AppHost 事件还是特定于资源的事件来确定实现哪个接口。
+
+然后，你可以通过调用以下任一 API 来订阅和发布事件：
+
+- `PublishAsync<T>(T, CancellationToken)`：将事件发布给特定事件类型的所有订阅者。
+- `PublishAsync<T>(T, EventDispatchBehavior, CancellationToken)`：使用指定的调度行为将事件发布给特定事件类型的所有订阅者。
+
+### 提供 `EventDispatchBehavior`
+
+事件被调度时，你可以控制事件如何调度到订阅者。事件调度行为由 `EventDispatchBehavior` 枚举指定。可用的行为如下：
+
+- `EventDispatchBehavior.BlockingSequential`：按顺序触发事件，并阻止直到全部处理完毕。
+- `EventDispatchBehavior.BlockingConcurrent`：并发触发事件，并阻止直到全部处理完毕。
+- `EventDispatchBehavior.NonBlockingSequential`：按顺序触发事件，但不阻止。
+- `EventDispatchBehavior.NonBlockingConcurrent`：并发触发事件，但不阻止。
+
+默认行为是 `EventDispatchBehavior.BlockingSequential`。要覆盖此行为，请在调用 `PublishAsync` 等发布 API 时传入所需的行为作为参数。
+
+## 事件订阅者
+
+在某些情况下（例如扩展库），你可能需要从服务而不是直接从 Aspire 应用程序模型访问生命周期事件。你可以实现 `IDistributedApplicationEventingSubscriber`，并用 `AddEventingSubscriber` 注册该服务（如果希望避免重复注册，可使用 `TryAddEventingSubscriber`）。
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Eventing;
+using Aspire.Hosting.Lifecycle;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.Services.AddEventingSubscriber<LifecycleLoggerSubscriber>();
+
+builder.Build().Run();
+
+internal sealed class LifecycleLoggerSubscriber(ILogger<LifecycleLoggerSubscriber> logger)
+    : IDistributedApplicationEventingSubscriber
+{
+    public Task SubscribeAsync(
+        IDistributedApplicationEventing eventing,
+        DistributedApplicationExecutionContext executionContext,
+        CancellationToken cancellationToken)
+    {
+        eventing.Subscribe<BeforeStartEvent>((@event, ct) =>
+        {
+            logger.LogInformation("1. BeforeStartEvent");
+            return Task.CompletedTask;
+        });
+
+        eventing.Subscribe<ResourceEndpointsAllocatedEvent>((@event, ct) =>
+        {
+            logger.LogInformation("2. {Resource} ResourceEndpointsAllocatedEvent", @event.Resource.Name);
+            return Task.CompletedTask;
+        });
+
+        eventing.Subscribe<AfterResourcesCreatedEvent>((@event, ct) =>
+        {
+            logger.LogInformation("3. AfterResourcesCreatedEvent");
+            return Task.CompletedTask;
+        });
+
+        return Task.CompletedTask;
+    }
+}
+```
+
+<Aside type="note">
+  C# 事件订阅者服务类特定于 C# AppHost 托管模型。
+  TypeScript AppHost 可以使用
+  `addEventingSubscriber` 或 `tryAddEventingSubscriber` 注册基于回调的订阅者。
+</Aside>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+builder.addEventingSubscriber(async (events) => {
+  events.onBeforeStart(async () => {
+    console.log('1. BeforeStartEvent');
+  });
+
+  events.onAfterResourcesCreated(async () => {
+    console.log('3. AfterResourcesCreatedEvent');
+  });
+});
+
+await builder.build().run();
+```
+
+采用订阅者方式可以让生成器代码保持最少，同时仍能像内联订阅那样响应相同的生命周期时刻：
+
+- `AddEventingSubscriber<T>()`（或 `TryAddEventingSubscriber()`）确保只要 AppHost 启动，该订阅者就会参与。
+- `SubscribeAsync` 每次 AppHost 执行时调用一次，让你可以访问 `IDistributedApplicationEventing` 和 `DistributedApplicationExecutionContext`，以便需要特定于模型或环境的数据。
+- 你可以为任何内置事件（AppHost 或资源事件）或自己的自定义 `IDistributedApplicationEvent` 类型注册处理程序。
+
+只要之前依赖 `IDistributedApplicationLifecycleHook`，就应采用此模式。生命周期钩子 API 仅为向后兼容而保留，并将在未来版本中移除。
+
+### 从生命周期钩子迁移
+
+如果你要从已弃用的 `IDistributedApplicationLifecycleHook` 接口迁移，请使用以下映射：
+
+| 旧模式（已弃用）                 | 新模式                                         |
+| -------------------------------- | ---------------------------------------------- |
+| `BeforeStartAsync()`             | 订阅 `BeforeStartEvent`                        |
+| `AfterEndpointsAllocatedAsync()` | 订阅 `ResourceEndpointsAllocatedEvent`         |
+| `AfterResourcesCreatedAsync()`   | 订阅 `AfterResourcesCreatedEvent`              |
+| `TryAddLifecycleHook<T>()`       | `TryAddEventingSubscriber<T>()`                |
+
+**之前（已弃用）：**
+
+```csharp title="OldLifecycleHook.cs"
+public class MyHook : IDistributedApplicationLifecycleHook
+{
+    public Task AfterResourcesCreatedAsync(
+        DistributedApplicationModel model,
+        CancellationToken cancellationToken)
+    {
+        // Handle event
+        return Task.CompletedTask;
+    }
+}
+
+// Registration
+builder.Services.TryAddLifecycleHook<MyHook>();
+```
+
+**之后（推荐）：**
+
+```csharp title="NewEventingSubscriber.cs"
+public class MySubscriber : IDistributedApplicationEventingSubscriber
+{
+    public Task SubscribeAsync(
+        IDistributedApplicationEventing eventing,
+        DistributedApplicationExecutionContext context,
+        CancellationToken cancellationToken)
+    {
+        eventing.Subscribe<AfterResourcesCreatedEvent>((@event, ct) =>
+        {
+            // Handle event using context.Model
+            return Task.CompletedTask;
+        });
+
+        return Task.CompletedTask;
+    }
+}
+
+// Registration
+builder.Services.TryAddEventingSubscriber<MySubscriber>();
+```
+
+<Aside type="caution">
+  `IDistributedApplicationLifecycleHook` 接口自
+  Aspire 9.0 起已弃用，并将在未来版本中移除。新代码请迁移到
+  `IDistributedApplicationEventingSubscriber`。
+</Aside>
+
+## 其他事件
+
+除核心生命周期事件外，Aspire 还为特定场景提供了其他事件：
+
+### 发布事件
+
+发布应用程序（生成部署清单）时，将引发以下事件：
+
+| 事件                 | 引发时机                   | 用途                                                    |
+| -------------------- | -------------------------- | ------------------------------------------------------- |
+| `BeforePublishEvent` | 发布开始之前               | 在生成清单之前验证或修改资源                            |
+| `AfterPublishEvent`  | 发布完成之后               | 执行清理或发布后操作                                    |
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+builder.OnBeforePublish((@event, ct) =>
+{
+    // Validate resources before publishing
+    return Task.CompletedTask;
+});
+
+builder.OnAfterPublish((@event, ct) =>
+{
+    // Post-publish actions
+    return Task.CompletedTask;
+});
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.subscribeBeforePublish(async (event) => {
+  const model = await event.model();
+  console.log(`Publishing ${model.getResources().length} resources`);
+});
+
+await builder.subscribeAfterPublish(async (event) => {
+  const services = await event.services();
+  console.log('Publish completed', services);
+});
+```
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  有关发布过程中发生的情况的详细信息，请参阅[发布与部署
+  概述](/zh-cn/deployment/deploy-with-aspire/)。
+</LearnMore>
+
+### 资源停止事件
+
+`ResourceStoppedEvent` 在资源每次停止执行时引发一次。
+如果处理程序重启该资源，重启不会为同一次停止再引发事件。
+只有当资源随后再次停止时才会再次引发该事件：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddRedis("cache");
+
+cache.OnResourceStopped(
+    static (resource, @event, ct) =>
+    {
+        var logger = @event.Services.GetRequiredService<ILogger<Program>>();
+        logger.LogInformation("Resource {Name} stopped", resource.Name);
+        return Task.CompletedTask;
+    });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addRedis('cache');
+
+await cache.onResourceStopped(async (event) => {
+  const resource = await event.resource();
+  console.log(`Resource ${resource.getResourceName()} stopped`);
+});
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+  事件发布是**同步且阻止**的——事件处理程序可能会延迟后续执行。
+  请保持处理程序轻量，并避免长时间运行的操作。
+</Aside>
+
+## 另请参阅
+
+- [自定义资源](/zh-cn/extensibility/custom-resources/)
+- [资源注解](/zh-cn/fundamentals/annotations-overview/)

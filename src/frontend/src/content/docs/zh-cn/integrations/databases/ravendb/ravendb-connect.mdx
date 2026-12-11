@@ -1,0 +1,303 @@
+---
+title: 连接到 RavenDB
+seoTitle: "从 Aspire 应用连接到 RavenDB（C# 和 Node.js）"
+description: 了解如何从 Aspire 解决方案中的 C#、Go、Python 和 TypeScript 消费方应用连接到 RavenDB。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import ravendbIcon from '@assets/icons/ravendb-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<Image
+  src={ravendbIcon}
+  alt="RavenDB logo"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍消费方应用如何连接到已在 AppHost 中建模的 RavenDB 资源。有关 AppHost API 表面（添加 RavenDB 服务器、数据库、数据卷、安全实例等）的信息，请参阅 [RavenDB 托管集成](../ravendb-host/)。
+
+当你在 AppHost 中引用 RavenDB 资源时，Aspire 会将连接信息作为环境变量注入消费方应用。你的应用可以直接读取这些环境变量（该模式在任意语言中用法相同），也可以在 C# 中使用 Aspire RavenDB 客户端集成，以获得自动依赖项注入、运行状况检查和遥测。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `ravendb` 的资源的 `Uri` 属性会成为 `RAVENDB_URI`。
+
+### RavenDB 服务器资源
+
+RavenDB 服务器资源公开以下连接属性：
+
+| 属性名 | 描述 |
+| ------------ | ----------------------------------------------------- |
+| `Host` | RavenDB 服务器的主机名或 IP 地址 |
+| `Port` | RavenDB 服务器正在侦听的端口号（HTTP 为 8080，HTTPS 为 443） |
+| `Uri` | 服务器 URI，格式为 `http://{Host}:{Port}` 或 `https://{Host}:{Port}` |
+
+**示例连接字符串：**
+
+```
+Uri: http://localhost:8080
+```
+
+### RavenDB 数据库资源
+
+RavenDB 数据库资源继承其父服务器资源的所有属性，并额外添加：
+
+| 属性名 | 描述 |
+| ------------- | ----------------------------- |
+| `Database` | RavenDB 数据库的名称 |
+
+数据库资源的完整连接字符串使用 `URL={server URI};Database={DatabaseName}` 格式：
+
+```
+URL=http://localhost:8080;Database=ravendb
+```
+
+## 从应用连接
+
+选择消费方应用所采用的语言。每个示例都假定你的 AppHost 添加了名为 `ravenServer` 的 RavenDB 服务器资源和名为 `ravendb` 的数据库资源，并从消费方应用引用该数据库。
+
+<Tabs syncKey="ravendb-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，建议使用 Aspire RavenDB 客户端集成。它通过依赖项注入注册 [`IDocumentStore`](https://ravendb.net/docs/article-page/6.2/csharp/client-api/what-is-a-document-store)，并自动添加运行状况检查和遥测。如果你更愿意直接读取环境变量，请参阅此选项卡末尾的[在 C# 中读取环境变量](#在-c-中读取环境变量)一节。
+
+### 安装客户端集成
+
+在客户端消费项目中安装 [📦 CommunityToolkit.Aspire.RavenDB.Client](https://nuget.org/packages/CommunityToolkit.Aspire.RavenDB.Client) NuGet 包：
+
+<InstallDotNetPackage packageName="CommunityToolkit.Aspire.RavenDB.Client" />
+
+RavenDB 客户端集成会注册一个 `IDocumentStore` 实例，该实例是与 RavenDB 服务器交互的入口点。如果你的 AppHost 包含 RavenDB 数据库资源，则还会为依赖项注入注册关联的 `IDocumentSession` 和 `IAsyncDocumentSession` 实例。
+
+### 添加 RavenDB 客户端
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddRavenDBClient` 以注册 `IDocumentStore`：
+
+```csharp title="Program.cs"
+builder.AddRavenDBClient(connectionName: "ravendb");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 RavenDB 数据库资源名称匹配。有关详细信息，请参阅[添加 RavenDB 服务器资源和数据库资源](../ravendb-host/#add-ravendb-server-resource-and-database-resource)。
+</Aside>
+
+通过依赖项注入解析文档存储：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(IDocumentStore store)
+{
+    // Use store...
+}
+```
+
+### 使用设置添加 RavenDB 客户端
+
+`AddRavenDBClient` 方法提供了接受 `RavenDBClientSettings` 对象的重载，用于在不依赖托管集成的情况下连接到现有 RavenDB 实例：
+
+```csharp title="Program.cs"
+var settings = new RavenDBClientSettings
+{
+    Urls = new[] { serverUrl },
+    DatabaseName = myDatabaseName,
+    Certificate = myCertificate
+};
+
+builder.AddRavenDBClient(settings: settings);
+```
+
+### 添加键控 RavenDB 客户端
+
+要注册多个具有不同连接配置的 `IDocumentStore` 实例，请使用 `AddKeyedRavenDBClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedRavenDBClient(serviceKey: "production", connectionName: "production");
+builder.AddKeyedRavenDBClient(serviceKey: "testing", connectionName: "testing");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("production")] IDocumentStore production,
+    [FromKeyedServices("testing")] IDocumentStore testing)
+{
+    // Use stores...
+}
+```
+
+### 配置
+
+Aspire RavenDB 客户端集成提供了多种提供配置的方式。
+
+**连接字符串。** 使用来自 `ConnectionStrings` 配置节的连接字符串时，请将连接名称传递给 `AddRavenDBClient`：
+
+```csharp title="Program.cs"
+builder.AddRavenDBClient("ravendb");
+```
+
+将从 `ConnectionStrings` 节解析连接字符串：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "ravendb": "URL=http://localhost:8080;Database=ravendb"
+  }
+}
+```
+
+**配置提供程序。** 该客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:RavenDB:Client` 键从 _appsettings.json_（或任何其他配置源）加载 `RavenDBClientSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "RavenDB": {
+      "Client": {
+        "Urls": ["http://localhost:8080"],
+        "DatabaseName": "ravendb",
+        "DisableHealthChecks": false,
+        "HealthCheckTimeout": 10000,
+        "DisableTracing": false
+      }
+    }
+  }
+}
+```
+
+**内联委托。** 传递 `Action<RavenDBClientSettings>` 以内联方式配置设置，例如禁用运行状况检查：
+
+```csharp title="Program.cs"
+builder.AddRavenDBClient(
+    connectionName: "ravendb",
+    configureSettings: settings =>
+    {
+        settings.CreateDatabase = true;
+        settings.Certificate = myCertificate;
+        settings.DisableTracing = true;
+    });
+```
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。RavenDB 客户端集成会添加一个运行状况检查，用于验证 RavenDB 服务器或数据库是否可访问。该运行状况检查接入 `/health` HTTP 终结点；所有已注册的运行状况检查都必须在应用被视为已准备好接受流量之前通过。
+
+### 在 C# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境读取 Aspire 注入的 URI，并使用 [`RavenDB.Client`](https://www.nuget.org/packages/RavenDB.Client/) NuGet 包直接连接：
+
+```csharp title="Program.cs"
+using Raven.Client.Documents;
+
+var uri = Environment.GetEnvironmentVariable("RAVENDB_URI");
+var database = Environment.GetEnvironmentVariable("RAVENDB_DATABASE");
+
+using var store = new DocumentStore
+{
+    Urls = [uri!],
+    Database = database
+}.Initialize();
+
+// Use store to interact with RavenDB...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用官方 [`ravendb-go-client`](https://github.com/ravendb/ravendb-go-client) 库：
+
+```bash title="Terminal"
+go get github.com/ravendb/ravendb-go-client
+```
+
+读取注入的环境变量并连接：
+
+```go title="main.go"
+package main
+
+import (
+    "fmt"
+    "os"
+    ravendb "github.com/ravendb/ravendb-go-client"
+)
+
+func main() {
+    // Read Aspire-injected connection properties
+    serverURL := os.Getenv("RAVENDB_URI")
+    database := os.Getenv("RAVENDB_DATABASE")
+
+    store, err := ravendb.NewDocumentStore([]string{serverURL}, database)
+    if err != nil {
+        panic(err)
+    }
+    defer store.Close()
+
+    if err = store.Initialize(); err != nil {
+        panic(err)
+    }
+
+    fmt.Println("Connected to RavenDB at", serverURL)
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装 [`ravendb`](https://pypi.org/project/ravendb/) Python 客户端：
+
+```bash title="Terminal"
+pip install ravendb
+```
+
+读取注入的环境变量并连接：
+
+```python title="app.py"
+import os
+from ravendb import DocumentStore
+
+# Read Aspire-injected connection properties
+server_url = os.getenv("RAVENDB_URI")
+database = os.getenv("RAVENDB_DATABASE")
+
+store = DocumentStore(urls=[server_url], database=database)
+store.initialize()
+
+# Use store to interact with RavenDB...
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 [`ravendb`](https://www.npmjs.com/package/ravendb) npm 包：
+
+```bash title="Terminal"
+npm install ravendb
+```
+
+读取注入的环境变量并连接：
+
+```typescript title="index.ts"
+import { DocumentStore } from 'ravendb';
+
+// Read Aspire-injected connection properties
+const serverUrl = process.env.RAVENDB_URI!;
+const database = process.env.RAVENDB_DATABASE!;
+
+const store = new DocumentStore([serverUrl], database);
+store.initialize();
+
+// Use store to interact with RavenDB...
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    如果你的应用期望的环境变量名称与 Aspire 默认值不同，可以使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 从 AppHost 传递单个连接属性。有关详细信息，请参阅 [AppHost 参考](/zh-cn/get-started/app-host/)。
+</Aside>

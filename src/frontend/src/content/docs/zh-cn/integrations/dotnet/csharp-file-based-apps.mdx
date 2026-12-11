@@ -1,0 +1,392 @@
+---
+title: C# 基于文件的应用
+seoTitle: "AppHost 中的 Aspire C# 基于文件的应用"
+description: 了解如何使用 Aspire C# 基于文件的应用托管集成，在 AppHost 的其他资源旁边运行单个 .cs 文件而无需项目文件。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import csharpIcon from '@assets/icons/csharp.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={csharpIcon}
+  alt="C# 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文介绍如何使用稳定的 `Aspire.Hosting.Dotnet` 集成向 [`AppHost`](/zh-cn/get-started/app-host/) 添加 C# 基于文件的应用资源。示例涵盖 C#、TypeScript 和 Go AppHost。
+
+C# 基于文件的应用允许你运行单个 `.cs` 文件，而无需 `.csproj` 项目文件。此功能基于 .NET 10 SDK 的基于文件的应用支持，可直接与 Aspire 的编排集成。使用 <ApiReference name="Aspire.Hosting.DotnetProjectHostingExtensions.AddDotnetProject" /> 添加 `.cs` 文件、`.csproj` 文件或包含项目的目录。
+
+:::note[升级到 Aspire 17？]
+`AddCSharpApp` 在 Aspire 17 中已过时。请将其替换为 `AddDotnetProject`；请参阅[迁移到新的 DotnetProjectResource](/zh-cn/integrations/dotnet/migrate-dotnet-project-resource/)。
+:::
+
+在开始使用示例之前，请先将该集成添加到 AppHost：
+
+```bash title="Terminal"
+aspire add Aspire.Hosting.Dotnet
+```
+
+## 何时使用基于文件的应用
+
+在以下情况下使用基于文件的应用：
+
+- 无需项目脚手架即可快速制作服务原型。
+- 运行简单的工作进程或后台任务。
+- 以最少的仪式创建轻量级 API。
+- 在单个文件中试验 Aspire 集成。
+
+对于包含多个源文件的应用，请将 `AddDotnetProject` 与 `.csproj` 路径一起使用。
+
+## 添加 C# 应用资源
+
+使用资源名称和 `.cs` 文件的相对路径调用 `AddDotnetProject`。该路径相对于 AppHost 目录解析：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addDotnetProject("worker", "../worker/Program.cs");
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDotnetProject("worker", "../worker/Program.cs");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddDotnetProject("worker", "../worker/Program.cs")
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+你也可以指向 `.csproj` 文件或包含该文件的目录：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Point to a .csproj file
+await builder.addDotnetProject("api", "../api/Api.csproj");
+
+// Point to a directory containing a .csproj file
+await builder.addDotnetProject("frontend", "../frontend/");
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Point to a .csproj file
+builder.AddDotnetProject("api", "../api/Api.csproj");
+
+// Point to a directory containing a .csproj file
+builder.AddDotnetProject("frontend", "../frontend/");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddDotnetProject("api", "../api/Api.csproj")
+builder.AddDotnetProject("frontend", "../frontend/")
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+当指向 `.csproj` 文件或目录时，`AddDotnetProject` 不要求 AppHost 与目标项目之间存在 `ProjectReference`。
+</Aside>
+
+<LearnMore>
+  有关支持的项目路径、生成行为和发布的信息，请参阅 [.NET 托管参考](/zh-cn/integrations/frameworks/dotnet/dotnet-host/)。
+</LearnMore>
+
+## 添加资源依赖项
+
+基于文件的应用与 Aspire 的资源模型完全集成。你可以像引用任何其他资源一样引用其他资源并配置服务发现：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addRedis("cache");
+const pg = await builder.addPostgres("pg");
+const db = await pg.addDatabase("mydb");
+
+await builder.addDotnetProject("worker", "../worker/Program.cs")
+    .withReference(cache)
+    .withReference(db)
+    .withExternalHttpEndpoints();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddRedis("cache");
+var db = builder.AddPostgres("pg").AddDatabase("mydb");
+
+builder.AddDotnetProject("worker", "../worker/Program.cs")
+    .WithReference(cache)
+    .WithReference(db)
+    .WithExternalHttpEndpoints();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+cache := builder.AddRedis("cache")
+db := builder.AddPostgres("pg").AddDatabase("mydb")
+
+worker := builder.AddDotnetProject("worker", "../worker/Program.cs")
+worker.WithReference(cache)
+worker.WithReference(db)
+worker.WithExternalHttpEndpoints()
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+基于文件的应用通过环境变量接收连接字符串和服务发现信息，与其他使用 `AddDotnetProject` 添加的资源一样。
+
+## 配置选项
+
+`AddDotnetProject` 接受可选的启动设置。以下示例选择一个启动配置文件，并显式保持来自启动配置文件和 Kestrel 配置的终结点推断处于启用状态：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addDotnetProject("api", "../api/Api.cs", {
+  launchProfileName: "https",
+  excludeLaunchProfile: false,
+  excludeKestrelEndpoints: false,
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDotnetProject("api", "../api/Api.cs", options =>
+{
+    options.LaunchProfileName = "https";
+    options.ExcludeLaunchProfile = false;
+    options.ExcludeKestrelEndpoints = false;
+});
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddDotnetProject("api", "../api/Api.cs", aspire.AddDotnetProjectOptionsValue(&aspire.DotnetProjectOptions{
+	LaunchProfileName:       aspire.StringPtr("https"),
+	ExcludeLaunchProfile:    aspire.BoolPtr(false),
+	ExcludeKestrelEndpoints: aspire.BoolPtr(false),
+}))
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+以下选项可用：
+
+| 选项                    | 描述                                                       |
+| ------------------------- | ----------------------------------------------------------------- |
+| `LaunchProfileName`       | 要使用的启动配置文件名（来自 _launchSettings.json_）。 |
+| `ExcludeLaunchProfile`    | 为 `true` 时，忽略启动配置文件设置。                     |
+| `ExcludeKestrelEndpoints` | 为 `true` 时，不自动添加 Kestrel 终结点。         |
+
+## 基于文件的 AppHost
+
+你也可以将 AppHost 本身编写为基于文件的 C# 应用。使用 `#:package` 指令引用 AppHost 包：
+
+```csharp title="apphost.cs"
+#:package Aspire.Hosting.AppHost@%ASPIRE_VERSION%
+#:package Aspire.Hosting.Redis@%ASPIRE_VERSION%
+#:package Aspire.Hosting.Dotnet@%ASPIRE_VERSION%
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddRedis("cache");
+
+builder.AddDotnetProject("worker", "../worker/Program.cs")
+    .WithReference(cache);
+
+builder.Build().Run();
+```
+
+使用 `#:package` 指令可直接在源文件中添加 NuGet 包引用，而无需 `.csproj`。
+
+:::note
+TypeScript AppHost（`apphost.mts`）已经是基于文件的脚本，不需要项目文件。`#:package` 指令特定于 C# 基于文件的应用，在 TypeScript 中没有对应项。
+:::
+
+<LearnMore>
+  详细了解 [C# AppHost 项目配置](/zh-cn/get-started/aspire-sdk/)。
+</LearnMore>
+
+## IDE 调试行为
+
+Visual Studio 只能启动已作为项目加载到解决方案中的程序。基于文件的 `.cs` 资源不是已加载的项目，因此当 AppHost 在 Visual Studio 调试会话下运行时，Aspire 会将基于文件的应用作为普通进程（`dotnet run --file`）运行，而不会将其交给 IDE。该资源仍会启动并加入 AppHost 的资源图 &mdash; 只是在该场景中不会获得 IDE 托管的调试体验。
+
+Visual Studio Code 扩展明确声明支持启动基于文件的应用，因此当 AppHost 在 VS Code 下运行时，基于文件的资源可正常调试。
+
+<LearnMore>
+  请参阅 [IDE 热重载和调试](/zh-cn/app-host/hot-reload-and-watch/#ide-的热重载与调试)。
+</LearnMore>
+
+## 限制
+
+请注意以下限制：
+
+- **仅单个文件** &mdash; 基于文件的应用每个资源限一个 `.cs` 文件。
+- **需要 .NET 10 SDK** &mdash; 基于文件的应用的执行需要 .NET 10 SDK 或更高版本。
+
+## 另请参阅
+
+- [什么是 AppHost？](/zh-cn/get-started/app-host/)
+- [在 AppHost 中设置 .NET / C# 应用](/zh-cn/integrations/frameworks/dotnet/dotnet-host/)
+- [迁移到新的 DotnetProjectResource](/zh-cn/integrations/dotnet/migrate-dotnet-project-resource/)
+- [C# AppHost 项目配置](/zh-cn/get-started/aspire-sdk/)
+- [可执行文件资源](/zh-cn/app-host/executable-resources/)
+- [Aspire 13.0 新增功能](/zh-cn/whats-new/aspire-13/)

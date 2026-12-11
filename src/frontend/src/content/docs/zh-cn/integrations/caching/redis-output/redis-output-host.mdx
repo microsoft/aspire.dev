@@ -1,0 +1,161 @@
+---
+title: 在 AppHost 中设置 Redis 输出缓存
+description: 了解如何安装 Aspire Redis 托管集成，并在 AppHost 中声明 Redis 资源以用于 ASP.NET Core 输出缓存。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import redisIcon from '@assets/icons/redis-icon.png';
+
+<Image
+  src={redisIcon}
+  alt="Redis 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文介绍 Redis 输出缓存集成所需的 AppHost 设置。底层资源是标准的 **Redis 托管集成** — 有关完整的 AppHost API 范围（数据卷、数据绑定装载、持久性、参数、Redis Insights、Redis Commander 等），请参阅 [Redis 托管集成](/zh-cn/integrations/caching/redis/redis-host/) 参考。
+
+如果刚开始接触 Redis 输出缓存集成，请从 [Redis 输出缓存入门](/zh-cn/integrations/caching/redis-output/redis-output-get-started/) 开始。有关使用方 ASP.NET Core 应用如何注册输出缓存存储并使用 `[OutputCache]` 的信息，请参阅 [连接到 Redis 输出缓存](../redis-output-connect/)。
+
+## 安装
+
+在 AppHost 项目中安装 [📦 Aspire.Hosting.Redis](https://www.nuget.org/packages/Aspire.Hosting.Redis) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add redis
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方法：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Redis@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Redis" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add redis
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会使用 Redis 托管集成包更新 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Redis": "*"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add redis
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会使用 Redis 托管集成包更新 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Redis": "*"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Redis 资源
+
+安装托管集成后，添加 Redis 资源，并从使用方 ASP.NET Core 项目引用它：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddRedis("cache");
+
+var apiService = builder.AddDotnetProject("apiservice", "../ApiService/ApiService.csproj")
+    .WithReference(cache);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addRedis("cache");
+
+await builder.addDotnetProject("apiservice", "../ApiService/ApiService.csproj")
+    .withReference(cache);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+cache := builder.AddRedis("cache")
+
+builder.AddDotnetProject("apiservice", "../ApiService/ApiService.csproj").
+	WithReference(cache)
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+  在 AppHost 中引用 Redis 资源时，Aspire 会将连接属性（主机、端口、密码和 URI）作为环境变量注入使用方项目。有关完整列表以及如何在 C# 中读取它们，请参阅 [连接到 Redis 输出缓存](../redis-output-connect/#connection-properties)。
+</Aside>
+
+## 更多 AppHost 选项
+
+对于基本资源声明之外的所有内容 — 数据卷、数据绑定装载、持久性快照、自定义参数、Redis Insights、Redis Commander，以及连接到现有 Redis 实例 — 请参阅 [Redis 托管集成](/zh-cn/integrations/caching/redis/redis-host/) 参考。
+
+:::tip[注册商标]{icon="information"}
+
+<span id="registered-trademark"></span>
+Redis 是 Redis Ltd. 的注册商标。其中的所有权利均归 Redis Ltd. 所有。Microsoft 的任何使用仅用于参考目的，并不表示 Redis 与 Microsoft 之间存在任何赞助、认可或附属关系。
+
+:::

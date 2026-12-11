@@ -1,0 +1,135 @@
+---
+title: 使用 Aspire 集成设置 ActiveMQ
+description: 在 Aspire AppHost 中配置 ActiveMQ Classic 或 Artemis 资源，包括凭据、连接方案、Web 控制台和持久存储。
+---
+
+import { Image } from 'astro:assets';
+import { Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+import activemqIcon from '@assets/icons/activemq-icon.png';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<Image
+  src={activemqIcon}
+  alt="ActiveMQ 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  style="float: left; margin-right: 1rem;"
+  data-zoom-off
+/>
+
+使用 ActiveMQ 托管集成可以将 ActiveMQ Classic 或 ActiveMQ Artemis 添加到你的 Aspire 应用程序模型。有关简介，请参阅 [ActiveMQ 集成入门](../activemq-get-started/)。
+
+## 安装
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.ActiveMQ" />
+
+## 添加 ActiveMQ 资源
+
+为代理的用户名和密码传递 Aspire 参数。Aspire 会将密码参数标记为机密，因此其值不会在仪表板中以纯文本显示。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const username = await builder.addParameter('activemq-user', {
+  value: 'admin',
+  publishValueAsDefault: true,
+});
+const password = await builder.addParameter('activemq-password', {
+  value: 'admin',
+  secret: true,
+});
+
+const broker = await builder.addActiveMQ('activemq', {
+  userName: username,
+  password,
+});
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(broker);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+var username = builder.AddParameter("activemq-user", "admin");
+var password = builder.AddParameter("activemq-password", secret: true);
+
+var broker = builder.AddActiveMQ("activemq", username, password);
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(broker);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+该集成还提供 `AddActiveMQArtemis` 和 `addActiveMQArtemis`。这两种资源类型都接受可选的代理主机端口和 Web 控制台主机端口。
+
+## 配置代理
+
+`scheme` 参数控制代理连接 URI 中的方案。它默认为 `tcp`；当 MassTransit 之类的客户端期望 `activemq` 方案时，请使用它。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const broker = await builder.addActiveMQ('activemq', {
+  userName: username,
+  password,
+  scheme: 'activemq',
+  webPort: 8161,
+});
+await broker.withDataVolume();
+await broker.withConfVolume();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var broker = builder.AddActiveMQ(
+    "activemq",
+    username,
+    password,
+    scheme: "activemq",
+    webPort: 8161)
+    .WithDataVolume()
+    .WithConfVolume();
+```
+
+</TabItem>
+</Tabs>
+
+使用可选的 `port` 参数固定代理的主机端口。使用 `webPort` 固定 Web 控制台端口。数据卷会在容器生命周期之外持久保存代理数据。配置卷允许你提供代理配置文件。绑定装载替代项可通过 `WithDataBindMount` 和 `WithConfBindMount` 使用。
+
+## AppHost API
+
+该包导出以下托管方法：
+
+| 方法                                        | 用途                                                                                                                      |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `AddActiveMQ` / `addActiveMQ`               | 添加 ActiveMQ Classic 容器，可选指定用户名、密码、代理端口、连接方案和 Web 控制台端口。                                    |
+| `AddActiveMQArtemis` / `addActiveMQArtemis` | 添加具有相同选项的 ActiveMQ Artemis 容器。                                                                                |
+| `WithDataVolume` / `withDataVolume`         | 将代理数据持久保存在命名的容器卷中。                                                                                      |
+| `WithDataBindMount` / `withDataBindMount`   | 将代理数据存储在主机目录中。                                                                                              |
+| `WithConfVolume` / `withConfVolume`         | 从容器卷装载配置。                                                                                                        |
+| `WithConfBindMount` / `withConfBindMount`   | 从主机目录装载配置。                                                                                                      |
+
+## 另请参阅
+
+- [ActiveMQ 集成入门](../activemq-get-started/)
+- [ActiveMQ Community Toolkit 源和测试](https://github.com/CommunityToolkit/Aspire/tree/main/src/CommunityToolkit.Aspire.Hosting.ActiveMQ)
+- [ActiveMQ Classic 文档](https://activemq.apache.org/components/classic/)
+- [ActiveMQ Artemis 文档](https://activemq.apache.org/components/artemis/)

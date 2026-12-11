@@ -1,0 +1,132 @@
+---
+title: 旧版项目资源
+seoTitle: "Aspire 中旧的 AddProject 和 AddCSharpApp 资源"
+description: 已过时的 AddProject 和 AddCSharpApp API 与 ProjectResource 模型的参考，以及在 Aspire Dotnet 集成中何处可以找到它们的替代项。
+---
+
+import { Image } from 'astro:assets';
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import dotnetIcon from '@assets/icons/dotnet.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={dotnetIcon}
+  alt=".NET 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页是一份参考，适用于仍通过 `AddProject`、`AddCSharpApp` 或 TypeScript 的 `addProject` 使用旧版 `ProjectResource` 模型的 AppHost。
+
+:::caution[这些 API 已过时]
+从 Aspire 17 开始，`AddProject` 和 `AddCSharpApp` 已过时。对于新资源，请使用 [.NET / C# 集成](/zh-cn/integrations/frameworks/dotnet/dotnet-host/) 中的 `AddDotnetProject`。要迁移现有 AppHost，请参阅[迁移到新的 DotnetProjectResource](/zh-cn/integrations/dotnet/migrate-dotnet-project-resource/)。
+:::
+
+## 添加旧版项目资源
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+C# AppHost 通过标记为 Aspire 项目资源的 `ProjectReference` 引用目标项目：
+
+```xml title="AppHost.csproj"
+<ItemGroup>
+  <ProjectReference Include="..\ApiService\ApiService.csproj"
+                    IsAspireProjectResource="true"
+                    ReferenceOutputAssembly="false" />
+</ItemGroup>
+```
+
+当 AppHost 生成时，Aspire 会为每个标记的引用在 `Projects` 命名空间中生成一个元数据类型。<ApiReference name="Aspire.Hosting.ProjectResourceBuilderExtensions.AddProject" /> 使用该类型定位项目：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddProject<Projects.ApiService>("api");
+
+builder.Build().Run();
+```
+
+<ApiReference name="Aspire.Hosting.ProjectResourceBuilderExtensions.AddCSharpApp" /> 则接受项目、目录或基于文件的 `.cs` 应用的路径，并且不需要 `ProjectReference`：
+
+```csharp title="AppHost.cs"
+var worker = builder.AddCSharpApp("worker", "../Worker/Worker.csproj");
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+TypeScript AppHost 会传递 `.csproj` 文件的路径：
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addProject("api", "../ApiService/ApiService.csproj");
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+旧版项目资源支持与其他 Aspire 资源相同的资源 API，例如 `WithReference`、`WaitFor`、终结点和环境变量。有关适用于所有 .NET 项目资源的指导，请参阅：
+
+- [启动配置文件](/zh-cn/integrations/dotnet/launch-profiles/) 用于配置文件选择以及来自 _launchSettings.json_ 和 Kestrel 配置的终结点。
+- [内循环网络](/zh-cn/fundamentals/networking-overview/) 用于端口、代理和副本。
+- [在 AppHost 中设置 .NET / C# 应用](/zh-cn/integrations/frameworks/dotnet/dotnet-host/) 用于终结点筛选、协调生成和发布。
+
+## 选择启动配置文件
+
+旧版 API 将启动配置文件作为方法参数而不是选项对象：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+builder.AddProject<Projects.InventoryService>("inventoryservice", launchProfileName: "https");
+
+// Run without a launch profile
+builder.AddProject<Projects.Worker>("worker", launchProfileName: null);
+
+// Use Kestrel endpoints instead of launch profile endpoints
+builder.AddProject<Projects.Catalog>("catalog", configure: static project =>
+{
+    project.ExcludeLaunchProfile = true;
+    project.ExcludeKestrelEndpoints = false;
+});
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+await builder.addProject("inventoryservice", "../InventoryService/InventoryService.csproj", {
+    launchProfileOrOptions: "https",
+});
+```
+
+</TabItem>
+</Tabs>
+
+`AddDotnetProject` 通过 `launchProfileName`、`excludeLaunchProfile` 和 `excludeKestrelEndpoints` 选项提供相同的选择。请参阅[配置选项](/zh-cn/integrations/frameworks/dotnet/dotnet-host/#配置选项)。
+
+## 自定义生成的项目类型
+
+若要重命名生成的 `Projects.*` 类型（例如两个项目具有相同名称时），请在 `ProjectReference` 上设置 `AspireProjectMetadataTypeName`。`AddDotnetProject` 接受路径，因此它不使用生成的类型或此元数据。
+
+<LearnMore>
+  有关 `ProjectReference` 元数据的完整集合，请参阅[生成的项目元数据](/zh-cn/get-started/aspire-sdk/#生成的项目元数据)。
+</LearnMore>
+
+## 另请参阅
+
+- [迁移到新的 DotnetProjectResource](/zh-cn/integrations/dotnet/migrate-dotnet-project-resource/)
+- [在 AppHost 中设置 .NET / C# 应用](/zh-cn/integrations/frameworks/dotnet/dotnet-host/)
+- [启动配置文件](/zh-cn/integrations/dotnet/launch-profiles/)
+- [C# 基于文件的应用](/zh-cn/integrations/dotnet/csharp-file-based-apps/)
+- [.NET MAUI 集成](/zh-cn/integrations/dotnet/maui/)

@@ -1,0 +1,201 @@
+---
+title: 现有 Entra ID 注册
+seoTitle: 在 Aspire 中使用现有 Microsoft Entra ID 应用注册
+description: 从 AppHost 引用现有的 Microsoft Entra ID 应用注册，而不让 Aspire 创建或更改它，并了解哪些设置仍然适用。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+许多团队在 AppHost 之外管理应用注册，例如因为由中央标识团队负责这些注册。Aspire 可以引用此类注册，以便你的应用获得其设置。Aspire 绝不会创建、查询或修改现有注册，因此你需要在 [Microsoft Entra 管理中心](https://entra.microsoft.com) 中自行配置该注册。
+
+## 引用现有注册
+
+你需要提供注册 **概述** 页中的 **目录(租户) ID** 和 **应用程序(客户端) ID**。当你不想让 Aspire 为该注册设置 Azure 预配时，请使用 `AddExistingEntraIdApplication`。你可以在同一个 AppHost 中混用现有注册和由 Aspire 创建的注册。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const tenantId = await builder.addParameter("entra-tenant-id");
+const apiClientId = await builder.addParameter("entra-api-client-id");
+
+const entraApi = await builder.addExistingEntraIdApplication("entra-api", tenantId, apiClientId);
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withReference(entraApi);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var tenantId = builder.AddParameter("entra-tenant-id");
+var apiClientId = builder.AddParameter("entra-api-client-id");
+
+var entraApi = builder.AddExistingEntraIdApplication("entra-api", tenantId, apiClientId);
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(entraApi);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+每个 ID 都接受字面量值或参数。在 TypeScript 中，你可以混用两者：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const clientId = await builder.addParameter("entra-client-id");
+const clientSecret = await builder.addParameter("entra-secret", { secret: true });
+
+const entraApi = await builder.addExistingEntraIdApplication(
+    "entra-api", "aaaabbbb-0000-cccc-1111-dddd2222eeee", clientId)
+    .withClientSecret(clientSecret);
+
+await builder.addExecutable("worker", "node", ".", ["worker.mjs"])
+    .withReference(entraApi, { connectionName: "AUTH" });
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var clientSecret = builder.AddParameter("entra-secret", secret: true);
+
+var entraApi = builder.AddExistingEntraIdApplication(
+    "entra-api",
+    tenantId: "aaaabbbb-0000-cccc-1111-dddd2222eeee",
+    clientId: "00001111-aaaa-2222-bbbb-3333cccc4444")
+    .WithClientSecret(clientSecret);
+
+builder.AddExecutable("worker", "node", ".", "worker.mjs")
+    .WithReference(entraApi, connectionName: "AUTH");
+```
+
+</TabItem>
+</Tabs>
+
+在 C# 中，重载接受两个字面量或两个参数。
+
+### 验证
+
+租户 ID 必须是 GUID 或诸如 `contoso.onmicrosoft.com` 这样的域名，客户端 ID 必须是 GUID。请在此处传递主租户，而不是 `organizations`、`common` 或 `consumers` 这类登录关键字。若要允许来自其他租户的帐户登录，请保留主租户并调用 `WithSignInAudience`。有关详细信息，请参阅[重定向 URI 和登录](/zh-cn/integrations/security/microsoft-entra-id/redirect-uris-and-sign-in/)。
+
+Aspire 在调用运行时验证字面量 ID，遇到无效值会抛出异常。它在启动时验证参数值。无效或缺失的参数值会使资源进入 `FailedToStart` 状态，并记录原因。
+
+## 选择引用注册的方式
+
+你也可以使用 `AsExistingApplication` 转换 `AddEntraIdApplication` 资源。这两种方法的区别在于它们保留的 Azure 设置。
+
+| 方法 | Azure 预配 | 适用场景 |
+|----------|--------------------|-------------|
+| `AddExistingEntraIdApplication` | 未启用 | AppHost 只需要该注册的设置。它不需要 Azure 或 Microsoft Graph 访问权限。 |
+| `AddEntraIdApplication(...).AsExistingApplication(...)` | 保留 | 你先使用已创建的注册，之后再将其指向现有注册。 |
+
+`AsExistingApplication` 会保留 `AddEntraIdApplication` 添加的 Azure 设置，因此部署仍可能要求 Azure 身份验证和预配配置。在同一 AppHost 中的其他 Azure 资源在两种方法下都保持正常的预配行为。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const entraApi = await builder.addEntraIdApplication("entra-api")
+    .asExistingApplication(tenantId, apiClientId);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var entraApi = builder.AddEntraIdApplication("entra-api")
+    .AsExistingApplication(tenantId: tenantId, clientId: apiClientId);
+```
+
+</TabItem>
+</Tabs>
+
+如果你已经应用了仅适用于注册的配置（例如重定向 URI 或应用角色），`AsExistingApplication` 会抛出异常。请先删除该配置。
+
+现有注册不会部署任何内容。引用它的应用仍会收到其设置。
+
+## 了解哪些设置仍然适用
+
+描述应用如何使用注册的设置仍然有效。这些设置必须与注册匹配，因为它们不会注册任何内容。会更改注册的设置会抛出 `InvalidOperationException`，说明你需要自行配置什么。
+
+| 设置 | 现有注册 |
+|---------|-----------------------|
+| `WithClientSecret`、`WithClientCapability`、`WithSendX5C`，以及证书和签名断言凭据 | 支持。注册必须已信任该凭据。 |
+| `WithFederatedManagedIdentityCredential` | 支持。请先自行配置信任。 |
+| `WithAudience`、`WithSignInAudience`、`WithInstance` | 支持。它们只影响引用应用的配置。 |
+| 带 URI 的 `WithApplicationIdUri`，以及 `WithScope` | 支持。它们描述现有 API。 |
+| `WithApiPermissions` | 支持。它只生成 `DownstreamApis` 配置。 |
+| `WithRedirectUris`、`WithIdTokenIssuance` | 抛出异常。请在注册的 **身份验证** 设置中配置这些项。 |
+| `WithOwners`、`WithApplicationOwners`、`WithServicePrincipalOwners` | 抛出异常。 |
+| `WithAppRole`、`PublishWithAppRoleAssignment` | 抛出异常。 |
+| `WithAdminConsent` 和 `WithPreAuthorizedApplication` | 抛出异常。对于 Microsoft Graph 和其他外部 API，这也包括 TypeScript 中的 `withExternalApiAdminConsent` 方法。 |
+| 不带 URI 的 `WithApplicationIdUri` | 抛出异常。Aspire 无法推断现有 API 的 URI。 |
+| `RunWithLocalDeveloperCertificateCredential`、`PublishWithFederatedManagedIdentityCredential` | 抛出异常。Aspire 无法在现有注册上注册证书或创建联合凭据。 |
+
+由 Aspire 创建的注册仍可以同意现有 API 或预先授权现有客户端，因为现有注册不会被修改。
+
+### 描述现有 API
+
+若要引用现有 API 的范围，请将注册中已定义的 URI 传递给 `WithApplicationIdUri`，并使用 `WithScope` 描述每个范围。当由 Aspire 创建的注册声明对该范围的权限时，请将范围的 ID 设置为已注册的范围 ID。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const entraApi = await builder.addExistingEntraIdApplication("entra-api", tenantId, apiClientId)
+    .withApplicationIdUri({ applicationIdUri: "api://contoso-orders" })
+    .withScope("Weather.Read", "Allows the app to read weather forecasts.", {
+        id: "5d1f7b84-3c2e-4a6e-9a1d-0b8f2c3d4e5f",
+    });
+
+// entraWeb is a created registration, as in the expose and call APIs article.
+await entraWeb.withApiPermissions(entraApi, ["Weather.Read"]);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var entraApi = builder.AddExistingEntraIdApplication("entra-api", tenantId, apiClientId)
+    .WithApplicationIdUri("api://contoso-orders")
+    .WithScope("Weather.Read", "Allows the app to read weather forecasts.", scope =>
+    {
+        scope.Id = new Guid("5d1f7b84-3c2e-4a6e-9a1d-0b8f2c3d4e5f");
+    });
+
+// entraWeb is a created registration, as in the expose and call APIs article.
+entraWeb.WithApiPermissions(entraApi, "Weather.Read");
+```
+
+</TabItem>
+</Tabs>
+
+`GetScopeUri` 需要应用程序 ID URI。
+
+## 作为调用方的现有注册
+
+调用 API 的现有注册需要它已信任的凭据。请使用方法（例如 `WithClientSecret` 或证书凭据）传递该凭据。对于托管标识，请自行在注册上创建联合凭据，然后使用该标识的客户端 ID 调用 `WithFederatedManagedIdentityCredential`。有关要使用的值，请参阅[使用你创建的托管标识信任](/zh-cn/integrations/security/microsoft-entra-id/client-credentials/#使用你创建的托管标识信任)。
+
+## 另请参阅
+
+- [重定向 URI 和登录](/zh-cn/integrations/security/microsoft-entra-id/redirect-uris-and-sign-in/)
+- [公开并调用 API](/zh-cn/integrations/security/microsoft-entra-id/expose-and-call-apis/)
+- [生命周期和权限](/zh-cn/integrations/security/microsoft-entra-id/lifecycle-and-permissions/)
+- [使用 Microsoft 身份平台注册应用程序](https://learn.microsoft.com/entra/identity-platform/quickstart-register-app)
+

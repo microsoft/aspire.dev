@@ -1,0 +1,155 @@
+---
+title: 将 Aspire 应用连接到 Data API Builder
+description: 通过 Aspire 服务发现解析 Data API Builder，并从 C#、TypeScript、Python 和 Go 调用其 REST 或 GraphQL 终结点。
+next: false
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import dabIcon from '@assets/icons/data-api-builder-icon.png';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<Image
+  src={dabIcon}
+  alt="Data API Builder 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到 Data API Builder 资源。有关配置文件、数据库引用、映像设置和运行状况检查，请参阅 [在 AppHost 中设置 Data API Builder](../dab-host/)。
+
+DAB 没有专门的 Community Toolkit 客户端包。它公开标准的 REST 和 GraphQL 终结点，因此请使用适合应用语言的 HTTP 或 GraphQL 客户端。
+
+## 连接值
+
+`DataApiBuilderContainerResource` 实现服务发现，而不是连接字符串。引用名为 `dab` 的 DAB 资源会注入：
+
+| 环境变量 | 说明 |
+| ------------------------ | -------------------------------------- |
+| `services__dab__http__0` | DAB HTTP 终结点的已解析 URL |
+
+AppHost 资源还公开终结点属性，用于生成自定义表达式。这些是 AppHost 属性，而不是额外的使用方应用环境变量。有关同步的 C# 和 TypeScript 示例，请参阅 [使用终结点属性](../dab-host/#use-endpoint-properties)。
+
+<Aside type="note">
+  DAB 不实现 `IResourceWithConnectionString`，因此引用它不会创建 `ConnectionStrings__dab`。
+</Aside>
+
+## 从应用连接
+
+每个示例都调用 REST 路由 `/api/Product`。GraphQL 请求请使用 `/graphql`。
+
+<Tabs syncKey="dab-consuming-lang">
+<TabItem label="C#">
+
+使用 Aspire 服务默认值的应用可以按名称寻址该资源：
+
+```csharp title="Program.cs"
+builder.Services.AddHttpClient("dab", client =>
+{
+    client.BaseAddress = new Uri("https+http://dab");
+});
+```
+
+或者直接读取已解析的服务发现终结点：
+
+```csharp title="Program.cs"
+var endpoint = Environment.GetEnvironmentVariable("services__dab__http__0")
+    ?? throw new InvalidOperationException(
+        "services__dab__http__0 is not set.");
+
+using var client = new HttpClient
+{
+    BaseAddress = new Uri(endpoint)
+};
+
+var products = await client.GetStringAsync("/api/Product");
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+Node.js 包含 `fetch`，因此不需要特定于 DAB 的包：
+
+```typescript title="index.ts"
+const endpoint = process.env.services__dab__http__0;
+if (!endpoint) {
+  throw new Error('services__dab__http__0 is not set.');
+}
+
+const response = await fetch(new URL('/api/Product', endpoint));
+if (!response.ok) {
+  throw new Error(`DAB request failed: ${response.status}`);
+}
+
+const products = await response.json();
+```
+
+</TabItem>
+<TabItem label="Python">
+
+使用 Python 标准库中的 `urllib.request`：
+
+```python title="app.py"
+import json
+import os
+from urllib.request import urlopen
+
+endpoint = os.environ["services__dab__http__0"].rstrip("/")
+
+with urlopen(f"{endpoint}/api/Product") as response:
+    products = json.load(response)
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用 Go 的标准 `net/http` 包：
+
+```go title="main.go"
+package main
+
+import (
+    "fmt"
+    "io"
+    "net/http"
+    "os"
+    "strings"
+)
+
+func main() {
+    endpoint := strings.TrimRight(
+        os.Getenv("services__dab__http__0"),
+        "/",
+    )
+    if endpoint == "" {
+        panic("services__dab__http__0 is not set")
+    }
+
+    response, err := http.Get(endpoint + "/api/Product")
+    if err != nil {
+        panic(err)
+    }
+    defer response.Body.Close()
+
+    body, err := io.ReadAll(response.Body)
+    if err != nil {
+        panic(err)
+    }
+
+    fmt.Println(string(body))
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 另请参阅
+
+- [Data API Builder 中的 REST API](https://learn.microsoft.com/azure/data-api-builder/concept/rest/overview)
+- [Data API Builder 中的 GraphQL](https://learn.microsoft.com/azure/data-api-builder/concept/graphql/overview)
+- [Aspire 中的服务发现](/zh-cn/fundamentals/service-discovery/)
+- [在 AppHost 中设置 Data API Builder](../dab-host/)

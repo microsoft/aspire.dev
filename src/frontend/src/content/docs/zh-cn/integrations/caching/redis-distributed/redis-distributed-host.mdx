@@ -1,0 +1,177 @@
+---
+title: 在 AppHost 中设置 Redis 分布式缓存
+description: 了解如何将 Redis 资源添加到 AppHost，以便与 Redis 分布式缓存客户端集成配合使用。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import redisIcon from '@assets/icons/redis-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={redisIcon}
+  alt="Redis 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文介绍使用 Redis 分布式缓存客户端集成所需的最低 AppHost 配置。底层托管集成与常规 Redis 集成使用的是同一个 `Aspire.Hosting.Redis` 包 — 不存在单独的“分布式”托管包。有关完整的 AppHost API 集合（数据卷、数据绑定装载、持久化、Redis Insight、Redis Commander、参数、自定义环境变量、现有实例和托管运行状况检查），请参阅 [Redis 托管集成](/zh-cn/integrations/caching/redis/redis-host/)参考。
+
+如果你刚接触在 Aspire 中使用 Redis 分布式缓存，请先阅读 [Redis 分布式缓存入门](/zh-cn/integrations/caching/redis-distributed/redis-distributed-get-started/)。关于使用方 C# 应用如何注册 `IDistributedCache`，请参阅[连接到 Redis 分布式缓存](../redis-distributed-connect/)。
+
+## 安装
+
+在 AppHost 项目中安装 [📦 Aspire.Hosting.Redis](https://www.nuget.org/packages/Aspire.Hosting.Redis) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add redis
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Redis@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Redis" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add redis
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息。
+</LearnMore>
+
+这会在 `aspire.config.json` 中添加 Redis 托管集成包：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Redis": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add redis
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息。
+</LearnMore>
+
+这会在 `aspire.config.json` 中添加 Redis 托管集成包：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Redis": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Redis 资源
+
+安装托管集成后，在 AppHost 中添加 Redis 资源，并从需要分布式缓存的应用中引用它：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddRedis("cache");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(cache);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addRedis("cache");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(cache);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+cache := builder.AddRedis("cache")
+
+api := builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(cache)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 当 Aspire 将容器映像添加到 AppHost 时（如前面的示例中使用 `docker.io/library/redis` 映像所示），它会在本地计算机上创建新的 Redis 实例。
+
+1. AppHost 的引用调用会在使用方项目中配置一个连接，其名称与引用的 Redis 资源相同，例如前面示例中的 `cache`。
+
+1. 使用方 C# 项目在 _Program.cs_ 中调用 `AddRedisDistributedCache("cache")`，以使用该连接注册 `IDistributedCache`。有关详细信息，请参阅[连接到 Redis 分布式缓存](../redis-distributed-connect/)。
+
+</Steps>
+
+<Aside type="note">
+  当你从 AppHost 引用 Redis 资源时，Aspire 会将连接 URI、主机名、端口和密码作为环境变量提供给使用方项目。有关这些属性的完整列表，请参阅[连接到 Redis 分布式缓存](../redis-distributed-connect/#connection-properties)。
+</Aside>
+
+## 完整的 AppHost API 参考
+
+Redis 分布式缓存集成与 Redis 生态系统的其余部分共用 Redis 托管集成。有关所有可用的 AppHost API，请参阅 [Redis 托管集成](/zh-cn/integrations/caching/redis/redis-host/)参考，其中涵盖：
+
+- <ApiReference name="Aspire.Hosting.RedisBuilderExtensions.WithDataVolume" parameterTypes={['Aspire.Hosting.ApplicationModel.IResourceBuilder<Aspire.Hosting.ApplicationModel.RedisResource>', 'string?', 'bool']} /> — 在容器生命周期之外持久保存 Redis 数据。
+- <ApiReference name="Aspire.Hosting.RedisBuilderExtensions.WithDataBindMount" parameterTypes={['Aspire.Hosting.ApplicationModel.IResourceBuilder<Aspire.Hosting.ApplicationModel.RedisResource>', 'string', 'bool']} /> — 将主机目录绑定装载到容器中。
+- <ApiReference name="Aspire.Hosting.RedisBuilderExtensions.WithPersistence" /> — 配置快照间隔和键更改阈值。
+- <ApiReference name="Aspire.Hosting.RedisBuilderExtensions.WithRedisInsight" /> / <ApiReference name="Aspire.Hosting.RedisBuilderExtensions.WithRedisCommander" /> — 附加管理 UI。
+- <ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.AddParameter" /> 用于显式指定端口和密码 — 覆盖自动生成的值。
+- 自定义环境变量 — 将连接属性映射到应用特定的变量名称。
+- `AsExisting` — 连接到外部管理的 Redis 实例，而不是启动容器。
+- 托管运行状况检查 — 自动验证 Redis 容器可访问。
+
+:::tip[注册商标]{icon="information"}
+
+<span id="registered-trademark"></span>
+Redis 是 Redis Ltd. 的注册商标。其中的所有权利均归 Redis Ltd. 所有。
+Microsoft 的任何使用仅出于引用目的，并不表示
+Redis 与 Microsoft 之间存在任何赞助、认可或关联关系。
+
+:::

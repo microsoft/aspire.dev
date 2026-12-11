@@ -1,0 +1,728 @@
+---
+title: 创建自定义托管集成
+category: tutorial
+description: 了解如何为 Aspire AppHost 中的现有容器化应用程序创建自定义 Aspire 托管集成。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Code, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import { Kbd } from 'starlight-kbd/components';
+import LearnMore from '@components/LearnMore.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+
+import maildevEmptyDashboard from '@assets/integrations/custom-integrations/maildevresource-empty-dashboard.png';
+import maildevEmptyDashboardLight from '@assets/integrations/custom-integrations/maildevresource-empty-dashboard-light.png';
+import maildevInDashboard from '@assets/integrations/custom-integrations/maildev-in-aspire-dashboard.png';
+import maildevInDashboardLight from '@assets/integrations/custom-integrations/maildev-in-aspire-dashboard-light.png';
+import maildevWebUi from '@assets/integrations/custom-integrations/maildev-web-ui.png';
+import maildevWebUiLight from '@assets/integrations/custom-integrations/maildev-web-ui-light.png';
+import maildevEnvvar from '@assets/integrations/custom-integrations/maildev-envvar.png';
+import maildevEnvvarLight from '@assets/integrations/custom-integrations/maildev-envvar-light.png';
+import maildevEmails from '@assets/integrations/custom-integrations/maildev-emails.png';
+import maildevEmailsLight from '@assets/integrations/custom-integrations/maildev-emails-light.png';
+import ApiReference from '@components/ApiReference.astro';
+
+Aspire 通过提供可复用的构建块来改善开发体验，这些构建块可用于快速组织应用程序依赖项并将其公开到你自己的代码中。基于 Aspire 的应用程序的关键构建块之一是_资源_。
+
+考虑下面的代码：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var redis = builder.AddRedis("cache");
+
+var db = builder.AddPostgres("pgserver")
+    .AddDatabase("inventorydb");
+
+builder.AddDotnetProject("inventoryservice", "../InventoryService/InventoryService.csproj")
+    .WithReference(redis)
+    .WithReference(db);
+```
+
+前面的代码中表示了四个资源：
+
+<Steps>
+1. `cache`：一个 Redis 容器。
+2. `pgserver`：一个 Postgres 容器。
+3. `inventorydb`：托管在 `pgserver` 上的数据库。
+4. `inventoryservice`：一个 ASP.NET Core 应用程序。
+</Steps>
+
+大多数开发者编写的与 Aspire 相关的代码都围绕向[应用模型](/zh-cn/get-started/app-host/)添加资源以及在资源之间创建引用。
+
+## 自定义资源的关键要素
+
+在 Aspire 中构建自定义资源需要以下内容：
+
+<Steps>
+1. 一个实现 `IResource` 的自定义资源类型。
+2. 一个针对 `IDistributedApplicationBuilder` 的扩展方法，名为 `Add{CustomResource}`，其中 `{CustomResource}` 是自定义资源的名称。
+</Steps>
+
+要在 TypeScript AppHost 中使用 C# 托管集成，请使用 `[AspireExport]` 标记要公开的资源类型和扩展方法。Aspire CLI 使用此元数据生成类型化的 TypeScript API，该 API 会调用 C# 实现。有关导出规则和分析器指南，请参阅[多语言集成](/zh-cn/extensibility/multi-language-integration-authoring/)。
+
+当自定义资源需要可选配置时，开发者可能希望实现带 `With*` 后缀的扩展方法，以便使用_构建器模式_发现这些配置选项。
+
+## 实践示例：MailDev
+
+为了帮助理解如何开发自定义资源，本文演示如何为 [MailDev](https://maildev.github.io/maildev/) 构建自定义资源。MailDev 是一个开源工具，提供本地邮件服务器，旨在让开发者测试应用中的电子邮件发送行为。有关详细信息，请参阅 [MailDev GitHub 存储库](https://github.com/maildev/maildev)。
+
+有关包含 TypeScript 和 C# AppHost 示例的可运行版本，请参阅 [MailDev 和 MailKit 自定义集成示例](https://github.com/microsoft/aspire-samples/tree/main/samples/maildev-mailkit)。
+
+在此示例中，你将创建一个新的 Aspire 项目，作为所创建的 MailDev 资源的测试环境。虽然你可以在现有的 Aspire 项目中创建自定义资源，但最好考虑该自定义资源是否可能会跨多个基于 Aspire 的解决方案使用，以及是否应将其开发为可复用的集成。
+
+## 设置入门项目
+
+创建一个新的 Aspire 项目，用于测试我们正在开发的新资源。
+
+```bash title="Aspire CLI — Create new Aspire project"
+dotnet new aspire -o MailDevResource
+```
+
+<LearnMore>
+[命令参考：`aspire new`](/zh-cn/reference/cli/commands/aspire-new/)
+</LearnMore>
+
+<Steps>
+1. 当系统提示选择模板时，选择 **AppHost and service defaults** 模板，使用 <Kbd windows="↑" mac="↑" /> 和 <Kbd windows="↓" mac="↓" /> 键浏览选项。按 <Kbd windows="Enter" mac="Return" /> 选择模板。
+1. 输入项目名称，本示例使用 `MailDevResource`，然后按 <Kbd windows="Enter" mac="Return" /> 继续。
+1. 最后，使用 <Kbd windows="↑" mac="↑" /> 和 <Kbd windows="↓" mac="↓" /> 键导航到所需的模板版本。本示例使用 %ASPIRE_VERSION%。
+</Steps>
+
+```bash title="Change directory"
+cd MailDevResource
+```
+
+项目创建后，你应该会看到包含以下内容的列表：
+
+- `MailDevResource.AppHost`：用于测试自定义资源的 [AppHost](/zh-cn/get-started/app-host/)。
+- `MailDevResource.ServiceDefaults`：用于服务相关项目的[服务默认值](/zh-cn/get-started/csharp-service-defaults/)项目。
+- `MailDevResource.sln`：引用这两个项目的解决方案文件。
+
+通过执行以下命令验证项目能否成功生成并运行：
+
+```bash title="Aspire CLI — run"
+aspire run
+```
+
+<LearnMore>
+[命令参考：`aspire run`](/zh-cn/reference/cli/commands/aspire-run/)
+</LearnMore>
+
+控制台输出应类似于以下内容：
+
+```bash title="Aspire CLI — run example output"
+🔍  Finding apphosts...
+MailDevResource.AppHost\MailDevResource.AppHost.csproj
+
+🗄  Created settings file at '.aspire/settings.json'.
+
+     AppHost:  MailDevResource.AppHost\MailDevResource.AppHost.csproj
+
+   Dashboard:  https://localhost:17099/login?t=11e860924357145f02153fe9eb81f1ab
+
+        Logs:  %USERPROFILE%\.aspire\cli\logs\apphost-24232-2025-12-03-16-34-36.log
+
+               Press CTRL+C to stop the apphost and exit.  
+```
+
+在浏览器中选择仪表板链接以查看 Aspire 仪表板：
+
+<ThemeImage dark={maildevEmptyDashboard} light={maildevEmptyDashboardLight} alt="测试项目的空 Aspire 仪表板截图。" />
+
+按 <Kbd windows="Ctrl+C" mac="⌃+C" linux="Ctrl+C" /> 关闭应用（你可以关闭浏览器标签页）。
+
+## 为资源扩展创建库
+
+Aspire 资源就是包含在引用 Aspire 托管库（`Aspire.Hosting`）的类库中的类和方法。通过将资源放在单独的项目中，你可以更轻松地在基于 Aspire 的应用之间共享它，并有可能将其打包并在 NuGet 上共享。
+
+<Steps>
+1. 创建名为 `MailDev.Hosting` 的类库项目。
+
+    ```bash title=".NET CLI"
+    dotnet new classlib -o MailDev.Hosting
+    ```
+
+2. 将 `Aspire.Hosting` 作为包引用添加到类库。
+
+    ```bash title=".NET CLI"
+    dotnet add ./MailDev.Hosting/MailDev.Hosting.csproj package Aspire.Hosting --version %ASPIRE_VERSION%
+    ```
+
+    :::note
+    此处指定的版本应与 AppHost 使用的 `Aspire.Hosting.AppHost` 包版本匹配。
+    :::
+
+3. 向 `MailDevResource.AppHost` 项目添加类库引用。
+
+    ```bash title=".NET CLI"
+    dotnet add ./MailDevResource.AppHost/MailDevResource.AppHost.csproj reference ./MailDev.Hosting/MailDev.Hosting.csproj
+    ```
+
+4. 将类库项目添加到解决方案文件。
+
+    ```bash title=".NET CLI"
+    dotnet sln ./MailDevResource.sln add ./MailDev.Hosting/MailDev.Hosting.csproj
+    ```
+</Steps>
+
+完成以下步骤后，请更新 `MailDevResource.AppHost.csproj` 文件中的项目引用，添加一个额外的特性，以抑制启动 AppHost 时出现的警告。要告知 Aspire 该引用应被视为非服务项目，请将 `MailDevResource.AppHost.csproj` 文件中对 `MailDev.Hosting` 项目的引用修改如下：
+
+```xml title="MailDevResource.AppHost.csproj" 'IsAspireProjectResource="false"'
+<ItemGroup>
+  <!-- The IsAspireProjectResource attribute tells Aspire to treat this
+       reference as a standard project reference and not attempt to generate
+       a metadata file -->
+  <ProjectReference Include="..\MailDev.Hosting\MailDev.Hosting.csproj"
+                    IsAspireProjectResource="false" />
+</ItemGroup>
+```
+
+这是因为 Aspire 会将 AppHost 中的项目引用视为服务项目。
+
+## 定义资源类型
+
+`MailDev.Hosting` 类库包含资源类型以及用于将资源添加到 AppHost 的扩展方法。你应该首先考虑希望开发者在使用自定义资源时获得的体验。对于此自定义资源，你希望开发者能够编写如下代码：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var maildev = builder.AddMailDev("maildev");
+
+builder.AddDotnetProject("newsletterservice", "../NewsletterService/NewsletterService.csproj")
+    .WithReference(maildev);
+```
+
+为此，你需要一个名为 `MailDevResource` 的自定义资源，它实现 `IResourceWithConnectionString`，以便使用方可以将它与 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 扩展一起使用，从而将 MailDev 服务器的连接详细信息作为连接字符串注入。
+
+MailDev 以容器资源的形式提供，因此你还需要从 `ContainerResource` 派生，以便利用 Aspire 中各种已有的面向容器的扩展。
+
+替换 `MailDev.Hosting` 项目中 `Class1.cs` 文件的内容，并将文件重命名为 `MailDevResource.cs`，代码如下：
+
+```csharp title="MailDevResource.cs"
+// For ease of discovery, resource types should be placed in
+// the Aspire.Hosting.ApplicationModel namespace. If there is
+// likelihood of a conflict on the resource name consider using
+// an alternative namespace.
+namespace Aspire.Hosting.ApplicationModel;
+
+[AspireExport]
+public sealed class MailDevResource([ResourceName] string name) 
+    : ContainerResource(name), IResourceWithConnectionString
+{
+    // Constants used to refer to well known-endpoint names, this is specific
+    // for each resource type. MailDev exposes an SMTP endpoint and a HTTP
+    // endpoint.
+    internal const string SmtpEndpointName = "smtp";
+    internal const string HttpEndpointName = "http";
+
+    // An EndpointReference is a core Aspire type used for keeping
+    // track of endpoint details in expressions. Simple literal values cannot
+    // be used because endpoints are not known until containers are launched.
+    private EndpointReference? _smtpReference;
+
+    public EndpointReference SmtpEndpoint =>
+        _smtpReference ??= new(this, SmtpEndpointName);
+
+    // Required property on IResourceWithConnectionString. Represents a connection
+    // string that applications can use to access the MailDev server. In this case
+    // the connection string is composed of the SmtpEndpoint endpoint reference.
+    public ReferenceExpression ConnectionStringExpression =>
+        ReferenceExpression.Create(
+            $"smtp://{SmtpEndpoint.Property(EndpointProperty.HostAndPort)}"
+        );
+}
+```
+
+在前面的自定义资源中，`EndpointReference` 和 `ReferenceExpression` 是实现一组接口（如 `IManifestExpressionProvider`、`IValueProvider` 和 `IValueWithReferences`）的几种类型的示例。有关这些类型及其在 Aspire 中的作用的详细信息，请参阅[技术细节部分](#技术细节)。
+
+## 定义资源扩展
+
+为了让开发者轻松使用自定义资源，需要在 `MailDev.Hosting` 项目中添加名为 `AddMailDev` 的扩展方法。`AddMailDev` 扩展方法负责配置资源，使其能够作为容器成功启动。
+
+在 `MailDev.Hosting` 项目中新建名为 `MailDevResourceBuilderExtensions.cs` 的文件，并添加以下代码：
+
+```csharp title="MailDevResourceBuilderExtensions.cs"
+using Aspire.Hosting.ApplicationModel;
+
+// Put extensions in the Aspire.Hosting namespace to ease discovery as referencing
+// the Aspire hosting package automatically adds this namespace.
+namespace Aspire.Hosting;
+
+public static class MailDevResourceBuilderExtensions
+{
+    /// <summary>
+    /// Adds the <see cref="MailDevResource"/> to the given
+    /// <paramref name="builder"/> instance. Uses the "2.2.1" tag.
+    /// </summary>
+    /// <param name="builder">The <see cref="IDistributedApplicationBuilder"/>.</param>
+    /// <param name="name">The name of the resource.</param>
+    /// <param name="httpPort">The HTTP port.</param>
+    /// <param name="smtpPort">The SMTP port.</param>
+    /// <returns>
+    /// An <see cref="IResourceBuilder{MailDevResource}"/> instance that
+    /// represents the added MailDev resource.
+    /// </returns>
+    [AspireExport]
+    public static IResourceBuilder<MailDevResource> AddMailDev(
+        this IDistributedApplicationBuilder builder,
+        [ResourceName] string name,
+        int? httpPort = null,
+        int? smtpPort = null)
+    {
+        // The AddResource method is a core API within Aspire and is
+        // used by resource developers to wrap a custom resource in an
+        // IResourceBuilder<T> instance. Extension methods to customize
+        // the resource (if any exist) target the builder interface.
+        var resource = new MailDevResource(name);
+
+        return builder.AddResource(resource)
+                      .WithImage(MailDevContainerImageTags.Image)
+                      .WithImageRegistry(MailDevContainerImageTags.Registry)
+                      .WithImageTag(MailDevContainerImageTags.Tag)
+                      .WithHttpEndpoint(
+                          targetPort: 1080,
+                          port: httpPort,
+                          name: MailDevResource.HttpEndpointName)
+                      .WithEndpoint(
+                          targetPort: 1025,
+                          port: smtpPort,
+                          name: MailDevResource.SmtpEndpointName);
+    }
+}
+
+// This class just contains constant strings that can be updated periodically
+// when new versions of the underlying container are released.
+internal static class MailDevContainerImageTags
+{
+    internal const string Registry = "docker.io";
+
+    internal const string Image = "maildev/maildev";
+
+    internal const string Tag = "2.2.1";
+}
+```
+
+:::tip
+本示例使用 MailDev 版本 2.2.1。请务必查看 [MailDev Docker Hub 页面](https://hub.docker.com/r/maildev/maildev/tags)了解最新版本，并相应地更新 `Tag` 常量。
+:::
+
+## 在 AppHost 中验证自定义集成
+
+自定义资源的基本结构已完成，现在在 AppHost 中测试它。`[AspireExport]` 特性使同一 C# 实现可供两种 AppHost 语言使用。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+打开 `MailDevResource.AppHost` 项目中的 `AppHost.cs` 文件，并用以下代码更新它：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var maildev = builder.AddMailDev("maildev");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+从 `aspire.config.json` 引用本地集成项目。键是集成程序集名称，项目路径相对于配置文件：
+
+```json title="aspire.config.json"
+{
+    "packages": {
+        "MailDev.Hosting": "MailDev.Hosting/MailDev.Hosting.csproj"
+    }
+}
+```
+
+运行 `aspire restore` 生成类型化 API，然后在 AppHost 中使用 `addMailDev`：
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const maildev = await builder.addMailDev('maildev');
+
+await builder.build().run();
+```
+
+`.aspire/modules` 下的文件是生成的，不应编辑。
+
+</TabItem>
+</Tabs>
+
+更新 `AppHost.cs` 文件后，启动 AppHost 项目并打开仪表板：
+
+```bash title="Aspire CLI — run"
+aspire run
+```
+
+片刻之后，仪表板会显示 `maildev` 资源正在运行，并会提供一个超链接，导航到 MailDev Web 应用，该应用会显示你的应用发送的每封电子邮件的内容。
+
+_Aspire 仪表板应类似于以下内容：_
+
+<ThemeImage dark={maildevInDashboard} light={maildevInDashboardLight}
+alt="Aspire 仪表板中可见的 MailDev 资源。" />
+
+_MailDev Web 应用应类似于以下内容：_
+
+<ThemeImage dark={maildevWebUi} light={maildevWebUiLight} alt="作为由 Aspire 管理的容器运行的 MailDev 基于 Web 的用户界面。" />
+
+## 向 AppHost 添加 .NET 服务项目以进行测试
+
+一旦 Aspire 能够成功启动 MailDev 集成，就可以在 .NET 项目中使用 MailDev 的连接信息了。在 Aspire 中，通常会有一个_托管包_和一个或多个_组件包_。例如：
+
+- **托管包**：用于在应用模型中表示资源。
+  - `Aspire.Hosting.Redis`
+- **组件包**：用于配置和使用客户端库。
+  - `Aspire.StackExchange.Redis`
+  - `Aspire.StackExchange.Redis.DistributedCaching`
+  - `Aspire.StackExchange.Redis.OutputCaching`
+
+对于 MailDev 资源，.NET 平台已经提供了形式为 `SmtpClient` 的简单邮件传输协议（SMTP）客户端。在本示例中，为简单起见，你使用这个现有 API，尽管其他资源类型可能会受益于可帮助开发者的自定义集成库。
+
+为了测试端到端方案，你需要一个 .NET 项目，以便将 MailDev 资源的连接信息注入其中。添加一个 Web API 项目：
+
+<Steps>
+1. 创建名为 `MailDevResource.NewsletterService` 的新 .NET 项目。
+
+    ```bash title=".NET CLI"
+    dotnet new webapi --use-minimal-apis -o MailDevResource.NewsletterService
+    ```
+
+2. 添加对 `MailDev.Hosting` 项目的引用。
+
+    ```bash title=".NET CLI"
+    dotnet add ./MailDevResource.NewsletterService/MailDevResource.NewsletterService.csproj reference ./MailDev.Hosting/MailDev.Hosting.csproj
+    ```
+
+3. 添加对 `MailDevResource.AppHost` 项目的引用。
+
+    ```bash title=".NET CLI"
+    dotnet add ./MailDevResource.AppHost/MailDevResource.AppHost.csproj reference ./MailDevResource.NewsletterService/MailDevResource.NewsletterService.csproj
+    ```
+
+4. 将新项目添加到解决方案文件。
+
+    ```bash title=".NET CLI"
+    dotnet sln ./MailDevResource.sln add ./MailDevResource.NewsletterService/MailDevResource.NewsletterService.csproj
+    ```
+</Steps>
+
+添加项目并更新引用后，打开 `MailDevResource.AppHost.csproj` 项目的 `AppHost.cs`，并将源文件更新为如下内容：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var maildev = builder.AddMailDev("maildev");
+
+builder.AddDotnetProject("newsletterservice", "../MailDevResource.NewsletterService/MailDevResource.NewsletterService.csproj")
+    .WithReference(maildev);
+
+builder.Build().Run();
+```
+
+更新 `AppHost.cs` 文件后，再次启动 AppHost。然后验证 Newsletter Service 已启动，并且环境变量 `ConnectionStrings__maildev` 已添加到进程中。在 **Resources** 页面上，找到 `newsletterservice` 行，选择 **Actions** 列上的 **...** 按钮，然后选择 **View details**。在 **Environment Variables** 部分，你应该会看到以下内容：
+
+<ThemeImage dark={maildevEnvvar} light={maildevEnvvarLight} alt="Aspire 仪表板中 Newsletter Service 的环境变量。" />
+
+前面的截图显示了 `newsletterservice` 项目的环境变量。`ConnectionStrings__maildev` 环境变量是由 `maildev` 资源注入到该项目的连接字符串。
+
+## 使用连接字符串发送消息
+
+要使用注入到 newsletter service 项目的 SMTP 连接详细信息，请将一个 `SmtpClient` 实例作为单一实例注入到依赖项注入容器中。在 `MailDevResource.NewsletterService` 项目的 `Program.cs` 文件中添加以下代码以设置单一实例服务。在 `Program` 类中，紧跟在 `// Add services to the container` 注释之后，添加以下代码：
+
+```csharp title="Program.cs"
+builder.Services.AddSingleton<SmtpClient>(serviceProvider =>
+{
+    var connectionString = builder.Configuration.GetConnectionString("maildev");
+    var uri = new Uri(connectionString ?? "smtp://localhost:1025");
+
+    return new SmtpClient(uri.Host, uri.Port);
+});
+```
+
+:::caution
+此代码片段依赖于官方的 `SmtpClient`，但是，该类型在某些平台上已过时，在其他平台上也不推荐使用。有关使用 [MailKit](https://github.com/jstedfast/MailKit) 的更现代方法，请参阅[创建自定义 Aspire 客户端集成](/zh-cn/integrations/custom-integrations/client-integrations/)。
+:::
+
+要测试客户端，请向 newsletter service 添加两个简单的 `subscribe` 和 `unsubscribe` POST 方法。在 `MailDevResource.NewsletterService` 项目的 `Program.cs` 文件中，将 “weatherforecast” 的 `MapGet` 调用替换为以下代码，以设置 ASP.NET Core 路由：
+
+```csharp title="Program.cs"
+app.MapPost("/subscribe", async (string email, SmtpClient client) =>
+{
+    var message = new MailMessage("noreply@newsletter.local", email)
+    {
+        Subject = "Welcome to the newsletter!",
+        Body = "Welcome! You've subscribed to the newsletter."
+    };
+
+    await client.SendMailAsync(message);
+
+    return Results.Ok("Subscribed");
+});
+
+app.MapPost("/unsubscribe", async (string email, SmtpClient client) =>
+{
+    var message = new MailMessage("noreply@newsletter.local", email)
+    {
+        Subject = "Goodbye from the newsletter",
+        Body = "You have been unsubscribed from the newsletter."
+    };
+
+    await client.SendMailAsync(message);
+
+    return Results.Ok("Unsubscribed");
+});
+```
+
+:::tip
+如果你的代码编辑器未自动添加 `System.Net.Mail` 命名空间，请记得在 `Program.cs` 中引用它们。
+:::
+
+更新 `Program.cs` 文件后，启动 AppHost 并使用浏览器或 `curl` 访问以下 URL（或者，如果你使用 Visual Studio，可以使用 `.http` 文件）。需要注意的是，你需要从 Aspire 仪表板获取 `newsletterservice` 资源的正确端口号，例如：
+
+```http title="HTTP request — subscribe" data-disable-copy
+POST /subscribe?email=test@test.com HTTP/1.1
+Host: localhost:7286
+Content-Type: application/json
+```
+
+:::note
+你的端口号很可能与本示例中显示的 `7286` 不同。请务必将其替换为你 Aspire 仪表板中的正确端口号。
+:::
+
+要使用此 API，你可以使用 `curl` 发送请求。以下 `curl` 命令向 `subscribe` 终结点发送 HTTP `POST` 请求，并需要一个 `email` 查询字符串值来订阅新闻稿。`Content-Type` 标头设置为 `application/json`，以指示请求正文为 JSON 格式。
+
+<Tabs syncKey="terminal">
+    <TabItem label="Bash" icon="seti:shell">
+        ```bash
+        curl -H "Content-Type: application/json" \
+            --request POST \
+            https://localhost:7286/subscribe?email=test@test.com
+        ```
+    </TabItem>
+
+    <TabItem label="PowerShell" icon="seti:powershell">
+        ```powershell
+        curl -H @{ ContentType = "application/json" } `
+            -Method POST `
+            https://localhost:7286/subscribe?email=test@test.com
+        ```
+    </TabItem>
+</Tabs>
+
+下一个 API 是 `unsubscribe` 终结点。此终结点用于取消订阅新闻稿。
+
+```http title="HTTP request — unsubscribe" data-disable-copy
+POST /unsubscribe?email=test@test.com HTTP/1.1
+Host: localhost:7286
+Content-Type: application/json
+```
+
+要取消订阅新闻稿，你可以使用以下 `curl` 命令，将 `email` 参数作为查询字符串传递到 `unsubscribe` 终结点：
+
+<Tabs syncKey="terminal">
+    <TabItem label="Bash" icon="seti:shell">
+        ```bash
+        curl -H "Content-Type: application/json" \
+            --request POST \
+            https://localhost:7286/unsubscribe?email=test@test.com
+        ```
+    </TabItem>
+
+    <TabItem label="PowerShell" icon="seti:powershell">
+        ```powershell
+        curl -H @{ ContentType = "application/json" } `
+            -Method POST `
+            https://localhost:7286/unsubscribe?email=test@test.com
+        ```
+    </TabItem>
+</Tabs>
+
+如果这些 API 调用返回成功响应（HTTP 200, Ok），那么你应该能够在仪表板上选择 `maildev` 资源，MailDev UI 将显示已发送到 SMTP 终结点的电子邮件。
+
+<ThemeImage dark={maildevEmails} light={maildevEmailsLight} alt="MailDev UI 中可见的电子邮件。" />
+
+## 技术细节
+
+以下各节讨论了在开发 Aspire 自定义资源时需要理解的各种技术细节。
+
+### 安全网络
+
+在此示例中，MailDev 资源是一个通过 HTTP 和 SMTP 向主机公开的容器资源。MailDev 资源是一个开发工具，不适用于生产用途。若要改用 HTTPS，请参阅 [MailDev: Configure HTTPS](https://github.com/maildev/maildev/blob/1f2c75be259eaf3c2bf9e04f8193f5924cb324ff/docs/https.md)。
+
+在开发公开网络终结点的自定义资源时，务必考虑资源的安全影响。例如，如果资源是数据库，务必确保数据库安全，并且连接字符串不会暴露到公共 Internet。
+
+### `ReferenceExpression` 和 `EndpointReference` 类型
+
+在前面的代码中，`MailDevResource` 有两个属性：
+
+- `SmtpEndpoint`：一个 `EndpointReference` 类型。
+- `ConnectionStringExpression`：一个 `ReferenceExpression` 类型。
+
+这些类型是 Aspire 中用于表示配置数据的多种类型中的几种；在 Aspire 项目运行或通过 [Azure Developer CLI](https://learn.microsoft.com/azure/developer/azure-developer-cli/overview) 等工具发布到云之前，这些配置数据不会最终确定。
+
+这些类型帮助解决的根本问题是，将具体配置信息的解析推迟到_所有_信息都可用之后。
+
+例如，`MailDevResource` 按 `IResourceWithConnectionString` 接口的要求公开一个名为 `ConnectionStringExpression` 的属性。该属性的类型是 `ReferenceExpression`，通过将内插字符串传递给 `ReferenceExpression.Create` 方法创建。
+
+```csharp
+public ReferenceExpression ConnectionStringExpression =>
+    ReferenceExpression.Create(
+        $"smtp://{SmtpEndpoint.Property(EndpointProperty.HostAndPort)}"
+    );
+```
+
+`ReferenceExpression.Create` 方法的签名如下：
+
+```csharp
+public static ReferenceExpression Create(
+    in ExpressionInterpolatedStringHandler handler)
+```
+
+这不是一个常规的字符串参数。该方法使用[内插字符串处理程序模式](https://learn.microsoft.com//csharp/whats-new/tutorials/interpolated-string-handler)，捕获内插字符串模板及其引用的值，以允许自定义处理。在 Aspire 中，这些详细信息捕获在 `ReferenceExpression` 中，当内插字符串中引用的每个值变得可用时即可计算该表达式。
+
+执行流程如下：
+
+<Steps>
+1. 一个实现 `IResourceWithConnectionString` 的资源被添加到模型（例如 `AddMailDev(...)`）。
+2. 将 `IResourceBuilder<MailDevResource>` 传递给 `WithReference`，后者有一个专门处理 `IResourceWithConnectionString` 实现者的重载。
+3. `WithReference` 将资源包装在 `ConnectionStringReference` 实例中，并将该对象捕获在 `EnvironmentCallbackAnnotation` 中，后者在 Aspire 项目生成并开始运行后计算。
+4. 当引用连接字符串的进程启动时，Aspire 开始计算表达式。它首先获取 `ConnectionStringReference` 并调用其 `GetValueAsync` 方法。
+5. `GetValueAsync` 方法获取 `IResourceWithConnectionString.ConnectionStringExpression` 属性的值，以获取 `ReferenceExpression` 实例。
+6. 然后 `ConnectionStringReference.GetValueAsync` 方法调用 <ApiReference name="Aspire.Hosting.ApplicationModel.ReferenceExpression.GetValueAsync" /> 来处理之前捕获的内插字符串。
+7. 由于内插字符串包含对其他引用类型（如 `EndpointReference`）的引用，它们也会被计算并替换为实际值（此时该值已可用）。
+</Steps>
+
+### 发布和资源表达式
+
+`IManifestExpressionProvider` 接口旨在解决部署时在资源之间共享连接信息的问题。与本地开发类似，许多值对于配置应用来说是必需的，但在应用部署之前无法确定。
+
+Aspire 在已发布的产物中使用表达式语法，以便部署工具可以计算和解析连接信息。通常这些表达式对开发者不可见，但你可以通过生成发布清单来检查它们。以下命令可在 AppHost 上用于生成清单。
+
+```bash title="Aspire CLI — publish-manifest"
+aspire do publish-manifest --output-path aspire-manifest.json
+```
+
+<LearnMore>
+[命令参考：`aspire do publish-manifest`](/zh-cn/reference/cli/commands/aspire-do/)
+</LearnMore>
+
+考虑以下示例输出：
+
+```bash data-disable-copy frame=none
+09:01:18 (pipeline execution) → Starting pipeline execution...
+09:01:18 (publish-manifest) → Starting publish-manifest...
+09:01:18 (publish-manifest) i [INF] Published manifest to: ./MailDevResource/aspire-manifest.json
+09:01:18 (publish-manifest) ✓ publish-manifest completed successfully
+09:01:18 (pipeline execution) ✓ Completed successfully
+------------------------------------------------------------
+✓ 2/2 steps succeeded • Total time: 0.0s
+
+Steps Summary:
+   0.0 s  ✓ pipeline execution
+   0.0 s  ✓ publish-manifest
+
+✓ PIPELINE SUCCEEDED
+------------------------------------------------------------
+```
+
+请导航到命令中指定的输出文件以检查清单文件。此命令生成如下清单文件：
+
+```json title="aspire-manifest.json"
+{
+  "resources": {
+    "maildev": {
+      "type": "container.v0",
+      "connectionString": "smtp://{maildev.bindings.smtp.host}:{maildev.bindings.smtp.port}",
+      "image": "docker.io/maildev/maildev:2.2.1",
+      "bindings": {
+        "http": {
+          "scheme": "http",
+          "protocol": "tcp",
+          "transport": "http",
+          "targetPort": 1080
+        },
+        "smtp": {
+          "scheme": "tcp",
+          "protocol": "tcp",
+          "transport": "tcp",
+          "targetPort": 1025
+        }
+      }
+    },
+    "newsletterservice": {
+      "type": "project.v0",
+      "path": "MailDevResource.NewsletterService/MailDevResource.NewsletterService.csproj",
+      "env": {
+        "OTEL_DOTNET_EXPERIMENTAL_OTLP_EMIT_EXCEPTION_LOG_ATTRIBUTES": "true",
+        "OTEL_DOTNET_EXPERIMENTAL_OTLP_EMIT_EVENT_LOG_ATTRIBUTES": "true",
+        "OTEL_DOTNET_EXPERIMENTAL_OTLP_RETRY": "in_memory",
+        "ASPNETCORE_FORWARDEDHEADERS_ENABLED": "true",
+        "HTTP_PORTS": "{newsletterservice.bindings.http.targetPort}",
+        "ConnectionStrings__maildev": "{maildev.connectionString}"
+      },
+      "bindings": {
+        "http": {
+          "scheme": "http",
+          "protocol": "tcp",
+          "transport": "http"
+        },
+        "https": {
+          "scheme": "https",
+          "protocol": "tcp",
+          "transport": "http"
+        }
+      }
+    }
+  }
+}
+```
+
+由于 `MailDevResource` 实现了 `IResourceWithConnectionString`，Aspire 中的清单发布逻辑知道，尽管 `MailDevResource` 是一个容器资源，它也需要一个 `connectionString` 字段。`connectionString` 字段引用清单中 `maildev` 资源的其他部分来生成最终字符串：
+
+```json
+{
+    // ... other content omitted.
+    "connectionString": "smtp://{maildev.bindings.smtp.host}:{maildev.bindings.smtp.port}",
+}
+```
+
+Aspire 知道如何构成此字符串，因为它会查看 `IResourceWithConnectionString.ConnectionStringExpression`，并通过 `IManifestExpressionProvider` 接口构建最终字符串（与使用 `IValueProvider` 接口的方式大体相同）。
+
+`MailDevResource` 会自动包含在清单中，因为它派生自 `ContainerResource`。资源作者可以选择通过对资源构建器使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.ExcludeFromManifest" /> 扩展方法来抑制向清单输出内容。
+
+```diff lang="csharp" title="MailDevResourceBuilderExtensions.cs"
+public static IResourceBuilder<MailDevResource> AddMailDev(
+    this IDistributedApplicationBuilder builder,
+    string name,
+    int? httpPort = null,
+    int? smtpPort = null)
+{
+    var resource = new MailDevResource(name);
+
+    return builder.AddResource(resource)
+                  .WithImage(MailDevContainerImageTags.Image)
+                  .WithImageRegistry(MailDevContainerImageTags.Registry)
+                  .WithImageTag(MailDevContainerImageTags.Tag)
+                  .WithHttpEndpoint(
+                      targetPort: 1080,
+                      port: httpPort,
+                      name: MailDevResource.HttpEndpointName)
+                  .WithEndpoint(
+                      targetPort: 1025,
+                      port: smtpPort,
+                      name: MailDevResource.SmtpEndpointName)
++                  .ExcludeFromManifest(); // This line was added
+}
+```
+
+应仔细考虑资源应存在于清单中还是应被抑制。如果资源要添加到清单中，则应将其配置为安全且可靠地使用。
+
+## 总结
+
+在本教程中，你了解了如何创建一个使用现有容器化应用程序（MailDev）的自定义 Aspire 资源。然后，你使用它来改善本地开发体验，让测试应用中可能使用的电子邮件功能变得轻松。这些知识可应用于构建可在基于 Aspire 的应用程序中使用的其他自定义资源。此特定示例未包含任何自定义集成，但可以构建自定义集成以让开发者更轻松地使用资源。在此方案中，你可以依赖 .NET 平台中现有的 `SmtpClient` 类来发送电子邮件。

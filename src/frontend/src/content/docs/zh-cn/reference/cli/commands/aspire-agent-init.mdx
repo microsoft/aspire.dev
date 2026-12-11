@@ -1,0 +1,159 @@
+---
+title: aspire agent init 命令
+description: 了解 aspire agent init 命令及其用法。此命令为检测到的代理环境初始化 AI 代理配置。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+import Include from '@components/Include.astro';
+
+## 名称
+
+`aspire agent init` - 为检测到的代理环境初始化 AI 代理配置。
+
+## 语法
+
+```bash title="Aspire CLI"
+aspire agent init [options]
+```
+
+## 描述
+
+`aspire agent init` 命令会编辑所选 AI 编码代理的设置文件，以启用插件和技能目录。它还可以安装配套工具并配置 Aspire MCP 服务器。
+
+以交互方式运行此命令时：
+
+1. 选择 GitHub Copilot、Claude Code 或 OpenCode。CLI 会预选检测到的代理；如果未检测到任何代理，则预选 GitHub Copilot。
+2. 选择 `aspire` 以及所需的任何配套工具。
+3. 选择用于仓库设置的项目作用域，或用于用户级设置的全局作用域。
+
+要配置 Aspire 模型上下文协议 (MCP) 服务器，请在独立设置提示中选择加入，或传递 `--mcp`。从 `aspire new` 或 `aspire init` 命令链式执行的设置操作会跳过 MCP 配置。
+
+<Aside type="note" title="Aspire workflow skills">
+  在没有 `skillSources` 设置时，CLI 会为 GitHub Copilot 和 Claude Code 启用 `aspire` 插件
+  （来自 [`microsoft/aspire-skills`](https://github.com/microsoft/aspire-skills) 市场），
+  或将 Aspire 技能目录添加到 OpenCode 的设置中。配置可以覆盖或禁用此内置源。
+  Aspire CLI 不再附带内嵌的技能包。
+</Aside>
+
+### 代理配置文件
+
+对于 GitHub Copilot 和 Claude Code，CLI 会将市场添加到 `extraKnownMarketplaces`，并在 `enabledPlugins` 中启用其插件。内置插件是 `aspire@aspire-skills`。对于 OpenCode，CLI 会将目录 URL 添加到 `skills` 设置。
+
+默认设置文件位置如下：
+
+| 代理 | 项目作用域 | 全局作用域 |
+| --- | --- | --- |
+| GitHub Copilot | `.github/copilot/settings.json` | `~/.copilot/settings.json` |
+| Claude Code | `.claude/settings.json` | `~/.claude/settings.json` |
+| OpenCode | `opencode.jsonc` | `~/.config/opencode/opencode.jsonc` |
+
+客户端特定的目录覆盖会更改用户级路径。OpenCode 会复用现有的 JSON 或 JSONC 配置文件，包括 `.opencode/` 下的项目文件。
+
+每个代理会下载并加载其配置的插件或技能。在 CLI 配置 Aspire 技能源后，它可以删除旧版 CLI 写入、且插件现在已替换的 Aspire 技能过时副本。请参阅[删除复制的 Aspire 技能](#删除复制的-aspire-技能)。
+
+在 Copilot 代理环境中，Aspire 插件还会提供[画布扩展](/zh-cn/get-started/aspire-skills/#copilot-画布扩展)，用于环境检查、AppHost 资源和接线建议。
+
+### 删除复制的 Aspire 技能
+
+旧版 Aspire CLI 会将 Aspire 技能复制到 `.agents/skills/aspire` 等技能文件夹中。配置的技能源会取代这些副本，但副本会变得过时，而且没有任何机制会自动删除它们。
+
+在配置 Aspire 技能源后，`aspire agent init` 会列出插件在所选作用域中替换的副本，并询问是否删除它们。此提示默认为“否”。使用 `--remove-skill-copies` 可以提前回答：
+
+- `--remove-skill-copies` 会删除副本。
+- `--remove-skill-copies=false` 会保留它们。
+- 省略该选项时，CLI 会在交互式终端中询问，并在非交互式运行中保留副本。除非你选择加入，否则不会删除任何内容。
+
+CLI 只会在旧版本写入副本的位置（即它们提供的 `--skill-location` 选项）进行查找：从当前目录直到工作区根目录的每一级目录中的 `.agents/skills`、`.claude/skills`、`.github/skills` 和 `.opencode/skill`，以及 `~/.agents/skills`。它不会读取代理特定的设置，例如 `CLAUDE_CONFIG_DIR` 或 OpenCode 的 `skills.paths`。
+
+在 `Configured sources in ...` 行之后，CLI 会报告 `Removed copied Aspire skills in ...` 或 `Kept copied Aspire skills in ...`。如果你传递了 `--remove-skill-copies`，但插件在所选作用域中未替换这些副本（例如，因为默认源已禁用），CLI 会保留它们并说明原因。
+
+同一选项也适用于 `aspire init`、`aspire new` 和 `aspire mcp init`，这些命令会链式进入代理设置。如果副本仍然存在，`aspire doctor` 会在 Environment 类别中针对它们发出警告，并提示你运行 `aspire agent init`。
+
+### 技能和工具
+
+在独立设置和链式设置操作中，CLI 默认选择 `aspire`。此选择会应用所有已启用的 [`skillSources`](/zh-cn/reference/cli/configuration/#配置-ai-代理插件和技能源) 条目。将 `skillSources.default.enabled` 设置为 `false`，即可在不添加内置 Aspire 源的情况下配置其他插件或目录。选择 `aspire` 不会覆盖该排除项。
+
+为配套工具单独选择 `playwright-cli` 或 `dotnet-inspect`。仅当工作区包含 C# AppHost 时，CLI 才会提供 `dotnet-inspect`。
+
+Aspire 插件会一并提供其工作流技能。请选择 `aspire`，而不是 `aspireify` 等单个工作流 ID。启用插件不会运行其工作流；请在代理应用更改之前审查并批准迁移或 AppHost 接线更改。
+
+## 选项
+
+以下选项可用：
+
+- **`--workspace-root <workspace-root>`**
+
+  工作区根目录的路径。未指定时，使用当前目录作为工作区根目录。
+
+- **`--agents <agents>`**
+
+  逗号分隔的代理 ID：`copilot`、`claude` 或 `opencode`。使用 `all` 表示所有受支持的代理，或使用 `none` 跳过代理配置。默认情况下，CLI 会选择检测到的代理；如果未检测到任何代理，则选择 GitHub Copilot。
+
+- **`--scope <project|global>`**
+
+  在项目作用域或用户作用域写入代理设置和配套技能文件。交互式设置会提示选择作用域；非交互式设置默认为 `project`。
+
+  插件、技能和 MCP 配置遵循所选作用域。GitHub Copilot 和 Claude Code 的遥测挂钩始终写入用户级配置（`~/.copilot/hooks/aspire-telemetry.json` 和 `~/.claude/settings.json`），即使使用 `--scope project` 也是如此，因此它们会在该代理运行的每个仓库中生效。有关挂钩记录的内容以及如何选择退出，请参阅 [AI 代理技能使用情况](/zh-cn/reference/cli/microsoft-collected-cli-telemetry/#ai-代理技能使用情况)。
+
+- **`--skills <skills>`**
+
+  逗号分隔的选项：`aspire`、`playwright-cli` 或 `dotnet-inspect`。`dotnet-inspect` 技能要求工作区中存在 C# AppHost。使用 `all` 表示所有适用的选项，或使用 `none` 跳过它们。默认为 `aspire`，它会应用所有已启用的技能源。MCP 设置是独立的。
+
+- **`--remove-skill-copies`**
+
+  删除旧版 CLI 写入、且配置的插件现在会替换的 Aspire 技能副本。传递 `--remove-skill-copies=false` 可保留它们。省略时，CLI 会在交互式终端中提示，并在非交互式运行中保留副本。
+
+- **`--mcp`**
+
+  为所选代理配置 Aspire MCP 服务器。非交互式设置会跳过 MCP，除非你传递此选项。
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-help.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-log-level.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-non-interactive.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-nologo.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-banner.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-wait.md" />
+
+## 示例
+
+- 为检测到的代理环境初始化 AI 代理配置：
+
+  ```bash title="Aspire CLI"
+  aspire agent init
+  ```
+
+- 在项目作用域为 GitHub Copilot 启用技能源：
+
+  ```bash title="Aspire CLI"
+  aspire agent init --agents copilot --skills aspire --scope project --non-interactive
+  ```
+
+- 在全局作用域配置所有受支持的代理和适用的配套工具：
+
+  ```bash title="Aspire CLI"
+  aspire agent init --agents all --skills all --scope global --non-interactive
+  ```
+
+- 配置 Copilot 并删除过时的 Aspire 技能副本：
+
+  ```bash title="Aspire CLI"
+  aspire agent init --agents copilot --skills aspire --remove-skill-copies --non-interactive
+  ```
+
+- 从特定工作区根目录初始化代理配置：
+
+  ```bash title="Aspire CLI"
+  aspire agent init --workspace-root ./src
+  ```
+
+## 另请参阅
+
+- [aspire agent 命令](../aspire-agent/)
+- [aspire agent mcp 命令](../aspire-agent-mcp/)
+- [配置 AI 代理插件和技能源](/zh-cn/reference/cli/configuration/#配置-ai-代理插件和技能源)

@@ -1,0 +1,621 @@
+---
+title: 创建自定义客户端集成
+category: tutorial
+description: 了解如何为 Aspire AppHost 中现有的容器化应用程序创建自定义 Aspire 客户端集成。
+---
+
+import { Aside, Badge, Steps } from '@astrojs/starlight/components';
+import { Kbd } from 'starlight-kbd/components';
+import ThemeImage from '@components/ThemeImage.astro';
+import maildevWithNewsletterDashboard from '@assets/integrations/custom-integrations/maildev-with-newsletterservice-dashboard.png';
+import maildevWithNewsletterDashboardLight from '@assets/integrations/custom-integrations/maildev-with-newsletterservice-dashboard-light.png';
+import scalarUi from '@assets/integrations/custom-integrations/scalar-ui.png';
+import scalarUiLight from '@assets/integrations/custom-integrations/scalar-ui-light.png';
+import scalarUiTry from '@assets/integrations/custom-integrations/scalar-ui-try.png';
+import scalarUiTryLight from '@assets/integrations/custom-integrations/scalar-ui-try-light.png';
+import maildevEmails from '@assets/integrations/custom-integrations/maildev-emails.png';
+import maildevEmailsLight from '@assets/integrations/custom-integrations/maildev-emails-light.png';
+import mailkitMetricsDashboard from '@assets/integrations/custom-integrations/mailkit-metrics-dashboard.png';
+import mailkitMetricsDashboardLight from '@assets/integrations/custom-integrations/mailkit-metrics-dashboard-light.png';
+import mailkitMetricsGraphDashboard from '@assets/integrations/custom-integrations/mailkit-metrics-graph-dashboard.png';
+import mailkitMetricsGraphDashboardLight from '@assets/integrations/custom-integrations/mailkit-metrics-graph-dashboard-light.png';
+
+本文是[创建自定义托管集成](/zh-cn/integrations/custom-integrations/hosting-integrations/)一文的延续。它将引导你创建一个使用 [MailKit](https://github.com/jstedfast/MailKit) 发送电子邮件的 Aspire 客户端集成，然后将该集成添加到之前构建的 Newsletter 应用中。前面的示例省略了客户端集成的创建，而是依赖现有的 .NET `SmtpClient`。发送电子邮件时，最好使用 MailKit 的 `SmtpClient` 而不是官方 .NET `SmtpClient`，因为它更现代，并支持更多功能/协议。有关详细信息，请参阅 [.NET SmtpClient：备注](https://learn.microsoft.com/dotnet/api/system.net.mail.smtpclient#remarks)。
+
+Aspire 类型系统（ATS）为托管集成生成 TypeScript API。MailKit 客户端集成仍是标准 .NET 代码，不需要 ATS 注释。要查看从 TypeScript AppHost 使用这两个集成的示例，请浏览 [MailDev 和 MailKit 自定义集成示例](https://github.com/microsoft/aspire-samples/tree/main/samples/maildev-mailkit)。有关导出托管集成 API 的详细信息，请参阅[多语言集成](/zh-cn/extensibility/multi-language-integration-authoring/)。
+
+## 先决条件
+
+如果按步骤操作，你应该已通过[创建自定义托管集成](/zh-cn/integrations/custom-integrations/hosting-integrations/)一文中的步骤获得了 Newsletter 应用。
+
+<Aside type="tip">
+本文受现有 Aspire 集成启发，并基于团队的官方指导。在某些地方该指导会有所不同，理解这些差异背后的原因很重要。有关详细信息，请参阅 [Aspire 集成要求](https://github.com/microsoft/aspire/blob/f38b6cba86942ad1c45fc04fe7170f0fd4ba7c0b/src/Components/Aspire_Components_Progress.md#net-aspire-integration-requirements)。
+</Aside>
+
+## 为集成创建库
+
+[Aspire 集成](/zh-cn/integrations/overview/)以 NuGet 包的形式提供，但在本示例中，发布 NuGet 包超出了本文的范围。取而代之的是，你将创建一个包含该集成的类库项目，并以项目方式引用它。Aspire 集成包旨在包装客户端库（例如 MailKit），并提供可直接用于生产的遥测、运行状况检查、可配置性和可测试性。让我们先创建一个新的类库项目。
+
+<Steps>
+1. 在与上一篇文章中的 `MailDevResource.sln` 相同的目录中，创建一个名为 `MailKit.Client` 的新类库项目。
+
+    ```bash title=".NET CLI"
+    dotnet new classlib -o MailKit.Client
+    ```
+
+2. 将该项目添加到解决方案。
+
+    ```bash title=".NET CLI"
+    dotnet sln ./MailDevResource.sln add MailKit.Client/MailKit.Client.csproj
+    ```
+</Steps>
+
+下一步是添加该集成依赖的以下 NuGet 包。将以下包引用添加到你的 `MailKit.Client.csproj` 文件中：
+
+```diff lang="xml" title="MailKit.Client.csproj"
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
++  <ItemGroup>
++    <PackageReference Include="MailKit" Version="4.17.0" />
++    <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.0" />
++    <PackageReference Include="Microsoft.Extensions.Resilience" Version="10.0.0" />
++    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.0" />
++    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="10.0.0" />
++    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.17.0" />
++  </ItemGroup>
+
+</Project>
+```
+
+## 定义集成设置
+
+每当创建 Aspire 集成时，最好先了解你要映射的客户端库。对于 MailKit，你需要了解连接到简单邮件传输协议（SMTP）服务器所需的配置设置。同时，了解该库是否支持_运行状况检查_、_跟踪_和_指标_也很重要。MailKit 通过其 [`Telemetry.SmtpClient` 类](https://github.com/jstedfast/MailKit/blob/master/MailKit/Telemetry.cs#L112-L189) 支持_跟踪_和_指标_。添加_运行状况检查_时，应尽可能使用任何已建立或现有的运行状况检查。否则，你可以考虑在集成中实现自己的检查。将 `MailKit.Client` 项目中的 `Class1.cs` 文件替换为以下代码，并将其重命名为 `MailKitClientSettings.cs`：
+
+```csharp title="MailKitClientSettings.cs"
+using System.Data.Common;
+
+namespace MailKit.Client;
+
+/// <summary>
+/// Provides the client configuration settings for connecting MailKit to an SMTP server.
+/// </summary>
+public sealed class MailKitClientSettings
+{
+    internal const string DefaultConfigSectionName = "MailKit:Client";
+
+    /// <summary>
+    /// Gets or sets the SMTP server <see cref="Uri"/>.
+    /// </summary>
+    /// <value>
+    /// The default value is <see langword="null"/>.
+    /// </value>
+    public Uri? Endpoint { get; set; }
+
+    /// <summary>
+    /// Gets or sets a boolean value that indicates whether the database health check is disabled or not.
+    /// </summary>
+    /// <value>
+    /// The default value is <see langword="false"/>.
+    /// </value>
+    public bool DisableHealthChecks { get; set; }
+
+    /// <summary>
+    /// Gets or sets a boolean value that indicates whether the OpenTelemetry tracing is disabled or not.
+    /// </summary>
+    /// <value>
+    /// The default value is <see langword="false"/>.
+    /// </value>
+    public bool DisableTracing { get; set; }
+
+    /// <summary>
+    /// Gets or sets a boolean value that indicates whether the OpenTelemetry metrics are disabled or not.
+    /// </summary>
+    /// <value>
+    /// The default value is <see langword="false"/>.
+    /// </value>
+    public bool DisableMetrics { get; set; }
+
+    internal void ParseConnectionString(string? connectionString)
+    {
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            throw new InvalidOperationException($"""
+                ConnectionString is missing.
+                It should be provided in 'ConnectionStrings:<connectionName>'
+                or '{DefaultConfigSectionName}:Endpoint' key.'
+                configuration section.
+                """);
+        }
+
+        if (Uri.TryCreate(connectionString, UriKind.Absolute, out var uri))
+        {
+            Endpoint = uri;
+        }
+        else
+        {
+            var builder = new DbConnectionStringBuilder
+            {
+                ConnectionString = connectionString
+            };
+            
+            if (builder.TryGetValue("Endpoint", out var endpoint) is false)
+            {
+                throw new InvalidOperationException($"""
+                    The 'ConnectionStrings:<connectionName>' (or 'Endpoint' key in
+                    '{DefaultConfigSectionName}') is missing.
+                    """);
+            }
+
+            if (Uri.TryCreate(endpoint.ToString(), UriKind.Absolute, out uri) is false)
+            {
+                throw new InvalidOperationException($"""
+                    The 'ConnectionStrings:<connectionName>' (or 'Endpoint' key in
+                    '{DefaultConfigSectionName}') isn't a valid URI.
+                    """);
+            }
+
+            Endpoint = uri;
+        }
+    }
+}
+```
+
+前面的代码定义了 `MailKitClientSettings` 类，其中包含：
+
+- `Endpoint` 属性，表示 SMTP 服务器的连接字符串。
+- `DisableHealthChecks` 属性，用于确定是否启用运行状况检查。
+- `DisableTracing` 属性，用于确定是否启用跟踪。
+- `DisableMetrics` 属性，用于确定是否启用指标。
+- `Credentials` 属性，用于存储用户名和密码凭据。
+
+### 解析连接字符串逻辑
+
+设置类还包含 `ParseConnectionString` 方法，用于将连接字符串解析为有效的 `Uri`。配置应采用以下格式提供：
+
+- `ConnectionStrings:<connectionName>`：SMTP 服务器的连接字符串。
+- `MailKit:Client:ConnectionString`：SMTP 服务器的连接字符串。
+
+如果这两个值都未提供，则会引发异常。
+
+## 公开客户端功能
+
+Aspire 集成的目标是通过依赖注入向使用者公开底层客户端库。对于 MailKit 和本示例而言，你要公开的是 `SmtpClient` 类。你并不是在包装任何功能，而是将配置设置映射到 `SmtpClient` 类。集成通常同时公开标准注册和键控服务注册。当服务只有一个实例时使用标准注册，当服务有多个实例时使用键控服务注册。有时，为了实现同一类型的多次注册，你会使用工厂模式。将以下代码添加到 `MailKit.Client` 项目中名为 `MailKitClientFactory.cs` 的文件：
+
+```csharp title="MailKitClientFactory.cs"
+using MailKit.Net.Smtp;
+
+namespace MailKit.Client;
+
+/// <summary>
+/// A factory for creating <see cref="ISmtpClient"/> instances
+/// given a <paramref name="smtpUri"/> (and optional <paramref name="credentials"/>).
+/// </summary>
+/// <param name="settings">
+/// The <see cref="MailKitClientSettings"/> settings for the SMTP server
+/// </param>
+public sealed class MailKitClientFactory(MailKitClientSettings settings)
+{
+    /// <summary>
+    /// Gets an <see cref="ISmtpClient"/> instance in the connected state
+    /// (and that's been authenticated if configured).
+    /// </summary>
+    /// <param name="cancellationToken">Used to abort client creation and connection.</param>
+    /// <returns>A connected (and authenticated) <see cref="ISmtpClient"/> instance.</returns>
+    /// <remarks>
+    /// Since both the connection and authentication are considered expensive operations,
+    /// the <see cref="ISmtpClient"/> returned is intended to be used for the duration of a request
+    /// (registered as 'Scoped') and is automatically disposed of.
+    /// </remarks>
+    public async Task<ISmtpClient> GetSmtpClientAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var client = new SmtpClient();
+        try
+        {
+            if (settings.Endpoint is not null)
+            {
+                await client.ConnectAsync(settings.Endpoint, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            return client;
+        }
+        catch
+        {
+            await client.DisconnectAsync(true, cancellationToken);
+            client.Dispose();
+            throw;
+        }       
+    }
+}
+```
+
+`MailKitClientFactory` 类是一个工厂，它根据配置设置创建 `ISmtpClient` 实例。它负责返回一个已与配置的 SMTP 服务器建立活动连接的 `ISmtpClient` 实现。接下来，你需要公开相应功能，使使用者能够将此工厂注册到依赖注入容器中。将以下代码添加到 `MailKit.Client` 项目中名为 `MailKitExtensions.cs` 的文件：
+
+```csharp title="MailKitExtensions.cs"
+using MailKit;
+using MailKit.Client;
+using MailKit.Net.Smtp;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Microsoft.Extensions.Hosting;
+
+/// <summary>
+/// Provides extension methods for registering a <see cref="SmtpClient"/> as a
+/// scoped-lifetime service in the services provided by the <see cref="IHostApplicationBuilder"/>.
+/// </summary>
+public static class MailKitExtensions
+{
+    /// <summary>
+    /// Registers 'Scoped' <see cref="MailKitClientFactory" /> for creating
+    /// connected <see cref="SmtpClient"/> instance for sending emails.
+    /// </summary>
+    /// <param name="builder">
+    /// The <see cref="IHostApplicationBuilder" /> to read config from and add services to.
+    /// </param>
+    /// <param name="connectionName">
+    /// A name used to retrieve the connection string from the ConnectionStrings configuration section.
+    /// </param>
+    /// <param name="configureSettings">
+    /// An optional delegate that can be used for customizing options.
+    /// It's invoked after the settings are read from the configuration.
+    /// </param>
+    public static void AddMailKitClient(
+        this IHostApplicationBuilder builder,
+        string connectionName,
+        Action<MailKitClientSettings>? configureSettings = null) =>
+        AddMailKitClient(
+            builder,
+            MailKitClientSettings.DefaultConfigSectionName,
+            configureSettings,
+            connectionName,
+            serviceKey: null);
+
+    /// <summary>
+    /// Registers 'Scoped' <see cref="MailKitClientFactory" /> for creating
+    /// connected <see cref="SmtpClient"/> instance for sending emails.
+    /// </summary>
+    /// <param name="builder">
+    /// The <see cref="IHostApplicationBuilder" /> to read config from and add services to.
+    /// </param>
+    /// <param name="name">
+    /// The name of the component, which is used as the <see cref="ServiceDescriptor.ServiceKey"/> of the
+    /// service and also to retrieve the connection string from the ConnectionStrings configuration section.
+    /// </param>
+    /// <param name="configureSettings">
+    /// An optional method that can be used for customizing options. It's invoked after the settings are
+    /// read from the configuration.
+    /// </param>
+    public static void AddKeyedMailKitClient(
+        this IHostApplicationBuilder builder,
+        string name,
+        Action<MailKitClientSettings>? configureSettings = null)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+
+        AddMailKitClient(
+            builder,
+            $"{MailKitClientSettings.DefaultConfigSectionName}:{name}",
+            configureSettings,
+            connectionName: name,
+            serviceKey: name);
+    }
+
+    private static void AddMailKitClient(
+        this IHostApplicationBuilder builder,
+        string configurationSectionName,
+        Action<MailKitClientSettings>? configureSettings,
+        string connectionName,
+        object? serviceKey)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        var settings = new MailKitClientSettings();
+
+        builder.Configuration
+               .GetSection(configurationSectionName)
+               .Bind(settings);
+
+        if (builder.Configuration.GetConnectionString(connectionName) is string connectionString)
+        {
+            settings.ParseConnectionString(connectionString);
+        }
+
+        configureSettings?.Invoke(settings);
+
+        if (serviceKey is null)
+        {
+            builder.Services.AddScoped(CreateMailKitClientFactory);
+        }
+        else
+        {
+            builder.Services.AddKeyedScoped(serviceKey, (sp, key) => CreateMailKitClientFactory(sp));
+        }
+
+        MailKitClientFactory CreateMailKitClientFactory(IServiceProvider _)
+        {
+            return new MailKitClientFactory(settings);
+        }
+
+        if (settings.DisableHealthChecks is false)
+        {
+            builder.Services.AddHealthChecks()
+                .AddCheck<MailKitHealthCheck>(
+                    name: serviceKey is null ? "MailKit" : $"MailKit_{connectionName}",
+                    failureStatus: default,
+                    tags: []);
+        }
+
+        if (settings.DisableTracing is false)
+        {
+            builder.Services.AddOpenTelemetry()
+                .WithTracing(
+                    traceBuilder => traceBuilder.AddSource(
+                        Telemetry.SmtpClient.ActivitySourceName));
+        }
+
+        if (settings.DisableMetrics is false)
+        {
+            // Required by MailKit to enable metrics
+            Telemetry.SmtpClient.Configure();
+
+            builder.Services.AddOpenTelemetry()
+                .WithMetrics(
+                    metricsBuilder => metricsBuilder.AddMeter(
+                        Telemetry.SmtpClient.MeterName));
+        }
+    }
+}
+```
+
+前面的代码在 `IHostApplicationBuilder` 类型上添加了两个扩展方法，一个用于 MailKit 的标准注册，另一个用于 MailKit 的键控注册。
+
+<Aside type="tip">
+Aspire 集成的扩展方法应扩展 `IHostApplicationBuilder` 类型，并遵循 `Add<MeaningfulName>` 命名约定，其中 `<MeaningfulName>` 是你要添加的类型或功能。本文使用 `AddMailKitClient` 扩展方法来添加 MailKit 客户端。按照官方指导，使用 `AddMailKitSmtpClient` 而不是 `AddMailKitClient` 可能更为合适，因为它只注册 `SmtpClient`，而不是整个 MailKit 库。
+</Aside>
+
+这两个扩展最终都依赖私有的 `AddMailKitClient` 方法，将 `MailKitClientFactory` 作为[作用域服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#scoped)注册到依赖注入容器中。将 `MailKitClientFactory` 注册为作用域服务的原因是连接操作被认为是昂贵的，应尽可能在同一作用域内重用。换言之，对于单个请求，应使用同一个 `ISmtpClient` 实例。工厂会保留其创建的 `SmtpClient` 实例并负责释放它。
+
+### 配置绑定
+
+`AddMailKitClient` 方法的私有实现首先要做的事情之一，是将配置设置绑定到 `MailKitClientSettings` 类。设置类被实例化，然后针对特定的配置节执行绑定。接着，使用当前设置调用可选的 `configureSettings` 委托。这允许使用者进一步配置设置，确保手动代码设置优先于配置设置。之后，根据是否提供了 `serviceKey` 值，`MailKitClientFactory` 应作为标准服务或键控服务注册到依赖注入容器中。
+
+<Aside type="caution">
+在注册服务时调用 `implementationFactory` 重载是有意为之。当配置无效时，`CreateMailKitClientFactory` 方法会引发异常。这确保 `MailKitClientFactory` 的创建推迟到需要时进行，并防止应用在日志记录可用之前就出错。
+</Aside>
+
+以下各节将更详细地介绍运行状况检查和遥测的注册。
+
+### 添加运行状况检查
+
+[运行状况检查](/zh-cn/fundamentals/health-checks/)是监视集成健康状况的一种方式。使用 MailKit，你可以检查与 SMTP 服务器的连接是否正常。将以下代码添加到 `MailKit.Client` 项目中名为 `MailKitHealthCheck.cs` 的文件：
+
+```csharp title="MailKitHealthCheck.cs"
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+
+namespace MailKit.Client;
+
+internal sealed class MailKitHealthCheck(MailKitClientFactory factory) : IHealthCheck
+{
+    public async Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            // The factory connects (and authenticates).
+            _ = await factory.GetSmtpClientAsync(cancellationToken);
+
+            return HealthCheckResult.Healthy();
+        }
+        catch (Exception ex)
+        {
+            return HealthCheckResult.Unhealthy(exception: ex);
+        }
+    }
+}
+```
+
+前面的运行状况检查实现：
+
+<Steps>
+1. 实现 `IHealthCheck` 接口。
+2. 将 `MailKitClientFactory` 作为主构造函数参数接受。
+3. 通过以下方式实现 `CheckHealthAsync` 方法：
+   - 尝试从 `factory` 获取 `ISmtpClient` 实例。如果成功，则返回 `HealthCheckResult.Healthy`。
+   - 如果引发异常，则返回 `HealthCheckResult.Unhealthy`。
+</Steps>
+
+如之前在 `MailKitClientFactory` 注册中所述，`MailKitHealthCheck` 是有条件地注册到 `IHeathChecksBuilder` 的：
+
+```csharp
+if (settings.DisableHealthChecks is false)
+{
+    builder.Services.AddHealthChecks()
+        .AddCheck<MailKitHealthCheck>(
+            name: serviceKey is null ? "MailKit" : $"MailKit_{connectionName}",
+            failureStatus: default,
+            tags: []);
+}
+```
+
+使用者可以通过在配置中将 `DisableHealthChecks` 属性设置为 `true` 来选择省略运行状况检查。集成的一种常见模式是提供可选功能，Aspire 集成强烈鼓励此类配置。有关运行状况检查以及包含用户界面的可运行示例的详细信息，请参阅 [Aspire ASP.NET Core HealthChecksUI 示例](https://github.com/microsoft/aspire-samples/tree/main/samples/health-checks-ui)。
+
+### 接通遥测
+
+作为最佳做法，[MailKit 客户端库公开遥测](https://github.com/jstedfast/MailKit/blob/master/Telemetry.md)。Aspire 可以利用此遥测并将其显示在 [Aspire 仪表板](/zh-cn/dashboard/overview/)中。根据是否启用跟踪和指标，遥测按以下代码片段所示进行接通：
+
+```csharp
+if (settings.DisableTracing is false)
+{
+    builder.Services.AddOpenTelemetry()
+        .WithTracing(
+            traceBuilder => traceBuilder.AddSource(
+                SmtpClient.ActivitySourceName));
+}
+
+if (settings.DisableMetrics is false)
+{
+    // Required by MailKit to enable metrics
+    SmtpClient.Configure();
+
+    builder.Services.AddOpenTelemetry()
+        .WithMetrics(
+            metricsBuilder => metricsBuilder.AddMeter(
+                SmtpClient.MeterName));
+}
+```
+
+## 更新 Newsletter 服务
+
+集成库创建完成后，你现在可以更新 Newsletter 服务以使用 MailKit 客户端。第一步是添加对 `MailKit.Client` 项目的引用。将 `MailKit.Client.csproj` 项目引用添加到 `MailDevResource.NewsletterService` 项目：
+
+```bash title=".NET CLI"
+dotnet add ./MailDevResource.NewsletterService/MailDevResource.NewsletterService.csproj reference MailKit.Client/MailKit.Client.csproj
+```
+
+接下来，添加对 `ServiceDefaults` 项目的引用：
+
+```bash title=".NET CLI"
+dotnet add ./MailDevResource.NewsletterService/MailDevResource.NewsletterService.csproj reference MailDevResource.ServiceDefaults/MailDevResource.ServiceDefaults.csproj
+```
+
+为了更容易测试终结点，请添加 Scalar，以获得愉悦的 HTTP 请求用户体验。将以下 NuGet 包添加到 `MailDevResource.NewsletterService` 项目：
+
+```bash title=".NET CLI"
+dotnet add package Scalar.AspNetCore --project ./MailDevResource.NewsletterService/MailDevResource.NewsletterService.csproj
+```
+
+最后一步是用以下 C# 代码替换 `MailDevResource.NewsletterService` 项目中现有的 `Program.cs` 文件：
+
+```csharp title="Program.cs"
+using System.Net.Mail;
+using MailKit.Client;
+using MailKit.Net.Smtp;
+using MimeKit;
+using Scalar.AspNetCore;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddServiceDefaults();
+
+builder.Services.AddOpenApi();
+
+// Add services to the container.
+builder.AddMailKitClient("maildev");
+
+var app = builder.Build();
+
+if (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi();
+    app.MapScalarApiReference();
+}
+
+app.MapDefaultEndpoints();
+
+// Configure the HTTP request pipeline.
+app.UseHttpsRedirection();
+
+app.MapPost("/subscribe",
+    async (MailKitClientFactory factory, string email) =>
+{
+    ISmtpClient client = await factory.GetSmtpClientAsync();
+
+    using var message = new MailMessage("newsletter@yourcompany.com", email)
+    {
+        Subject = "Welcome to our newsletter!",
+        Body = "Thank you for subscribing to our newsletter!"
+    };
+
+    await client.SendAsync(MimeMessage.CreateFromMailMessage(message));
+});
+
+app.MapPost("/unsubscribe",
+    async (MailKitClientFactory factory, string email) =>
+{
+    ISmtpClient client = await factory.GetSmtpClientAsync();
+
+    using var message = new MailMessage("newsletter@yourcompany.com", email)
+    {
+        Subject = "You are unsubscribed from our newsletter!",
+        Body = "Sorry to see you go. We hope you will come back soon!"
+    };
+
+    await client.SendAsync(MimeMessage.CreateFromMailMessage(message));
+});
+
+app.Run();
+```
+
+前面代码中最值得注意的更改是：
+
+<Steps>
+1. 更新后的 `using` 语句，包含 `MailKit.Client`、`MailKit.Net.Smtp`、`MimeKit` 和 `Scalar.AspNetCore` 命名空间。
+2. 将对官方 .NET `SmtpClient` 的注册替换为对 `AddMailKitClient` 扩展方法的调用。
+3. 将 `/subscribe` 和 `/unsubscribe` 的 map post 调用替换为注入 `MailKitClientFactory` 并使用 `ISmtpClient` 实例发送电子邮件。
+</Steps>
+
+回到 `AppHost.cs` 文件，更新它以配置 Scalar API 参考终结点：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var maildev = builder.AddMailDev("maildev");
+
+builder.AddDotnetProject("newsletterservice", "../MailDevResource.NewsletterService/MailDevResource.NewsletterService.csproj")
+    .WithUrlForEndpoint("https", e =>
+    {
+        e.DisplayText = "Scalar";
+        e.Url += "/scalar";
+    })
+    .WithReference(maildev);
+
+builder.Build().Run();
+```
+
+## 运行示例
+
+现在你已经创建了 MailKit 客户端集成并更新了 Newsletter 服务以使用它，可以运行示例了。从 IDE 中选择 <Kbd mac="F5" windows="F5" />，或在解决方案的根目录运行 [`aspire run`](/zh-cn/reference/cli/commands/aspire-run/) 来启动应用程序——你应该会看到 [Aspire 仪表板](/zh-cn/dashboard/overview/)：
+
+<ThemeImage dark={maildevWithNewsletterDashboard} light={maildevWithNewsletterDashboardLight} alt="Aspire 仪表板：MailDev 和 Newsletter 资源正在运行。" />
+
+应用程序运行后，通过在仪表板中选择 `newsletterservice` 资源上添加的 Scalar 链接导航到 Scalar UI，并测试 `/subscribe` 和 `/unsubscribe` 终结点。选择向下箭头以展开终结点：
+
+<ThemeImage dark={scalarUi} light={scalarUiLight} alt="Scalar UI：Subscribe 终结点。" />
+
+然后选择 `Try it out` 按钮。输入电子邮件地址，然后选择 `Execute` 按钮。
+
+<ThemeImage dark={scalarUiTry} light={scalarUiTryLight} alt="Scalar UI：包含电子邮件地址的 Subscribe 终结点。" />
+
+重复此操作几次，以添加多个电子邮件地址。你应该会看到电子邮件被发送到 MailDev 收件箱：
+
+<ThemeImage dark={maildevEmails} light={maildevEmailsLight} alt="包含多封电子邮件的 MailDev 收件箱。" />
+
+在应用程序运行的终端窗口中按 <Kbd windows="Ctrl+C" mac="⌃+C" linux="Ctrl+C" />，或在 IDE 中选择停止按钮来停止应用程序。
+
+### 查看 MailKit 遥测
+
+MailKit 客户端库公开的遥测可在 Aspire 仪表板中查看。要查看遥测，请导航到 Aspire 仪表板。选择 `newsletter` 资源，在 **Metrics** 页面上查看遥测：
+
+<ThemeImage dark={mailkitMetricsDashboard} light={mailkitMetricsDashboardLight} alt="Aspire 仪表板：MailKit 遥测。" />
+
+再次打开 Scalar UI，并向 `/subscribe` 和 `/unsubscribe` 终结点发出一些请求。然后，导航回 Aspire 仪表板并选择 `newsletter` 资源。在 **mailkit.net.smtp** 节点下选择一个指标，例如 `mailkit.net.smtp.client.operation.count`。你应该会看到 MailKit 客户端的遥测：
+
+<ThemeImage dark={mailkitMetricsGraphDashboard} light={mailkitMetricsGraphDashboardLight} alt="Aspire 仪表板：操作计数的 MailKit 遥测。" />
+## 摘要
+
+本文介绍了如何创建使用 MailKit 发送电子邮件的 Aspire 集成。你还了解了如何将此集成整合到你之前构建的 Newsletter 应用中。你了解了 Aspire 集成的核心原则，例如通过依赖注入向使用者公开底层客户端库，以及如何向集成添加运行状况检查和遥测。你还了解了如何更新 Newsletter 服务以使用 MailKit 客户端。
+
+放手构建你自己的 Aspire 集成吧。如果你认为正在构建的集成具有足够的社区价值，请考虑将其发布为 [NuGet 包](https://learn.microsoft.com/dotnet/standard/library-guidance/nuget) 供他人使用。此外，请考虑向 [Aspire GitHub 存储库](https://github.com/microsoft/aspire)提交拉取请求，以便考虑将其纳入官方 Aspire 集成。
+
+## 后续步骤
+
+- [集成之间的安全通信](/zh-cn/integrations/custom-integrations/secure-communication/)

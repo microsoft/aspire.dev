@@ -1,0 +1,444 @@
+---
+title: 在 Aspire 中托管外部可执行文件
+description: 使用 AddExecutable 在 Aspire AppHost 中托管外部可执行应用程序——将 CLI 工具、后台程序和语言运行时与容器和项目一起建模。
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+在 Aspire 中，你可以使用 <ApiReference name="Aspire.Hosting.ExecutableResourceBuilderExtensions.AddExecutable" /> 方法将外部可执行应用程序与项目一起托管。当需要将可执行应用程序或工具（例如 Node.js 应用、Python 脚本或专用 CLI 工具）集成到分布式应用中时，此功能非常有用。
+
+## 何时使用可执行文件资源
+
+当你需要执行以下操作时，请使用可执行文件资源：
+
+- 在主机上直接运行应用程序或工具，而不是在容器中运行。
+- 将命令行工具或实用程序集成到你的应用中。
+- 运行其他资源所依赖的外部进程。
+- 使用提供本地开发服务器的工具进行开发。
+
+常见示例包括：
+
+- **前端开发服务器**：如 [Vercel CLI](https://vercel.com/docs/cli) 或 webpack 开发服务器之类的工具。
+- **特定语言的应用**：Node.js 应用、Python 脚本或 Go 应用。
+- **数据库工具**：迁移实用程序或数据库种子设定器。
+- **构建工具**：资产处理器或代码生成器。
+
+## 基本用法
+
+`AddExecutable` 方法需要一个资源名称、可执行文件路径，以及可选的命令行参数和工作目录：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Basic executable without arguments
+var nodeApp = builder.AddExecutable("frontend", "node", ".", "server.js");
+
+// Executable with command-line arguments
+var pythonApp = builder.AddExecutable(
+        "api", "python", ".", "-m", "uvicorn", "main:app", "--reload", "--host", "0.0.0.0", "--port", "8000");
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Basic executable without arguments
+const nodeApp = await builder.addExecutable("frontend", "node", ".", ["server.js"]);
+
+// Executable with command-line arguments
+const pythonApp = await builder.addExecutable("api", "python", ".", ["-m", "uvicorn", "main:app", "--reload", "--host", "0.0.0.0", "--port", "8000"]);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+此代码演示如何设置基本可执行文件资源。第一个示例运行 Node.js 服务器脚本，第二个示例启动一个 Python 应用，使用 Uvicorn 并通过参数直接将特定配置选项传递给 `AddExecutable` 方法。
+
+## 资源依赖关系与环境配置
+
+你可以直接在 `AddExecutable` 调用中提供命令行参数，并为资源依赖项配置环境变量。可执行文件资源可以引用其他资源并访问它们的连接信息。
+
+### AddExecutable 调用中的参数
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Arguments provided directly in AddExecutable
+var app = builder.AddExecutable(
+    "vercel-dev", "vercel", ".", "dev", "--listen", "3000");
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Arguments provided directly in addExecutable
+const app = await builder.addExecutable("vercel-dev", "vercel", ".", ["dev", "--listen", "3000"]);
+```
+</TabItem>
+</Tabs>
+
+### 使用环境变量的资源依赖关系
+
+对于依赖其他资源的参数，请使用环境变量：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var redis = builder.AddRedis("cache");
+var postgres = builder.AddPostgres("postgres").AddDatabase("appdb");
+
+var app = builder.AddExecutable("worker", "python", ".", "worker.py")
+    .WithReference(redis)      // Provides ConnectionStrings__cache
+    .WithReference(postgres);  // Provides ConnectionStrings__appdb
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const redis = await builder.addRedis("cache");
+const postgres = (await builder.addPostgres("postgres")).addDatabase("appdb");
+
+const app = await builder.addExecutable("worker", "python", ".", ["worker.py"])
+    .withReference(redis)      // Provides ConnectionStrings__cache
+    .withReference(postgres);  // Provides ConnectionStrings__appdb
+```
+</TabItem>
+</Tabs>
+
+当一个资源依赖另一个资源时，<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 会传递包含依赖资源连接详细信息的环境变量。例如，`worker` 可执行文件对 `redis` 和 `postgres` 的引用为它提供了 `ConnectionStrings__cache` 和 `ConnectionStrings__appdb` 环境变量，这些变量包含指向这些资源的连接字符串。
+
+### 访问特定终结点信息
+
+若要更精细地控制连接信息传递给可执行文件的方式：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var redis = builder.AddRedis("cache");
+
+var app = builder.AddExecutable("app", "node", ".", "app.js")
+    .WithReference(redis)
+    .WithEnvironment(context =>
+    {
+        // Provide individual connection details
+        context.EnvironmentVariables["REDIS_HOST"] = redis.Resource.PrimaryEndpoint.Property(EndpointProperty.Host);
+        context.EnvironmentVariables["REDIS_PORT"] = redis.Resource.PrimaryEndpoint.Property(EndpointProperty.Port);
+    });
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder, EndpointProperty } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const redis = await builder.addRedis("cache");
+const redisEndpoint = await redis.getEndpoint("tcp");
+const redisHost = await redisEndpoint.property(EndpointProperty.Host);
+const redisPort = await redisEndpoint.property(EndpointProperty.Port);
+
+const app = await builder.addExecutable("app", "node", ".", ["app.js"])
+    .withReference(redis)
+    .withEnvironment("REDIS_HOST", redisHost)
+    .withEnvironment("REDIS_PORT", redisPort);
+```
+</TabItem>
+</Tabs>
+
+## 实用示例：Vercel CLI
+
+下面是一个完整示例，使用 [Vercel CLI](https://vercel.com/docs/cli) 托管带后端 API 的前端应用：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Backend API
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithExternalHttpEndpoints();
+
+// Frontend with Vercel CLI
+var frontend = builder.AddExecutable(
+        "vercel-dev", "vercel", ".", "dev", "--listen", "3000")
+    .WithEnvironment("API_URL", api.GetEndpoint("http"))
+    .WithHttpEndpoint(port: 3000, name: "http");
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Backend API
+const api = await builder.addDotnetProject("api", "./Api/Api.csproj")
+    .withExternalHttpEndpoints();
+
+// Frontend with Vercel CLI
+const frontend = await builder.addExecutable("vercel-dev", "vercel", ".", ["dev", "--listen", "3000"])
+    .withEnvironment("API_URL", api.getEndpoint("http"))
+    .withHttpEndpoint({ port: 3000, name: "http" });
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+## 配置终结点
+
+可执行文件资源可以公开其他资源可以引用的 HTTP 终结点：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var frontend = builder.AddExecutable(
+        "webpack-dev", "npx", ".", "webpack", "serve", "--port", "8080", "--host", "0.0.0.0")
+    .WithHttpEndpoint(port: 8080, name: "http");
+
+// Another service can reference the frontend
+var e2eTests = builder.AddExecutable("playwright", "npx", ".", "playwright", "test")
+    .WithEnvironment("BASE_URL", frontend.GetEndpoint("http"));
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const frontend = await builder.addExecutable("webpack-dev", "npx", ".", ["webpack", "serve", "--port", "8080", "--host", "0.0.0.0"])
+    .withHttpEndpoint({ port: 8080, name: "http" });
+
+// Another service can reference the frontend
+const e2eTests = await builder.addExecutable("playwright", "npx", ".", ["playwright", "test"])
+    .withEnvironment("BASE_URL", frontend.getEndpoint("http"));
+```
+</TabItem>
+</Tabs>
+
+## 环境配置
+
+为可执行文件配置环境变量：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var app = builder.AddExecutable(
+        "api", "uvicorn", ".", "main:app", "--reload", "--host", "0.0.0.0")
+    .WithEnvironment("DEBUG", "true")
+    .WithEnvironment("LOG_LEVEL", "info")
+    .WithEnvironment(context =>
+    {
+        // Dynamic environment variables
+        context.EnvironmentVariables["START_TIME"] = DateTimeOffset.UtcNow.ToString();
+    });
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const app = await builder.addExecutable("api", "uvicorn", ".", ["main:app", "--reload", "--host", "0.0.0.0"])
+    .withEnvironment("DEBUG", "true")
+    .withEnvironment("LOG_LEVEL", "info")
+    .withEnvironment("START_TIME", new Date().toISOString());
+```
+</TabItem>
+</Tabs>
+
+### Aspire 13.3 中的 `withEnvironment` API 统一
+
+Aspire 13.3 将非 C# AppHost 的环境变量赋值统一到单一的 `withEnvironment(name, value)` 模式之后。公共 TypeScript API 接受纯字符串、引用表达式、终结点引用、参数资源、公开连接字符串的受支持资源、表达式值，以及受支持值的可等待形式。
+
+升级到 Aspire 13.3 时，请把以前各类型专用的环境变量辅助方法调用全部替换为 `withEnvironment(name, value)`。13.3 的 TypeScript SDK 不会为这些辅助方法生成兼容别名。
+
+## 声明必需的命令
+
+可执行文件依赖必须安装在开发者计算机上的工具。使用 <ApiReference name="Aspire.Hosting.RequiredCommandResourceExtensions.WithRequiredCommand" /> 声明资源所需的命令，并可选择提供指向安装说明的链接。你可以在任何资源上调用它，而不仅限于可执行文件，也可以多次调用以声明多个命令：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var frontend = builder.AddExecutable("frontend", "vercel", ".", "dev")
+    .WithRequiredCommand("vercel", helpLink: "https://vercel.com/docs/cli");
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const frontend = await builder.addExecutable("frontend", "vercel", ".", ["dev"])
+    .withRequiredCommand("vercel", { helpLink: "https://vercel.com/docs/cli" });
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+在资源启动之前，Aspire 会检查该命令是否存在。包含目录分隔符的命令会被视为文件路径；否则 Aspire 会搜索 `PATH`（在 Windows 上还会尝试 `PATHEXT` 扩展名）。如果找不到该命令，Aspire 会：
+
+- 记录一条警告，说明资源可能无法启动。
+- 在仪表板中显示 **缺少命令** 通知，当你提供 `helpLink` 时还会附带 **安装说明** 链接。
+- 仍然允许资源尝试启动。该检查绝不会阻止启动。
+
+当多个资源需要具有相同验证的同一命令时，Aspire 只检查一次，并且每个 AppHost 运行只显示一次通知。
+
+### 验证解析后的命令
+
+若要检查的不只是命令是否存在（例如其版本或安装位置），请传入验证回调。该回调仅在找到命令后运行，并接收一个包含解析后的 `ResolvedPath`、`Services` 提供程序和 `CancellationToken` 的 `RequiredCommandValidationContext`。返回 `context.Success()` 或 `context.Failure(message)`。在 TypeScript 中，请使用 `withRequiredCommandValidation`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var worker = builder.AddExecutable("worker", "python", ".", "worker.py")
+    .WithRequiredCommand(
+        "python",
+        context => Task.FromResult(
+            context.ResolvedPath.Contains(".venv")
+                ? context.Success()
+                : context.Failure($"Activate the project's virtual environment. Found: {context.ResolvedPath}")),
+        helpLink: "https://docs.python.org/3/library/venv.html");
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const worker = await builder.addExecutable("worker", "python", ".", ["worker.py"])
+    .withRequiredCommandValidation(
+        "python",
+        async (context) => {
+            const resolvedPath = await context.resolvedPath();
+            return resolvedPath.includes(".venv")
+                ? context.success()
+                : context.failure(`Activate the project's virtual environment. Found: ${resolvedPath}`);
+        },
+        { helpLink: "https://docs.python.org/3/library/venv.html" });
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+验证失败的报告方式与缺少命令相同：警告和通知都会包含你的失败消息，并且资源仍会尝试启动。
+
+## 使用 PublishAsDockerFile 发布
+
+对于生产部署，可执行文件资源需要容器化。使用 <ApiReference name="Aspire.Hosting.ExecutableResourceBuilderExtensions.PublishAsDockerFile" /> 方法指定可执行文件的打包方式：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var app = builder.AddExecutable(
+        "frontend", "npm", ".", "start", "--port", "3000")
+    .PublishAsDockerFile();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const app = await builder.addExecutable("frontend", "npm", ".", ["start", "--port", "3000"])
+    .publishAsDockerFile(async () => {});
+```
+</TabItem>
+</Tabs>
+
+当你调用 `PublishAsDockerFile()` 时，Aspire 会在发布过程中生成一个 Dockerfile。你可以通过提供自己的 Dockerfile 来自定义它：
+
+### 用于发布的自定义 Dockerfile
+
+在可执行文件的工作目录中创建 `Dockerfile`：
+
+```dockerfile title="Dockerfile"
+FROM node:22-alpine
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci --only=production
+COPY . .
+EXPOSE 3000
+CMD ["npm", "start"]
+```
+
+然后在 AppHost 中引用它：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var app = builder.AddExecutable("frontend", "npm", ".", "start")
+    .PublishAsDockerFile([new DockerfileBuildArg("NODE_ENV", "production")]);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const app = await builder.addExecutable("frontend", "npm", ".", ["start"])
+    .publishAsDockerFile(async () => {});
+```
+</TabItem>
+</Tabs>
+
+## 最佳实践
+
+使用可执行文件资源时：
+
+<Steps>
+
+1. **使用显式路径**：为了更可靠，尽可能使用可执行文件的完整路径。
+1. **处理依赖关系**：使用 `WithReference` 建立正确的依赖关系。
+1. **配置显式启动**：对于不应自动启动的可执行文件，使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithExplicitStart" />。
+1. **为部署做好准备**：生产场景务必使用 `PublishAsDockerFile()`。
+1. **环境隔离**：对于敏感配置，使用环境变量而不是命令行参数。
+1. **资源命名**：使用能清晰表明可执行文件用途的描述性名称。
+
+</Steps>

@@ -1,0 +1,201 @@
+---
+title: 使用 AI 编码代理调试应用故障
+description: 使用 Aspire 仪表板与编码代理 CLI 或 MCP 工具中相同的应用程序日志、跟踪和资源健康信息，排查本地请求失败。
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+把你在 Aspire 仪表板中检查的相同应用证据交给编码代理：资源状态与健康、控制台输出、结构化日志和分布式跟踪。用它来诊断本地请求失败并验证修复，而不是用它监视代理的推理过程或令牌用量。请从 [Aspire 技能](/zh-cn/get-started/aspire-skills/)和 [Aspire CLI](/zh-cn/reference/cli/overview/)开始；[MCP 服务器](/zh-cn/get-started/aspire-mcp-server/)是可选的。
+
+## 代理如何使用仪表板数据
+
+Aspire 应用运行时，仪表板会接收来自已插桩应用程序的 OpenTelemetry 以及来自 AppHost 的资源信息。AI 编码代理通过两个渠道访问这些数据：
+
+- **Aspire CLI** —— 诸如 [`aspire logs`](/zh-cn/reference/cli/commands/aspire-logs/)、[`aspire otel logs`](/zh-cn/reference/cli/commands/aspire-otel-logs/)、[`aspire otel traces`](/zh-cn/reference/cli/commands/aspire-otel-traces/) 和 [`aspire describe`](/zh-cn/reference/cli/commands/aspire-describe/)等命令会直接从终端检索资源状态、控制台日志和遥测数据。所有命令都支持 `--format Json`，以便输出代理可以解析的结构化结果。
+- **Aspire MCP 服务器** —— [MCP 服务器](/zh-cn/get-started/aspire-mcp-server/)公开 `list_resources`、`list_structured_logs`、`list_traces` 和 `list_console_logs` 等工具，供代理通过模型上下文协议直接调用。
+
+两个渠道都来自相同的底层仪表板数据。无论代理是通过 CLI 还是 MCP 工具读取日志，它看到的信息都与仪表板 UI 中的一致。
+
+### 典型的代理工作流
+
+下面的工作流只是一个示例——[Aspire 技能](/zh-cn/get-started/aspire-skills/)会教会代理自动运行和调试 Aspire 应用的最佳模式。典型的代理驱动调试会话如下所示：
+
+<Steps>
+
+1. 代理使用 `aspire start` 启动 Aspire 应用，并使用 `aspire wait` 等待资源进入健康状态。
+1. 代理运行 `aspire describe` 检查资源状态并找出任何不健康的服务。
+1. 代理使用 `aspire otel logs` 或 `list_structured_logs` MCP 工具获取结构化日志，并按资源名称筛选以查找错误。
+1. 代理使用 `aspire otel traces` 检索分布式跟踪，以了解跨服务的请求流并找出延迟问题。
+1. 根据收集到的数据，代理修改代码、重启受影响的资源，并通过再次检查日志和跟踪来验证修复。
+
+</Steps>
+
+## 一起排查一次失败的请求
+
+本练习使用现有的 [FastAPI 天气示例](https://github.com/microsoft/aspire-samples/tree/383d5d025b53ac37cd4dd86f50a036ccf39f76f5/samples/aspire-with-python)，固定到修订版 `383d5d0`。它运行名为 `app` 的 Python API、名为 `cache` 的 Redis，以及一个 React 前端。该示例使用 C# AppHost；这些检查命令同样适用于 TypeScript AppHost。
+
+请使用[固定版本的示例源代码](https://github.com/microsoft/aspire-samples/archive/383d5d025b53ac37cd4dd86f50a036ccf39f76f5.zip)的单独本地副本，而不要使用他人正在使用的应用。请遵循示例的先决条件：Aspire CLI、.NET 10 SDK、Python 3.13 或更高版本、Node.js 22.21.1 或更高版本，以及正在运行的容器运行时。安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 以进行 Python 包设置。保持仪表板身份验证启用，并且不要与代理共享登录令牌或运行时凭据。
+
+<Steps>
+
+1. 在示例的 `aspire-with-python` 目录中打开终端，并启动一个隔离实例：
+
+   ```bash title="Start only the sample AppHost"
+   aspire start --apphost apphost.cs --isolated
+   aspire wait app --apphost apphost.cs
+   aspire describe app --apphost apphost.cs --format Json
+   ```
+
+   打开 `aspire start` 打印的仪表板登录 URL。在 **Resources** 上找到 `app` 终结点，然后访问该终结点下的 `/api/weatherforecast`。基准请求返回 HTTP 200 和五条模拟预报。如果你的终端无法解析生成的 `.dev.localhost` 主机名，请使用 `aspire describe` 中的 `localhost` 终结点别名。
+
+1. 在 `app` 目录的 `main.py` 中，暂时把 `random.randint(-20, 55)` 改为 `random.randint(55, -20)`。这会颠倒有效的温度范围。只重启 Python 资源：
+
+   ```bash title="Restart the sample API"
+   aspire resource app restart --apphost apphost.cs
+   aspire wait app --apphost apphost.cs
+   ```
+
+   等待示例的五秒预报缓存过期，然后再次请求 `/api/weatherforecast`。即使 `app` 正在运行且其 `/health` 检查通过，它也会返回 HTTP 500。
+
+1. 以人的身份进行排查。在 **Console** 中选择 `app`，找到指向 `random.randint(55, -20)` 的 `ValueError` 堆栈跟踪。在 **Traces** 中，打开失败时间戳处的 `GET /api/weatherforecast`。其服务器跨度带有错误状态和 HTTP 500；Redis `GET` 跨度成功。请复制跟踪 ID，以便代理检查这个具体请求，而不是无关的健康检查跟踪。
+
+   该异常位于 Uvicorn 的控制台输出中。不要假定每一行控制台输出也都导出为结构化 OpenTelemetry 日志。
+
+1. 让编码代理调查相同的证据：
+
+   > 在此示例目录中，使用 `apphost.cs` 检查跟踪 ID 为 `<trace-id>` 的失败天气请求以及 `app` 控制台日志。解释健康检查为何通过，提出最小的修复方案，并在修复后验证同一请求。
+
+   代理可以查询相同的资源、控制台输出和跟踪：
+
+   ```bash title="Query the evidence shown in the dashboard"
+   aspire describe app --apphost apphost.cs --format Json
+   aspire logs app --apphost apphost.cs --format Json
+   aspire otel traces app --apphost apphost.cs --has-error true --format Json
+   aspire otel traces --apphost apphost.cs --trace-id "<trace-id>" --format Json
+   ```
+
+   把 `<trace-id>` 替换为仪表板中的 ID。如果配置了可选的 MCP，`list_resources`、`list_console_logs` 和 `list_traces` 会提供对应的证据。
+
+1. 恢复 `random.randint(-20, 55)`，使用上述命令重启 `app`，并重复请求 `/api/weatherforecast`。确认返回 HTTP 200 和五条预报。在 **Traces** 中检查新请求，或查询它：
+
+   ```bash title="Verify the new weather request"
+   aspire otel traces app --apphost apphost.cs --search "name:weatherforecast" --limit 1 --format Json
+   ```
+
+   新跟踪没有错误。旧的失败跟踪仍保留在仪表板中；成功意味着重复的请求现在可以正常工作，而不是错误历史消失了。完成后只停止此示例：
+
+   ```bash title="Stop the sample AppHost"
+   aspire stop --apphost apphost.cs
+   ```
+
+</Steps>
+
+## 入门
+
+为 Aspire 设置 AI 编码代理的最快方式是 `aspire agent init` 命令。完整设置指南请参阅[使用 AI 编码代理](/zh-cn/get-started/ai-coding-agents/)，其中包括技能文件、MCP 服务器配置和支持的 AI 助手。
+
+## 独立模式
+
+Aspire CLI 和 MCP 服务器可以在没有 AppHost 的情况下从[独立仪表板](/zh-cn/dashboard/standalone/)查询遥测数据。这适用于配置为发送 OTLP 数据的应用程序，包括 [Python](/zh-cn/dashboard/standalone-for-python/) 和 [Node.js](/zh-cn/dashboard/standalone-for-nodejs/)。独立遥测数据不提供 AppHost 进程健康信息或生命周期命令。
+
+### 启动独立仪表板
+
+使用 Aspire CLI 启动仪表板：
+
+```bash title="Aspire CLI"
+aspire dashboard run
+```
+
+仪表板会以以下默认值启动：
+
+- **前端 UI** 位于 `http://localhost:18888`
+- **OTLP/gRPC** 终结点位于 `http://localhost:4317`
+- **OTLP/HTTP** 终结点位于 `http://localhost:4318`
+
+请保留默认的浏览器令牌身份验证。CLI 会打印登录 URL；请在本地使用它，并且不要提交或共享其令牌。请参阅[仪表板安全注意事项](/zh-cn/dashboard/security-considerations/)。
+
+### 在独立仪表板中使用 Aspire CLI
+
+通过 `--dashboard-url` 传入完整的登录 URL，把 CLI 命令指向独立仪表板。CLI 会用浏览器令牌换取 API 密钥：
+
+```bash title="Aspire CLI"
+aspire otel logs --dashboard-url "http://localhost:18888/login?t=<token>"
+aspire otel traces --dashboard-url "http://localhost:18888/login?t=<token>"
+aspire otel spans --dashboard-url "http://localhost:18888/login?t=<token>"
+```
+
+### 在独立仪表板中使用 Aspire MCP
+
+MCP 命令不会用仪表板登录 URL 中的浏览器令牌进行交换。要在启用身份验证的情况下使用仅限仪表板的 MCP，请使用显式的遥测 API 密钥启动仪表板：
+
+```bash title="Aspire CLI"
+aspire dashboard run --Dashboard:Api:AuthMode=ApiKey --Dashboard:Api:PrimaryApiKey="<api-key>"
+```
+
+然后在另一个终端中使用仪表板基 URL 和相同的密钥启动 MCP 服务器：
+
+```bash title="Aspire CLI"
+aspire agent mcp --dashboard-url "http://localhost:18888" --api-key "<api-key>"
+```
+
+这会把仪表板的遥测工具公开给兼容 MCP 的 AI 助手，而不是 AppHost 的资源管理工具。
+
+请使用高熵密钥，不要提交或共享它。要使用 MCP 服务器，需要在代理中进行配置。配置详细信息请参阅 [Aspire MCP 服务器配置](/zh-cn/get-started/aspire-mcp-server/#配置)。遥测 API 的安全详细信息，请参阅[保护遥测 API 终结点](/zh-cn/dashboard/security-considerations/#遥测-api-终结点)。
+
+### 独立仪表板的示例技能
+
+以下示例技能文件教导 AI 编码代理如何启动独立仪表板并查询其数据。请把它保存为 `.github/skills/aspire-standalone/SKILL.md`（用于 GitHub Copilot）或 `.claude/skills/aspire-standalone/SKILL.md`（用于 Claude Code）：
+
+````markdown title="SKILL.md"
+---
+name: aspire-standalone
+description: Use the Aspire standalone dashboard for observability. Start the dashboard, send telemetry, and query logs and traces with the Aspire CLI.
+---
+
+# Aspire Standalone Dashboard
+
+## Start the dashboard
+
+```bash
+aspire dashboard run
+```
+
+The dashboard UI is at http://localhost:18888.
+Apps should send OpenTelemetry to http://localhost:4317 (gRPC) or http://localhost:4318 (HTTP).
+Keep authentication enabled and use the login URL printed by the CLI.
+
+## Query telemetry
+
+View structured logs:
+
+```bash
+aspire otel logs --dashboard-url "http://localhost:18888/login?t=<token>"
+```
+
+View distributed traces:
+
+```bash
+aspire otel traces --dashboard-url "http://localhost:18888/login?t=<token>"
+```
+
+View trace spans:
+
+```bash
+aspire otel spans --dashboard-url "http://localhost:18888/login?t=<token>"
+```
+
+## Rules
+
+- Check whether the dashboard is already running before starting it.
+- Replace <token> with the local login token; never commit or include it in reports.
+- Use `--format Json` with CLI commands when you need to parse the output.
+- Check `aspire otel logs` for errors after making code changes.
+- Use `aspire otel traces` to investigate cross-service latency.
+````
+
+## 另请参阅
+
+- [使用 AI 编码代理](/zh-cn/get-started/ai-coding-agents/) —— 包含 `aspire agent init` 的完整设置指南
+- [Aspire MCP 服务器](/zh-cn/get-started/aspire-mcp-server/) —— MCP 工具、安全与故障排查
+- [独立 Aspire 仪表板](/zh-cn/dashboard/standalone/) —— 在没有 AppHost 的情况下运行仪表板
+- [Aspire CLI 参考](/zh-cn/reference/cli/overview/)

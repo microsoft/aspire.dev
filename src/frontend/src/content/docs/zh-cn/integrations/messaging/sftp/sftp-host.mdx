@@ -1,0 +1,90 @@
+---
+title: 使用 Aspire 集成设置 SFTP
+description: 在 Aspire AppHost 中配置 atmoz SFTP 服务器资源、预配用户、装载密钥文件，并保留稳定的 SSH 主机密钥。
+---
+
+import { Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+使用 SFTP 托管集成将 atmoz SFTP 服务器作为容器资源运行。有关包含其配套 .NET 客户端的首次完整演练，请参阅[开始使用 SFTP 集成](../sftp-get-started/)。
+
+## 安装
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.Sftp" />
+
+## 添加 SFTP 资源
+
+`WithUsersFile` 方法将用户配置文件装载到容器中。其各行使用 `username:password[:e[:uid[:gid[:dir1[,dir2]...]]]]` 格式。
+
+```text title="users.conf"
+fileuser:__PASSWORD_HASH__:e:::uploads
+```
+
+`e` 标记表示加密密码。你也可以通过容器参数或 `SFTP_USERS` 环境变量配置用户。避免将明文密码提交到 AppHost 项目。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const sftp = await builder.addSftp('sftp');
+await sftp.withUsersFile('./users.conf');
+
+const worker = await builder.addDotnetProject('worker', '../Worker/Worker.csproj');
+await worker.withReference(sftp);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+var sftp = builder.AddSftp("sftp")
+    .WithUsersFile("users.conf");
+
+builder.AddDotnetProject("worker", "../Worker/Worker.csproj")
+    .WithReference(sftp);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+资源以 `sftp://host:port` 形式公开 SFTP 连接 URI。在消费应用的客户端注册中使用相同的资源名称。
+
+## 配置 SSH 密钥
+
+使用 `WithUserKeyFile` 为用户装载公钥。相应的私钥保留在客户端。`WithHostKeyFile` 装载稳定的服务器主机密钥，这样容器重建时客户端不会看到主机标识发生变化。
+
+```csharp title="AppHost.cs"
+var sftp = builder.AddSftp("sftp")
+    .WithUsersFile("users.conf")
+    .WithUserKeyFile("fileuser", "fileuser-ed25519.pub", KeyType.Ed25519)
+    .WithHostKeyFile("ssh_host_ed25519_key", KeyType.Ed25519);
+```
+
+主机密钥文件和用户密钥文件必须存在于提供给 AppHost 的路径中。不要将用户私钥装载到服务器容器中。
+
+## AppHost API
+
+| 方法                                  | 用途                                                     |
+| ------------------------------------- | -------------------------------------------------------- |
+| `AddSftp` / `addSftp`                 | 添加 SFTP 容器，并可选择设置其主机端口。                 |
+| `WithUsersFile` / `withUsersFile`     | 从文件配置用户。                                         |
+| `WithUserKeyFile` / `withUserKeyFile` | 为 SFTP 用户添加公钥。                                   |
+| `WithHostKeyFile` / `withHostKeyFile` | 使用稳定的 SSH 服务器主机密钥。                          |
+
+## 另请参阅
+
+- [开始使用 SFTP 集成](../sftp-get-started/)
+- [连接到 SFTP 服务器](../sftp-connect/)
+- [atmoz SFTP 映像文档](https://github.com/atmoz/sftp)
+- [CommunityToolkit.Aspire.Hosting.Sftp 源代码和测试](https://github.com/CommunityToolkit/Aspire/tree/main/src/CommunityToolkit.Aspire.Hosting.Sftp)

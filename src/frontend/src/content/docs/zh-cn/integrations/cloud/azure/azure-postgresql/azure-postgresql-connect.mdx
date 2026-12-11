@@ -1,0 +1,372 @@
+---
+title: 连接到 Azure Database for PostgreSQL
+description: 了解如何从 Aspire 解决方案中的 C#、Go、Python 和 TypeScript 使用方应用连接到 Azure Database for PostgreSQL。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import postgresqlIcon from '@assets/icons/azure-postgresql-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={postgresqlIcon}
+  alt="Azure Database for PostgreSQL 徽标"
+  width={80}
+  height={80}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 Azure Database for PostgreSQL 资源。有关 AppHost API 表面——包括添加灵活服务器、数据库、本地开发以容器方式运行、密码身份验证等——请参阅 [Azure PostgreSQL 托管集成](../azure-postgresql-host/)。
+
+当你从 AppHost 引用 Azure PostgreSQL 资源时，Aspire 会将连接信息作为环境变量注入使用方应用。你的应用可以直接读取这些环境变量——这种模式在任何语言中用法相同——或者在 C# 中使用 Aspire PostgreSQL 客户端集成，以自动实现依赖关系注入、运行状况检查和遥测。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `postgresdb` 的资源的 `Uri` 属性会成为 `POSTGRESDB_URI`。
+
+### Azure PostgreSQL 灵活服务器
+
+灵活服务器资源公开以下连接属性：
+
+| 属性名称          | 说明 |
+| ---------------------- | ----------- |
+| `Host`                 | Azure PostgreSQL 灵活服务器的完全限定域名 |
+| `Port`                 | 端口号（Azure 灵活服务器固定为 `5432`） |
+| `Uri`                  | 连接 URI，格式为 `postgresql://{Host}`（Entra ID）或 `postgresql://{Username}:{Password}@{Host}`（密码身份验证） |
+| `JdbcConnectionString` | JDBC 格式的连接字符串，格式为 `jdbc:postgresql://{Host}?sslmode=require&authenticationPluginClassName=com.azure.identity.extensions.jdbc.postgresql.AzurePostgresqlAuthenticationPlugin` |
+| `Username`             | 启用密码身份验证时存在；管理员用户名 |
+| `Password`             | 启用密码身份验证时存在；管理员密码 |
+
+### Azure PostgreSQL 数据库
+
+数据库资源继承其父灵活服务器的所有属性，并增加：
+
+| 属性名称          | 说明 |
+| ---------------------- | ----------- |
+| `DatabaseName`         | 数据库的名称 |
+| `Uri`                  | 特定于数据库的连接 URI，格式为 `postgresql://{Host}/{DatabaseName}`（Entra ID）或 `postgresql://{Username}:{Password}@{Host}/{DatabaseName}`（密码身份验证） |
+| `JdbcConnectionString` | 包含数据库名称的 JDBC 连接字符串 |
+
+当你引用名为 `postgresdb` 的数据库资源时的**示例环境变量**：
+
+```
+POSTGRESDB_HOST=myserver.postgres.database.azure.com
+POSTGRESDB_PORT=5432
+POSTGRESDB_URI=postgresql://myserver.postgres.database.azure.com/postgresdb
+POSTGRESDB_JDBCCONNECTIONSTRING=jdbc:postgresql://myserver.postgres.database.azure.com/postgresdb?sslmode=require&authenticationPluginClassName=...
+POSTGRESDB_DATABASENAME=postgresdb
+```
+
+启用密码身份验证时，还会提供其他变量：
+
+```
+POSTGRESDB_USERNAME=adminuser
+POSTGRESDB_PASSWORD=p%40ssw0rd1
+```
+
+## 从应用连接
+
+选择你的使用方应用所用的语言。每个示例都假设你的 AppHost 添加了名为 `postgresdb` 的 Azure PostgreSQL 数据库资源，并使用方应用引用了它。
+
+<Tabs syncKey="azure-postgresql-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，推荐的方法是使用 Aspire PostgreSQL 客户端集成。它通过依赖关系注入注册 [`NpgsqlDataSource`](https://www.npgsql.org/doc/api/Npgsql.NpgsqlDataSource.html)，并自动添加运行状况检查和遥测。如果你更愿意直接读取环境变量，请参阅本选项卡末尾的[在 C# 中读取环境变量](#在-c-中读取环境变量)部分。
+
+<Aside type="tip">
+  针对 Azure 使用 Entra ID（默认设置）时，请使用 [📦 Aspire.Azure.Npgsql](https://www.nuget.org/packages/Aspire.Azure.Npgsql)，而不是 `Aspire.Npgsql`。它会添加 Entra 令牌提供程序，因此无需密码。下面的示例使用 `Aspire.Npgsql`，它既适用于本地容器开发，也适用于使用密码身份验证的 Azure 部署。有关 Entra ID 变体，请参阅下方的 [Azure PostgreSQL 客户端集成](/zh-cn/integrations/cloud/azure/azure-postgresql/azure-postgresql-connect/#使用-azure-npgsql-集成进行-entra-id)。
+</Aside>
+
+### 安装客户端集成
+
+在客户端使用方项目中安装 [📦 Aspire.Npgsql](https://www.nuget.org/packages/Aspire.Npgsql) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Npgsql" />
+
+### 添加 Npgsql 数据源
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddNpgsqlDataSource` 以注册 `NpgsqlDataSource`：
+
+```csharp title="Program.cs"
+builder.AddNpgsqlDataSource(connectionName: "postgresdb");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中 Azure PostgreSQL 数据库资源的名称匹配。有关详细信息，请参阅[将数据库添加到现有服务器](../azure-postgresql-host/#add-a-database-to-an-existing-server)。
+</Aside>
+
+通过依赖关系注入解析数据源：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(NpgsqlDataSource dataSource)
+{
+    // Use dataSource...
+}
+```
+
+### 添加键控 Npgsql 客户端
+
+若要注册多个具有不同连接名称的 `NpgsqlDataSource` 实例，请使用 `AddKeyedNpgsqlDataSource`：
+
+```csharp title="Program.cs"
+builder.AddKeyedNpgsqlDataSource(name: "catalogdb");
+builder.AddKeyedNpgsqlDataSource(name: "ordersdb");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("catalogdb")] NpgsqlDataSource catalogDataSource,
+    [FromKeyedServices("ordersdb")] NpgsqlDataSource ordersDataSource)
+{
+    // Use data sources...
+}
+```
+
+### 配置
+
+Aspire PostgreSQL 客户端集成提供多种配置方式。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddNpgsqlDataSource`：
+
+```csharp title="Program.cs"
+builder.AddNpgsqlDataSource("postgresdb");
+```
+
+连接字符串从 `ConnectionStrings` 节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "postgresdb": "Host=myserver.postgres.database.azure.com;Database=postgresdb"
+  }
+}
+```
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:Npgsql` 键从 _appsettings.json_（或任何其他配置源）加载 `NpgsqlSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Npgsql": {
+      "ConnectionString": "Host=myserver.postgres.database.azure.com;Database=postgresdb",
+      "DisableHealthChecks": false,
+      "DisableTracing": false,
+      "DisableMetrics": false
+    }
+  }
+}
+```
+
+**内联委托。** 传递 `Action<NpgsqlSettings>` 以直接配置设置，例如禁用运行状况检查：
+
+```csharp title="Program.cs"
+builder.AddNpgsqlDataSource(
+    "postgresdb",
+     static settings => settings.DisableHealthChecks = true);
+```
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。PostgreSQL 客户端集成会添加：
+
+- [`NpgSqlHealthCheck`](https://github.com/Xabaril/AspNetCore.Diagnostics.HealthChecks/blob/master/src/HealthChecks.NpgSql/NpgSqlHealthCheck.cs)，它验证能否针对底层 PostgreSQL 数据库成功执行命令。
+- 与 `/health` HTTP 终结点的集成；必须通过所有已注册的运行状况检查，应用才会被视为已准备好接收流量。
+
+### 可观测性和遥测
+
+Aspire PostgreSQL 客户端集成通过 OpenTelemetry 自动配置日志记录、跟踪和指标。
+
+**日志记录**类别：
+
+- `Npgsql.Connection`
+- `Npgsql.Command`
+- `Npgsql.Transaction`
+- `Npgsql.Copy`
+- `Npgsql.Replication`
+- `Npgsql.Exception`
+
+**跟踪**活动：
+
+- `Npgsql`
+
+**指标**：
+
+- `ec_Npgsql_bytes_written_per_second`
+- `ec_Npgsql_bytes_read_per_second`
+- `ec_Npgsql_commands_per_second`
+- `ec_Npgsql_total_commands`
+- `ec_Npgsql_current_commands`
+- `ec_Npgsql_failed_commands`
+- `ec_Npgsql_prepared_commands_ratio`
+- `ec_Npgsql_connection_pools`
+- `ec_Npgsql_multiplexing_average_commands_per_batch`
+- `ec_Npgsql_multiplexing_average_write_time_per_batch`
+
+可以通过上面的配置选项禁用这些遥测功能中的任何一个。
+
+### 使用 Azure Npgsql 集成进行 Entra ID
+
+当你的应用面向 Azure 并希望使用 Entra ID（托管标识）身份验证——这是 Azure Database for PostgreSQL 的默认方式——请改为安装 [📦 Aspire.Azure.Npgsql](https://www.nuget.org/packages/Aspire.Azure.Npgsql) 并调用 `AddAzureNpgsqlDataSource`：
+
+<InstallDotNetPackage packageName="Aspire.Azure.Npgsql" />
+
+```csharp title="Program.cs"
+builder.AddAzureNpgsqlDataSource(connectionName: "postgresdb");
+```
+
+这会注册一个附加了 Entra 令牌提供程序的 `NpgsqlDataSource`，因此配置中不需要密码。对于键控注册，请使用 `AddKeyedAzureNpgsqlDataSource`。
+
+如果你更喜欢使用 EF Core 抽象而不是原始 `NpgsqlDataSource`，请参阅 [PostgreSQL Entity Framework Core 集成](/zh-cn/integrations/databases/efcore/postgres/postgresql-get-started/)以了解更多信息。
+
+### 在 C\# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境中读取 Aspire 注入的连接 URI，并将其直接传递给 [📦 Npgsql](https://www.nuget.org/packages/Npgsql/) NuGet 包：
+
+```csharp title="Program.cs"
+using Npgsql;
+
+var connectionString = Environment.GetEnvironmentVariable("POSTGRESDB_URI");
+
+await using var dataSource = NpgsqlDataSource.Create(connectionString!);
+await using var conn = await dataSource.OpenConnectionAsync();
+
+// Use conn to query the database...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用 `pgx` 驱动程序，它是 Go 生态中维护最活跃的 PostgreSQL 驱动程序：
+
+```bash title="Terminal"
+go get github.com/jackc/pgx/v5
+```
+
+<Aside type="note">
+    [`lib/pq`](https://github.com/lib/pq) 是另一个流行的 Go PostgreSQL 驱动程序，但对于新项目建议使用 `pgx`，因为它提供更好的性能、原生 PostgreSQL 协议支持和积极的维护。
+</Aside>
+
+读取注入的环境变量并连接：
+
+```go title="main.go"
+package main
+
+import (
+    "context"
+    "os"
+    "github.com/jackc/pgx/v5"
+)
+
+func main() {
+    // Read the Aspire-injected connection URI
+    connStr := os.Getenv("POSTGRESDB_URI")
+
+    conn, err := pgx.Connect(context.Background(), connStr)
+    if err != nil {
+        panic(err)
+    }
+    defer conn.Close(context.Background())
+}
+```
+
+<Aside type="tip">
+  使用 Entra ID 身份验证连接到 Azure 时，注入的 `Uri` 不包含凭据。使用 Azure Identity SDK for Go 获取令牌并传递给 Npgsql 风格的连接字符串，或者在开发期间通过 [`RunAsContainer`](../azure-postgresql-host/#run-as-a-local-container-during-development) 改用密码身份验证。
+</Aside>
+
+</TabItem>
+<TabItem label="Python">
+
+安装 PostgreSQL 驱动程序。本示例使用 `psycopg`：
+
+```bash title="Terminal"
+pip install psycopg[binary]
+```
+
+读取注入的环境变量并连接：
+
+```python title="app.py"
+import os
+import psycopg
+
+# Read the Aspire-injected connection URI
+postgres_uri = os.getenv("POSTGRESDB_URI")
+
+async with await psycopg.AsyncConnection.connect(
+    postgres_uri, autocommit=True
+) as conn:
+    # Use conn to query the database...
+    pass
+```
+
+如果你更喜欢 psycopg2 API，也可以安装 `psycopg2-binary`：
+
+```bash title="Terminal"
+pip install psycopg2-binary
+```
+
+```python title="app.py (psycopg2)"
+import os
+import psycopg2
+
+conn = psycopg2.connect(os.getenv("POSTGRESDB_URI"))
+# Use conn to query the database...
+```
+
+<Aside type="tip">
+  使用 Entra ID 身份验证连接到 Azure 时，Aspire 注入的 `Uri` 不包含凭据。使用 [azure-identity](https://pypi.org/project/azure-identity/) 包获取令牌并将其作为密码传递，或者使用 [`RunAsContainer`](../azure-postgresql-host/#run-as-a-local-container-during-development) 以便在本地开发中使用密码身份验证。
+</Aside>
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 PostgreSQL 客户端库：
+
+```bash title="Terminal"
+npm install pg
+npm install --save-dev @types/pg
+```
+
+读取注入的环境变量并连接：
+
+```typescript title="index.ts"
+import { Client } from 'pg';
+
+// Read Aspire-injected connection properties
+const client = new Client({
+    host: process.env.POSTGRESDB_HOST,
+    database: process.env.POSTGRESDB_DATABASENAME,
+    port: Number(process.env.POSTGRESDB_PORT ?? 5432),
+    // When using password authentication, include username and password:
+    // user: process.env.POSTGRESDB_USERNAME,
+    // password: process.env.POSTGRESDB_PASSWORD,
+});
+
+await client.connect();
+```
+
+或者直接使用连接 URI：
+
+```typescript title="Connect with URI"
+import { Client } from 'pg';
+
+const client = new Client({
+    connectionString: process.env.POSTGRESDB_URI,
+});
+
+await client.connect();
+```
+
+<Aside type="note">
+  使用 Entra ID（默认设置）连接到 Azure 时，`Uri` 不包含用户名或密码。`pg` 库要求基于密码的身份验证必须提供密码。对于从 Node.js 进行的 Entra ID 连接，请使用 [Azure Identity SDK](https://www.npmjs.com/package/@azure/identity) 获取令牌并将其作为密码字段传递，或者使用 [`runAsContainer`](../azure-postgresql-host/#run-as-a-local-container-during-development) 进行本地开发。
+</Aside>
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    如果你的应用需要与 Aspire 默认值不同的特定环境变量名称，可以从 AppHost 传递单独的连接属性。有关 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 和相关 API 的详细信息，请参阅 [AppHost 参考](/zh-cn/get-started/app-host/)。
+</Aside>

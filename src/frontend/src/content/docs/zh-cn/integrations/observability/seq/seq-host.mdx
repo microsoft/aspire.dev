@@ -1,0 +1,322 @@
+---
+title: 在 AppHost 中设置 Seq
+seoTitle: "在 Aspire AppHost 中设置 Seq：托管集成"
+description: 了解如何使用 Aspire Seq 托管集成在 Aspire 解决方案中协调并配置 Seq 资源。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import ContainerImages from '@components/ContainerImages.astro';
+import LearnMore from '@components/LearnMore.astro';
+import seqIcon from '@assets/icons/seq-icon.png';
+
+<Image
+  src={seqIcon}
+  alt="Seq 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Seq 托管集成的参考文档。其中列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Seq 服务器资源建模的 AppHost API，并附有 `AppHost.cs` 和 `apphost.mts` 的示例。
+
+如果你是第一次使用 Seq 集成，请先阅读[Seq 集成入门](/zh-cn/integrations/observability/seq/seq-get-started/)指南。若要了解使用方应用如何读取本页公开的连接信息，请参阅[连接到 Seq](../seq-connect/)。
+
+## 安装
+
+若要开始构建使用 Seq 的 Aspire 应用，请安装 [📦 Aspire.Hosting.Seq](https://www.nuget.org/packages/Aspire.Hosting.Seq) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add seq
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Seq@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Seq" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add seq
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+此操作会将 Seq 托管集成包更新到你的 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Seq": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add seq
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+此操作会将 Seq 托管集成包更新到你的 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Seq": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Seq 资源
+
+在 AppHost 项目中安装托管集成后，即可添加 Seq 资源，如下面的示例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var seq = builder.AddSeq("seq")
+    .ExcludeFromManifest()
+    .WithLifetime(ContainerLifetime.Persistent)
+    .WithEnvironment("ACCEPT_EULA", "Y");
+
+var myService = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(seq)
+    .WaitFor(seq);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder, ContainerLifetime } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const adminPassword = await builder.addParameter("seq-admin-password", { secret: true });
+const seq = await builder.addSeq("seq", adminPassword);
+await seq.withLifetime(ContainerLifetime.Persistent);
+await seq.withEnvironment("ACCEPT_EULA", "Y");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(seq)
+    .waitFor(seq);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+adminPassword := builder.AddParameter("seq-admin-password", aspire.AddParameterSecret(true))
+seq := builder.AddSeq("seq", adminPassword).
+	WithLifetime(aspire.ContainerLifetimePersistent).
+	WithEnvironment("ACCEPT_EULA", "Y")
+
+builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(seq).
+	WaitFor(seq)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 当 Aspire 将容器映像添加到 AppHost 时（如前面使用 `docker.io/datalust/seq` 映像的示例所示），它会在本地计算机上创建一个新的 Seq 实例。
+
+1. Seq 容器可能启动缓慢，因此最好使用持久生存期，以避免不必要的重启。有关详细信息，请参阅[容器资源生存期](/zh-cn/architecture/resource-model/#内置资源与生命周期)。
+
+1. AppHost 引用调用会在使用方项目中配置一个连接，其名称与所引用的 Seq 资源相同，如前面示例中的 `seq`。
+
+</Steps>
+
+<Aside type="note">
+    在 AppHost 中引用 Seq 资源时，Aspire 会向使用方项目提供连接属性，例如 URI、主机名和端口。有关这些属性的完整列表以及各语言的连接示例，请参阅[连接到 Seq](../seq-connect/)。
+</Aside>
+
+### 接受 Seq 最终用户许可协议 (EULA)
+
+必须接受 [Seq EULA](https://datalust.co/doc/eula-current.pdf) 才能启动 Seq。将值为 `Y` 的 `ACCEPT_EULA` 环境变量传递给 Seq 容器，即可在代码中接受该协议，如上面的示例所示。
+
+### Aspire 清单中的 Seq
+
+Seq 是一款面向本地开发和内部环境的可观测性工具。调用 `ExcludeFromManifest`（C#）可防止 Seq 资源出现在 Aspire 部署清单中。请在生产环境的 Aspire 之外设置安全且达到生产级的 Seq 服务器。
+
+<ContainerImages package="Aspire.Hosting.Seq" />
+
+## 添加带数据卷的 Seq 资源
+
+向 Seq 资源添加数据卷，以便在容器重启后仍保留日志数据：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var seq = builder.AddSeq("seq")
+    .WithDataVolume()
+    .ExcludeFromManifest()
+    .WithLifetime(ContainerLifetime.Persistent)
+    .WithEnvironment("ACCEPT_EULA", "Y");
+
+var myService = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(seq)
+    .WaitFor(seq);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { ContainerLifetime, createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const adminPassword = await builder.addParameter("seq-admin-password", { secret: true });
+const seq = await builder.addSeq("seq", adminPassword);
+await seq.withDataVolume();
+await seq.excludeFromManifest();
+await seq.withLifetime(ContainerLifetime.Persistent);
+await seq.withEnvironment("ACCEPT_EULA", "Y");
+
+const myService = await builder.addDotnetProject("example", "../ExampleProject/ExampleProject.csproj");
+await myService
+    .withReference(seq)
+    .waitFor(seq);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+adminPassword := builder.AddParameter("seq-admin-password", aspire.AddParameterSecret(true))
+seq := builder.AddSeq("seq", adminPassword).
+	WithDataVolume().
+	ExcludeFromManifest().
+	WithLifetime(aspire.ContainerLifetimePersistent).
+	WithEnvironment("ACCEPT_EULA", "Y")
+
+builder.AddDotnetProject("example", "../ExampleProject/ExampleProject.csproj").
+	WithReference(seq).
+	WaitFor(seq)
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+数据卷用于在其容器生命周期之外持久保存 Seq 数据。数据卷挂载在 Seq 容器的 `/data` 处；如果未提供 `name` 参数，则会随机生成名称。有关数据卷的详细信息，以及为何首选数据卷而不是[绑定挂载](#添加带数据绑定挂载的-seq-资源)的说明，请参阅 [Docker 文档：卷](https://docs.docker.com/engine/storage/volumes)。
+
+## 添加带数据绑定挂载的 Seq 资源
+
+向 Seq 资源添加数据绑定挂载，如下面的示例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var seq = builder.AddSeq("seq")
+    .WithDataBindMount(source: "/Seq/Data", isReadOnly: false)
+    .ExcludeFromManifest()
+    .WithLifetime(ContainerLifetime.Persistent)
+    .WithEnvironment("ACCEPT_EULA", "Y");
+
+var myService = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(seq)
+    .WaitFor(seq);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder, ContainerLifetime } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const adminPassword = await builder.addParameter("seq-admin-password", { secret: true });
+const seq = await builder.addSeq("seq", adminPassword);
+await seq.withBindMount("/Seq/Data", "/data", { isReadOnly: false });
+await seq.withLifetime(ContainerLifetime.Persistent);
+await seq.withEnvironment("ACCEPT_EULA", "Y");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(seq)
+    .waitFor(seq);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+adminPassword := builder.AddParameter("seq-admin-password", aspire.AddParameterSecret(true))
+seq := builder.AddSeq("seq", adminPassword).
+	WithDataBindMount("/Seq/Data", aspire.DataBindMountIsReadOnly(false)).
+	WithLifetime(aspire.ContainerLifetimePersistent).
+	WithEnvironment("ACCEPT_EULA", "Y")
+
+builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(seq).
+	WaitFor(seq)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+    数据[绑定挂载](https://docs.docker.com/engine/storage/bind-mounts/)的功能与[卷](https://docs.docker.com/engine/storage/volumes/)相比有限；卷提供更好的性能、可移植性和安全性，因而更适合生产环境。不过，绑定挂载允许直接访问和修改主机系统上的文件，非常适合需要实时更改的开发和测试场景。
+</Aside>
+
+数据绑定挂载依赖主机的文件系统，以便在容器重启后仍保留 Seq 数据。绑定挂载在 Seq 容器中挂载于 `/data`，并映射到主机上的 Windows `C:\Seq\Data`（Unix 上为 `/Seq/Data`）。有关数据绑定挂载的详细信息，请参阅 [Docker 文档：绑定挂载](https://docs.docker.com/engine/storage/bind-mounts)。
+
+## Seq 终结点
+
+Seq 容器公开两个终结点：
+
+| 终结点 | 默认端口 | 说明 |
+| -------- | ------------ | ----------- |
+| `http`   | `5341`       | 使用方应用和 Seq Web UI 使用的主要数据引入和查询终结点 |
+
+调用 `.WithReference(seq)` 时，Aspire 会将 `http` 终结点 URI 作为 `SEQ_URI` 环境变量注入到使用方应用中（对于其他资源名称，则为 `{RESOURCE}_URI`）。
+
+## 连接属性
+
+有关 Seq 连接属性的完整参考，以及 C#、TypeScript、Python 和 Go 使用方应用如何读取这些属性，请参阅[连接到 Seq](../seq-connect/)。
+
+## 托管集成运行状况检查
+
+Seq 托管集成不会自动注册运行状况检查。通常由使用方应用的客户端集成来验证 Seq 可用性，或者在 AppHost 中使用 `.WaitFor(seq)` 延迟依赖资源，直到 Seq 容器准备就绪。

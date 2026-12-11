@@ -1,0 +1,189 @@
+---
+title: 已停用的编译器警告 ASPIREPROBES001
+seoTitle: "ASPIREPROBES001 已在 Aspire 17.0 中停用"
+description: ASPIREPROBES001 在 HTTP 探测 API 稳定后已于 Aspire 17.0 中停用。了解在仍然看到此警告时应采取的措施。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge
+  text="Version introduced: 9.5"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+:::note[在 Aspire 17.0 中停用]
+从 Aspire 17.0 开始，HTTP 探测 API（`WithHttpProbe`、`ProbeType`、`ProbeAnnotation`、`EndpointProbeAnnotation` 和 `IResourceWithProbes`）已稳定，不再报告 `ASPIREPROBES001`。升级后，请从 _.editorconfig_ 文件、项目文件和 `#pragma warning` 指令中删除任何 `ASPIREPROBES001` 抑制。本页其余部分介绍该诊断在早期版本中的情况。
+:::
+
+> Probe-related types and members are for evaluation purposes only and are subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+当在 Aspire 中使用实验性健康探测 API 时，会报告此诊断警告，包括：
+
+- `IResourceWithProbes` 接口
+- `ProbeAnnotation` 类及其派生类型
+- `ProbeType` 枚举
+- <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpProbe" /> 扩展方法
+- `EndpointProbeAnnotation` 类
+
+这些 API 支持为资源配置 HTTP 健康探测，以监视启动、就绪和存活状态，类似于 Kubernetes 健康检查概念。
+
+## 示例
+
+以下代码会生成 `ASPIREPROBES001`：
+
+```csharp title="Using HTTP probes"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add readiness probe to ensure service is ready before routing traffic
+var api = builder.AddProject<Projects.Api>("api")
+    .WithHttpProbe(ProbeType.Readiness, "/health/ready");
+
+// Add liveness probe to detect if service needs restart
+var worker = builder.AddProject<Projects.Worker>("worker")
+    .WithHttpProbe(ProbeType.Liveness, "/health/live");
+
+// Multiple probe types on one resource
+var service = builder.AddProject<Projects.Service>("service")
+    .WithHttpProbe(ProbeType.Startup, "/health/startup",
+        initialDelaySeconds: 15, failureThreshold: 10)
+    .WithHttpProbe(ProbeType.Readiness, "/health/ready",
+        periodSeconds: 5, timeoutSeconds: 3)
+    .WithHttpProbe(ProbeType.Liveness, "/health/live",
+        periodSeconds: 30, failureThreshold: 3);
+
+builder.Build().Run();
+```
+
+## 了解健康探测
+
+健康探测允许你配置对资源健康状态的监视。Aspire 支持三种与 Kubernetes 健康检查概念一致的探测类型：
+
+### 探测类型
+
+**`ProbeType.Startup`**
+
+- 确定应用程序何时已成功启动
+- 在容器启动期间运行，先于就绪或存活探测开始
+- 适用于初始化时间较长的应用程序
+- 通常具有更高的失败阈值，以留出启动时间
+
+**`ProbeType.Readiness`**
+
+- 确定资源何时可以接收流量
+- 如果探测失败，则不会将流量路由到该资源
+- 适用于检查数据库连接等依赖项
+- 可以暂时失败而不会重启容器
+
+**`ProbeType.Liveness`**
+
+- 检测服务是否仍在正常运行
+- 如果探测反复失败，资源可能会被重启
+- 适用于检测死锁或不可恢复的错误
+- 应检查应用程序的核心健康状况
+
+### 探测配置
+
+**`path`** — 要探测的 HTTP 路径（默认值："/"）
+
+**`initialDelaySeconds`** — 首次执行探测前的延迟（默认值：5）
+
+**`periodSeconds`** — 探测执行之间的间隔（默认值：5）
+
+**`timeoutSeconds`** — 探测超时的秒数（默认值：1）
+
+**`failureThreshold`** — 标记为失败前允许的连续失败次数（默认值：3）
+
+**`successThreshold`** — 失败后标记为成功所需的连续成功次数（默认值：1）
+
+**`endpointName`** — 要探测的特定终结点（可选）
+
+### 自定义终结点定位
+
+```csharp title="Probe specific endpoint"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Probe specific endpoint by name
+var api = builder.AddProject<Projects.Api>("api")
+    .WithHttpEndpoint(8080, name: "management")
+    .WithHttpProbe(ProbeType.Readiness, "/actuator/health",
+        endpointName: "management");
+
+// Probe with endpoint selector function
+var service = builder.AddProject<Projects.Service>("service")
+    .WithHttpProbe(ProbeType.Liveness, "/status",
+        endpointSelector: () => service.GetEndpoint("https"));
+
+builder.Build().Run();
+```
+
+### 与资源依赖项集成
+
+探测可与资源等待依赖项无缝配合：
+
+```csharp title="Probes with dependencies"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var database = builder.AddPostgres("postgres");
+var cache = builder.AddRedis("redis");
+
+// API with probes that check dependencies
+var api = builder.AddProject<Projects.Api>("api")
+    .WithHttpProbe(ProbeType.Readiness, "/health/ready")
+    .WaitFor(database)
+    .WaitFor(cache)
+    .WithReference(database)
+    .WithReference(cache);
+
+// Frontend waits for API to be ready (not just started)
+var frontend = builder.AddProject<Projects.Frontend>("frontend")
+    .WaitFor(api)  // Waits for API readiness probe to pass
+    .WithReference(api);
+
+builder.Build().Run();
+```
+
+## 部署集成
+
+部署到受支持的计算环境时，会自动配置探测：
+
+- **Azure Container Apps** — 探测会转换为 Container Apps 健康探测
+- **Kubernetes** — 探测会映射到 Kubernetes 存活、就绪和启动探测
+- **Docker Compose** — 根据探测设置配置健康检查
+
+## 抑制此警告
+
+使用以下任一方法抑制此警告：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREPROBES001.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREPROBES001</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 在代码中使用 `#pragma warning disable ASPIREPROBES001` 指令抑制：
+
+  ```csharp title="Suppressing the warning"
+  var builder = DistributedApplication.CreateBuilder(args);
+
+  #pragma warning disable ASPIREPROBES001
+  var api = builder.AddProject<Projects.Api>("api")
+      .WithHttpProbe(ProbeType.Readiness, "/health/ready")
+      .WithHttpProbe(ProbeType.Liveness, "/health/live");
+  #pragma warning restore ASPIREPROBES001
+
+  builder.Build().Run();
+  ```

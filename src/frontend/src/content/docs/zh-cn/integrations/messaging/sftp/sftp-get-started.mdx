@@ -1,0 +1,90 @@
+---
+title: SFTP 集成入门
+description: 在 Aspire AppHost 中运行 SFTP 服务器，并使用 Community Toolkit 的 SSH.NET 客户端集成连接到它。
+---
+
+import { Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+Community Toolkit 的 SFTP 集成提供 [atmoz SFTP](https://github.com/atmoz/sftp) 容器资源，以及基于 [SSH.NET](https://github.com/sshnet/SSH.NET) 的 .NET 客户端。使用托管集成配置 SFTP 服务器，使用客户端集成在消费应用中注册 `SftpClient`。
+
+## 先决条件
+
+- 一个 Aspire AppHost 项目
+- 一个 SFTP 用户名和密码，或一对 SSH 公钥/私钥
+
+## 添加 SFTP 服务器
+
+在 AppHost 中安装 [📦 CommunityToolkit.Aspire.Hosting.Sftp](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.Sftp)。使用名为 `users.conf` 的文件配置用户：
+
+```text title="users.conf"
+fileuser:__PASSWORD_HASH__:e:::uploads
+```
+
+用户文件格式为 `username:password[:e[:uid[:gid[:dir1[,dir2]...]]]]`。`e` 标记表示加密密码。有关基于密钥的访问和主机密钥配置，请参阅[设置 SFTP 资源](../sftp-host/)。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.Sftp
+```
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const sftp = await builder.addSftp('sftp');
+await sftp.withUsersFile('./users.conf');
+
+const worker = await builder.addDotnetProject('worker', '../Worker/Worker.csproj');
+await worker.withReference(sftp);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.Sftp
+```
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+var sftp = builder.AddSftp("sftp")
+    .WithUsersFile("users.conf");
+
+builder.AddDotnetProject("worker", "../Worker/Worker.csproj")
+    .WithReference(sftp);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+## 从 .NET 应用连接
+
+在使用方项目中安装 [📦 CommunityToolkit.Aspire.Sftp](https://www.nuget.org/packages/CommunityToolkit.Aspire.Sftp)，并使用相同的连接名称注册客户端：
+
+```csharp title="Program.cs"
+builder.AddSftpClient(
+    "sftp",
+    settings =>
+    {
+        settings.Username = "fileuser";
+        settings.Password = builder.Configuration["Sftp:Password"];
+    });
+```
+
+有关配置选项、身份验证方法和文件传输示例，请参阅[连接到 SFTP 服务器](../sftp-connect/)。
+
+## 另请参阅
+
+- [设置 SFTP 资源](../sftp-host/)
+- [连接到 SFTP 服务器](../sftp-connect/)
+- [SSH.NET 文档](https://github.com/sshnet/SSH.NET)
+- [CommunityToolkit.Aspire 源代码和测试](https://github.com/CommunityToolkit/Aspire/tree/main/src/CommunityToolkit.Aspire.Hosting.Sftp)

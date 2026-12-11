@@ -1,0 +1,92 @@
+---
+title: Azure SQL Database 集成入门
+description: 了解为什么使用 Aspire Azure SQL Database 集成，以及它们如何在 Aspire AppHost 中协同工作。
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import sqlServerIcon from '@assets/icons/azure-sqlserver-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={sqlServerIcon}
+  alt="Azure SQL Database 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Azure SQL Database](https://learn.microsoft.com/azure/azure-sql/) 是构建在 SQL Server 之上的全托管关系数据库服务，以平台即服务 (PaaS) 的形式在 Azure 云中运行。它提供高可用性、可伸缩性和自动备份，而无需管理基础设施。Aspire Azure SQL Database 集成让你将 Azure SQL 服务器及其数据库建模为 AppHost 中的一等资源，然后把连接信息交给任何使用方应用——无论使用何种语言。
+
+## 为什么将 Azure SQL Database 与 Aspire 一起使用
+
+通过 Aspire 添加 Azure SQL Database——而不是手动配置连接字符串并预配基础设施——可以带来：
+
+- **无需 Azure 的本地开发。** 调用 <ApiReference name="Aspire.Hosting.AzureSqlExtensions.RunAsContainer" />，在开发和测试期间于本地容器中运行 SQL Server，其连接方式与部署的 Azure SQL Database 相同。
+- **跨语言一致的连接信息。** 一旦你从使用方应用引用数据库，Aspire 就会以可预测的格式将连接属性作为环境变量注入，该格式适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **托管标识和基于角色的访问。** 部署时，Aspire 会自动运行部署脚本，授予应用的托管标识对数据库的访问权限——无需轮换密码。
+- **内置运行状况检查。** 托管集成会自动注册运行状况检查，以便仪表板和你的编排器能够判断服务器何时准备就绪。
+- **仪表板可观测性。** 数据库资源会与其他服务一起显示在 Aspire 仪表板中，并带有日志、状态和遥测。
+- **一等 C# 客户端集成。** C# 应用可以使用 `Aspire.Microsoft.Data.SqlClient` 包实现依赖关系注入、运行状况检查和 OpenTelemetry，所有这些都通过同一资源名称配置好。
+- **通过 Bicep 实现基础设施即代码。** Aspire 会自动为 Azure SQL Server 资源生成 Bicep，你可以通过 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> API 自定义它。
+
+## 各部分如何协同工作
+
+Azure SQL Database 集成有两部分：你在 AppHost 中用于为数据库资源建模的**托管集成**，以及引用它的使用方应用的**连接方式**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service sql(aspire:azure-sql)[Azure SQL Server] in apphost
+  service db(database)[database] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:sql
+  sql:R --> L:db
+  db:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，将 Azure SQL 服务器和数据库建模为资源。**客户端集成**位于每个使用方应用中，使用 Aspire 注入的连接信息与数据库通信。
+
+要达到这一目标需要两个步骤：在 AppHost 中为 Azure SQL 资源建模，然后从每个需要该数据库的应用连接到数据库。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Azure SQL Database 建模
+
+    将 Azure SQL Database 托管集成添加到 AppHost，然后声明一个 Azure SQL 服务器、一个或多个数据库，并从需要与数据库通信的应用中引用它们。[Azure SQL Database 托管集成](/zh-cn/integrations/cloud/azure/azure-sql-database/azure-sql-database-host/)一文逐一介绍每项功能——添加数据库、以本地 SQL Server 容器方式运行、连接到现有资源、托管标识、Bicep 自定义等——并附有并排的 C# 和 TypeScript 示例。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-sql-database/azure-sql-database-host/'>
+        在 AppHost 中设置 Azure SQL Database
+    </LinkButton>
+
+2. ### 从使用方应用连接
+
+    当你从使用方应用引用 Azure SQL Database 资源时，Aspire 会将其连接信息作为环境变量注入。有关连接属性参考以及适用于 C#、Go、Python 和 TypeScript 的各语言示例（包括完整的 C# 客户端集成），请参阅[连接到 Azure SQL Database](/zh-cn/integrations/cloud/azure/azure-sql-database/azure-sql-database-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-sql-database/azure-sql-database-connect/'>
+        连接到 Azure SQL Database
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Azure SQL Database EF Core 集成](/zh-cn/integrations/databases/efcore/azure-sql/azure-sql-get-started/)
+- [SQL Server 集成](/zh-cn/integrations/databases/sql-server/sql-server-get-started/)——`runAsContainer()` 在底层使用的本地 SQL Server 容器集成

@@ -1,0 +1,192 @@
+---
+title: 启用浏览器遥测
+seoTitle: 立即在 Aspire 仪表板中启用浏览器遥测
+description: 在 Aspire 仪表板中启用浏览器遥测，以捕获来自前端 JavaScript 应用的客户端 OpenTelemetry 日志、跟踪和指标。
+---
+
+import LearnMore from '@components/LearnMore.astro';
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+import OsAwareTabs from '@components/OsAwareTabs.astro';
+
+可以将 Aspire 仪表板配置为接收浏览器应用发送的遥测数据。此功能可用于监视客户端性能和用户交互。浏览器遥测需要额外的仪表板配置。通用的 JavaScript 浏览器应用还需要 [JavaScript OTEL SDK](https://opentelemetry.io/docs/languages/js/getting-started/browser/)；Blazor WebAssembly 应用应使用 Aspire Blazor 托管网关/代理支持。
+
+本文介绍如何配置 Aspire 仪表板以接收浏览器遥测。有关配置浏览器应用本身的信息，请参阅[浏览器应用配置](/zh-cn/dashboard/enable-browser-telemetry/browser-app-configuration/)。对于 Blazor WebAssembly 应用，请参阅 [Blazor WebAssembly 集成](/zh-cn/dashboard/enable-browser-telemetry/blazor-webassembly/)。
+
+## 仪表板配置
+
+浏览器遥测要求仪表板启用以下功能：
+
+- <abbr title="OpenTelemetry Protocol" data-tooltip-placement="top">OTLP</abbr> HTTP 终结点。仪表板使用该终结点接收浏览器应用发送的遥测数据。
+- 跨源资源共享 (CORS)。CORS 允许浏览器应用向仪表板发出请求。
+
+### OTLP 配置
+
+Aspire 仪表板通过 OTLP 终结点接收遥测数据。仪表板支持 [HTTP OTLP 终结点](https://opentelemetry.io/docs/specs/otlp/#otlphttp)和 gRPC OTLP 终结点。浏览器应用必须使用 HTTP OTLP 向仪表板发送遥测数据，因为浏览器应用不支持 gRPC。
+
+要配置 gRPC 或 HTTP 终结点，请指定以下环境变量：
+
+- `ASPIRE_DASHBOARD_OTLP_ENDPOINT_URL`：仪表板连接并获取其数据的 gRPC 终结点。
+- `ASPIRE_DASHBOARD_OTLP_HTTP_ENDPOINT_URL`：仪表板连接并获取其数据的 HTTP 终结点。
+
+HTTP OTLP 终结点的配置取决于仪表板是由 AppHost 启动还是以独立方式运行。
+
+#### 通过 AppHost 配置 OTLP HTTP
+
+如果仪表板和应用由 AppHost 启动，则仪表板的 OTLP 终结点在 AppHost 的 _launchSettings.json_ 文件中配置。
+
+请参考以下 _launchSettings.json_ 文件示例：
+
+```json title="launchSettings.json" {12,25}
+{
+  "$schema": "http://json.schemastore.org/launchsettings.json",
+  "profiles": {
+    "https": {
+      "commandName": "Project",
+      "dotnetRunMessages": true,
+      "launchBrowser": true,
+      "applicationUrl": "https://localhost:15887;http://localhost:15888",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "DOTNET_ENVIRONMENT": "Development",
+        "ASPIRE_DASHBOARD_OTLP_HTTP_ENDPOINT_URL": "https://localhost:16175",
+        "ASPIRE_RESOURCE_SERVICE_ENDPOINT_URL": "https://localhost:17037",
+        "ASPIRE_SHOW_DASHBOARD_RESOURCES": "true"
+      }
+    },
+    "http": {
+      "commandName": "Project",
+      "dotnetRunMessages": true,
+      "launchBrowser": true,
+      "applicationUrl": "http://localhost:15888",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "DOTNET_ENVIRONMENT": "Development",
+        "ASPIRE_DASHBOARD_OTLP_HTTP_ENDPOINT_URL": "http://localhost:16175",
+        "ASPIRE_RESOURCE_SERVICE_ENDPOINT_URL": "http://localhost:17037",
+        "ASPIRE_SHOW_DASHBOARD_RESOURCES": "true",
+        "ASPIRE_ALLOW_UNSECURED_TRANSPORT": "true"
+      }
+    },
+    "generate-manifest": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "dotnetRunMessages": true,
+      "commandLineArgs": "--publisher manifest --output-path aspire-manifest.json",
+      "applicationUrl": "http://localhost:15888",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "DOTNET_ENVIRONMENT": "Development"
+      }
+    }
+  }
+}
+```
+
+前面的启动设置 JSON 文件为所有配置文件都加入了 `ASPIRE_DASHBOARD_OTLP_HTTP_ENDPOINT_URL` 环境变量。
+
+#### 通过独立仪表板配置 OTLP HTTP
+
+如果仪表板以独立方式使用、不涉及 Aspire 的其余部分，则 OTLP HTTP 终结点默认在 `18890` 端口启用。不过，启动仪表板容器时必须映射该端口：
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash title="Bash"
+docker run --rm -it -d \
+    -p 18888:18888 \
+    -p 4317:18889 \
+    -p 4318:18890 \
+    --name aspire-dashboard \
+    mcr.microsoft.com/aspire/dashboard:latest
+```
+
+</div>
+<div slot="windows">
+
+```powershell title="PowerShell"
+docker run --rm -it -d `
+    -p 18888:18888 `
+    -p 4317:18889 `
+    -p 4318:18890 `
+    --name aspire-dashboard `
+    mcr.microsoft.com/aspire/dashboard:latest
+```
+
+</div>
+</OsAwareTabs>
+
+前面的命令会运行仪表板容器，并把 gRPC OTLP 映射到 `4317` 端口、把 HTTP OTLP 映射到 `4318` 端口。
+
+### CORS 配置
+
+默认情况下，浏览器应用被限制进行跨域 API 调用。由于仪表板和浏览器应用总是位于不同域，这会影响向仪表板发送遥测数据。在 Aspire 仪表板中配置 CORS 可以解除该限制。
+
+如果仪表板和应用由 AppHost 启动，则无需配置 CORS。Aspire 会自动把仪表板配置为允许所有资源源。
+
+如果仪表板以独立方式使用，则必须手动配置 CORS。必须在启动仪表板容器时指定 `DASHBOARD__OTLP__CORS__ALLOWEDORIGINS` 环境变量，把用于查看浏览器应用的域配置为允许的源。
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash title="Bash"
+docker run --rm -it -d \
+    -p 18888:18888 \
+    -p 4317:18889 \
+    -p 4318:18890 \
+    -e DASHBOARD__OTLP__CORS__ALLOWEDORIGINS=https://localhost:8080 \
+    --name aspire-dashboard \
+    mcr.microsoft.com/aspire/dashboard:latest
+```
+
+</div>
+<div slot="windows">
+
+```powershell title="PowerShell"
+docker run --rm -it -d `
+    -p 18888:18888 `
+    -p 4317:18889 `
+    -p 4318:18890 `
+    -e DASHBOARD__OTLP__CORS__ALLOWEDORIGINS=https://localhost:8080 `
+    --name aspire-dashboard `
+    mcr.microsoft.com/aspire/dashboard:latest
+```
+
+</div>
+</OsAwareTabs>
+
+前面的命令会运行仪表板容器，并把 `https://localhost:8080` 配置为允许的源。这意味着通过 `https://localhost:8080` 访问的浏览器应用有权发送仪表板遥测数据。
+
+可以用逗号分隔的值允许多个源。也可以用 `*` 通配符允许所有源，例如 `DASHBOARD__OTLP__CORS__ALLOWEDORIGINS=*`。
+
+<LearnMore>
+详细信息请参阅 [Aspire 仪表板配置：OTLP CORS](/zh-cn/dashboard/configuration/#otlp-cors)。
+</LearnMore>
+
+### OTLP 终结点安全
+
+仪表板的 OTLP 终结点可以通过 API 密钥身份验证加以保护。启用后，发往仪表板的 HTTP OTLP 请求必须把 API 密钥放在 `x-otlp-api-key` 标头中。默认情况下，每次运行仪表板都会生成新的 API 密钥。
+
+从 AppHost 运行仪表板时，API 密钥身份验证会自动启用。可以在 [AppHost 配置](/zh-cn/app-host/configuration/)中把 `ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS` 设为 `true` 来禁用仪表板身份验证。有关安全影响，请参阅[仪表板安全注意事项](/zh-cn/dashboard/security-considerations/#匿名访问)。
+
+在独立仪表板中，OTLP 终结点默认不安全。
+
+## 后续步骤
+
+<CardGrid>
+<LinkCard
+  title="浏览器应用配置"
+  description="配置通用的 JavaScript 浏览器应用，向仪表板发送 OTLP 遥测数据。"
+  href="/zh-cn/dashboard/enable-browser-telemetry/browser-app-configuration/"
+/>
+<LinkCard
+  title="Blazor WebAssembly 集成"
+  description="使用 Aspire Blazor 托管，通过应用网关代理 Blazor WebAssembly 遥测数据。"
+  href="/zh-cn/dashboard/enable-browser-telemetry/blazor-webassembly/"
+/>
+</CardGrid>
+
+## 另请参阅
+
+- [Aspire 仪表板配置](/zh-cn/dashboard/configuration/)
+- [独立 Aspire 仪表板](/zh-cn/dashboard/standalone/)
+- [部署后的遥测数据](/zh-cn/dashboard/telemetry-after-deployment/)

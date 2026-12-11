@@ -1,0 +1,362 @@
+---
+title: 连接到 Azure SQL Database
+seoTitle: 使用 Aspire 从 .NET 应用连接到 Azure SQL Database
+description: 了解如何在 Aspire 解决方案中从 C#、Go、Python 和 TypeScript 消费应用连接到 Azure SQL Database。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import sqlServerIcon from '@assets/icons/azure-sqlserver-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={sqlServerIcon}
+  alt="Azure SQL Database 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍消费应用如何连接到已在 AppHost 中建模的 Azure SQL Database 资源。有关 AppHost 的 API（添加 Azure SQL 服务器、数据库、作为本地容器运行、托管标识等），请参阅 [Azure SQL Database 托管集成](../azure-sql-database-host/)。
+
+当你从 AppHost 引用 Azure SQL Database 资源时，Aspire 会以环境变量的形式将连接信息注入消费应用。你的应用可以直接读取这些环境变量——该模式在任何语言中的工作方式都相同——或者在 C# 中使用 Aspire SQL Server 客户端集成，以获得自动依赖项注入、运行状况检查和遥测。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `database` 的资源的 `Uri` 属性会变为 `DATABASE_URI`。
+
+### Azure SQL 服务器资源
+
+Azure SQL 服务器资源公开以下连接属性：
+
+| 属性名称 | 描述 |
+| ---------------------- | ----------- |
+| `Host` | Azure SQL Server 的完全限定域名 |
+| `Port` | SQL Server 端口（Azure 为 `1433`） |
+| `Uri` | 连接 URI，格式为 `mssql://{Host}:{Port}` |
+| `JdbcConnectionString` | JDBC 连接字符串，格式为 `jdbc:sqlserver://{Host}:{Port};encrypt=true;trustServerCertificate=false` |
+
+**连接字符串示例：**
+
+```
+Uri: mssql://myserver.database.windows.net:1433
+JdbcConnectionString: jdbc:sqlserver://myserver.database.windows.net:1433;encrypt=true;trustServerCertificate=false
+```
+
+### Azure SQL 数据库资源
+
+Azure SQL 数据库资源继承其父服务器资源的所有属性，并添加：
+
+| 属性名称 | 描述 |
+| ---------------------- | ----------- |
+| `DatabaseName` | 数据库名称 |
+| `Uri` | 包含数据库名称的连接 URI，格式为 `mssql://{Host}:{Port}/{DatabaseName}` |
+| `JdbcConnectionString` | 包含数据库名称的 JDBC 连接字符串，格式为 `jdbc:sqlserver://{Host}:{Port};database={DatabaseName};encrypt=true;trustServerCertificate=false` |
+
+**连接字符串示例：**
+
+```
+Uri: mssql://myserver.database.windows.net:1433/mydb
+JdbcConnectionString: jdbc:sqlserver://myserver.database.windows.net:1433;database=mydb;encrypt=true;trustServerCertificate=false
+```
+
+<Aside type="note">
+  Azure SQL Database 部署到 Azure 时使用 Azure Active Directory 身份验证（托管标识）——不会注入用户名或密码。在本地开发中使用 <ApiReference name="Aspire.Hosting.AzureSqlExtensions.RunAsContainer" /> 时，连接字符串会改为包含 SQL 身份验证凭据。对于 JDBC 连接，请添加相应的身份验证属性，例如 `authentication=ActiveDirectoryDefault` 或 `authentication=ActiveDirectoryManagedIdentity`。
+</Aside>
+
+## 从应用进行连接
+
+选择消费应用所用的语言。每个示例都假定你的 AppHost 添加了名为 `database` 的 Azure SQL Database 资源，并在消费应用中引用了该资源。
+
+<Tabs syncKey="azure-sql-database-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，推荐的方法是使用 Aspire SQL Server 客户端集成。它通过依赖项注入注册 [`SqlConnection`](https://learn.microsoft.com/dotnet/api/microsoft.data.sqlclient.sqlconnection)，并自动添加运行状况检查和遥测。如果你更愿意直接读取环境变量，请参阅此选项卡末尾的[在 C# 中读取环境变量](#在-c-中读取环境变量)一节。
+
+### 安装客户端集成
+
+在客户端消费项目中安装 [📦 Aspire.Microsoft.Data.SqlClient](https://www.nuget.org/packages/Aspire.Microsoft.Data.SqlClient) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Microsoft.Data.SqlClient" />
+
+### 添加 SQL Server 客户端
+
+在 _Program.cs_ 中，在 `IHostApplicationBuilder` 上调用 `AddSqlServerClient`，以注册 `SqlConnection`：
+
+```csharp title="Program.cs"
+builder.AddSqlServerClient(connectionName: "database");
+```
+
+<Aside type="tip">
+  `connectionName` 必须与 AppHost 中的 Azure SQL 数据库资源名称一致。有关详细信息，请参阅[添加 Azure SQL 服务器资源和数据库](../azure-sql-database-host/#add-azure-sql-server-resource-and-database)。
+</Aside>
+
+通过依赖项注入解析连接：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(SqlConnection connection)
+{
+    // Use connection...
+}
+```
+
+### 添加键控 SQL Server 客户端
+
+若要使用不同的连接名称注册多个 `SqlConnection` 实例，请使用 `AddKeyedSqlServerClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedSqlServerClient(name: "primary-db");
+builder.AddKeyedSqlServerClient(name: "secondary-db");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("primary-db")] SqlConnection primaryConnection,
+    [FromKeyedServices("secondary-db")] SqlConnection secondaryConnection)
+{
+    // Use connections...
+}
+```
+
+有关键控服务的详细信息，请参阅 [.NET 依赖项注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+### 配置
+
+Aspire SQL Server 客户端集成提供多种配置方式。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddSqlServerClient`：
+
+```csharp title="Program.cs"
+builder.AddSqlServerClient("database");
+```
+
+连接字符串从 `ConnectionStrings` 节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "database": "Server=myserver.database.windows.net;Database=mydb;Authentication=Active Directory Default;Encrypt=True"
+  }
+}
+```
+
+有关连接字符串格式的详细信息，请参阅 [SqlConnection.ConnectionString](https://learn.microsoft.com/dotnet/api/system.data.sqlclient.sqlconnection.connectionstring#remarks)。
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:Microsoft:Data:SqlClient` 键从 _appsettings.json_（或任何其他配置源）加载 `MicrosoftDataSqlClientSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Microsoft": {
+      "Data": {
+        "SqlClient": {
+          "DisableHealthChecks": false,
+          "DisableTracing": false,
+          "DisableMetrics": false
+        }
+      }
+    }
+  }
+}
+```
+
+**内联委托。** 传递 `Action<MicrosoftDataSqlClientSettings>` 以内联方式配置设置，例如禁用运行状况检查：
+
+```csharp title="Program.cs"
+builder.AddSqlServerClient(
+    "database",
+    static settings => settings.DisableHealthChecks = true);
+```
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。SQL Server 客户端集成会添加：
+
+- 一个尝试连接到 Azure SQL Database 实例并执行命令的运行状况检查。
+- 与 `/health` HTTP 终结点的集成；在应用被视为准备好接受流量之前，所有已注册的运行状况检查都必须通过。
+
+### 可观测性和遥测
+
+Aspire SQL Server 客户端集成通过 OpenTelemetry 自动配置日志记录、跟踪和指标。
+
+**日志记录：** 由于 `SqlClient` 的限制，SQL Server 客户端集成当前默认不启用日志记录。
+
+**跟踪**活动：
+
+- `OpenTelemetry.Instrumentation.SqlClient`
+
+来自 `Microsoft.Data.SqlClient.EventSource` 的**指标**：
+
+- `active-hard-connections`
+- `hard-connects`
+- `hard-disconnects`
+- `active-soft-connects`
+- `soft-connects`
+- `soft-disconnects`
+- `number-of-non-pooled-connections`
+- `number-of-pooled-connections`
+- `number-of-active-connection-pool-groups`
+- `number-of-inactive-connection-pool-groups`
+- `number-of-active-connection-pools`
+- `number-of-inactive-connection-pools`
+- `number-of-active-connections`
+- `number-of-free-connections`
+- `number-of-stasis-connections`
+- `number-of-reclaimed-connections`
+
+可以通过上述配置选项禁用这些遥测功能中的任何一个。
+
+### 在 C\# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境中读取 Aspire 注入的连接 URI，并使用 [📦 Microsoft.Data.SqlClient](https://www.nuget.org/packages/Microsoft.Data.SqlClient/) 打开连接：
+
+```csharp title="Program.cs"
+using Microsoft.Data.SqlClient;
+
+var connectionString = Environment.GetEnvironmentVariable("DATABASE_URI");
+
+await using var connection = new SqlConnection(connectionString);
+await connection.OpenAsync();
+
+// Use connection to query the database...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用 [`microsoft/go-mssqldb`](https://github.com/microsoft/go-mssqldb) 驱动程序，这是 Microsoft 官方维护的用于 SQL Server 和 Azure SQL Database 的 Go 驱动程序：
+
+```bash title="Terminal"
+go get github.com/microsoft/go-mssqldb
+```
+
+读取注入的环境变量并连接：
+
+```go title="main.go"
+package main
+
+import (
+    "context"
+    "database/sql"
+    "os"
+
+    _ "github.com/microsoft/go-mssqldb"
+)
+
+func main() {
+    // Read the Aspire-injected connection URI
+    connStr := os.Getenv("DATABASE_URI")
+
+    db, err := sql.Open("mssql", connStr)
+    if err != nil {
+        panic(err)
+    }
+    defer db.Close()
+
+    if err := db.PingContext(context.Background()); err != nil {
+        panic(err)
+    }
+}
+```
+
+<Aside type="note">
+  在生产环境中连接到 Azure SQL Database 时，需要使用 Azure Active Directory 身份验证。`microsoft/go-mssqldb` 驱动程序通过 `azuread` 包支持 Azure AD 身份验证。有关详细信息，请参阅[驱动程序文档](https://github.com/microsoft/go-mssqldb#azure-active-directory-authentication)。
+</Aside>
+
+</TabItem>
+<TabItem label="Python">
+
+安装 [`pyodbc`](https://github.com/mkleehammer/pyodbc) 和 [Microsoft ODBC Driver 18 for SQL Server](https://learn.microsoft.com/sql/connect/odbc/download-odbc-driver-for-sql-server)：
+
+```bash title="Terminal"
+pip install pyodbc
+```
+
+<Aside type="note">
+你还需要单独安装 ODBC 驱动程序。有关特定于平台的说明，请参阅 [Microsoft ODBC Driver for SQL Server](https://learn.microsoft.com/sql/connect/odbc/download-odbc-driver-for-sql-server)。
+</Aside>
+
+读取注入的环境变量，并使用 Azure Active Directory 默认身份验证进行连接：
+
+```python title="app.py"
+import os
+import pyodbc
+
+# Read Aspire-injected connection properties
+sql_host = os.getenv("DATABASE_HOST")
+sql_port = os.getenv("DATABASE_PORT", "1433")
+sql_database = os.getenv("DATABASE_DATABASENAME")
+
+connection_string = (
+    f"DRIVER={{ODBC Driver 18 for SQL Server}};"
+    f"SERVER={sql_host},{sql_port};"
+    f"DATABASE={sql_database};"
+    "Authentication=ActiveDirectoryDefault;"
+    "Encrypt=yes;"
+)
+
+conn = pyodbc.connect(connection_string)
+cursor = conn.cursor()
+
+# Use cursor to query the database...
+```
+
+<Aside type="tip">
+  使用 `RunAsContainer` 进行本地开发时，资源会注入 `USERNAME` 和 `PASSWORD` 环境变量，你可以使用它们进行 SQL 身份验证，而不用 `ActiveDirectoryDefault`。
+</Aside>
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 [`mssql`](https://github.com/tediousjs/node-mssql) npm 包，这是用于 Node.js 的最流行的 SQL Server 和 Azure SQL 客户端：
+
+```bash title="Terminal"
+npm install mssql
+npm install --save-dev @types/mssql
+```
+
+读取注入的环境变量并连接：
+
+```typescript title="index.ts"
+import sql from 'mssql';
+
+// Read Aspire-injected connection properties
+const config: sql.config = {
+    server: process.env.DATABASE_HOST!,
+    port: Number(process.env.DATABASE_PORT),
+    database: process.env.DATABASE_DATABASENAME,
+    authentication: {
+        type: 'azure-active-directory-default',
+    },
+    options: {
+        encrypt: true,
+    },
+};
+
+const pool = await sql.connect(config);
+
+// Use pool to query the database...
+```
+
+或直接使用连接 URI：
+
+```typescript title="Connect with URI"
+import sql from 'mssql';
+
+const pool = await sql.connect(process.env.DATABASE_URI!);
+```
+
+<Aside type="tip">
+  使用 `RunAsContainer` 进行本地开发时，请改用 SQL 身份验证。将 `authentication.type` 设置为 `'default'`，并提供 `process.env.DATABASE_USERNAME` 和 `process.env.DATABASE_PASSWORD`。
+</Aside>
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+  如果你的应用期望的环境变量名称与 Aspire 默认值不同，你可以在 AppHost 中使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 传递各个连接属性。
+</Aside>

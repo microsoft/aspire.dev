@@ -1,0 +1,71 @@
+---
+title: 在部署时使用 Azure 容器注册表
+description: 了解 Azure 容器注册表如何在部署期间作为发布目标使用，包括注册表输出以及与部署管道的集成。
+---
+
+import { Image } from 'astro:assets';
+import { Aside } from '@astrojs/starlight/components';
+import containerRegistryIcon from '@assets/icons/azure-container-registry-icon.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image src={containerRegistryIcon} alt="Azure 容器注册表徽标" width={100} height={100} class:list={'float-inline-left icon'} data-zoom-off />
+
+本页介绍 Aspire 解决方案在部署时如何使用 Azure 容器注册表。有关 AppHost API 表面——添加注册表、引用现有注册表、安排清除任务和角色分配——请参阅 [Azure 容器注册表托管集成](../azure-container-registry-host/)。
+
+## ACR 是一种发布目标集成
+
+与数据库或缓存集成不同，Azure 容器注册表不会在运行时由应用代码访问。它是一种**发布目标**集成：你的部署管道将容器映像推送到注册表，而计算环境（例如 Azure 容器应用）使用 Aspire 自动预配的凭据从其中拉取映像。
+
+使用方应用中无需安装客户端库。你的服务不会在启动时打开到 ACR 的连接、向其发送命令或从中读取环境变量。
+
+<Aside type="note">
+  如果你的应用需要在运行时以编程方式与 ACR 交互——例如列出或删除映像——请直接使用 [.NET 的 Azure 容器注册表客户端库](https://learn.microsoft.com/dotnet/api/overview/azure/Containers.ContainerRegistry-readme)，并通过标准 Azure 标识机制提供凭据。
+</Aside>
+
+## 注册表输出
+
+当 Aspire 预配 Azure 容器注册表资源时，生成的 Bicep 模块会公开以下输出：
+
+| 输出名称 | 描述 |
+| --- | --- |
+| `name` | 注册表的已预配名称（用于从其他 Bicep 模块引用该注册表）。 |
+| `loginServer` | 注册表登录服务器主机名，例如 `myacr1234abcd.azurecr.io`。这是 CI/CD 期间用于标记和推送映像、以及在计算环境中拉取映像的终结点。 |
+
+当你在 AppHost 中调用 <ApiReference name="Aspire.Hosting.AzureContainerRegistryExtensions.WithAzureContainerRegistry" /> 时，这些输出会自动接入计算环境的 Bicep。
+
+## 在 AppHost 中引用 loginServer
+
+如果你需要将注册表的 `loginServer` 值传递给 AppHost 中的另一个资源——例如，在推送之前标记映像——请使用 <ApiReference name="Aspire.Hosting.AzureBicepResourceExtensions.GetOutput" /> 将其作为 Bicep 输出引用进行检索：
+
+```csharp title="AppHost.cs"
+var acr = builder.AddAzureContainerRegistry("my-acr");
+
+var loginServer = acr.GetOutput("loginServer");
+```
+
+```typescript title="apphost.mts"
+const acr = await builder.addAzureContainerRegistry("my-acr");
+
+const loginServer = await acr.getOutput("loginServer");
+```
+
+## 从 CI/CD 管道推送映像
+
+你的 CI/CD 管道负责构建容器映像并将其推送到注册表。将 `loginServer` 输出用作映像标记前缀：
+
+```bash title="Terminal — Push image to ACR"
+# Authenticate using Azure CLI
+az acr login --name <registryName>
+
+# Tag and push the image
+docker tag myapp:latest <loginServer>/myapp:latest
+docker push <loginServer>/myapp:latest
+```
+
+对于自动化管道，请使用具有 `AcrPush` 角色的服务主体或托管标识。有关如何从 AppHost 授予推送访问权限，请参阅托管集成参考中的[分配用于访问控制的角色](../azure-container-registry-host/#assign-roles-for-access-control)。
+
+## 另请参阅
+
+- [Azure 容器注册表文档](https://learn.microsoft.com/azure/container-registry/)
+- [使用 Aspire 部署到 Azure 容器应用](/zh-cn/deployment/azure/)
+- [Azure 容器注册表托管集成](../azure-container-registry-host/)

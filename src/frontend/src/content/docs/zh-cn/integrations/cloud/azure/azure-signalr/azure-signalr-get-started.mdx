@@ -1,0 +1,84 @@
+---
+title: Azure SignalR 服务集成入门
+description: 了解为什么使用 Aspire Azure SignalR 服务集成，以及它如何在你的 Aspire AppHost 中协同工作。
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import signalrIcon from '@assets/icons/azure-signalr-icon.png';
+
+<Image
+  src={signalrIcon}
+  alt="Azure SignalR 服务图标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Azure SignalR 服务](https://learn.microsoft.com/azure/azure-signalr/)是一项完全托管的实时消息传送服务，可简化向应用程序添加实时 Web 功能的过程。Aspire Azure SignalR 服务集成让你能在 AppHost 中将 SignalR 资源建模为一等资源，然后把连接信息交给任何消费应用。
+
+## 为什么将 Azure SignalR 服务与 Aspire 一起使用
+
+通过 Aspire 添加 Azure SignalR 服务——而不是手动连接连接字符串和配置——为你带来以下好处：
+
+- **一致的连接信息。** 一旦从消费应用中引用 SignalR 资源，Aspire 就会以可预测的格式将终结点作为环境变量注入。
+- **本地仿真。** 在无服务器模式下，Aspire 可以在本地运行 Azure SignalR 仿真器，因此开发时无需 Azure 订阅。
+- **内置 Bicep 预配。** 托管集成会自动生成预配 SignalR 资源以用于云部署所需的 Azure 基础设施。
+- **仪表板可观测性。** SignalR 资源会与其他服务一起显示在 Aspire 仪表板中。
+- **托管标识支持。** 生成的 Bicep 默认禁用本地身份验证，鼓励使用安全的托管标识连接。
+
+## 各部分如何协同工作
+
+Azure SignalR 服务集成包含两个方面：你在 AppHost 中用于为 SignalR 资源建模的**托管集成**，以及供引用该资源的消费应用使用的**连接方案**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service signalr(aspire:azure-signalr)[Azure SignalR Service] in apphost
+
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:signalr
+  signalr:R --> L:app
+```
+
+**托管集成**位于 AppHost 项目中，为 Azure SignalR 服务资源建模。消费应用引用该资源，并使用注入的终结点与 SignalR 通信。
+
+实现这一目标需要两步：在 AppHost 中为 Azure SignalR 资源建模，然后从每个需要它的应用连接到该资源。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Azure SignalR 服务建模
+
+    将 Azure SignalR 服务托管集成添加到 AppHost，然后声明一个 SignalR 资源，并从需要它的应用中引用它。[Azure SignalR 服务托管集成](/zh-cn/integrations/cloud/azure/azure-signalr/azure-signalr-host/)一文介绍了所有功能——服务模式、仿真器、连接到现有资源以及 Bicep 自定义——并配有并排的 C# 和 TypeScript 示例。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-signalr/azure-signalr-host/'>
+        在 AppHost 中设置 Azure SignalR 服务
+    </LinkButton>
+
+2. ### 从消费应用进行连接
+
+    当你从消费应用引用 Azure SignalR 服务资源时，Aspire 会将其终结点作为环境变量注入。有关连接属性参考以及 C#、Go、Python 和 TypeScript 的分语言示例，请参阅[连接到 Azure SignalR 服务](/zh-cn/integrations/cloud/azure/azure-signalr/azure-signalr-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-signalr/azure-signalr-connect/'>
+        连接到 Azure SignalR 服务
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Azure SignalR 服务文档](https://learn.microsoft.com/azure/azure-signalr/)

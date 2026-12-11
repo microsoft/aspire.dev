@@ -1,0 +1,318 @@
+---
+title: AI 集成兼容性矩阵
+description: 查看 Aspire AI 集成的兼容性矩阵，包括 Azure OpenAI、Azure AI Inference 和 IChatClient 支持。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import aiIcon from '@assets/icons/azure-openai-icon.png';
+
+<Image
+  src={aiIcon}
+  alt="Azure OpenAI 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+Aspire 提供多种 AI 托管和客户端集成，使你能够使用不同的 AI 服务和平台。本文是一份兼容性参考，说明哪些客户端集成可与哪些托管集成配合使用，并给出推荐的配对和 AppHost API 示例。
+
+## 兼容性矩阵
+
+下表显示了 Aspire AI 托管集成与客户端集成之间的兼容性：
+
+| **托管集成** | **Aspire.OpenAI** | **Aspire.Azure.AI.Extensions.OpenAI** | **Aspire.Azure.AI.Projects** |
+|--|--|--|--|
+| `Aspire.Hosting.Foundry` | ⚠️ 部分 — 仅限 Foundry Local（首选） | ✅ 是 — 部署和项目（首选） | ⚠️ 部分 — 仅限项目 |
+| `Aspire.Hosting.Azure.CognitiveServices` | ❌ 否 | ✅ 是（首选） | ❌ 否 |
+| `Aspire.Hosting.OpenAI` | ✅ 是（首选） | ⚠️ 部分 — 仅限 `AddOpenAIClientFromConfiguration` | ❌ 否 |
+
+<Aside type="note" title="图例">
+
+- ✅ **是**：客户端集成与托管集成兼容。
+- ⚠️ **部分**：客户端集成对模型、API 或托管模式的支持有限。
+- ❌ **否**：客户端集成不支持该托管环境。
+- **（首选）**：此托管集成推荐的客户端集成。
+
+</Aside>
+
+:::note[要升级到 Aspire 17 吗？]
+`Aspire.Azure.AI.OpenAI` 和 `Aspire.Azure.AI.Inference` 已停用。请参阅[从 Aspire.Azure.AI.Inference 或 Aspire.Azure.AI.OpenAI 迁移](/zh-cn/integrations/ai/foundry/foundry-connect/#从-aspireazureaiinference-或-aspireazureaiopenai-迁移)。
+:::
+
+## 推荐的配对
+
+一般而言，如果存在支持该资源及其身份验证方法的 Aspire 客户端集成，就使用该集成。对于提供 API 密钥的 OpenAI 兼容资源（包括 Foundry Local），请使用 **Aspire.OpenAI**。对于使用 Microsoft Entra ID 进行身份验证的 Azure OpenAI 和云预配 Microsoft Foundry 资源，请使用 **Aspire.Azure.AI.Extensions.OpenAI**。
+
+### Microsoft Foundry
+
+对于 Foundry Local 资源，请使用 **Aspire.OpenAI** 客户端集成。它为 OpenAI 兼容终结点和 Foundry Local 公开的 API 密钥提供依赖注入和遥测。对于云预配的 Microsoft Foundry 资源，请使用 **Aspire.Azure.AI.Extensions.OpenAI**：模型部署使用 `AddAzureOpenAIClient`，Foundry 项目使用 `AddAzureProjectOpenAIClient`。项目和代理管理操作请使用 **Aspire.Azure.AI.Projects**（`AddAzureAIProjectClient`）。
+
+有关详细信息，请参阅 [Microsoft Foundry 集成](/zh-cn/integrations/ai/foundry/foundry-get-started/)。
+
+#### 托管集成
+
+[Aspire.Hosting.Foundry](https://www.nuget.org/packages/Aspire.Hosting.Foundry) 包提供托管集成。在应用主机项目中：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var foundry = builder.AddFoundry("foundry")
+    .RunAsFoundryLocal();
+
+var chat = foundry.AddDeployment("chat", FoundryModel.Local.Phi4);
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(chat);
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const foundry = await builder.addFoundry("foundry").runAsFoundryLocal();
+
+const chat = await foundry.addDeployment('chat', {
+  name: 'Phi-4',
+  version: '1',
+  format: 'Microsoft',
+});
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(chat);
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+foundry := builder.AddFoundry("foundry").
+	RunAsFoundryLocal()
+
+chat := foundry.AddDeployment("chat", "Phi-4", aspire.AddDeploymentModelVersion("1"),
+	aspire.AddDeploymentFormat("Microsoft"))
+
+api := builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(chat)
+
+```
+</TabItem>
+</Tabs>
+
+#### 客户端集成
+
+对于 Foundry Local，[Aspire.OpenAI](https://www.nuget.org/packages/Aspire.OpenAI) 包提供推荐的客户端集成。其配置示例请参阅[使用 Aspire.OpenAI 连接](/zh-cn/integrations/ai/foundry/foundry-connect/#使用-aspireopenai-连接foundry-local)。对于云预配的 Foundry 资源，[Aspire.Azure.AI.Extensions.OpenAI](https://www.nuget.org/packages/Aspire.Azure.AI.Extensions.OpenAI) 包提供客户端集成：
+
+```csharp title="Program.cs"
+builder.AddAzureOpenAIClient("chat").AddChatClient();
+```
+
+有关 Foundry 项目和 [Aspire.Azure.AI.Projects](https://www.nuget.org/packages/Aspire.Azure.AI.Projects) 包，请参阅[连接到 Foundry 项目](/zh-cn/integrations/ai/foundry/foundry-connect/#连接到-foundry-项目)。
+
+### Azure 认知服务（Azure OpenAI）
+
+对于 Azure OpenAI 资源，请使用 **Aspire.Azure.AI.Extensions.OpenAI** 客户端集成，以支持 Microsoft Entra ID 和 API 密钥身份验证。有关详细信息，请参阅 [Azure OpenAI 集成](/zh-cn/integrations/cloud/azure/azure-openai/azure-openai-get-started/)。
+
+#### 托管集成
+
+[Aspire.Hosting.Azure.CognitiveServices](https://www.nuget.org/packages/Aspire.Hosting.Azure.CognitiveServices) 包提供托管集成。在应用主机项目中：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var openai = builder.AddAzureOpenAI("openai");
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(openai);
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const openai = await builder.addAzureOpenAI("openai");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(openai);
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+openai := builder.AddAzureOpenAI("openai")
+
+api := builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(openai)
+
+```
+</TabItem>
+</Tabs>
+
+#### 客户端集成
+
+[Aspire.Azure.AI.Extensions.OpenAI](https://www.nuget.org/packages/Aspire.Azure.AI.Extensions.OpenAI) 包提供客户端集成。在服务项目中：
+
+```csharp title="Program.cs"
+builder.AddAzureOpenAIClient("openai");
+```
+
+### 直接使用 OpenAI
+
+若要直接访问 OpenAI API，请使用 **Aspire.OpenAI** 客户端集成。有关详细信息，请参阅 [Aspire OpenAI 集成（预览版）](/zh-cn/integrations/ai/openai/openai-get-started/)。
+
+#### 托管集成
+
+[Aspire.Hosting.OpenAI](https://www.nuget.org/packages/Aspire.Hosting.OpenAI) 包提供托管集成。在应用主机项目中：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var openai = builder.AddOpenAI("openai");
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(openai);
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const openai = await builder.addOpenAI("openai");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(openai);
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+openai := builder.AddOpenAI("openai")
+
+api := builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(openai)
+
+```
+</TabItem>
+</Tabs>
+
+#### 客户端集成
+
+[Aspire.OpenAI](https://www.nuget.org/packages/Aspire.OpenAI) 包提供客户端集成。在服务项目中：
+
+```csharp title="Program.cs"
+builder.AddOpenAIClient("openai");
+```
+
+## 连接字符串格式
+
+了解托管集成和客户端集成如何通过连接字符串进行通信，有助于排查连接问题并理解底层机制。
+
+每个托管集成生成的连接字符串格式各不相同，并供客户端集成使用。
+
+### 托管集成连接字符串
+
+#### Aspire.Hosting.Foundry
+
+**Azure：**
+
+```
+Endpoint={Endpoint};EndpointAIInference={EndpointAIInference}models
+```
+
+**Foundry Local：**
+
+```
+Endpoint={EmulatorServiceUri};Key={ApiKey}
+```
+
+**部署：**
+
+```
+{Parent};Deployment={DeploymentName}
+```
+
+#### Aspire.Hosting.Azure.CognitiveServices
+
+**部署：**
+
+```
+{ConnectionString};Deployment={DeploymentName}
+```
+
+#### Aspire.Hosting.OpenAI
+
+```
+Endpoint={Endpoint};Key={Key};Model={Model}
+```
+
+### 客户端集成连接字符串要求
+
+#### Aspire.OpenAI
+
+需要采用以下格式的连接字符串：
+
+```
+Endpoint={Endpoint};Key={Key};Deployment={Deployment};Model={Model}
+```
+
+按顺序使用 `Deployment` 或 `Model`。`Deployment` 由 `Aspire.Hosting.Azure.CognitiveServices` 设置，而 `Model` 由 `Aspire.Hosting.OpenAI` 设置。
+
+#### Aspire.Azure.AI.Extensions.OpenAI
+
+`AddAzureOpenAIClient` 需要 HTTPS 的 Azure OpenAI 或 Foundry 账户终结点：
+
+```
+Endpoint={Endpoint};Key={Key};Deployment={Deployment}
+```
+
+`Key` 是可选的；如果没有它，客户端将使用 Microsoft Entra ID。也接受裸终结点 URI。聊天和嵌入帮助程序使用 `Deployment` 或 `Model`，但不能同时使用两者。
+
+`AddAzureProjectOpenAIClient` 需要 Foundry 项目终结点，并拒绝 `Key`：
+
+```
+Endpoint=https://{account}.services.ai.azure.com/api/projects/{project}
+```
+
+`AddOpenAIClientFromConfiguration` 从终结点中选择 Azure 账户、Foundry 项目或 OpenAI 兼容注册。Azure 主机上的终结点会被视为 Azure；使用 `IsAzure=true` 或 `IsAzure=false` 可覆盖检测。
+
+#### Aspire.Azure.AI.Projects
+
+需要 Foundry 项目终结点，可以是裸 URI，也可以是以下格式：
+
+```
+Endpoint=https://{account}.services.ai.azure.com/api/projects/{project}
+```
+
+不支持 `Key`；客户端使用 Microsoft Entra ID。
+
+## 另请参阅
+
+- [Azure OpenAI 集成](/zh-cn/integrations/cloud/azure/azure-openai/azure-openai-get-started/)
+- [Azure AI Inference 集成](/zh-cn/integrations/cloud/azure/azure-ai-inference/azure-ai-inference-get-started/)
+- [Microsoft Foundry 集成](/zh-cn/integrations/ai/foundry/foundry-get-started/)
+- [Azure AI Search 集成](/zh-cn/integrations/cloud/azure/azure-ai-search/azure-ai-search-get-started/)
+- [Microsoft.Extensions.AI 文档](https://learn.microsoft.com/dotnet/ai/ai-extensions)

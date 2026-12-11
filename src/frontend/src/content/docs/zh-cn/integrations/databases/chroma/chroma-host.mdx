@@ -1,0 +1,212 @@
+---
+title: Chroma 托管集成
+description: 在 Aspire AppHost 中配置 Chroma 容器，支持数据持久化、HTTP 心跳运行状况检查以及使用方应用引用。
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+Chroma 托管集成向 AppHost 添加 `ChromaResource`。如需了解体系结构，请从 [Chroma 集成入门](/zh-cn/integrations/databases/chroma/chroma-get-started/)开始；有关使用方应用的设置，请参阅[使用 Chroma 集成进行连接](/zh-cn/integrations/databases/chroma/chroma-connect/)。
+
+## 安装
+
+在 AppHost 中安装 [📦 CommunityToolkit.Aspire.Hosting.Chroma](https://nuget.org/packages/CommunityToolkit.Aspire.Hosting.Chroma)：
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.Chroma" />
+
+对于 TypeScript AppHost，请在 `aspire.config.json` 中包含该包以生成其绑定：
+
+```json title="aspire.config.json"
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.Chroma": "*"
+  }
+}
+```
+
+## 添加 Chroma 资源
+
+添加名为 `chroma` 的资源，并从名为 `Api` 的 ASP.NET Core 项目引用它。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const chroma = await builder.addChroma('chroma');
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(chroma);
+await api.waitFor(chroma);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var chroma = builder.AddChroma("chroma");
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(chroma)
+    .WaitFor(chroma);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+默认容器映像为 `docker.io/chromadb/chroma:1.5.9`。`http` 终结点指向容器内的端口 `8000`。除非提供主机端口，否则由 Aspire 分配。
+
+`WithReference` 提供连接信息；`WaitFor` 会延迟使用方应用，直到 Chroma 资源变为正常状态。
+
+## 配置端口和持久化
+
+使用命名卷以便在替换容器时保留集合。仅当其他本地工具需要可预测的地址时，才设置可选的主机端口。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const chroma = await builder.addChroma('chroma', { port: 8000 });
+await chroma.withDataVolume({ name: 'chroma-data' });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddChroma("chroma", port: 8000)
+    .WithDataVolume("chroma-data");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+该卷装载到 `/data`。省略卷名称时，将根据应用程序和资源名称生成一个名称。对于兼容的 Chroma 0.x 映像，该帮助器还会设置 `PERSIST_DIRECTORY=/data`；Chroma 1.x 使用 `/data` 作为其配置的持久化路径。
+
+### 使用绑定装载
+
+当主机工具需要直接访问数据目录时，请选择绑定装载。创建一个容器运行时可以访问的目录，并传递其路径：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { mkdir } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const dataDirectory = fileURLToPath(new URL('./chroma-data/', import.meta.url));
+await mkdir(dataDirectory, { recursive: true });
+
+const builder = await createBuilder();
+const chroma = await builder.addChroma('chroma');
+await chroma.withDataBindMount(dataDirectory);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+var dataDirectory = Path.Combine(builder.AppHostDirectory, "chroma-data");
+Directory.CreateDirectory(dataDirectory);
+
+builder.AddChroma("chroma")
+    .WithDataBindMount(dataDirectory);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+绑定装载也指向 `/data`，并设置 `PERSIST_DIRECTORY=/data`。对于该目标，请使用数据卷或绑定装载之一，而不要同时使用两者。
+
+## 托管集成运行状况检查
+
+该集成注册针对 `/api/v2/heartbeat` 的 HTTP 运行状况检查。它验证服务器是否响应其 v2 心跳终结点，而不是验证某个特定集合是否存在。
+
+<Aside type="caution">
+  请选择支持 v2 心跳终结点的 Chroma 映像。低于 Chroma 0.5.16 的版本对该路径返回 `404`，
+  并且不会变为正常状态。在 Docker Compose 发布中，`WaitFor(chroma)` 会等待容器启动；
+  HTTP 检查不会转换为 Compose `healthcheck`。
+</Aside>
+
+## 日志和遥测
+
+在运行模式下，该资源会设置 `CHROMA_STDOUT_TRACING=true`，以便 Chroma 将已处理的请求写入其控制台日志。仪表板会显示这些日志。已发布的应用程序不会自动接收此变量。
+
+若要禁用请求日志，请重写该变量：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const chroma = await builder.addChroma('chroma');
+await chroma.withEnvironment('CHROMA_STDOUT_TRACING', 'false');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddChroma("chroma")
+    .WithEnvironment("CHROMA_STDOUT_TRACING", "false");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+托管集成不会将 Chroma 服务器的 OTLP 遥测转发到仪表板。[.NET 客户端集成](/zh-cn/integrations/databases/chroma/chroma-connect/#可观测性和遥测)会单独配置客户端跟踪和指标。
+
+## AppHost API 表面
+
+| C# API                         | TypeScript API              | 行为                                                                                                    |
+| ------------------------------ | --------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `AddChroma(name, port = null)` | `addChroma(name, { port })` | 添加容器。`name` 为必需项，并成为连接名称；`port` 可选，用于固定主机端口。                            |
+| `WithDataVolume(name = null)`  | `withDataVolume({ name })`  | 在 `/data` 装载命名卷；省略时生成其名称。                                                              |
+| `WithDataBindMount(source)`    | `withDataBindMount(source)` | 将必需的主机目录装载到 `/data`。                                                                       |
+
+`ChromaResource` 公开 `PrimaryEndpoint`、`Host`、`Port`、`ConnectionStringExpression` 和 `UriExpression`。TypeScript 将相应的 getter 公开为 `primaryEndpoint()`、`host()`、`port()`、`connectionStringExpression()` 和 `uriExpression()`。这些返回用于 AppHost 配置的终结点引用或表达式，而不是客户端连接。
+
+## 连接属性
+
+连接字符串为 `Endpoint=http://{host}:{port}`。引用还会公开 `Host`、`Port` 和 `Uri`。有关确切的环境变量名称和使用方应用示例，请参阅 [Chroma 连接属性](/zh-cn/integrations/databases/chroma/chroma-connect/#连接属性)。
+
+## 另请参阅
+
+- [使用 Chroma 集成进行连接](/zh-cn/integrations/databases/chroma/chroma-connect/)
+- [Chroma 托管包源代码](https://github.com/CommunityToolkit/Aspire/tree/main/src/CommunityToolkit.Aspire.Hosting.Chroma)
+- [Docker 卷](https://docs.docker.com/engine/storage/volumes/)

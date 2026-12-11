@@ -1,0 +1,82 @@
+---
+title: 编译器警告 ASPIRERADIUS006
+seoTitle: 'ASPIRERADIUS006: Radius 机密存储类型和成员'
+description: 了解 Aspire 编译器警告 ASPIRERADIUS006 的成因以及如何修复它，以便你的 AppHost 顺利构建。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 13.6"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> Radius secret store types and members are for evaluation purposes only and are subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+当使用 `Aspire.Hosting.Radius` 集成中实验性的 Radius 机密存储 API 时，会报告此诊断警告，其中包括：
+
+- `AddRadiusSecretStore` 和 `WithSecretStore`
+- 它们的填充回调，例如 `WithData`、`WithExistingSecret` 和 `WithSealedSecret`，以及它们的使用方回调
+- `RadiusSecretStoreType`
+
+这些 API 声明 Radius 机密存储，并从 Aspire 机密参数、现有群集机密或 GitOps 密封机密中填充它。
+
+## 示例
+
+以下代码会生成 `ASPIRERADIUS006`：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var user = builder.AddParameter("db-user", secret: true);
+var pass = builder.AddParameter("db-pass", secret: true);
+
+builder.AddRadiusSecretStore("db-creds", RadiusSecretStoreType.BasicAuthentication)
+    .WithData(d =>
+    {
+        d.Add("username", user);
+        d.Add("password", pass);
+    });
+
+builder.Build().Run();
+```
+
+## 更正此警告
+
+使用以下方法之一抑制此警告：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIRERADIUS006.severity = none
+  ```
+
+  有关编辑器配置文件的详细信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件中：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIRERADIUS006</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 使用 `#pragma warning disable ASPIRERADIUS006` 指令在代码中抑制：
+
+  ```csharp title="Suppressing the warning"
+  var apiKey = builder.AddParameter("api-key", secret: true);
+
+  #pragma warning disable ASPIRERADIUS006
+  builder.AddRadiusSecretStore("api-creds", RadiusSecretStoreType.Generic)
+      .WithData(d => d.Add("api-key", apiKey));
+  #pragma warning restore ASPIRERADIUS006
+  ```
+
+## 另请参阅
+
+- [ASPIRERADIUS003](/zh-cn/diagnostics/aspireradius003/) - Radius 云提供程序 API
+- [ASPIRERADIUS004](/zh-cn/diagnostics/aspireradius004/) - Radius 基础设施自定义 API
+- [ASPIRERADIUS057](/zh-cn/diagnostics/aspireradius057/) - Radius 容器映像 API

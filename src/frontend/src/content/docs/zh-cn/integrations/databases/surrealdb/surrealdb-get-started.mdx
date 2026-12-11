@@ -1,0 +1,94 @@
+---
+title: SurrealDB 集成入门
+description: 了解 Aspire SurrealDB 集成如何预配 SurrealDB 多模型数据库资源，并将 .NET 客户端接入你的 AppHost。
+---
+
+import { Image } from 'astro:assets';
+import { Badge, LinkButton, Steps } from '@astrojs/starlight/components';
+import surrealdbIcon from '@assets/icons/surrealdb-icon.png';
+
+<Badge text="⭐ 社区工具包" variant="tip" size="large" />
+
+<Image
+  src={surrealdbIcon}
+  alt="SurrealDB 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[SurrealDB](https://surrealdb.com/) 是一个原生、开源的多模型数据库，让你在一个地方集中存储和管理跨关系、文档、图、时间序列、向量与搜索以及地理空间模型的数据。Aspire SurrealDB 集成让你把 SurrealDB 服务器、命名空间和数据库建模为 AppHost 中的一等资源，然后把连接信息交给任何使用方应用——无论使用何种语言。
+
+## 为什么将 SurrealDB 与 Aspire 一起使用
+
+通过 Aspire 添加 SurrealDB——而不是手动连接容器和连接字符串——可以带来：
+
+- **零配置本地开发。** Aspire 从 [`docker.io/surrealdb/surrealdb`](https://hub.docker.com/r/surrealdb/surrealdb) 容器映像运行 SurrealDB，并自动为你生成凭据。
+- **跨语言一致的连接信息。** 一旦你从使用方应用引用数据库，Aspire 就会以可预测的格式将连接属性作为环境变量注入，该格式适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **内置运行状况检查。** 托管集成会自动注册运行状况检查，以便仪表板和你的编排器能够判断 SurrealDB 何时就绪。
+- **仪表板可观测性。** SurrealDB 资源会与其他服务一起显示在 Aspire 仪表板中，并带有日志、状态和遥测。
+- **一等 C# 客户端集成。** C# 应用可以使用 `CommunityToolkit.Aspire.SurrealDb` 包实现依赖注入、运行状况检查和 OpenTelemetry，所有这些都通过同一资源名称配置。
+
+## 各部分如何协同工作
+
+SurrealDB 集成有两部分：你在 AppHost 中用于为数据库资源建模的**托管集成**，以及引用这些资源的使用方应用的**连接方式**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service surreal(logos:surrealdb-icon)[SurrealDB server] in apphost
+  service db(database)[surrealdb] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:surreal
+  surreal:R --> L:db
+  db:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于 AppHost 项目中，将 SurrealDB 服务器、命名空间和数据库建模为资源。**客户端集成**位于每个使用方应用中，使用 Aspire 注入的连接信息与数据库通信。
+
+要达到这一目标需要两个步骤：在 AppHost 中为 SurrealDB 资源建模，然后从每个需要它的应用进行连接。
+
+<Steps>
+
+1. ### 在 AppHost 中为 SurrealDB 建模
+
+    将 SurrealDB 托管集成添加到 AppHost，然后声明 SurrealDB 服务器、命名空间和数据库，并从需要它们的应用中引用它们。[SurrealDB 托管集成](/zh-cn/integrations/databases/surrealdb/surrealdb-host/)一文介绍了所有功能——添加 Surrealist、数据绑定挂载、日志级别和自定义参数——并配有 C# 示例。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/databases/surrealdb/surrealdb-host/'>
+        在 AppHost 中设置 SurrealDB
+    </LinkButton>
+
+2. ### 从使用方应用连接
+
+    当你从使用方应用引用 SurrealDB 资源时，Aspire 会将其连接信息作为环境变量注入。有关连接属性参考以及适用于 C#、Go、Python 和 TypeScript 的各语言示例（包括完整的 C# 客户端集成），请参阅[连接到 SurrealDB](/zh-cn/integrations/databases/surrealdb/surrealdb-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/databases/surrealdb/surrealdb-connect/'>
+        连接到 SurrealDB
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [SurrealDB](https://surrealdb.com/)
+- [SurrealDB 文档](https://surrealdb.com/docs/surrealdb)
+- [SurrealDB 的 .NET SDK](https://github.com/surrealdb/surrealdb.net)
+- [Aspire 社区工具包 GitHub 仓库](https://github.com/CommunityToolkit/Aspire)

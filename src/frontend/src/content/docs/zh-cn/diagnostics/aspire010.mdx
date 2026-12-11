@@ -1,0 +1,55 @@
+---
+title: 编译器警告 ASPIRE010
+seoTitle: 'ASPIRE010：Aspire CLI 捆绑包选择退出警告 · Aspire'
+description: 了解 Aspire 编译器警告 ASPIRE010 的成因——非 C# AppHost 已选择退出 Aspire CLI 捆绑包——以及如何启用或抑制它。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 13.5"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> '[ProjectName]' is configured with AspireUseCliBundle=false. Some Aspire features require the Aspire CLI bundle. Set AspireUseCliBundle=true to enable those features, or suppress ASPIRE010 to continue without the bundle. See https://aka.ms/aspire/diagnostics/aspire010 for more information.
+
+当非 C# AppHost 项目（例如 F#（`.fsproj`）或 Visual Basic（`.vbproj`）项目）将 `AspireUseCliBundle` 设置为 `false` 时，会报告此诊断警告。由于 `false` 是这些项目的默认值，因此在未设置该属性时也会报告此警告。依赖于 CLI 捆绑包的功能——例如从已安装的 Aspire CLI 而不是 NuGet 包中解析 DCP 和 Aspire 仪表板——仍然不可用。
+
+C# AppHost 需要 CLI 捆绑包，并改为报告错误 [`ASPIRE013`](/zh-cn/diagnostics/aspire013/)。这两个诊断互斥。
+
+## 示例
+
+非 C# AppHost 中的以下配置会产生 `ASPIRE010`：
+
+```xml title="MyApp.AppHost.fsproj"
+<PropertyGroup>
+  <AspireUseCliBundle>false</AspireUseCliBundle>
+</PropertyGroup>
+```
+
+## 更正此警告
+
+将 `AspireUseCliBundle` 设置为 `true` 以选择启用 CLI 捆绑包委托：
+
+```xml title="MyApp.AppHost.fsproj"
+<PropertyGroup>
+  <AspireUseCliBundle>true</AspireUseCliBundle>
+</PropertyGroup>
+```
+
+选择启用后，显式的 `AspireCliPath` 具有权威性。否则，默认的 `Path` 调用模式会选择 `PATH` 上兼容的 `aspire`，并以通过 DNX 使用与 SDK 配对的 Aspire CLI 包作为回退。设置 `AspireCliInvocationMode=Dnx` 会通过 DNX 选择未指定版本的包，以便工具清单可以生效；而 `DnxPinned` 会选择与 AppHost SDK 配对的版本。`AspireCliBundlePath` 是捆绑包布局输入，而不是可执行文件调用候选。
+
+无法解析的捆绑包布局会报告 [`ASPIRE009`](/zh-cn/diagnostics/aspire009/)。[`ASPIRE011`](/zh-cn/diagnostics/aspire011/) 仅限于运行预检中 `Dnx` 或 `DnxPinned` 模式找不到 `dnx` 的情况；它并不代表所有 CLI 解析失败。
+
+如果打算继续使用从 NuGet 还原的编排依赖项，请抑制 `ASPIRE010`：
+
+```xml title="MyApp.AppHost.fsproj"
+<PropertyGroup>
+  <AspireUseCliBundle>false</AspireUseCliBundle>
+  <NoWarn>$(NoWarn);ASPIRE010</NoWarn>
+</PropertyGroup>
+```
+
+有关详细信息，请参阅[使用 Aspire CLI 捆绑包获取编排依赖项](/zh-cn/get-started/aspire-sdk/#使用-aspire-cli-捆绑包提供协调依赖项)。

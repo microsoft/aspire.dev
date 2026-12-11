@@ -1,0 +1,92 @@
+---
+title: Mailpit 集成入门
+description: 了解 Aspire Mailpit 集成如何在本地运行 Mailpit SMTP 测试服务器资源，以便你的 AppHost 捕获并检查外发电子邮件。
+---
+
+import { Badge, LinkButton, Steps } from '@astrojs/starlight/components';
+import ThemeImage from '@components/ThemeImage.astro';
+import mailpitIcon from '@assets/icons/mailpit-icon.svg';
+import mailpitLightIcon from '@assets/icons/mailpit-light-icon.svg';
+
+<Badge text="⭐ 社区工具包" variant="tip" size="large" />
+
+<ThemeImage
+  light={mailpitIcon}
+  dark={mailpitLightIcon}
+  alt="Mailpit 徽标"
+  width={100}
+  height={100}
+  zoomable={false}
+  classOverride="float-inline-left icon"
+/>
+
+[Mailpit](https://mailpit.axllent.org/) 是一款面向开发人员的电子邮件测试工具。它充当 SMTP 服务器，捕获外发电子邮件，并公开一个 Web UI 来检查这些邮件。Aspire Mailpit 集成让你把 Mailpit 实例建模为 AppHost 中的一等资源，然后把 SMTP 连接信息交给任何使用方应用——无论使用何种语言。
+
+## 为什么将 Mailpit 与 Aspire 一起使用
+
+通过 Aspire 添加 Mailpit——而不是手动连接容器和 SMTP 设置——可以带来：
+
+- **零配置本地电子邮件测试。** Aspire 从 [`docker.io/axllent/mailpit`](https://hub.docker.com/r/axllent/mailpit) 容器映像运行 Mailpit，并自动配置终结点。
+- **跨语言一致的连接信息。** 一旦你从使用方应用引用 Mailpit 资源，Aspire 就会以可预测的格式将 SMTP 连接属性作为环境变量注入，该格式适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **内置运行状况检查。** 托管集成会检查 Mailpit 的 `/livez` 和 `/readyz` 终结点，以便仪表板能够报告资源何时就绪。
+- **仪表板可观测性。** Mailpit 资源会与其他服务一起显示在 Aspire 仪表板中，并带有日志和状态。
+- **内置 Web UI。** Mailpit 用于检查已捕获电子邮件的 Web 界面可通过 Aspire 仪表板终结点自动访问。
+
+## 各部分如何协同工作
+
+Mailpit 是仅托管集成——没有单独的客户端集成包。你的使用方应用使用任何标准 SMTP 库直接连接到 Mailpit。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service mailpit(aspire:mailpit)[Mailpit] in apphost
+
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:mailpit
+  mailpit:R --> L:app
+```
+
+**托管集成**位于 AppHost 项目中，将 Mailpit 实例建模为资源。你的使用方应用读取 Aspire 注入的 SMTP 连接字符串或单个连接属性，并使用标准 SMTP 库将电子邮件发送到 Mailpit 进行检查。
+
+要达到这一目标需要两个步骤：在 AppHost 中为 Mailpit 资源建模，然后从每个发送电子邮件的应用连接到它。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Mailpit 建模
+
+   将 Mailpit 托管集成添加到 AppHost，然后声明 Mailpit 资源，并从需要发送电子邮件的应用中引用它。[Mailpit 托管集成](/zh-cn/integrations/devtools/mailpit/mailpit-host/)一文介绍了 SMTP 和 HTTP 终结点、持久存储、端口配置以及运行状况检查。
+
+   <LinkButton
+     variant="secondary"
+     iconPlacement="end"
+     icon="right-arrow"
+     href="/zh-cn/integrations/devtools/mailpit/mailpit-host/"
+   >
+     在 AppHost 中设置 Mailpit
+   </LinkButton>
+
+2. ### 从使用方应用连接
+
+   当你从使用方应用引用 Mailpit 资源时，Aspire 会将其 SMTP 连接信息作为环境变量注入。有关连接属性参考以及适用于 C#、Go、Python 和 TypeScript 的各语言示例，请参阅[连接到 Mailpit](/zh-cn/integrations/devtools/mailpit/mailpit-connect/)。
+
+   <LinkButton
+     variant="secondary"
+     iconPlacement="end"
+     icon="right-arrow"
+     href="/zh-cn/integrations/devtools/mailpit/mailpit-connect/"
+   >
+     连接到 Mailpit
+   </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Mailpit 文档](https://mailpit.axllent.org/)
+- [Mailpit GitHub 仓库](https://github.com/axllent/mailpit)
+- [Aspire 社区工具包](https://github.com/CommunityToolkit/Aspire)

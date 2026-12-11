@@ -1,0 +1,408 @@
+---
+title: Kubernetes 上的持久卷
+seoTitle: '在 Kubernetes 集群上为 Aspire 使用持久卷'
+description: 在 Aspire AppHost 中把持久存储建模为一等持久卷资源，然后用存储类、容量和访问模式把它们绑定到 Kubernetes 工作负载。
+---
+
+import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+有状态工作负载——数据库、消息代理，或任何写入持久数据的服务——需要能够在 Pod 重启和重新调度后依然存在的存储。在 Kubernetes 环境上调用 <ApiReference name="Aspire.Hosting.KubernetesPersistentVolumeExtensions.AddPersistentVolume" />，在 AppHost 中一次性描述一块持久磁盘，用流式方法配置它的存储类、容量、访问模式和注解，然后把它绑定到一个或多个工作负载：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var k8s = builder.AddKubernetesEnvironment("k8s");
+
+var pgData = k8s.AddPersistentVolume("pg-data")
+    .WithStorageClass("managed-csi")
+    .WithCapacity("20Gi");
+```
+
+<Aside type="note">
+  持久卷 API 是实验性的。在 C# 中，需要抑制 `ASPIRECOMPUTE002` 诊断才能使用它们。
+</Aside>
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const k8s = await builder.addKubernetesEnvironment('k8s');
+
+const pgData = await k8s.addPersistentVolume('pg-data');
+await pgData.withStorageClass('managed-csi');
+await pgData.withCapacity('20Gi');
+```
+
+</TabItem>
+</Tabs>
+
+发布时，该卷会在生成的 Helm 图表中渲染为一个 `v1.PersistentVolumeClaim`。与[入口和网关资源](/zh-cn/deployment/kubernetes-ingress/)类似，你只需配置一次该卷，然后从各工作负载中引用它，而不必依赖某个环境级的统一存储形态来应对每次挂载。
+
+## 前置条件
+
+在 Kubernetes 集群中使用持久卷之前，必须满足以下前置条件：
+
+- 已在 AppHost 中安装 [Aspire.Hosting.Kubernetes](/zh-cn/integrations/compute/kubernetes/) 宿主集成。
+- 已在 AppHost 中添加 [Kubernetes 环境](/zh-cn/integrations/compute/kubernetes/#添加-kubernetes-环境)。
+- 集群具备能够预配你所请求卷的存储类。大多数托管集群都自带默认存储类。
+
+## 添加持久卷
+
+完整的配置方法让你可以指定存储类、容量、访问模式和预配器注解。定义卷的完整 AppHost 如下所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Kubernetes;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var k8s = builder.AddKubernetesEnvironment("k8s");
+
+var pgData = k8s.AddPersistentVolume("pg-data")
+    .WithStorageClass("managed-csi")
+    .WithCapacity("20Gi")
+    .WithAccessMode(PersistentVolumeAccessMode.ReadWriteOnce)
+    .WithVolumeAnnotation("disk.csi.azure.com/skuName", "Premium_LRS");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const k8s = await builder.addKubernetesEnvironment('k8s');
+
+const pgData = await k8s.addPersistentVolume('pg-data');
+await pgData.withStorageClass('managed-csi');
+await pgData.withCapacity('20Gi');
+await pgData.withVolumeAnnotation('disk.csi.azure.com/skuName', 'Premium_LRS');
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+每个配置方法都是可选的。不设置存储类时，由集群的默认存储类来预配底层磁盘。不设置容量或访问模式时，则应用环境的默认存储大小和读写策略。
+
+可用的配置方法如下：
+
+| C# | TypeScript | 说明 |
+|---|---|---|
+| `WithStorageClass(string)` | `withStorageClass` / `withStorageClassParam` | 设置 PVC 上的 `spec.storageClassName`。在 C# 中，单个方法既接受字面量字符串，也接受 Aspire 参数；在 TypeScript 中，字面量使用 `withStorageClass`，参数使用 `withStorageClassParam`。 |
+| `WithCapacity(string)` | `withCapacity` / `withCapacityParam` | 设置 `spec.resources.requests.storage` 上请求的存储大小（例如 `"20Gi"`）。在 TypeScript 中，字面量使用 `withCapacity`，参数使用 `withCapacityParam`。 |
+| `WithAccessMode(PersistentVolumeAccessMode)` | `withAccessMode` | 向 `spec.accessModes` 添加一个条目。多次调用可声明多个模式。 |
+| `WithVolumeAnnotation(string, string)` | `withVolumeAnnotation` / `withVolumeAnnotationParam` | 向 PVC 的 `metadata.annotations` 添加一个键值对。适用于 CSI 驱动提示、动态预配器参数或备份工具标记。在 TypeScript 中，字面量值使用 `withVolumeAnnotation`，参数使用 `withVolumeAnnotationParam`。 |
+| `WithConfiguration(Action<PersistentVolumeClaim>)` | `withConfiguration` | 注册一个回调来自定义生成的 PVC。请参阅[自定义生成的申领](#自定义生成的申领)。 |
+
+`PersistentVolumeAccessMode` 的值与 Kubernetes 访问模式一一对应：
+
+| 访问模式 | 说明 |
+|---|---|
+| `ReadWriteOnce` | 由单个节点以读写方式挂载。最常见的块存储数据库用法。 |
+| `ReadOnlyMany` | 可由多个节点同时以只读方式挂载。 |
+| `ReadWriteMany` | 可由多个节点同时以读写方式挂载。通常用于 Azure Files 或 NFS 之类的共享文件存储。 |
+| `ReadWriteOncePod` | 由单个 Pod 以读写方式挂载。需要 Kubernetes 1.27 或更高版本。 |
+
+## 自定义生成的申领
+
+使用 `WithConfiguration`（C#）或 `withConfiguration`（TypeScript），可以在专用方法之外进一步自定义生成的 PVC。回调按照注册顺序执行，位于流式设置和环境默认值应用之后。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="C# — AppHost.cs"
+var data = k8s.AddPersistentVolume("data")
+    .WithConfiguration(claim =>
+    {
+        claim.Metadata.Labels["example.com/retention"] = "retain";
+        claim.Spec.VolumeMode = "Filesystem";
+        claim.Spec.StorageClassName = "";
+    });
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="TypeScript — apphost.ts"
+const data = await k8s.addPersistentVolume("data");
+await data.withConfiguration(async (claim) => {
+    const metadata = await claim.metadata.get();
+    await metadata.labels.set("example.com/retention", "retain");
+
+    const spec = await claim.spec.get();
+    await spec.volumeMode.set("Filesystem");
+    await spec.storageClassName.set("");
+});
+```
+
+</TabItem>
+</Tabs>
+
+空的存储类表示请求一个无类卷。`null` 存储类会省略该字段，让 Kubernetes 分配其默认 StorageClass。带参数的那些流式方法仍然会生成 Helm 表达式。
+
+在 TypeScript 中，该回调暴露一个受限的模型：标签、注解、存储类、卷名、卷模式、访问模式和资源请求。选择器、数据源、卷属性类、资源限制以及申领标识自定义仅在 C# 中可用。如果回调抛出异常，发布会失败并暴露该错误。
+
+## 把卷绑定到工作负载
+
+定义卷之后，把它绑定到要挂载它的工作负载上。根据工作负载是否已声明具名卷，有两种重载。
+
+### 按名称绑定
+
+当工作负载已经声明了卷时——例如通过 `WithVolume("name", "/path")` 或 Postgres 的 `WithDataVolume()` 等集成辅助方法——请使用名称匹配重载。持久卷的名称必须与工作负载卷的名称一致，这样发布器才能把 Pod 的 `volumes[]` 条目经由生成的 PVC 路由：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var pgData = k8s.AddPersistentVolume("pg-data")
+    .WithStorageClass("managed-csi")
+    .WithCapacity("20Gi");
+
+builder.AddPostgres("pg")
+    .WithDataVolume("pg-data")
+    .WithPersistentVolume(pgData);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const pgData = await k8s.addPersistentVolume('pg-data');
+await pgData.withStorageClass('managed-csi');
+await pgData.withCapacity('20Gi');
+
+const pg = await builder.addPostgres('pg');
+await pg.withDataVolume({ name: 'pg-data' });
+await pg.withKubernetesPersistentVolume(pgData);
+```
+
+</TabItem>
+</Tabs>
+
+### 用挂载路径绑定
+
+当工作负载尚未声明具名卷时，请使用挂载路径重载。它会自行创建挂载，因此对项目以及任何计算资源都适用。传入容器内的挂载路径，并可选择以只读方式挂载：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var media = k8s.AddPersistentVolume("media")
+    .WithStorageClass("azurefile-csi")
+    .WithCapacity("100Gi")
+    .WithAccessMode(PersistentVolumeAccessMode.ReadWriteMany);
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithPersistentVolume(media, "/srv/media");
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const media = await k8s.addPersistentVolume('media');
+await media.withStorageClass('azurefile-csi');
+await media.withCapacity('100Gi');
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withKubernetesPersistentVolumeMount(media, '/srv/media');
+```
+
+</TabItem>
+</Tabs>
+
+### 用可移植的路径环境变量绑定
+
+加上 `env` 参数，即可通过环境变量暴露该卷的有效存储路径，而不必在应用中硬编码挂载路径：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var data = k8s.AddPersistentVolume("data")
+    .WithCapacity("20Gi");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithPersistentVolume(data, "/data", env: "DATA_PATH");
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const data = await k8s.addPersistentVolume('data');
+await data.withCapacity('20Gi');
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withKubernetesPersistentVolumeMount(data, '/data', { env: 'DATA_PATH' });
+```
+
+</TabItem>
+</Tabs>
+
+当项目或可执行程序在本地运行时，`DATA_PATH` 指向 AppHost 本地存储中的一个持久目录——通常位于 AppHost 的中间输出目录下，因此清理构建输出可能会删除本地数据。在发布和部署模式下，`DATA_PATH` 包含挂载路径（上面的 `/data`），因此应用在两种环境中读取同一个环境变量。
+
+当挂载指定了环境变量时，本地容器改用工作树范围内的容器卷；未指定环境变量的挂载则沿用持久卷自身的名称作为本地容器卷名，这样由早期版本 AppHost 写入的数据仍会保持挂载。单个持久卷资源无法同时被本地容器和本地项目或可执行程序共享，因为这些执行类型无法可靠地共用一个后端存储。
+
+`isReadOnly` 挂载选项在部署后才会生效，Aspire 无法为直接运行在宿主机上的进程把目录设为只读。
+
+<Aside type="caution" title="工作负载会被提升为 StatefulSet">
+  任何绑定到持久卷的工作负载都会渲染为 `StatefulSet` 而不是 `Deployment`，无论它默认的工作负载类型是什么，且无法选择退出。一个带有 `ReadWriteOnce` 申领且副本数大于 1 的 `Deployment` 在设计上就是有问题的，因为第二个 Pod 无法挂载同一个卷。因此，绑定到持久卷会自动选择 `StatefulSet` 路径，它为 Pod 提供稳定的标识和有序的滚动更新。
+</Aside>
+
+## 默认 Pod 安全上下文
+
+`ReadWriteOnce` 之类的 Kubernetes 访问模式控制的是卷如何被挂接和挂载；它并不授予容器内 Linux 进程写入已挂载文件系统的权限。在没有进一步配置的情况下，新预配的卷通常归 `root:root` 所有，因此以非 root 用户运行的工作负载即使 PVC 已处于 `Bound` 状态且 Pod 正在 `Running`，第一次写入仍会失败。
+
+<Aside type="caution" title="Aspire 版本">
+  本节描述的自动安全上下文需要 Aspire 13.6 或更高版本。
+</Aside>
+
+为避免这种开箱即用的失败，两个 `WithPersistentVolume(...)` 重载——以及它们对应的 TypeScript 版本 `withKubernetesPersistentVolume` 和 `withKubernetesPersistentVolumeMount`——都会自动为工作负载添加以下 Pod 安全上下文：
+
+```yaml
+securityContext:
+  fsGroup: 2000
+  fsGroupChangePolicy: OnRootMismatch
+```
+
+`fsGroup` 为 Pod 的进程添加一个附加组，并且对于受支持的卷类型，会指示 Kubernetes 或 CSI 驱动把已挂载的卷开放给该组。它不会改变镜像定义的 UID 或主 GID，因此 Aspire 无需知道镜像使用哪个标识。Aspire 始终使用同一个组 ID `2000`，而不是在每次部署时选择新值，因为组所有权会持久化在卷上。当卷已经具有预期的组时，`OnRootMismatch` 可以避免不必要的递归所有权变更。
+
+这个默认值只适用于通过 `WithPersistentVolume(...)` 绑定的工作负载。普通工作负载以及通过 Kubernetes 环境默认存储类型生成的旧式 PVC 不受影响，只读挂载仍然是只读的。
+
+### 覆盖或移除默认值
+
+默认安全上下文会在任何 <ApiReference name="Aspire.Hosting.KubernetesServiceExtensions.PublishAsKubernetesService" /> 回调运行之前应用，因此需要不同组的工作负载或集群可以替换它：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Kubernetes.Resources;
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithPersistentVolume(media, "/srv/media")
+    .PublishAsKubernetesService(resource =>
+    {
+        var statefulSet = (StatefulSet)resource.Workload!;
+        var podSpec = statefulSet.Spec.Template.Spec;
+
+        podSpec.SecurityContext ??= new();
+        podSpec.SecurityContext.FsGroup = 3000;
+    });
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+TypeScript AppHost API 支持 `publishAsKubernetesService`，但它的 `KubernetesResource` 回调目前不会暴露生成的工作负载或 Pod 规范。它无法从 AppHost 中覆盖生成的 `fsGroup`。
+
+</TabItem>
+</Tabs>
+
+除非回调也替换它，否则生成的 `OnRootMismatch` 变更策略会保留下来。
+
+若要完全移除生成的 Pod 安全上下文——例如当所有权由镜像、准入控制器或存储特定的配置来管理时——可在同一个回调中把它设为 `null`：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Kubernetes.Resources;
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithPersistentVolume(media, "/srv/media")
+    .PublishAsKubernetesService(resource =>
+    {
+        var statefulSet = (StatefulSet)resource.Workload!;
+        statefulSet.Spec.Template.Spec.SecurityContext = null;
+    });
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+TypeScript AppHost API 支持 `publishAsKubernetesService`，但它的 `KubernetesResource` 回调目前不会暴露生成的工作负载或 Pod 规范。它无法从 AppHost 中移除生成的 Pod 安全上下文。
+
+</TabItem>
+</Tabs>
+
+<Aside type="caution">
+  组 ID `2000` 是 Aspire 管理的默认值，而不是 Kubernetes 保留的值。某些存储驱动不支持 `fsGroup`，某些 CSI 驱动会在挂载时自行应用组，集群准入策略也可能限制允许的组范围。在这些环境中，请使用上面的自定义回调作为逃生舱。
+</Aside>
+
+## 未绑定的卷与默认存储
+
+工作负载上未绑定到 `KubernetesPersistentVolumeResource` 的卷会继续使用环境的默认存储类型。你可以在同一个工作负载上同时混用一等持久卷和未绑定的临时卷——发布时它们各自独立解析。
+
+## 生成的输出
+
+按名称把容器绑定到持久卷会生成一个 `StatefulSet`，其 Pod 规范引用生成的申领，同时还会生成 `PersistentVolumeClaim` 本身：
+
+```yaml title="StatefulSet (excerpt)"
+apiVersion: "apps/v1"
+kind: "StatefulSet"
+metadata:
+  name: "service-statefulset"
+spec:
+  template:
+    spec:
+      containers:
+        - image: "nginx:latest"
+          name: "service"
+          volumeMounts:
+            - name: "data"
+              mountPath: "/var/lib/data"
+      volumes:
+        - name: "data"
+          persistentVolumeClaim:
+            claimName: "data"
+      securityContext:
+        fsGroup: 2000
+        fsGroupChangePolicy: "OnRootMismatch"
+  replicas: 1
+```
+
+```yaml title="PersistentVolumeClaim"
+apiVersion: "v1"
+kind: "PersistentVolumeClaim"
+metadata:
+  name: "data"
+  annotations:
+    volume.beta.kubernetes.io/storage-provisioner: "disk.csi.azure.com"
+spec:
+  storageClassName: "managed-csi"
+  accessModes:
+    - "ReadWriteOnce"
+  resources:
+    requests:
+      storage: "20Gi"
+```
+
+<LearnMore>
+  如需自行生成并检查 Helm 图表，请参阅[部署到 Kubernetes 集群](/zh-cn/deployment/kubernetes/clusters/)。
+</LearnMore>
+
+## AKS 上的持久卷
+
+`AddPersistentVolume` 也可以直接在 [Azure Kubernetes Service (AKS) 环境](/zh-cn/integrations/cloud/azure/aks/#添加持久卷)上使用，因此在面向 AKS 时无需再深入到其底层的 Kubernetes 环境。AKS 重载会转发到本页描述的同一个发布器，并使用相同的配置和绑定 API。
+
+## 另请参阅
+
+- [Kubernetes 集成](/zh-cn/integrations/compute/kubernetes/)
+- [部署到 Kubernetes 集群](/zh-cn/deployment/kubernetes/clusters/)
+- [部署到 AKS](/zh-cn/deployment/kubernetes/aks/)
+- [Azure Kubernetes Service (AKS) 集成](/zh-cn/integrations/cloud/azure/aks/)
+- [使用卷持久化数据](/zh-cn/fundamentals/persist-data-volumes/)
+- [Kubernetes 持久卷文档](https://kubernetes.io/docs/concepts/storage/persistent-volumes/)

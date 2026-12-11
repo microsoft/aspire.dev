@@ -1,0 +1,457 @@
+---
+title: 示例应用生命周期工作流
+seoTitle: Aspire 从开发到生产的部署生命周期工作流
+description: 跟随一个使用 GitHub Actions 发布 Aspire 产物、使用 Docker Compose 部署的完整示例——从提交到生产的完整部署生命周期。
+---
+
+import {
+  Aside,
+  Steps,
+  Tabs,
+  TabItem,
+} from '@astrojs/starlight/components';
+import FileTree from 'starlight-plugin-icons/components/FileTree.astro';
+import LearnMore from '@components/LearnMore.astro';
+
+本指南是 Aspire 的 CI/CD 工作流示例。它使用 GitHub Actions 构建并发布发布产物，使用 GitHub 容器注册表存储容器映像，并使用 Docker Compose 稍后运行已发布的输出。
+
+当你想看到一个具体的端到端示例时，请使用本页。有关适用于各类 CI 系统和部署目标的工作流指引，请参阅 [CI/CD 概述](/zh-cn/deployment/ci-cd/)。
+
+<LearnMore>
+  有关以工作流为导向的指引，请参阅 [CI/CD 概述](/zh-cn/deployment/ci-cd/)。有关
+  Docker Compose 部署的细节，请参阅[部署到 Docker
+  Compose](/zh-cn/deployment/docker-compose/)。
+</LearnMore>
+
+## 示例工作流
+
+此示例经过四个阶段：
+
+<Steps>
+
+1. **内循环开发** - 使用 `aspire run` 进行本地开发和调试
+2. **本地部署验证** - 使用 `aspire deploy` 容器化部署到你定义的计算环境
+3. **发布发布产物** - 在 GitHub Actions 中自动执行构建和发布步骤
+4. **部署已发布的产物** - 使用 Docker Compose 进行运行时部署
+
+</Steps>
+
+每个阶段都使用相同的 `AppHost` 配置，但每个阶段回答不同的问题：本地正确性、容器化验证、发布自动化或运行时部署。
+
+### 示例应用
+
+以下示例使用 C# AppHost，但相同的工作流形态同样适用于 TypeScript AppHost。
+
+考虑[这个示例](https://github.com/BethMassi/VolumeMount/)。假设你有一个分布式应用，由 Blazor Web 项目组成，它依赖带持久数据卷的 SQL Server 数据库，以及用于保存用户上传文件的持久可写文件卷。
+你希望把 Blazor 应用作为 Docker 容器映像通过 GitHub 容器注册表分发。你需要 [Aspire.Hosting.Docker](/zh-cn/integrations/compute/docker/) 和 [Aspire.Hosting.SqlServer](/zh-cn/integrations/databases/sql-server/sql-server-get-started/) 集成。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add Docker Compose environment
+var compose = builder.AddDockerComposeEnvironment("volumemount-env")
+    .WithProperties(env =>
+    {
+        env.DashboardEnabled = true;
+    })
+    .ConfigureComposeFile(composeFile =>
+     {
+         // Add the blazor file volume to the top-level volumes section
+         composeFile.AddVolume(new Volume
+         {
+             Name = "volumemount-blazor-uploads",
+            Driver = "local"
+         });
+     });
+
+// Add container registry
+var endpoint = builder.AddParameter("registry-endpoint");
+var repository = builder.AddParameter("registry-repository");
+builder.AddContainerRegistry("container-registry", endpoint, repository);
+
+//Add SQL Server with data volume
+var sqlPassword = builder.AddParameter("sqlserver-password", secret: true);
+var sqlserver = builder.AddSqlServer("sqlserver", password: sqlPassword)
+    .WithDataVolume("volumemount-sqlserver-data")
+    .WithLifetime(ContainerLifetime.Persistent);
+
+var sqlDatabase = sqlserver.AddDatabase("sqldb");
+
+//Add the Blazor web app with reference to the database
+//Deploy as a docker image with a volume mount for user upload files
+var blazorweb = builder.AddDotnetProject("blazorweb", "../VolumeMount.BlazorWeb/VolumeMount.BlazorWeb.csproj")
+        .WithExternalHttpEndpoints()
+        .WithReference(sqlDatabase)
+        .WaitFor(sqlDatabase)
+        //Deploy the Web project as a Docker Compose service with a volume mount for files
+        .PublishAsDockerComposeService((resource, service) =>
+        {
+            service.AddVolume(new Volume
+            {
+                Name = "volumemount-blazor-uploads",
+                Source = "volumemount-blazor-uploads",
+                Target = "/app/wwwroot/uploads",
+                Type = "volume",
+                ReadOnly = false
+            });
+
+            // Override the entrypoint to allow write permissions to the volume
+            // then run the default entrypoint as app user
+            service.User = "root";
+            service.Command = new List<string>
+            {
+                "/bin/sh",
+                "-c",
+                "chown -R app:app /app/wwwroot/uploads && chmod -R 755 /app/wwwroot/uploads && exec su app -c 'dotnet /app/VolumeMount.BlazorWeb.dll'"
+            };
+
+        });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { ContainerLifetime, createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const compose = await builder.addDockerComposeEnvironment('volumemount-env');
+await compose
+  .withProperties(async (env) => {
+    env.setDashboardEnabled(true);
+  })
+  .configureComposeFile(async (composeFile) => {
+    await composeFile.addVolume('volumemount-blazor-uploads', {
+      driver: 'local',
+    });
+  });
+
+const endpoint = await builder.addParameter('registry-endpoint');
+const repository = await builder.addParameter('registry-repository');
+await builder.addContainerRegistry('container-registry', endpoint, {
+  repository,
+});
+
+const sqlPassword = await builder.addParameter('sqlserver-password', {
+  secret: true,
+});
+const sqlServer = await builder
+  .addSqlServer('sqlserver', { password: sqlPassword })
+  .withDataVolume('volumemount-sqlserver-data')
+  .withLifetime(ContainerLifetime.Persistent);
+
+const sqlDatabase = await sqlServer.addDatabase('sqldb');
+
+const blazorWeb = await builder.addDotnetProject(
+  'blazorweb',
+  '../VolumeMount.BlazorWeb/VolumeMount.BlazorWeb.csproj'
+);
+await blazorWeb
+  .withExternalHttpEndpoints()
+  .withReference(sqlDatabase)
+  .waitFor(sqlDatabase)
+  .publishAsDockerComposeService(async (_resource, service) => {
+    await service.addVolume(
+      'volumemount-blazor-uploads',
+      '/app/wwwroot/uploads'
+    );
+    await service.user.set('root');
+    await service.command.set([
+      '/bin/sh',
+      '-c',
+      "chown -R app:app /app/wwwroot/uploads && chmod -R 755 /app/wwwroot/uploads && exec su app -c 'dotnet /app/VolumeMount.BlazorWeb.dll'",
+    ]);
+  });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+  TypeScript 的 Docker Compose API 使用 `composeFile.addVolume(...)` 和 `service.addVolume(...)`
+  等辅助方法，而不是直接构造 `Volume` 对象。
+</Aside>
+
+## 阶段 1：本地开发
+
+### 在本地运行应用
+
+`aspire run` 命令会以**开发模式**启动你的 Aspire 应用。这是内循环开发体验：你在本地编写代码、测试变更并调试应用。
+
+当你运行 `aspire run` 时：
+
+<Steps>
+
+1. **启动 Aspire 仪表板** - 一个基于 Web 的仪表板会启动，其 URL（通常是形如 `https://localhost:<port>/login?...` 的 HTTPS 登录 URL）会打印到控制台。
+2. **启动资源** - AppHost 中定义的所有资源都会被编排。
+3. **实时调试** - 你可以附加调试器、设置断点，并通过热重载修改代码。
+4. **遥测与日志** - 仪表板提供实时日志、指标和分布式跟踪。
+
+</Steps>
+
+该命令会在当前目录结构中查找要构建和运行的 AppHost 项目：
+
+```bash title="Aspire CLI"
+aspire run
+```
+
+<LearnMore>
+  [命令参考：`aspire run`](/zh-cn/reference/cli/commands/aspire-run/)
+</LearnMore>
+
+控制台会显示带有登录令牌的仪表板 URL：
+
+```bash title="Aspire CLI"
+Dashboard:  https://localhost:17244/login?t=9db79f2885dae24ee06c6ef10290b8b2
+
+    Logs:  /home/vscode/.aspire/cli/logs/apphost-5932-2025-08-25-18-37-31.log
+
+        Press CTRL+C to stop the apphost and exit.
+```
+
+在上面的示例中，当资源随 run 命令启动时：
+
+- SQL Server 容器在 Docker 中以持久卷启动
+- Web 项目作为本地进程运行（**未容器化**）
+- 数据库被自动创建并迁移（容器化）
+
+## 阶段 2：验证容器化部署
+
+### 在本地部署示例
+
+`aspire deploy` 命令会在你定义的[计算环境](/zh-cn/deployment/deploy-with-aspire/#计算环境)中创建应用的**完全容器化部署**。这会在你的本地机器上模拟类生产环境。在此示例中，本地容器和卷会在 Docker Desktop 上使用 [Docker 集成](/zh-cn/integrations/compute/docker/)创建。它要求设置所有参数。
+
+<Aside type="note">
+  Aspire 会在你首次部署时提示输入参数并保存下来供以后使用。更多信息请参阅
+  [外部参数](https://aspire.dev/fundamentals/external-parameters)。
+</Aside>
+
+当你运行 `aspire deploy` 时，Aspire 会：
+
+<Steps>
+
+1. 为项目构建并推送容器映像
+2. 在 `./aspire-output/` 目录中生成 `docker-compose.yaml`
+3. 使用 Docker Compose 启动所有容器
+4. 创建并挂载持久卷
+
+</Steps>
+
+在此示例中，会部署以下内容：
+
+**容器：**
+
+- `aspire-volumemount-env` - Docker Compose 堆栈
+- `sqlserver` - 带持久数据卷的 SQL Server
+- `blazorweb` - 带持久文件上传卷的 Blazor Web 应用
+- `volumemount-env-dashboard` - 监控仪表板
+
+**卷：**
+
+- `volumemount-sqlserver-data` - 存储数据库文件（`.mdf`、`.ldf`）
+- `volumemount-blazor-uploads` - 存储用户上传的映像
+
+<Aside type="note">
+  你需要一个 GitHub 个人访问令牌才能访问 GitHub 容器注册表。请参阅
+  [认证到 GitHub 容器
+  注册表](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry)
+</Aside>
+
+你可以在部署前登录 GitHub 容器注册表。
+
+```bash
+export GITHUB_TOKEN=<YOUR PERSONAL ACCESS TOKEN>
+echo \$GITHUB_TOKEN | docker login ghcr.io -u USERNAME --password-stdin
+
+aspire deploy
+```
+
+<LearnMore>
+  [命令参考：`aspire deploy`](/zh-cn/reference/cli/commands/aspire-deploy/)
+</LearnMore>
+
+## 阶段 3：在 GitHub Actions 中发布发布产物
+
+你可以创建一个工作流，自动完成构建并推送映像，并在 CI/CD 管道中使用 [Aspire CLI](/zh-cn/reference/cli/overview/) 发布部署产物。Aspire CLI 可以构建应用、推送映像，并以一次性交接的方式产出部署产物。这让你能稍后通过标准 Docker Compose 部署应用。
+
+在[此示例](https://github.com/BethMassi/VolumeMount/blob/main/.github/workflows/aspire-build-push.yml)中，工作流会在每次推送到 `main` 时运行，执行检出，然后完成以下步骤：
+
+<Steps>
+
+1. **设置环境** - 安装所需的 SDK
+2. **安装 Aspire CLI** - 安装 Aspire CLI
+3. **构建并推送容器映像** - 使用 `aspire do push` 构建应用并把映像推送到 GitHub 容器注册表
+4. **发布 Docker Compose 产物** - 使用 `aspire publish` 生成部署文件
+5. **上传产物** - 保存部署文件以供下载
+
+</Steps>
+
+### 步骤 1：设置环境
+
+```yaml
+# Required for C# AppHost projects
+- name: Setup .NET
+  uses: actions/setup-dotnet@v4
+  with:
+    dotnet-version: '10.0.x'
+```
+
+### 步骤 2：安装 Aspire CLI
+
+```yaml
+- name: Install Aspire CLI
+  run: |
+    echo "Installing Aspire CLI from install script..."
+    curl -sSL https://aspire.dev/install.sh | bash
+    echo "\$HOME/.aspire/bin" >> \$GITHUB_PATH
+```
+
+### 步骤 3：构建应用、创建并推送映像到 GHCR
+
+```yaml
+- name: Login to GHCR
+  uses: docker/login-action@v3
+  with:
+    registry: ghcr.io
+    username: ${{ github.actor }}
+    password: ${{ secrets.GITHUB_TOKEN }}
+
+- name: Build and Push images with Aspire
+  env:
+    Parameters__registry_endpoint: ghcr.io
+    Parameters__registry_repository: your-org/your-repo
+  run: aspire do push
+```
+
+<Aside type="note">
+把 `your-org/your-repo` 替换为你实际的 GitHub 组织和仓库名称，或使用 `${{ github.repository_owner }}/${{ github.event.repository.name }}` 自动获取值。_值必须为小写。_
+</Aside>
+
+`aspire do push` 命令会执行以下操作：
+
+- 分析你的 AppHost 配置
+- 还原依赖项并构建项目
+- 为项目资源构建 Docker 容器映像
+- 使用配置的注册表终结点和仓库为映像打标记
+- 把映像推送到 GitHub 容器注册表（ghcr.io）
+- 使用 `AppHost.cs` 中定义的参数：
+  - 环境变量 `Parameters__registry_endpoint` 映射到 `registry-endpoint` 参数
+  - 环境变量 `Parameters__registry_repository` 映射到 `registry-repository` 参数
+
+<LearnMore>
+  [命令参考：`aspire do`](/zh-cn/reference/cli/commands/aspire-do/)
+</LearnMore>
+
+### 步骤 4：发布 Docker Compose 产物
+
+```yaml
+- name: Prepare Docker Compose with Aspire
+  run: |
+    aspire publish \
+      --apphost VolumeMount.AppHost/VolumeMount.AppHost.csproj \
+      --output-path ./aspire-output
+```
+
+<Aside type="note">
+  当你的 AppHost 不在当前目录中时，需要使用 `--apphost` 选项。
+</Aside>
+
+`aspire publish` 命令会执行以下操作：
+
+- 分析你的 AppHost 配置
+- 生成包含所有服务定义的 `docker-compose.yaml` 文件
+- 为环境变量创建 `.env` 模板文件
+- 打包部署所需的配置
+- 把产物输出到 `./aspire-output/` 目录
+
+<FileTree>
+  - aspire-output/ - docker-compose.yaml Service definitions for all containers
+  - .env Template for required environment variables
+</FileTree>
+
+<LearnMore>
+  [命令参考：`aspire publish`](/zh-cn/reference/cli/commands/aspire-publish/)
+</LearnMore>
+
+### 步骤 5：上传部署产物
+
+```yaml
+- name: Upload Aspire artifacts
+  uses: actions/upload-artifact@v4
+  with:
+    name: aspire-deployment-files
+    path: ./aspire-output/
+    retention-days: 30
+    include-hidden-files: true
+```
+
+在此示例中，产物可从 Actions 工作流运行中下载，保留 30 天。由于包含隐藏文件，`.env` 文件也会出现在产物中。
+
+## 阶段 4：部署已发布的产物
+
+工作流完成后，你就拥有了生产部署所需的一切：
+
+<Steps>
+
+1. **下载产物**，从 GitHub Actions 工作流运行中获取：
+   - `docker-compose.yaml` - 完整的服务定义
+   - `.env` - 环境变量模板
+
+2. **在 `.env` 中配置环境变量**。例如：
+
+   ```bash
+   BLAZORWEB_IMAGE=ghcr.io/bethmassi/volumemount/blazorweb:latest
+   BLAZORWEB_PORT=8080
+   SQLSERVER_PASSWORD=YourSecurePassword
+   ```
+
+3. **使用 Docker Compose 部署**：
+
+   ```bash
+   docker compose up -d
+   ```
+
+4. **验证部署**：
+   ```bash
+   docker compose ps
+   docker compose logs -f
+   ```
+
+</Steps>
+
+## 工作流摘要
+
+| 阶段           | 命令                                 | 用途                     | 环境                                                | 应用         | 数据库    |
+| -------------- | ------------------------------------ | ------------------------ | --------------------------------------------------- | ------------ | --------- |
+| **开发**       | `aspire run`                         | 内循环编码与调试         | 本地机器                                            | 本地进程     | 容器      |
+| **本地部署**   | `aspire deploy`                      | 在本地测试容器化应用     | 已注册的计算环境（例如 Docker Desktop）             | 容器         | 容器      |
+| **发布**       | CI/CD 工作流（例如 GitHub Actions）  | 发布到暂存/生产          | 云/服务器                                           | 容器         | 容器      |
+
+<Aside type="tip">
+  此示例使用 C# AppHost，但相同的工作流形态同样适用于
+  TypeScript AppHost。请按需把 `.csproj` 引用替换为你的 `apphost.mts` 路径。
+</Aside>
+
+AppHost 是你的应用体系结构的**唯一事实来源**。上述每个阶段都使用完全相同的 AppHost 配置。这消除了开发与部署之间的配置漂移。它定义了分布式应用所需的内容，例如：
+
+- **服务与依赖关系** - 项目、容器及其关系
+- **配置** - 连接字符串、机密信息和参数
+- **卷** - 数据库和文件的持久存储
+- **网络** - 终结点、端口和服务通信
+- **部署** - 容器注册表、映像标记和发布设置
+
+有关详细信息，请参阅 [AppHost 配置](/zh-cn/app-host/configuration/)。
+
+## 后续步骤
+
+- 进一步了解[服务发现](/zh-cn/fundamentals/service-discovery/)
+- 探索[遥测](/zh-cn/fundamentals/telemetry/)选项
+- 了解[健康检查](/zh-cn/fundamentals/health-checks/)

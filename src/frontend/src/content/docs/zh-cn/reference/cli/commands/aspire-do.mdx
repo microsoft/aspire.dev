@@ -1,0 +1,235 @@
+---
+title: aspire do 命令
+seoTitle: Aspire CLI 的 aspire do 命令参考
+description: 了解 aspire do 命令及其用法。此命令执行特定的管道步骤及其依赖项。
+sidebar:
+  badge: Preview
+---
+
+import Include from '@components/Include.astro';
+import LearnMore from '@components/LearnMore.astro';
+
+## 名称
+
+`aspire do` - 执行特定的管道步骤及其依赖项。
+
+## 语法
+
+```bash title="Aspire CLI"
+aspire do <step> [options] [[--] <additional arguments>...]
+```
+
+## 描述
+
+`aspire do` 命令在 Aspire AppHost 中执行特定的管道步骤及其依赖项。此命令提供对业务流程管道的精细控制，让你能够运行部署或生成过程中的单个步骤。
+
+<Include relativePath="zh-cn/reference/cli/includes/project-search-logic-description.md" />
+
+该命令允许你：
+
+- 执行特定的管道步骤，而无需运行整个管道
+- 仅运行特定步骤所需的依赖项
+- 在开发期间测试单个管道阶段
+- 使用特定于环境的设置自定义管道执行
+- 使用 diagnostics 步骤发现可用的步骤及其依赖项
+- 通过可选的比较步骤检测生成的部署文件中的漂移
+
+<LearnMore>
+  有关详细信息，请参阅[管道和应用拓扑](/zh-cn/deployment/pipelines/)。
+</LearnMore>
+
+## 参数
+
+以下参数可用：
+
+- **`step`**
+
+  要执行的步骤名称。
+
+## 选项
+
+以下选项可用：
+
+- **`--`**
+
+  分隔 `aspire do` 的参数与 AppHost 的参数。此分隔符之后的所有参数都会传递给正在运行的应用程序。
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-project.md" />
+
+- **`-o, --output-path`**
+
+  产物的可选输出路径。
+
+- **`--pipeline-log-level`**
+
+  设置管道日志记录的最低日志级别。有效值为：`trace`、`debug`、`information`、`warning`、`error`、`critical`。默认为 `information`。
+
+- **`-e, --environment`**
+
+  用于该操作的环境。默认为 `Production`。
+
+- **`--include-exception-details`**
+
+  在管道日志中包含异常详细信息（堆栈跟踪）。
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-list-steps.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-no-build.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-help.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-log-level.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-non-interactive.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-nologo.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-banner.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-wait.md" />
+
+## 发现可用的步骤
+
+在执行管道步骤之前，你可以发现应用程序的管道中有哪些可用步骤，并了解它们的依赖项。Aspire 为此提供了两个互补的工具：
+
+- `aspire do <step> --list-steps` — 快速、紧凑地列出每个管道步骤及其直接依赖项和标记。适用于 `aspire deploy`、`aspire publish`、`aspire destroy` 和 `aspire do`。适合在运行命令之前快速查看“会发生什么”。在 `aspire do` 中使用 `--list-steps` 时，`step` 参数是必需的。
+- `aspire do diagnostics` — 详细、深入的分析报告。`diagnostics` 步骤本身就是管道的一部分，因此 `aspire do diagnostics` 会像运行其他任何步骤一样运行它。
+
+### 使用 `--list-steps` 快速列出
+
+运行 `aspire do <step> --list-steps` 会生成一个编号列表，列出管道中的每个步骤、每个步骤依赖的内容以及它携带的任何标记。`step` 参数是必需的——`aspire do` 始终以步骤为目标，因此不带步骤的 `--list-steps` 没有有意义的范围。省略步骤会产生一个友好的错误，并在其中提供具体的示例：
+
+```bash title="Aspire CLI"
+aspire do deploy --list-steps
+```
+
+示例输出：
+
+```text title="Output"
+1. parameter-prompt
+   └─ No dependencies
+
+2. provision-redis-infra
+   ├─ Depends on: parameter-prompt
+   └─ Tags: provision-infra
+
+3. build-webapi
+   ├─ Depends on: parameter-prompt
+   └─ Tags: build-compute
+
+4. deploy-webapi
+   ├─ Depends on: provision-redis-infra, build-webapi
+   └─ Tags: deploy-compute
+```
+
+每个条目显示该步骤在执行顺序中的位置、它依赖的步骤以及它声明的任何标记。没有依赖项也没有标记的步骤会显示为 `└─ No dependencies`。
+
+当你只需要确认某个步骤存在或检查其直接依赖项时，请使用此项。
+
+### 使用 `aspire do diagnostics` 获取深入分析
+
+要获取管道的全面信息，请运行 `diagnostics` 步骤：
+
+```bash title="Aspire CLI"
+aspire do diagnostics
+```
+
+`diagnostics` 步骤提供比 `--list-steps` 更深入的分析，包括：
+
+- 所有可用步骤及其依赖项
+- 执行顺序及并行化指示
+- 步骤依赖项和目标资源
+- 配置问题，例如孤立的步骤或循环依赖
+
+在安装部署包之后，或者当你想要了解给定命令将执行哪些步骤时，此功能特别有用。
+
+### 已知步骤
+
+Aspire 提供了几个已知步骤，用作常见操作的入口点：
+
+- **`build`**：为应用程序中定义的计算资源构建容器映像
+- **`push`**：在容器映像构建完成后将其推送到注册表
+- **`publish`**：通过将资源序列化到磁盘来生成部署产物
+- **`deploy`**：协调完整的部署过程，包括基础结构预配、映像构建和应用程序部署
+
+应用程序中的资源可以提供自己的自定义步骤，你也可以通过管道 API 添加应用程序特定的步骤。
+
+## 示例
+
+以下示例演示常见的管道操作：
+
+- 快速列出管道中针对特定步骤的步骤：
+
+  ```bash title="Aspire CLI"
+  aspire do deploy --list-steps
+  ```
+
+  这会显示每个步骤及其依赖项和标记的紧凑视图。在运行管道命令之前，可用它快速检查“会发生什么”。`step` 参数是必需的；不带步骤的 `aspire do --list-steps` 会产生一个友好的错误。
+
+- 运行 `diagnostics` 步骤以获取深入分析报告：
+
+  ```bash title="Aspire CLI"
+  aspire do diagnostics
+  ```
+
+  这会运行 `diagnostics` 管道步骤，生成一份详细报告，其中包含执行顺序、并行化、目标资源以及孤立步骤或循环依赖等配置问题。
+
+- 为应用程序构建容器映像：
+
+  ```bash title="Aspire CLI"
+  aspire do build
+  ```
+
+  这会为 AppHost 中定义的计算资源构建所有容器映像。
+
+- 将容器映像推送到注册表：
+
+  ```bash title="Aspire CLI"
+  aspire do push
+  ```
+
+  这会将已构建的容器映像推送到其配置的注册表。推送到注册表之前，push 步骤会自动包含其依赖项（构建映像并确保注册表可用）。
+
+- 使用调试日志记录执行管道步骤：
+
+  ```bash title="Aspire CLI"
+  aspire do deploy --pipeline-log-level debug
+  ```
+
+  使用调试日志记录可在步骤执行期间获得详细的故障排除输出。
+
+- 为特定环境执行管道步骤：
+
+  ```bash title="Aspire CLI"
+  aspire do publish --environment Staging
+  ```
+
+  面向不同环境以使用特定于环境的配置。
+
+- 使用自定义输出路径执行管道步骤：
+
+  ```bash title="Aspire CLI"
+  aspire do publish --output-path ./artifacts
+  ```
+
+  指定发布产物的写入位置。
+
+- 生成部署产物，并在其与现有文件不同时失败：
+
+  ```bash title="Aspire CLI"
+  aspire do publish-and-diff
+  ```
+
+  这会运行由 `WithOutputDiffing` 注册的比较步骤。该命令会重新生成输出，将其与输出目录中已有的文件进行比较，并在添加、更改或删除文件时失败。AppHost 必须调用 `WithOutputDiffing`；否则该步骤不存在。
+
+  <LearnMore>
+    有关详细信息，请参阅[检测生成的管道输出中的漂移](/zh-cn/deployment/output-diffing/)。
+  </LearnMore>
+
+- 使用附加参数执行管道步骤：
+
+  ```bash title="Aspire CLI"
+  aspire do test -- --configuration Release
+  ```
+
+  在 `--` 分隔符之后将附加参数传递给 AppHost。

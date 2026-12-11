@@ -1,0 +1,874 @@
+---
+title: 管道与应用拓扑
+seoTitle: Aspire 部署管道与应用拓扑概述
+description: "了解 Aspire 统一的应用程序拓扑如何在开发环境与生产环境之间保持一致——管道、目标，以及驱动每一次部署的资源图。"
+tableOfContents:
+  maxHeadingLevel: 2
+lastUpdated: true
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+当你在 Aspire 的 **AppHost** 中组合分布式应用时，你不仅在为本地开发和编排定义服务，同时也在为部署奠定基础。你在本地运行和调试时使用的同一套组合方式，在发布应用时同样会被沿用，从而确保从开发到生产的一致性。
+
+## 可复用的应用拓扑
+
+Aspire 不会干扰你现有的部署工作流。相反，它提供了一种一致的方式来定义应用程序架构，并且可以将其部署到不同的环境和平台。
+
+延续三层架构的示例，你可以把同一套应用拓扑部署到各种环境，无论是本地计算机、云服务提供商，还是你自己的服务器。
+
+```mermaid
+architecture-beta
+
+  service db(logos:postgresql)[PostgreSQL]
+  service api(server)[API Service]
+  service frontend(logos:react)[Frontend]
+
+  api:R --> L:db
+  frontend:R --> L:api
+```
+
+下表展示了如何在不同平台上部署相同的资源：
+
+| 资源    | 本地                        | AWS                         | Azure                 | 本地部署（On-Premises） |
+| ----------- | ---------------------------- | --------------------------- | --------------------- | ----------- |
+| Frontend    | `npm run dev`                | Elastic Container Service   | Container Apps        | Custom      |
+| API Service | Local process                | AWS Lambda                  | Functions             | Custom      |
+| PostgreSQL  | `docker.io/library/postgres` | Relational Database Service | Database for Postgres | Custom      |
+
+<Aside type="tip">
+  Aspire 的 AppHost 让你能够以与平台无关的方式定义应用架构，这意味着你可以在本地运行同一份代码，也可以不做任何修改就将其部署到任何环境。
+</Aside>
+
+Aspire 使用基于管道的部署系统，从而支持可扩展、可组合的部署工作流。该系统允许你自定义应用的部署方式，同时在不同环境之间保持一致性。
+
+<Aside type="note">
+  基于管道的部署是 Aspire 13 中的实验性功能。API 和功能在后续版本中可能发生变化。
+</Aside>
+
+## 管道部署模型
+
+管道部署系统为部署云应用提供了一种灵活且可并发的模型。管道把部署拆分成一个个离散且定义明确的步骤，这些步骤可以针对性能和可靠性进行优化，同时保持对部署过程的清晰可见性。
+
+### 为什么需要管道
+
+现代云应用需要复杂的部署编排来应对分布式系统的复杂性。Aspire 的管道系统提供：
+
+- **智能并发**：相互独立的操作并行执行，最大化资源利用率并缩短总部署时间
+- **细粒度控制**：每个步骤都可以独立执行、监视和重试，并具备具体的错误报告和针对性的恢复能力
+- **智能依赖管理**：步骤只等待自己真正的依赖项，在保持正确性的同时确保最优的执行顺序
+- **全面的可观测性**：在步骤和子任务两个层级提供实时进度报告，让你清晰掌握部署操作的状态
+- **灵活的执行方式**：可以根据具体需要运行完整部署，或只执行选定的步骤
+
+### 核心能力
+
+管道部署系统支持以下几项关键能力：
+
+- **扩展部署**：为特定资源或场景添加自定义部署步骤
+- **控制执行顺序**：在步骤之间声明依赖关系，以确保正确的执行次序
+- **运行选定步骤**：只执行特定步骤及其依赖项，加快迭代速度
+- **并行化操作**：相互独立的步骤可以并发执行以提升性能
+- **状态持久化**：在多次部署运行之间缓存部署状态和参数
+- **智能粒度**：在细粒度控制与部署效率之间取得平衡
+
+## 核心概念
+
+管道系统建立在几个基本概念之上，它们相互配合，提供灵活高效的部署编排能力。
+
+### 管道步骤
+
+管道步骤代表应用程序管道中的一个离散工作单元。每个步骤封装部署过程中的某个特定方面，使整个操作更易于管理、更易于调试。
+
+每个步骤都有：
+
+- **名称**：该步骤的唯一标识符
+- **操作**：部署期间要执行的工作
+- **依赖项**：在该步骤运行之前必须完成的其他步骤
+- **资源上下文**：对应用资源模型和配置的访问能力
+
+管道步骤在不同的粒度层级上运行。例如，在部署一个包含前端、API 服务、数据库和存储的典型 Web 应用时，管道可能包含：
+
+**基础设施步骤**（可以并行运行）：
+
+- `provision-cosmosdb`：预配 CosmosDB 数据库
+- `provision-storage`：预配 Azure 存储账户
+- `provision-aca-env`：预配 Azure 容器应用环境
+- `provision-container-registry`：设置容器映像注册表
+
+**构建步骤**（可以并行运行）：
+
+- `build-apiservice`：为 API 服务构建容器映像
+- `build-webfrontend`：为前端构建容器映像
+
+**部署步骤**（依赖构建与基础设施）：
+
+- `push-apiservice`：把 API 服务映像推送到注册表
+- `push-webfrontend`：把前端映像推送到注册表
+- `deploy-apiservice`：把 API 服务部署到计算平台
+- `deploy-webfrontend`：把前端部署到计算平台
+
+这种细粒度的做法使管道能够最大限度地提高并行度——数据库的预配可以与容器映像的构建同时进行，而一旦容器注册表和某个映像都准备就绪，该映像就可以立即推送，无需等待其他不相关的操作。
+
+### 步骤执行阶段
+
+管道系统通过三个不同的阶段运行：
+
+<Steps>
+
+1. #### 注册阶段
+
+   步骤从两个来源收集：
+   - **资源注解**：由应用模型中的资源贡献的步骤（例如数据库资源会贡献自己的预配步骤）
+   - **管道 API 调用**：在 AppHost 中通过管道配置直接添加的步骤
+
+   这种去中心化的做法让框架组件和你自己的代码都能参与部署过程，而无需修改某个中心化配置。
+
+1. #### 解析阶段
+
+   管道系统会分析所有已注册的步骤，以便：
+   - **验证依赖关系**：确保所有被引用的步骤都存在，且不存在循环依赖
+   - **计算执行顺序**：确定在满足所有依赖约束的前提下的最优顺序
+   - **识别并发机会**：把可以并行运行的步骤分组
+
+1. #### 执行阶段
+
+   步骤按照解析后的计划运行：
+   - **并行执行**：相互独立的步骤同时启动
+   - **依赖等待**：步骤只等待自己特定的依赖项，而不等待不相关的操作
+   - **进度报告**：为单个步骤和整体管道进度提供实时状态更新
+   - **错误隔离**：失败的步骤不会阻塞不相关的操作
+
+</Steps>
+
+### 依赖管理
+
+与依赖关系可能是隐式或过于宽泛的传统部署系统不同，Aspire 管道中的依赖关系是显式且目的明确的。
+
+步骤通过以下方式声明相互之间的关系：
+
+- <ApiReference name="Aspire.Hosting.Pipelines.PipelineStep.DependsOn" />：该步骤必须在另一个步骤成功完成后运行
+- <ApiReference name="Aspire.Hosting.Pipelines.PipelineStep.RequiredBy" />：另一个步骤必须在该步骤之后运行（反向声明依赖）
+
+**依赖关系示例：**
+
+```mermaid
+graph TD
+    A[build-apiservice] --> C[push-apiservice]
+    B[provision-container-registry] --> C
+    C --> D[deploy-apiservice]
+    E[provision-cosmosdb] --> D
+    F[provision-identity] --> D
+```
+
+在这个示例中：
+
+- `push-apiservice` 既依赖映像构建完成，也依赖注册表可用
+- `deploy-apiservice` 可以在映像推送完成、数据库预配完成、托管标识配置完成后立即开始
+- `provision-cosmosdb` 和 `build-apiservice` 可以并行运行，因为它们互不依赖
+
+管道系统会验证依赖关系以确保：
+
+- **不存在循环依赖**：如果步骤 B 依赖步骤 A，那么步骤 A 就不能依赖步骤 B
+- **所有引用都存在**：所有依赖声明都引用了实际注册的步骤
+- **逻辑一致性**：依赖图表示一个有效的执行计划
+
+## 部署模式
+
+Aspire 的管道系统围绕部署操作的智能编排而设计，确保应用能够高效、可靠地部署到不同环境。
+
+### 最优粒度设计
+
+管道系统使用细粒度步骤来提供精确的控制和可见性，同时保持部署效率：
+
+**资源级粒度**：每个基础设施资源（数据库、存储账户、容器注册表）都作为单独的步骤进行预配，从而实现：
+
+- **精确的错误报告**：当某个特定资源失败时，你能确切知道出了什么问题
+- **针对性的重试能力**：只重试失败的资源，而不影响已成功预配的组件
+- **进度透明度**：清晰了解哪些资源正在预配及其当前状态
+- **灵活的恢复方式**：可以修复问题并从失败点继续
+
+**操作级组织**：相关操作在保持相互独立的同时在逻辑上分组：
+
+- **构建操作**：多个容器映像可以利用可用的系统资源并行构建
+- **推送操作**：映像构建完成且注册表可用后即可推送到注册表
+- **部署操作**：服务在其依赖项（映像、基础设施）就绪后立即部署
+
+## 知名步骤
+
+Aspire 注册了一组默认的知名步骤，作为部署管道的集成点。这些步骤为资源和应用参与常见的部署工作流提供了标准化方式。
+
+### 入口点步骤
+
+- **`WellKnownPipelineSteps.Deploy`**：`aspire deploy` 命令的主要入口点。该步骤编排完整的部署过程，包括基础设施预配、映像构建和应用部署。
+
+- **`WellKnownPipelineSteps.Publish`**：`aspire publish` 命令的入口点，通常只生成部署产物，而不实际执行部署。
+
+- **`WellKnownPipelineSteps.Build`**：`aspire do build` 命令的入口点，为应用中定义的计算资源构建容器映像。
+
+- **`WellKnownPipelineSteps.Push`**：`aspire do push` 命令的入口点，在容器映像构建完成后将其推送到注册表。
+
+### 前置步骤
+
+- **`WellKnownPipelineSteps.BuildPrereq`**：定义构建的前置步骤，例如依赖项解析、环境设置和构建工具验证。
+
+- **`WellKnownPipelineSteps.DeployPrereqs`**：定义部署的前置步骤，例如身份验证、环境验证和前置资源检查。
+
+- **`WellKnownPipelineSteps.PublishPrereqs`**：定义发布的前置步骤，例如构建环境设置和产物准备。
+
+- **`WellKnownPipelineSteps.PushPrereq`**：定义推送容器映像的前置步骤，例如注册表身份验证和连接验证。
+
+这些知名步骤形成了一种契约，使系统的不同部分能够以可预期的方式集成。例如，自定义身份验证步骤可以声明自己为 `DeployPrereqs` 所需，从而确保它在任何部署操作开始之前运行。
+
+### 由资源贡献的步骤
+
+应用模型中的资源可以通过注解贡献自己的管道步骤。这种模式让库和集成能够封装各自的部署逻辑，而无需修改你的应用代码。
+
+**资源贡献步骤的工作方式：**
+
+<Steps>
+
+1. **基于注解的注册**：资源使用注解声明自己的管道步骤
+2. **自动发现**：管道系统在注册阶段自动从所有资源中发现步骤
+3. **依赖集成**：资源步骤可以依赖知名步骤或其他资源步骤
+
+</Steps>
+
+**示例：静态站点资源贡献的步骤**
+
+静态站点资源可能会贡献多个相关的步骤：
+
+```mermaid
+graph LR
+    A[build-static-site] --> B[configure-storage-permissions]
+    B --> C[upload-site-files]
+    C --> D[configure-cdn]
+```
+
+每个步骤负责静态站点部署的某个具体方面：
+
+<Steps>
+
+1. **构建站点产物**：编译、优化并准备静态文件
+2. **配置存储权限**：设置适当的访问控制
+3. **上传文件**：把构建好的产物传输到云存储
+4. **配置 CDN**：设置内容分发与路由
+
+</Steps>
+
+这种做法让部署逻辑贴近资源定义，同时让管道系统自动优化执行顺序并处理依赖关系。
+
+### 应用特定的步骤
+
+应用可以通过管道 API 直接添加自定义步骤，用于那些不属于某个特定资源、但与应用部署需求密切相关的场景。
+
+**常见的应用特定步骤场景：**
+
+- **数据库迁移**：运行架构更新或数据转换
+- **冒烟测试**：在把部署标记为完成之前验证已部署的服务
+- **配置更新**：更新外部服务或第三方集成
+- **通知工作流**：向团队沟通渠道发送部署状态更新
+
+**示例：添加自定义验证步骤**
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Pipelines;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add custom deployment validation
+builder.Pipeline.AddStep("validate-deployment", async context =>
+{
+// Custom validation logic
+await ValidateApiHealth(context);
+await ValidateDatabaseConnection(context);
+}, requiredBy: WellKnownPipelineSteps.Deploy);
+
+// Define resources
+var database = builder.AddPostgres("myapp-db");
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj").WithReference(database);
+
+````
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Add custom deployment validation
+builder.pipeline.addStep("validate-deployment", async (context) => {
+  // Custom validation logic
+  await validateApiHealth(context);
+  await validateDatabaseConnection(context);
+}, { requiredBy: ["deploy"] });
+
+// Define resources
+const database = await builder.addPostgres("myapp-db");
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withReference(database);
+
+async function validateApiHealth(_context: unknown) {
+}
+
+async function validateDatabaseConnection(_context: unknown) {
+}
+```
+</TabItem>
+</Tabs>
+
+这种模式让应用能够用自定义逻辑扩展部署过程，同时受益于管道的依赖管理和执行协调能力。
+
+## 执行控制
+
+管道系统提供了控制部署步骤如何执行、何时执行的精细机制，让你可以精确掌控部署过程。
+
+### 运行特定步骤
+
+`aspire do` 命令允许你执行单个步骤及其依赖项，从而对部署过程实现细粒度控制。这项能力可以应对多种真实场景——在这些场景中，运行整个管道既不必要，也不符合期望。
+
+**选择性执行步骤的用例：**
+
+- **增量部署**：在只修改了前端代码之后，只运行与前端相关的步骤，而不是重新构建并重新部署整个应用
+- **故障排查与重试**：如果某个特定步骤失败（例如数据库预配超时），你可以只重试该步骤及其依赖项，而无需重复已成功的操作
+- **开发工作流**：在开发过程中，你可能希望只预配一次基础设施，然后反复部署代码变更而不重新预配资源
+- **选择性操作**：把基础设施预配与应用部署分开，以符合组织策略或审批流程
+
+**选择性执行的工作方式：**
+
+当你指定要运行的步骤时，管道系统会自动：
+
+<Steps>
+
+1. **包含所有依赖项**：确保前置步骤按正确顺序执行
+2. **跳过不必要的步骤**：避免运行目标步骤不需要的步骤
+3. **保持一致**：验证部署状态仍然保持连贯
+
+</Steps>
+
+**选择性执行示例场景：**
+
+```bash
+# Provision only infrastructure resources
+aspire do provision-infra
+
+# Deploy only a specific service after code changes
+aspire do deploy-apiservice
+
+# Run database migrations without full redeployment
+aspire do migrate-database
+````
+
+### 并行执行与性能优化
+
+管道系统通过智能的并行执行来最大化部署性能，同时保持正确性与可靠性。
+
+**并发分析与优化：**
+
+系统会执行复杂的依赖分析，以识别并利用并行化机会：
+
+- **相互独立的操作**：彼此没有依赖的步骤同时执行，充分利用可用的系统资源
+- **资源分组**：相关操作（例如多个映像构建）相互协调，以高效利用共享资源
+- **关键路径优化**：系统识别最长的依赖链，并优化执行以缩短总部署时间
+- **资源感知调度**：在 CPU 密集型、I/O 密集型和网络操作之间取得平衡，避免资源争用
+
+**真实场景中的性能收益：**
+
+典型的 Web 应用部署可以体现管道并行化的效果：
+
+**管道执行带来最优性能**：总计 5–7 分钟
+
+- 基础设施预配（并行）：3 分钟（受最慢资源限制）
+- 映像构建（并行）：2 分钟（受最慢构建限制）
+- 部署操作：2–3 分钟（遵循依赖关系）
+
+**智能资源利用：**
+
+- **CPU 密集型操作**（容器映像构建）：在多个核心上充分利用可用的构建能力
+- **I/O 密集型操作**（映像推送、文件上传）：并发执行并施加适当的速率限制，避免网络资源过载
+- **云 API 操作**（资源预配）：并行运行，同时遵守云提供商的速率限制和配额
+
+**失败处理与恢复能力：**
+
+管道系统在并行执行期间提供健壮的失败处理：
+
+<Steps>
+
+1. **即时失败检测**：快速识别并报告失败的步骤，无需等待不相关的操作完成
+2. **智能阻止依赖级联**：当某个步骤失败时，只有依赖它的步骤会被取消，不相关的操作可以继续
+3. **保留部分成功**：已成功完成的步骤会保留其状态，在重试操作中无需重复执行
+4. **错误隔离**：管道某一部分的失败会被限制在局部，不会影响相互独立的操作
+
+</Steps>
+
+系统会维护详尽的日志和状态信息，以支持高效的调试与恢复，确保开发者能够快速定位并解决问题，同时保留所有已成功完成的工作。
+
+## 使用 aspire do 命令
+
+`aspire do` 命令是与管道系统交互的主要接口。它提供对管道执行的细粒度控制，让你可以运行特定步骤、调试问题并优化部署工作流。
+
+### 基本用法
+
+该命令会自动解析依赖关系并按正确顺序执行步骤：
+
+```bash title="Aspire CLI — Basic aspire do usage"
+# Run the default deployment pipeline
+aspire do deploy
+
+# Build all container images
+aspire do build
+
+# Push images to registry
+aspire do push
+
+# Generate deployment artifacts
+aspire do publish
+
+# Generate artifacts and fail if they differ from existing output
+# (requires WithOutputDiffing in the AppHost)
+aspire do publish-and-diff
+```
+
+### 命令选项
+
+`aspire do` 命令支持多个用于自定义执行行为的选项：
+
+```bash title="Aspire CLI — aspire do with options"
+# Custom output path for artifacts
+aspire do publish --output-path ./artifacts
+
+# Target specific environment
+aspire do deploy --environment Production
+
+# Verbose logging for troubleshooting
+aspire do deploy --pipeline-log-level debug
+
+# Include exception details in logs
+aspire do deploy --include-exception-details
+```
+
+<LearnMore>
+完整的命令参考，请参阅 [aspire do 命令](/zh-cn/reference/cli/commands/aspire-do/)。
+</LearnMore>
+
+### 发现可用的步骤
+
+在执行管道步骤之前，你可以使用 `--list-steps` 标志发现某个命令将会运行哪些步骤。每个管道命令（`aspire deploy`、`aspire publish`、`aspire destroy` 和 `aspire do`）都接受该标志：
+
+```bash title="Aspire CLI — Discover pipeline steps"
+aspire deploy --list-steps
+```
+
+输出示例：
+
+```text title="Output"
+1. parameter-prompt
+   └─ No dependencies
+
+2. provision-redis-infra
+   ├─ Depends on: parameter-prompt
+   └─ Tags: provision-infra
+
+3. build-webapi
+   ├─ Depends on: parameter-prompt
+   └─ Tags: build-compute
+
+4. deploy-webapi
+   ├─ Depends on: provision-redis-infra, build-webapi
+   └─ Tags: deploy-compute
+```
+
+上述输出按执行顺序列出所选命令将要执行的管道步骤，但并不会真正运行它们。每个条目都显示该步骤的位置、它依赖的步骤，以及它携带的任何标记。请把 `--list-steps` 与你打算运行的命令搭配使用（例如 `aspire publish --list-steps` 或 `aspire do build --list-steps`），以便准确查看某次调用将会触发哪些步骤。
+
+## 自定义管道步骤
+
+管道系统允许你添加自定义步骤，以应对应用特定的部署需求。你可以在两个层级添加步骤：应用级步骤和资源级步骤。
+
+### 应用级步骤
+
+使用 `builder.Pipeline.AddStep` 添加适用于整个应用的自定义步骤：
+
+```csharp title="Application-level custom step"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add a custom validation step
+builder.Pipeline.AddStep("validate", async (context) =>
+{
+    context.Logger.LogInformation("Running validation checks...");
+    
+    // Your custom validation logic
+    await ValidateApiEndpoints(context);
+    await CheckDatabaseConnection(context);
+    
+    context.Logger.LogInformation("Validation completed successfully");
+}, requiredBy: WellKnownPipelineSteps.Deploy);
+
+// Define resources
+var database = builder.AddPostgres("db");
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj").WithReference(database);
+
+builder.Build().Run();
+```
+
+之后你就可以运行这个自定义步骤：
+
+```bash title="Aspire CLI — Run custom step"
+aspire do validate
+```
+
+### 资源级步骤
+
+资源可以使用 <ApiReference name="Aspire.Hosting.Pipelines.PipelineStepFactoryExtensions.WithPipelineStepFactory" /> 贡献自己的管道步骤：
+
+```csharp title="Resource-level custom step"
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithPipelineStepFactory(context =>
+    {
+        return new PipelineStep()
+        {
+            Name = "custom-api-deploy",
+            Action = async (pipelineContext, cancellationToken) =>
+            {
+                // Custom deployment logic for this resource
+                pipelineContext.Logger.LogInformation("Custom API deployment starting...");
+                
+                // Your deployment logic here
+                await DeployApiAsync(pipelineContext, cancellationToken);
+                
+                pipelineContext.Logger.LogInformation("Custom API deployment completed");
+            },
+            RequiredBySteps = [WellKnownPipelineSteps.Deploy]
+        };
+    });
+```
+
+### 步骤依赖关系
+
+使用依赖项控制步骤的执行顺序：
+
+```csharp title="Step with dependencies"
+// Step that depends on other steps
+builder.Pipeline.AddStep("database-migration", async (context) =>
+{
+    context.Logger.LogInformation("Running database migrations...");
+    await RunMigrations(context);
+}, 
+dependsOn: ["provision-database"],
+requiredBy: ["deploy-apiservice"]);
+```
+
+你可以从两种依赖类型中选择来确定步骤顺序：
+
+- **`dependsOn`**：该步骤在指定步骤完成后运行。
+- **`requiredBy`**：该步骤必须在指定步骤运行之前完成。
+
+#### 依赖按资源生成的部署步骤
+
+某些步骤，例如为使用 `PublishAsAzureContainerAppJob()` 配置的资源生成的 `provision-{name}-containerapp`，是由只在 `before-start` 步骤运行期间才会实体化的部署目标创建的。你仍然可以在 `dependsOn` 或 `requiredBy` 中引用这些步骤。AppHost 启动时，Aspire 只对 `before-start` 及其依赖的步骤验证引用，因此不在该集合中的步骤可以依赖一个尚不存在的步骤。当你发布、部署或运行某个特定步骤时，Aspire 会在运行任何内容之前验证每个步骤的引用，到那时依赖关系已经可以解析并按正确顺序排列。
+
+参与 `before-start` 的步骤如果引用了未知步骤，仍然会以 `unknown step` 错误失败。
+
+### 管道配置
+
+资源还可以使用 <ApiReference name="Aspire.Hosting.Pipelines.PipelineStepFactoryExtensions.WithPipelineConfiguration" /> 自定义自己参与管道的方式，该 API 提供了对步骤顺序和资源特定管道行为的控制。
+
+<Aside type="note">
+`WithPipelineConfiguration` API 是实验性的，在后续版本中可能发生变化。有关管道配置的最新细节，请参阅 [aspire do 命令参考](/zh-cn/reference/cli/commands/aspire-do/)。
+</Aside>
+
+## 常见用例
+
+为了加深你对管道的理解，我们来看一些可能会用到管道的场景。
+
+### 多环境部署
+
+如果你要部署到测试、暂存、生产或其他环境，可能希望每种情况下执行不同的部署操作。你可以使用管道上下文创建针对特定环境的管道步骤：
+
+```csharp title="Multi-environment deployment"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add environment-specific validation
+builder.Pipeline.AddStep("validate-production", async (context) =>
+{
+    if (context.Environment == "Production")
+    {
+        context.Logger.LogInformation("Running production-specific validations...");
+        await ValidateProductionReadiness(context);
+    }
+}, requiredBy: WellKnownPipelineSteps.Deploy);
+
+// Add post-deployment smoke tests
+builder.Pipeline.AddStep("smoke-tests", async (context) =>
+{
+    context.Logger.LogInformation("Running smoke tests...");
+    await RunSmokeTests(context);
+}, 
+dependsOn: [WellKnownPipelineSteps.Deploy]);
+
+builder.Build().Run();
+```
+
+你可以使用 `--environment` 选项部署到不同环境，并触发上述环境特定的步骤：
+
+```bash title="Aspire CLI — Deploy to specific environment"
+# Deploy to staging
+aspire do deploy --environment Staging
+
+# Deploy to production
+aspire do deploy --environment Production
+```
+
+### 自定义构建步骤
+
+添加与管道集成的自定义构建逻辑：
+
+```csharp title="Custom build step"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add custom pre-build step
+builder.Pipeline.AddStep("generate-assets", async (context) =>
+{
+    context.Logger.LogInformation("Generating static assets...");
+    await GenerateStaticAssets(context);
+}, requiredBy: WellKnownPipelineSteps.Build);
+
+// Add custom post-build step
+builder.Pipeline.AddStep("optimize-images", async (context) =>
+{
+    context.Logger.LogInformation("Optimizing container images...");
+    await OptimizeImages(context);
+}, 
+dependsOn: [WellKnownPipelineSteps.Build],
+requiredBy: [WellKnownPipelineSteps.Push]);
+
+builder.Build().Run();
+```
+
+### 数据库迁移
+
+如果你希望确保数据库作为部署的一部分被填充数据，可以创建一个把数据库迁移集成到部署管道中的步骤：
+
+```csharp title="Database migrations step"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var database = builder.AddPostgres("db");
+
+// Add migration step that runs after database is provisioned
+builder.Pipeline.AddStep("migrate-database", async (context) =>
+{
+    context.Logger.LogInformation("Running database migrations...");
+    
+    // Get database connection string from context
+    var connectionString = await GetConnectionString(context, database);
+    
+    // Run migrations
+    await RunDatabaseMigrations(connectionString, context.Logger);
+    
+    context.Logger.LogInformation("Database migrations completed");
+}, 
+dependsOn: ["provision-database"],
+requiredBy: ["deploy-apiservice"]);
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj").WithReference(database);
+
+builder.Build().Run();
+```
+
+### 检测过期的生成产物
+
+如果你把生成的部署文件提交到源代码管理，请启用输出差异检测，这样当文件与 AppHost 不再匹配时 CI 就会失败：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+await builder.withOutputDiffing();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREPIPELINES005
+builder.WithOutputDiffing();
+#pragma warning restore ASPIREPIPELINES005
+```
+
+</TabItem>
+</Tabs>
+
+然后运行比较步骤。它会重新生成输出，与现有文件比较，并在文件被新增、修改或删除时失败：
+
+```bash title="Aspire CLI — Compare generated output"
+aspire do publish-and-diff
+```
+
+<LearnMore>
+  有关配置、Git 行为和 CI 示例，请参阅[检测生成管道输出的漂移](/zh-cn/deployment/output-diffing/)。
+</LearnMore>
+
+## 从发布回调迁移
+
+Aspire 13.0 用更灵活的管道系统取代了发布回调系统。如果你从 Aspire 9.x 升级，需要迁移代码。
+
+### 有哪些变化
+
+旧的发布回调系统已被移除，并由管道步骤取代：
+
+**已移除的 API：**
+- `WithPublishingCallback` 扩展方法
+- `PublishingContext` 以及旧的发布回调注解类型
+- `DeployingContext` 以及旧的部署回调注解类型
+- `IDistributedApplicationPublisher` 接口
+
+**新增的 API：**
+- `WithPipelineStepFactory` 扩展方法
+- `PipelineStep` 类
+- `builder.Pipeline.AddStep` 方法
+
+### 迁移步骤
+
+按照以下步骤把 Aspire 9.x 的发布代码替换为 Aspire 13.x 管道：
+
+<Steps>
+
+1. **找出发布回调**：在代码中找出使用 `WithPublishingCallback` 的地方。
+2. **把回调转换为管道步骤**：使用 `WithPipelineStepFactory` 或 `builder.Pipeline.AddStep`。
+3. **更新依赖关系**：通过参数或属性进行。使用 `builder.Pipeline.AddStep` 时，用 `dependsOn` / `requiredBy` 参数配置依赖关系。直接创建 `PipelineStep` 实例时，使用 `DependsOn` 和 `RequiredBySteps` 属性。
+4. **测试迁移结果**：使用 `aspire deploy --list-steps` 和 `aspire deploy`。
+
+</Steps>
+
+### 迁移前后示例
+
+以下代码示例展示了 Aspire 9.x 代码与 Aspire 13.x 中的等价写法。
+
+#### 资源级回调
+
+**迁移前（Aspire 9.x）：**
+
+```csharp title="Old publishing callback"
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithPublishingCallback(async (context, cancellationToken) =>
+    {
+        // Custom deployment logic
+        await CustomDeployAsync(context, cancellationToken);
+    });
+```
+
+**迁移后（Aspire 13.0）：**
+
+```csharp title="New pipeline step"
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithPipelineStepFactory(context =>
+    {
+        return new PipelineStep()
+        {
+            Name = "custom-deploy-api",
+            Action = async (pipelineContext, cancellationToken) =>
+            {
+                // Custom deployment logic
+                await CustomDeployAsync(pipelineContext, cancellationToken);
+            },
+            RequiredBySteps = [WellKnownPipelineSteps.Deploy]
+        };
+    });
+```
+
+#### 应用级回调
+
+**迁移前（Aspire 9.x）：**
+
+```csharp title="Old application-level callback"
+builder.Services.AddLifecycleHook<CustomPublishingHook>();
+
+public class CustomPublishingHook : IDistributedApplicationLifecycleHook
+{
+    public async Task AfterEndpointsAllocatedAsync(
+        DistributedApplicationModel model,
+        CancellationToken cancellationToken)
+    {
+        // Custom logic
+        await SendDeploymentNotification();
+    }
+}
+```
+
+**迁移后（Aspire 13.0）：**
+
+```csharp title="New pipeline step"
+builder.Pipeline.AddStep("notify-deployment", async (context) =>
+{
+    // Custom logic
+    await SendDeploymentNotification(context);
+}, 
+dependsOn: [WellKnownPipelineSteps.Deploy]);
+```
+
+#### 复杂的部署工作流
+
+**迁移前（Aspire 9.x）：**
+
+```csharp title="Old complex callback"
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithPublishingCallback(async (context, cancellationToken) =>
+    {
+        // Multiple deployment steps
+        await ProvisionInfrastructure(context);
+        await BuildAndPushImages(context);
+        await RunDatabaseMigrations(context);
+        await DeployApplication(context);
+        await RunSmokeTests(context);
+    });
+```
+
+**迁移后（Aspire 13.0）：**
+
+```csharp title="New pipeline steps with dependencies"
+// Break down into discrete steps with dependencies
+builder.Pipeline.AddStep("provision-infra", async (context) =>
+{
+    await ProvisionInfrastructure(context);
+}, requiredBy: [WellKnownPipelineSteps.Build]);
+
+builder.Pipeline.AddStep("migrate-database", async (context) =>
+{
+    await RunDatabaseMigrations(context);
+}, 
+dependsOn: ["provision-infra"],
+requiredBy: ["deploy-application"]);
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithPipelineStepFactory(context =>
+    {
+        return new PipelineStep()
+        {
+            Name = "deploy-application",
+            Action = async (ctx, ct) => await DeployApplication(ctx, ct),
+            DependsOn = [WellKnownPipelineSteps.Build, WellKnownPipelineSteps.Push]
+        };
+    });
+
+builder.Pipeline.AddStep("smoke-tests", async (context) =>
+{
+    await RunSmokeTests(context);
+}, dependsOn: ["deploy-application"]);
+```
+
+### 新系统的优势
+
+与发布回调相比，管道系统提供了多项优势：
+
+- **更好的可见性**：使用 `aspire deploy --list-steps` 查看一次部署将要运行的所有步骤及其执行顺序。
+- **选择性执行**：使用 `aspire do <step-name>` 运行特定步骤。
+- **并行执行**：相互独立的步骤会自动并发运行。
+- **更清晰的依赖关系**：使用 `DependsOn` 和 `RequiredBySteps` 显式声明依赖。
+- **更好的错误处理**：失败的步骤不会阻塞不相关的操作。
+- **可复用性**：步骤可以在不同的部署场景中复用。
+
+<Aside type="tip">
+迁移完成后，使用 `aspire deploy --list-steps` 验证管道步骤配置正确、依赖关系声明无误。
+</Aside>

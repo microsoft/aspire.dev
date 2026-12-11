@@ -1,0 +1,85 @@
+---
+title: Azure Web PubSub 集成入门
+description: 了解为什么使用 Aspire Azure Web PubSub 集成，以及它们如何在你的 Aspire AppHost 中协同工作。
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import webPubSubIcon from '@assets/icons/azure-webpubsub-icon.png';
+
+<Image
+  src={webPubSubIcon}
+  alt="Azure Web PubSub 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Azure Web PubSub](https://learn.microsoft.com/azure/azure-web-pubsub/) 是一种完全托管的实时消息传递服务，使你能够使用 WebSocket 和发布-订阅模式构建实时 Web 应用程序。Aspire Azure Web PubSub 集成让你将 Web PubSub 服务建模为 AppHost 中的一等资源，然后把连接信息交给任何消费应用——无论使用哪种语言。
+
+## 为什么将 Azure Web PubSub 与 Aspire 一起使用
+
+通过 Aspire 添加 Azure Web PubSub——而不是手动配置连接字符串和配置——为你带来以下好处：
+
+- **声明式资源建模。** 将 Web PubSub 服务、中心和事件处理程序声明为 AppHost 中的类型化资源，并让 Aspire 为你生成 Azure 基础结构。
+- **跨语言一致的连接信息。** 一旦从消费应用中引用 Web PubSub 资源，Aspire 就会以可预测的格式将服务终结点作为环境变量注入，该格式适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **默认启用基于角色的访问。** 托管集成使用 `WebPubSubServiceOwner` 角色分配，使你的应用使用托管标识而不是访问密钥进行连接。
+- **本地仿真器支持。** Aspire 可以将 Azure Web PubSub 仿真器作为容器运行以进行本地开发，因此你可以在没有 Azure 订阅的情况下开发和测试实时消息传递。发布时仍会预配 Azure Web PubSub。有关详细信息，请参阅[使用仿真器在本地运行 Azure Web PubSub](/zh-cn/integrations/cloud/azure/azure-web-pubsub/azure-web-pubsub-host/#使用模拟器在本地运行-azure-web-pubsub)。
+- **仪表板可观测性。** Web PubSub 资源会与其他服务一起显示在 Aspire 仪表板中。
+- **一流的 C# 客户端集成。** C# 应用可以使用 `Aspire.Azure.Messaging.WebPubSub` 包实现依赖注入、运行状况检查和 OpenTelemetry，所有这些都从同一资源名称配置。
+
+## 各部分如何协同工作
+
+Azure Web PubSub 集成包含两个方面：一个**托管集成**，用于在 AppHost 中为 Web PubSub 资源建模；以及一个供引用该资源的消费应用使用的**连接方案**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service wps(aspire:azure-web-pubsub)[Azure Web PubSub] in apphost
+  service hub(iconoir:network)[Hub] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:wps
+  wps:R --> L:hub
+  hub:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，将 Web PubSub 服务及其中心建模为资源。**客户端集成**位于每个消费应用中，使用 Aspire 注入的连接信息与服务通信。
+
+实现这一目标需要两步：在 AppHost 中为 Azure Web PubSub 资源建模，然后从每个需要它的应用连接到该服务。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Azure Web PubSub 建模
+
+    将 Azure Web PubSub 托管集成添加到 AppHost，然后声明一个 Web PubSub 资源和可选的中心，并从需要发送或接收实时消息的应用中引用它们。[Azure Web PubSub 托管集成](/zh-cn/integrations/cloud/azure/azure-web-pubsub/azure-web-pubsub-host/)一文介绍了每项功能——添加中心、事件处理程序、本地仿真器、角色分配、现有资源和基础结构自定义——并提供了 C# 与 TypeScript 的并排示例。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-web-pubsub/azure-web-pubsub-host/'>
+        在 AppHost 中设置 Azure Web PubSub
+    </LinkButton>
+
+2. ### 从消费应用进行连接
+
+    当你从消费应用引用 Azure Web PubSub 资源时，Aspire 会以环境变量的形式注入其连接信息。有关连接属性参考以及 C#、Go、Python 和 TypeScript 的分语言示例（包括完整的 C# 客户端集成），请参阅[连接到 Azure Web PubSub](/zh-cn/integrations/cloud/azure/azure-web-pubsub/azure-web-pubsub-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-web-pubsub/azure-web-pubsub-connect/'>
+        连接到 Azure Web PubSub
+    </LinkButton>
+
+</Steps>

@@ -1,0 +1,123 @@
+---
+title: aspire deploy 命令
+description: 了解 aspire deploy 命令及其用法。此命令调用应用模型中注册的 deploy 管道步骤及任何依赖步骤。
+sidebar:
+  badge: Preview
+---
+
+import Include from '@components/Include.astro';
+
+## 名称
+
+`aspire deploy` - 将使用 Aspire 编排的代码库部署到指定的目标。
+
+## 语法
+
+```bash title="Aspire CLI"
+aspire deploy [options] [[--] <additional arguments>...]
+```
+
+## 描述
+
+`aspire deploy` 命令调用应用模型中注册的 `deploy` 管道步骤及任何依赖步骤（例如 `publish` 步骤）。
+
+<Include relativePath="zh-cn/reference/cli/includes/project-search-logic-description.md" />
+
+该命令执行以下步骤，以部署使用 Aspire 编排的应用：
+
+- 创建或更新根目录的 `aspire.config.json` 文件，并在其中记录所选的 AppHost。迁移期间仍会读取旧版 `.aspire/settings.json` 文件。
+- 安装或验证 Aspire 的本地托管证书已安装且受信任。
+- 生成 AppHost 项目及其资源。
+- 启动 AppHost 及其资源。
+- 执行应用模型中注册的 `deploy` 管道步骤及任何依赖步骤。
+
+## 管道摘要输出
+
+管道完成后，`aspire deploy` 会输出结果摘要和逐步明细。摘要显示成功执行的步骤数、管道总持续时间以及 `Steps Summary:` 表。
+
+`Steps Summary:` 表按执行层次结构列出管道步骤。顶级步骤显示在步骤名称列的最左侧，子步骤在其父步骤下缩进。每一行包含步骤持续时间、最终状态、步骤名称，并且当终端足够宽时还包含时间线条，用于显示该步骤相对于整个管道的开始和结束时间。
+
+```text title="Output"
+------------------------------------------------------------
+✅ 5/5 steps succeeded • Total time: 0.43s
+
+Steps Summary:
+                Step timeline:                 0s                       0.41s
+                                               │───────┬──────┬─────┬───────│
+      0.73ms  ✓ validate-compute-environments  │╴                           │
+      0.21ms  ✓   before-start                 │╴                           │
+       0.41s  ✓ pipeline-execution             │╶──────────────────────────╴│
+       0.41s  ✓ custom-deploy-prereq           │╶──────────────────────────╴│
+      0.33ms  ✓   deploy                       │                           ╴│
+
+✅ Pipeline succeeded
+------------------------------------------------------------
+```
+
+`Step timeline:` 标头显示整个管道持续时间的起点和终点。标尺将该持续时间划分为相等的时间间隔，每个步骤行使用条形显示该步骤的相对开始和结束时间。非常短的步骤可能显示为单个点标记（`╴`）。如果终端不够宽，无法保留可读的步骤名称，Aspire 会省略时间线列，并保留分层步骤列表。
+
+## 选项
+
+以下选项可用：
+
+- **`--`**
+
+  分隔 `aspire deploy` 的参数与 AppHost 的参数。此分隔符之后的所有参数都会传递给 AppHost。
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-project.md" />
+
+- **`-o, --output-path`**
+
+  部署产物的可选输出路径。默认为相对于 apphost 的 `aspire-output` 文件夹。
+
+- **`--pipeline-log-level`**
+
+  设置管道日志记录的最低日志级别。有效值为：`trace`、`debug`、`information`、`warning`、`error`、`critical`。默认值为 `information`。
+
+- **`-e, --environment`**
+
+  用于操作的环境。默认值为 `Production`。
+
+- **`--include-exception-details`**
+
+  在管道日志中包含异常详细信息（堆栈跟踪）。
+
+- **`--clear-cache`**
+
+  清除与当前环境关联的部署缓存，并且不保存部署状态。
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-list-steps.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-no-build.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-help.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-log-level.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-non-interactive.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-nologo.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-banner.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-wait.md" />
+
+## 示例
+
+- 在当前目录结构中搜索要生成、发布和部署的 AppHost 项目：
+
+  ```bash title="Aspire CLI"
+  aspire deploy
+  ```
+
+- 发布并部署 Aspire AppHost 及其依赖项：
+
+  ```bash title="Aspire CLI"
+  aspire deploy --apphost './projects/apphost/orchestration.AppHost.csproj'
+  ```
+
+- 使用参数发布并部署 Aspire AppHost：
+
+  ```bash title="Aspire CLI"
+  aspire deploy --apphost './projects/apphost/orchestration.AppHost.csproj' -- -fast
+  ```

@@ -1,0 +1,315 @@
+---
+title: 连接到 GO Feature Flag
+seoTitle: 将 Aspire 应用连接到 GO Feature Flag 中继代理
+description: 了解如何在 Aspire 解决方案中从 C#、Go、Python 和 TypeScript 使用方应用连接到 GO Feature Flag 中继代理。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import goffIcon from '@assets/icons/go-feature-flag.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<Image
+  src={goffIcon}
+  alt="GO Feature Flag 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 GO Feature Flag 中继代理资源。有关 AppHost 的 API 功能 — 添加中继代理资源、绑定装载、数据卷、日志级别等 — 请参阅 [GO Feature Flag 托管集成](../goff-host/)。
+
+当你从 AppHost 引用 GO Feature Flag 资源时，Aspire 会以环境变量形式将中继代理终结点注入到使用方应用。C# 应用可以使用专用的 Aspire 客户端集成来实现依赖注入和运行状况检查。Go、Python 和 TypeScript 应用则直接使用稳定的 OpenFeature 提供程序。
+
+## 连接属性
+
+Aspire 将每个属性作为名为 `[RESOURCE]_[PROPERTY]` 的环境变量公开。例如，名为 `goff` 的资源的 `Uri` 属性会变成 `GOFF_URI`。
+
+GO Feature Flag 资源公开以下连接属性：
+
+| 属性名称 | 描述 |
+| ------------- | ---------------------------------------------------------------------------- |
+| `Host` | GO Feature Flag 中继代理的主机名或 IP 地址 |
+| `Port` | 中继代理正在侦听的端口号 |
+| `Uri` | 中继代理的 HTTP 基 URL，格式为 `http://{Host}:{Port}` |
+
+注入到 `ConnectionStrings__goff` 的连接字符串使用格式 `Endpoint=http://{Host}:{Port}`。
+
+**示例连接值：**
+
+```
+Uri: http://localhost:1031
+ConnectionStrings__goff: Endpoint=http://localhost:1031
+```
+
+## 从应用连接
+
+选择使用方应用所用的语言。每个示例都假设你的 AppHost 添加了名为 `goff` 的 GO Feature Flag 资源，并在使用方应用中引用了该资源。
+
+<Tabs syncKey="goff-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，推荐的做法是使用 Aspire GO Feature Flag 客户端集成。它通过依赖注入注册 [`GOFeatureFlagProvider`](https://github.com/open-feature/dotnet-sdk-contrib/tree/main/src/OpenFeature.Providers.GOFeatureFlag)，并自动添加运行状况检查。如果你更希望直接读取环境变量，请参阅此选项卡末尾的[读取环境变量](#在-c-中读取环境变量)部分。
+
+### 安装客户端集成
+
+在使用方客户端项目中安装 [📦 CommunityToolkit.Aspire.GoFeatureFlag](https://www.nuget.org/packages/CommunityToolkit.Aspire.GoFeatureFlag) NuGet 包：
+
+<InstallDotNetPackage packageName="CommunityToolkit.Aspire.GoFeatureFlag" />
+
+### 添加 GO Feature Flag 客户端
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddGoFeatureFlagClient`，以注册 `GOFeatureFlagProvider`：
+
+```csharp title="Program.cs"
+builder.AddGoFeatureFlagClient(connectionName: "goff");
+```
+
+<Aside type="tip">
+  `connectionName` 必须与 AppHost 中的 GO Feature Flag 资源名称匹配。
+  有关详细信息，请参阅[添加 goff
+  资源](../goff-host/#add-goff-resource)。
+</Aside>
+
+通过依赖注入解析提供程序：
+
+```csharp title="ExampleService.cs"
+using OpenFeature.Providers.GOFeatureFlag;
+
+public class ExampleService(GOFeatureFlagProvider provider)
+{
+    // Use provider to evaluate feature flags...
+}
+```
+
+### 添加键控 GO Feature Flag 客户端
+
+若要注册具有不同连接名称的多个 `GOFeatureFlagProvider` 实例，请使用 `AddKeyedGoFeatureFlagClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedGoFeatureFlagClient(name: "technical");
+builder.AddKeyedGoFeatureFlagClient(name: "business");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+using OpenFeature.Providers.GOFeatureFlag;
+
+public class ExampleService(
+    [FromKeyedServices("technical")] GOFeatureFlagProvider technicalProvider,
+    [FromKeyedServices("business")] GOFeatureFlagProvider businessProvider)
+{
+    // Use providers...
+}
+```
+
+有关详细信息，请参阅 [.NET 依赖关系注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+### 配置
+
+Aspire GO Feature Flag 客户端集成提供多种配置方式。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddGoFeatureFlagClient`：
+
+```csharp title="Program.cs"
+builder.AddGoFeatureFlagClient("goff");
+```
+
+该连接字符串从 `ConnectionStrings` 节解析，可接受裸 URL 或 `Endpoint=...` 键值格式：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "goff": "Endpoint=http://myserver:1031"
+  }
+}
+```
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:GoFeatureFlag:Client` 键从 _appsettings.json_（或任何其他配置源）加载 `GoFeatureFlagClientSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "GoFeatureFlag": {
+      "Client": {
+        "Endpoint": "http://myserver:1031",
+        "DisableHealthChecks": false,
+        "HealthCheckTimeout": 5000
+      }
+    }
+  }
+}
+```
+
+**内联委托。** 传递 `Action<GoFeatureFlagClientSettings>` 以内联配置设置，例如禁用运行状况检查：
+
+```csharp title="Program.cs"
+builder.AddGoFeatureFlagClient(
+    "goff",
+    static settings => settings.DisableHealthChecks = true);
+```
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。GO Feature Flag 客户端集成会添加一个运行状况检查，该检查调用中继代理的 `/health` 终结点以验证其是否可访问。此运行状况检查接入到应用的 `/health` HTTP 终结点；只有在所有已注册的运行状况检查都通过后，应用才会被视为已准备好接收流量。
+
+### 在 C\# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境中读取 Aspire 注入的 URI，并直接配置 OpenFeature 的 `GOFeatureFlagProvider`：
+
+```csharp title="Program.cs"
+using OpenFeature;
+using OpenFeature.Providers.GOFeatureFlag;
+
+var endpoint = Environment.GetEnvironmentVariable("GOFF_URI");
+
+var provider = new GOFeatureFlagProvider(new GOFeatureFlagProviderOptions
+{
+    Endpoint = endpoint + "/",
+});
+
+await OpenFeature.Api.Instance.SetProviderAsync(provider);
+
+var client = OpenFeature.Api.Instance.GetClient();
+// Use client to evaluate feature flags...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+将 [OpenFeature Go SDK](https://github.com/open-feature/go-sdk) 与 [GO Feature Flag 中继代理提供程序](https://github.com/open-feature/go-sdk-contrib/tree/main/providers/go-feature-flag)配合使用：
+
+```bash title="Terminal"
+go get github.com/open-feature/go-sdk/openfeature
+go get github.com/open-feature/go-sdk-contrib/providers/go-feature-flag/pkg
+```
+
+读取注入的环境变量并进行连接：
+
+```go title="main.go"
+package main
+
+import (
+    "os"
+
+    gofeatureflagProvider "github.com/open-feature/go-sdk-contrib/providers/go-feature-flag/pkg"
+    "github.com/open-feature/go-sdk/openfeature"
+)
+
+func main() {
+    // Read the Aspire-injected relay proxy URI
+    endpoint := os.Getenv("GOFF_URI") + "/"
+
+    provider, err := gofeatureflagProvider.NewProvider(gofeatureflagProvider.ProviderOptions{
+        Endpoint: endpoint,
+    })
+    if err != nil {
+        panic(err)
+    }
+
+    if err := openfeature.SetProvider(provider); err != nil {
+        panic(err)
+    }
+
+    client := openfeature.NewClient("my-app")
+    _ = client
+    // Use client to evaluate feature flags...
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装 [OpenFeature Python SDK](https://github.com/open-feature/python-sdk) 和 [GO Feature Flag Python 提供程序](https://github.com/open-feature/python-sdk-contrib/tree/main/providers/openfeature-provider-go-feature-flag)：
+
+```bash title="Terminal"
+pip install openfeature-sdk
+pip install gofeatureflag-python-provider
+```
+
+读取注入的环境变量并进行连接：
+
+```python title="app.py"
+import os
+from openfeature import api
+from gofeatureflag_python_provider.provider import GoFeatureFlagProvider
+from gofeatureflag_python_provider.options import GoFeatureFlagOptions
+
+# Read the Aspire-injected relay proxy URI
+endpoint = os.getenv("GOFF_URI") + "/"
+
+options = GoFeatureFlagOptions(endpoint=endpoint)
+provider = GoFeatureFlagProvider(options=options)
+
+api.set_provider(provider)
+client = api.get_client("my-app")
+# Use client to evaluate feature flags...
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+### Node.js（服务器端）
+
+安装 [OpenFeature 服务器 SDK](https://github.com/open-feature/js-sdk) 和 [GO Feature Flag Node.js 提供程序](https://github.com/open-feature/js-sdk-contrib/tree/main/libs/providers/go-feature-flag)：
+
+```bash title="Terminal"
+npm install @openfeature/server-sdk
+npm install @openfeature/go-feature-flag-provider
+```
+
+读取注入的环境变量并进行连接：
+
+```typescript title="index.ts"
+import { OpenFeature } from '@openfeature/server-sdk';
+import { GoFeatureFlagProvider } from '@openfeature/go-feature-flag-provider';
+
+// Read the Aspire-injected relay proxy URI
+const endpoint = process.env.GOFF_URI + '/';
+
+await OpenFeature.setProviderAndWait(new GoFeatureFlagProvider({ endpoint }));
+
+const client = OpenFeature.getClient();
+// Use client to evaluate feature flags...
+```
+
+### 浏览器（Web）
+
+对于基于浏览器的应用，请安装 [OpenFeature Web SDK](https://github.com/open-feature/js-sdk) 和 [GO Feature Flag Web 提供程序](https://github.com/open-feature/js-sdk-contrib/tree/main/libs/providers/go-feature-flag-web)：
+
+```bash title="Terminal"
+npm install @openfeature/web-sdk
+npm install @openfeature/go-feature-flag-web-provider
+```
+
+```typescript title="index.ts"
+import { OpenFeature } from '@openfeature/web-sdk';
+import { GoFeatureFlagWebProvider } from '@openfeature/go-feature-flag-web-provider';
+
+// Read the Aspire-injected relay proxy URI (e.g. from a server-side env var
+// exposed to the client, or a public environment variable in your framework)
+const endpoint = process.env.NEXT_PUBLIC_GOFF_URI + '/';
+
+await OpenFeature.setProviderAndWait(
+  new GoFeatureFlagWebProvider({ endpoint })
+);
+
+const client = OpenFeature.getClient();
+// Use client to evaluate feature flags...
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+  如果你的应用需要的环境变量名称不同于 Aspire
+  默认名称，你可以从 AppHost 使用
+  <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 传递各个连接属性。有关
+  [传递环境变量](/zh-cn/get-started/app-host/)的详细信息，请参阅 Aspire AppHost 文档。
+</Aside>

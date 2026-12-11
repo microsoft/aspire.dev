@@ -1,0 +1,375 @@
+---
+title: .NET 工具资源
+seoTitle: 将 .NET 工具资源添加到 Aspire AppHost
+description: 了解如何使用 AddDotnetTool AppHost API 在 Aspire 解决方案中将 .NET CLI 工具作为资源运行。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import dotnetIcon from '@assets/icons/dotnet.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={dotnetIcon}
+  alt=".NET 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 .NET 工具资源 AppHost 集成的参考。它列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 .NET CLI 工具资源建模的 AppHost API——并提供了 `AppHost.cs` 和 `apphost.mts` 两种示例。
+
+:::caution[实验性功能]
+`DotnetToolResource` 及相关 API 是实验性的，可能会在未来版本中发生变化。C# AppHost 需要 .NET 10 SDK，而且你必须禁止 `ASPIREDOTNETTOOL` 诊断，才能在 C# 中使用这些 API。
+
+有关详细信息，请参阅 [ASPIREDOTNETTOOL 诊断](/zh-cn/diagnostics/aspiredotnettool001/)。
+:::
+
+## 何时使用 .NET 工具资源
+
+在以下情况下使用 .NET 工具资源：
+
+- 运行以 NuGet 包形式分发的 .NET CLI 工具。
+- 集成 Entity Framework Core CLI（`dotnet-ef`）等数据库迁移工具。
+- 执行 `dotnet-dump`、`dotnet-trace` 或 `dotnet-counters` 等诊断工具。
+- 在开发工作流中运行代码生成器或分析工具。
+
+## 先决条件
+
+在使用 .NET 工具资源之前，请确保满足以下条件：
+
+- 运行 C# AppHost 的主机上已安装 **.NET 10 SDK** 或更高版本。
+- 工具的工作目录**不能**处于强制使用较旧 SDK 版本的 `global.json` 文件上下文中。
+
+## 添加 .NET 工具资源
+
+<ApiReference name="Aspire.Hosting.DotnetToolResourceExtensions.AddDotnetTool" /> API 需要资源名称和工具的 NuGet 包 ID：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREDOTNETTOOL
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add Entity Framework Core CLI tool
+var efTool = builder.AddDotnetTool("ef", "dotnet-ef");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+#pragma warning restore ASPIREDOTNETTOOL
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Add Entity Framework Core CLI tool
+const efTool = await builder.addDotnetTool("ef", "dotnet-ef");
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+当 AppHost 运行时，Aspire 会执行 `dotnet tool exec dotnet-ef` 来运行该工具。
+
+## 向工具传递参数
+
+使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithArgs" /> 向工具传递命令行参数：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREDOTNETTOOL
+var builder = DistributedApplication.CreateBuilder(args);
+
+var efTool = builder.AddDotnetTool("ef", "dotnet-ef")
+    .WithArgs("migrations", "list");
+
+builder.Build().Run();
+#pragma warning restore ASPIREDOTNETTOOL
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const efTool = await builder.addDotnetTool("ef", "dotnet-ef");
+await efTool.withArgs(["migrations", "list"]);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+:::note
+在 C# 中，`WithArgs` 接受 `params string[]`，因此每个参数都是单独的参数。在 TypeScript 中，`withArgs` 接受 `string[]` 数组。
+:::
+
+## 配置工具版本
+
+默认情况下，使用工具的最新稳定版本。你可以指定特定版本，或允许使用预发布版本。
+
+### 指定版本
+
+使用 <ApiReference name="Aspire.Hosting.DotnetToolResourceExtensions.WithToolVersion" /> 固定到特定版本：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var efTool = builder.AddDotnetTool("ef", "dotnet-ef")
+    .WithToolVersion("9.0.1");
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const efTool = await builder.addDotnetTool("ef", "dotnet-ef");
+await efTool.withToolVersion("9.0.1");
+```
+
+</TabItem>
+</Tabs>
+
+你还可以使用通配符版本获取最新补丁：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var efTool = builder.AddDotnetTool("ef", "dotnet-ef")
+    .WithToolVersion("10.0.*");
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const efTool = await builder.addDotnetTool("ef", "dotnet-ef");
+await efTool.withToolVersion("10.0.*");
+```
+
+</TabItem>
+</Tabs>
+
+### 允许预发布版本
+
+使用 <ApiReference name="Aspire.Hosting.DotnetToolResourceExtensions.WithToolPrerelease" /> 允许使用工具的预发布版本：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var efTool = builder.AddDotnetTool("ef", "dotnet-ef")
+    .WithToolPrerelease();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const efTool = await builder.addDotnetTool("ef", "dotnet-ef");
+await efTool.withToolPrerelease();
+```
+
+</TabItem>
+</Tabs>
+
+## 配置包源
+
+默认情况下，工具从已配置的 NuGet 源获取。你可以添加其他源，或将工具配置为仅使用特定源。
+
+### 添加包源
+
+使用 <ApiReference name="Aspire.Hosting.DotnetToolResourceExtensions.WithToolSource" /> 添加 NuGet 包源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var tool = builder.AddDotnetTool("my-tool", "my-custom-tool")
+    .WithToolSource("https://my-private-feed.example.com/nuget/v3/index.json");
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const tool = await builder.addDotnetTool("my-tool", "my-custom-tool");
+await tool.withToolSource("https://my-private-feed.example.com/nuget/v3/index.json");
+```
+
+</TabItem>
+</Tabs>
+
+### 仅使用指定的源
+
+使用 <ApiReference name="Aspire.Hosting.DotnetToolResourceExtensions.WithToolIgnoreExistingFeeds" /> 忽略现有 NuGet 配置，仅使用你指定的源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var tool = builder.AddDotnetTool("my-tool", "my-custom-tool")
+    .WithToolSource("./local-packages")
+    .WithToolIgnoreExistingFeeds();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const tool = await builder.addDotnetTool("my-tool", "my-custom-tool");
+await tool.withToolSource("./local-packages");
+await tool.withToolIgnoreExistingFeeds();
+```
+
+</TabItem>
+</Tabs>
+
+### 忽略失败的源
+
+使用 <ApiReference name="Aspire.Hosting.DotnetToolResourceExtensions.WithToolIgnoreFailedSources" /> 将包源失败视为警告而不是错误：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var tool = builder.AddDotnetTool("my-tool", "my-custom-tool")
+    .WithToolIgnoreFailedSources();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const tool = await builder.addDotnetTool("my-tool", "my-custom-tool");
+await tool.withToolIgnoreFailedSources();
+```
+
+</TabItem>
+</Tabs>
+
+## 实际示例：数据库迁移
+
+以下是使用 Entity Framework Core CLI 运行数据库迁移的完整示例：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREDOTNETTOOL
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres")
+    .AddDatabase("appdb");
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(postgres);
+
+var efMigrations = builder.AddDotnetTool("ef-migrate", "dotnet-ef")
+    .WithArgs("database", "update", "--project", "../Api")
+    .WithReference(postgres)
+    .WaitFor(postgres);
+
+builder.Build().Run();
+
+#pragma warning restore ASPIREDOTNETTOOL
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres("postgres");
+const appdb = await postgres.addDatabase("appdb");
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withReference(appdb);
+
+const efMigrations = await builder.addDotnetTool("ef-migrate", "dotnet-ef");
+await efMigrations.withArgs(["database", "update", "--project", "../Api"]);
+await efMigrations.withReference(appdb);
+await efMigrations.waitFor(postgres);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+## 仪表板集成
+
+.NET 工具资源会以专用的资源类型显示在 Aspire 仪表板中，让你可以与其他资源分开筛选和查看工具。仪表板会显示工具特定的属性，包括：
+
+- **包**：工具的 NuGet 包 ID。
+- **版本**：正在使用的工具版本（若已指定）。
+- **源**：获取工具所用的包源。
+
+## 扩展方法参考
+
+| C# 方法 | TypeScript 方法 | 描述 |
+|-----------|-------------------|-------------|
+| `AddDotnetTool(name, packageId)` | `addDotnetTool(name, packageId)` | 使用指定的名称和 NuGet 包 ID 添加 .NET 工具资源。 |
+| `WithToolVersion(version)` | `withToolVersion(version)` | 设置工具的包版本。支持诸如 `10.0.*` 的通配符。 |
+| `WithToolPrerelease()` | `withToolPrerelease()` | 允许使用工具的预发布版本。 |
+| `WithToolSource(source)` | `withToolSource(source)` | 添加用于获取工具的 NuGet 包源。 |
+| `WithToolIgnoreExistingFeeds()` | `withToolIgnoreExistingFeeds()` | 将工具配置为仅使用指定的包源。 |
+| `WithToolIgnoreFailedSources()` | `withToolIgnoreFailedSources()` | 将包源失败视为警告。 |
+| `WithArgs(params string[])` | `withArgs(string[])` | 向工具传递命令行参数。 |
+
+## 已知限制
+
+:::note[已知问题]
+在使用 .NET 工具资源时，请注意以下限制：
+
+- **需要 .NET 10 SDK**：工具执行功能要求安装 .NET 10 SDK。
+- **并发问题**：并发运行同一工具的多个实例会导致 .NET SDK 出现问题。有关详细信息，请参阅 [dotnet/sdk#51831](https://github.com/dotnet/sdk/issues/51831)。
+- **脱机场景**：当你无法访问上游源时，即使工具位于本地缓存中，也存在已知的工具可用性问题。有关详细信息，请参阅 [dotnet/sdk#50579](https://github.com/dotnet/sdk/issues/50579)。
+:::
+
+## 禁止实验性诊断
+
+`ASPIREDOTNETTOOL` 诊断仅适用于 C# AppHost。TypeScript AppHost SDK 不需要任何禁止操作。
+
+### 在代码中禁止
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREDOTNETTOOL
+var tool = builder.AddDotnetTool("my-tool", "dotnet-tool-package");
+#pragma warning restore ASPIREDOTNETTOOL
+```
+
+### 在项目文件中禁止
+
+```xml title="AppHost.csproj"
+<PropertyGroup>
+  <NoWarn>$(NoWarn);ASPIREDOTNETTOOL</NoWarn>
+</PropertyGroup>
+```
+
+## 另请参阅
+
+- [ASPIREDOTNETTOOL 诊断](/zh-cn/diagnostics/aspiredotnettool001/)
+- [.NET / C# 应用在 AppHost 中](/zh-cn/integrations/frameworks/dotnet/dotnet-host/)
+- [可执行文件资源](/zh-cn/app-host/executable-resources/)

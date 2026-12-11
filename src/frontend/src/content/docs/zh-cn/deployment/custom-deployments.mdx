@@ -1,0 +1,271 @@
+---
+title: 构建自定义部署管道
+seoTitle: 为你的应用构建自定义 Aspire 部署管道
+description: 从 Aspire 资源构建容器映像并创建自定义部署管道——扩展发布、面向新平台，并与现有的 CD 工具集成。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+Aspire 提供强大的 API，可在发布和部署操作期间从资源构建容器映像。本文介绍支持以编程方式创建容器映像并报告进度的关键组件。
+
+在发布和部署期间，容器映像管理器可用于为需要映像的资源创建映像。当资源需要容器映像时（例如使用 Docker Compose 发布时），Aspire 会使用该管理器。这个过程涉及两个主要组件：
+
+- `IResourceContainerImageManager`：为资源构建和推送容器映像的服务。
+- `IPipelineActivityReporter`：在长时间运行的操作期间提供结构化进度报告的 API。
+
+这些 API 让你对映像构建过程拥有细粒度控制，并在耗时的构建操作期间为用户提供实时反馈。
+
+部分管道 API 仍处于实验阶段。请参阅
+[编译器错误 ASPIREPIPELINES003](/zh-cn/diagnostics/aspirepipelines003/)。
+
+## 何时使用这些 API
+
+在以下场景中，请考虑使用容器映像构建和进度报告 API：
+
+- **自定义部署目标**：当你需要部署到要求特定映像格式或构建配置的平台时。
+- **复杂的构建管道**：当你的发布过程包含多个用户应当看到的步骤时。
+- **企业场景**：当你需要自定义进度报告，以便与 CI/CD 系统或仪表板集成时。
+- **自定义资源类型**：当实现需要参与发布和部署过程的自定义资源时。
+
+<Aside type="note">
+  对于大多数标准的 Aspire 应用，内置的发布过程会自动构建容器映像，
+  无需使用这些 API。
+</Aside>
+
+## 资源容器映像管理器 API
+
+`IResourceContainerImageManager` 是 `Aspire.Hosting.Publishing` 层中的核心服务，负责把资源定义转换为容器映像。它会分析分布式应用模型中的每个资源，并决定是否：
+
+- 复用已有的映像。
+- 使用 `dotnet publish /t:PublishContainer` 从 .NET 项目构建。
+- 使用本地容器运行时从 Dockerfile 构建。
+
+### 配置容器构建
+
+使用 <ApiReference name="Aspire.Hosting.ApplicationModel.ResourceExtensions.WithContainerBuildOptions" /> 配置每个计算资源。该回调接收一个 `ContainerBuildOptionsCallbackContext`，允许你指定：
+
+- **目标位置**：把映像推送到注册表，或将其保存为归档文件。
+- **映像格式**：Docker 或开放容器计划（OCI）格式。
+- **目标平台**：Linux x64、Windows、ARM64 等。
+- **输出路径**：保存已构建映像的位置。
+
+### 容器运行时健康检查
+
+仅当至少有一个资源需要 Dockerfile 构建时，管理器才会执行容器运行时健康检查（Docker/Podman）。这一改动消除了直接使用 .NET 程序集发布的项目中出现的误报错误。如果需要容器运行时但它不健康，管理器会抛出明确的 `InvalidOperationException`，以便尽早暴露问题。
+
+## 管道活动报告器 API
+
+`PipelineActivityReporter` API 支持在 `aspire publish` 和 `aspire deploy` 命令期间进行结构化进度报告。这可以减少长时间运行操作中的不确定性，并尽早暴露失败。
+
+### API 概述与行为
+
+进度报告器使用带保证顺序和线程安全操作的分层模型：
+
+| 概念       | 说明                                                              | CLI 呈现                                                                     | 行为                                                                                              |
+| ---------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| **步骤**   | 顶层阶段，例如 "Build images" 或 "Deploy workloads"。             | 带有状态符号和已用时间的步骤消息。                                           | 形成严格的树形结构；不支持嵌套步骤。步骤会在管道执行期间自动创建。                                |
+| **任务**   | 嵌套在某个步骤下的离散工作单元。                                  | 带缩进的任务消息。                                                           | 属于单个步骤；支持并行创建，并具有确定性的完成顺序。                                              |
+| **完成状态** | 最终状态：`Completed`、`CompletedWithWarning` 或 `CompletedWithError`。 | ✅（已完成）<br/>⚠️（已完成但有警告）<br/>❌（已完成但有错误）      | 每个步骤/任务恰好转换一次到最终状态。                                                             |
+
+### API 结构与用法
+
+报告器 API 提供对进度报告的结构化访问，具有以下特征：
+
+- **获取**：管道运行器会为每个管道步骤创建一个 `IReportingStep`，并通过 `PipelineStepContext.ReportingStep` 暴露它。
+- **创建步骤**：使用 <ApiReference name="Aspire.Hosting.Pipelines.PipelineStepFactoryExtensions.WithPipelineStepFactory" /> 或 `builder.Pipeline.AddStep` 注册步骤。管道运行器会在执行期间创建相应的报告步骤。
+- **创建任务**：`IReportingStep.CreateTaskAsync(title, ct)` 返回一个 `IReportingTask`。
+- **状态转换**：`SucceedAsync`、`WarnAsync`、`FailAsync` 方法接受一条摘要消息。
+- **完成**：在回调中完成各个任务。运行器会在回调结束后释放报告步骤，并完成整个管道操作。
+- **顺序**：创建和完成事件会保留调用顺序；更新会被序列化。
+- **取消**：所有 API 都接受 `CancellationToken`，并把取消传播到 CLI。
+- **释放契约**：释放步骤时会自动完成尚未完成的步骤，从而避免出现孤立的阶段。
+
+## 示例：构建容器映像并报告进度
+
+要使用这些 API，请使用 `WithPipelineStepFactory`（资源级别）或 `builder.Pipeline.AddStep`（应用级别）注册管道步骤。这能让自定义资源以显式的步骤依赖关系参与发布和部署流程。
+
+作为开发者，你可以选择：
+
+- 当你的资源需要自定义发布行为时，注册一个由 `WellKnownPipelineSteps.Publish` 作为 `requiredBy` 的步骤。
+- 当你的资源需要自定义部署行为时，注册一个由 `WellKnownPipelineSteps.Deploy` 作为 `requiredBy` 的步骤。
+- 当你的资源在两个阶段都执行工作且这些步骤之间需要排序时，注册两者。
+
+有关更广泛的管道编排模式，请参阅[部署管道](/zh-cn/deployment/pipelines/)。有关自定义资源编写的基础知识，请参阅[创建自定义资源](/zh-cn/extensibility/custom-resources/)。
+
+### 带管道步骤的示例资源
+
+例如，考虑一个为自定义 `ComputeEnvironmentResource` 注册两个管道步骤的扩展方法：
+
+```csharp title="ComputeEnvironmentResourceExtensions.cs"
+public static class ComputeEnvironmentResourceExtensions
+{
+    public static IResourceBuilder<ComputeEnvironmentResource> AddComputeEnvironment(
+        this IDistributedApplicationBuilder builder,
+        [ResourceName] string name)
+    {
+        var resource = new ComputeEnvironmentResource(name);
+
+        return builder.AddResource(resource)
+            .WithPipelineStepFactory(
+                stepName: $"{name}-build-images",
+                callback: PublishAsync,
+                requiredBy: [WellKnownPipelineSteps.Publish],
+                description: "Build container images and write deployment artifacts.")
+            .WithPipelineStepFactory(
+                stepName: $"{name}-deploy",
+                callback: DeployAsync,
+                dependsOn: [$"{name}-build-images"],
+                requiredBy: [WellKnownPipelineSteps.Deploy],
+                description: "Deploy generated artifacts to the target environment.");
+    }
+}
+```
+
+在同一个类中，把 `PublishAsync` 和 `DeployAsync` 定义为各自的私有静态方法，每个方法都接受 `PipelineStepContext`（将在后续章节展示）。
+显式的 `dependsOn` 关系确保部署步骤会等待该资源的映像构建步骤，即使你向管道添加了其他自定义的发布或部署步骤。
+
+前面的代码：
+
+- 在 `IDistributedApplicationBuilder` 上定义了一个扩展方法。
+- 接受计算环境资源的 `name`，并由 `ResourceNameAttribute` 保护。
+- 使用给定的 `name` 实例化 `ComputeEnvironmentResource`。
+- 注册一个发布步骤和一个部署步骤，并带有显式依赖关系。
+- 通过 `WithPipelineStepFactory` 添加这两个步骤。
+- 使用经过校验的资源名称作为稳定、无歧义的步骤名称前缀。
+
+### 示例 AppHost
+
+在你的 AppHost 中，配置项目映像输出，并把 `ComputeEnvironmentResource` 添加到应用模型：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddRedis("redis");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(cache)
+    .WithContainerBuildOptions(options =>
+    {
+        options.Destination = ContainerImageDestination.Archive;
+        options.ImageFormat = ContainerImageFormat.Oci;
+        options.TargetPlatform = ContainerTargetPlatform.LinuxAmd64;
+        options.OutputPath = Path.Combine(
+            builder.AppHostDirectory,
+            "artifacts",
+            "images");
+    });
+
+builder.AddComputeEnvironment("compute-env");
+
+builder.Build().Run();
+```
+
+<Aside type="note">
+  此示例仅适用于 C#，因为它定义了自定义的 .NET 资源类型。
+  TypeScript AppHost 可以在受支持的资源构建器上使用 `withPipelineStepFactory` 注册管道步骤。
+</Aside>
+
+前面的代码把项目映像配置为 OCI 归档，然后使用 `AddComputeEnvironment` 扩展方法把 `ComputeEnvironmentResource` 添加到应用模型。
+
+### 发布管道步骤
+
+发布步骤回调可以构建容器映像并生成部署产物：
+
+```csharp title="ComputeEnvironmentResourceExtensions.cs"
+private static async Task PublishAsync(PipelineStepContext context)
+{
+    var imageManager = context.Services.GetRequiredService<IResourceContainerImageManager>();
+    var reportingStep = context.ReportingStep;
+
+    var imageResources = context.Model.Resources
+        .Where(resource => resource.RequiresImageBuild())
+        .ToList();
+
+    if (imageResources.Count > 0)
+    {
+        var buildTask = await reportingStep.CreateTaskAsync(
+            $"Building {imageResources.Count} container image(s)",
+            context.CancellationToken);
+
+        await imageManager.BuildImagesAsync(imageResources, context.CancellationToken);
+
+        await buildTask.SucceedAsync(
+            $"Built {imageResources.Count} image(s) successfully",
+            context.CancellationToken);
+    }
+    else
+    {
+        var skipTask = await reportingStep.CreateTaskAsync(
+            "No container images to build",
+            context.CancellationToken);
+        await skipTask.SucceedAsync("Skipped - no project resources found", context.CancellationToken);
+    }
+
+    var manifestTask = await reportingStep.CreateTaskAsync(
+        "Generate deployment manifests",
+        context.CancellationToken);
+    // Write deployment files...
+    await manifestTask.SucceedAsync("Manifests ready", context.CancellationToken);
+}
+```
+
+前面的代码：
+
+- 实现一个发布步骤，用于构建容器映像并生成部署清单。
+- 使用 `IResourceContainerImageManager` API 构建容器映像。
+- 通过 `PipelineStepContext.ReportingStep` 中的 `IReportingStep` 任务报告进度。
+
+你的发布步骤可能会使用 `IResourceContainerImageManager` 构建映像，而部署步骤则可能使用这些产物并把它们推送到注册表或目标环境。
+
+### 部署管道步骤
+
+部署步骤回调可以应用部署产物并报告任务级进度：
+
+```csharp title="ComputeEnvironmentResourceExtensions.cs"
+private static async Task DeployAsync(PipelineStepContext context)
+{
+    var reportingStep = context.ReportingStep;
+
+    var applyTask = await reportingStep.CreateTaskAsync(
+        "Apply Kubernetes manifests",
+        context.CancellationToken);
+
+    // Simulate deploying to Kubernetes cluster
+    await Task.Delay(1_000, context.CancellationToken);
+
+    await applyTask.SucceedAsync("All workloads deployed", context.CancellationToken);
+}
+```
+
+前面的代码：
+
+- 模拟把工作负载部署到 Kubernetes 集群。
+- 使用 `PipelineStepContext.ReportingStep` 创建并完成部署任务。
+- 通过提供的 `CancellationToken` 处理取消。
+
+## 最佳实践
+
+使用这些 API 时，请遵循以下准则：
+
+### 映像构建
+
+- 使用 `WithContainerBuildOptions` 配置生产资源。
+- 为部署构建映像时，考虑目标平台的要求。
+- 使用 OCI 格式以获得与容器注册表的最大兼容性。
+- 当容器运行时健康检查失败时，处理 `InvalidOperationException`。
+
+### 进度报告
+
+- 把长时间运行的逻辑阶段封装在步骤中，而不是发出原始任务。
+- 让标题保持简洁（少于 60 个字符），因为 CLI 会截断较长的字符串。
+- 把警告视为可恢复的问题，允许后续步骤继续。
+- 把错误视为致命问题，并带着清晰的诊断信息快速失败。
+- 使用异步、支持取消的操作，避免阻塞事件处理。
+
+### 状态管理
+
+- 每个步骤和任务都从 _Running_ 状态开始，并恰好转换一次到 _Completed_、_Warning_ 或 _Error_。
+- 当尝试多次状态转换时抛出异常。
+- 借助报告器来保证事件有序并防止交错。
+- 释放 `IReportingStep` 以自动完成尚未完成的步骤。

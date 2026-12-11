@@ -1,0 +1,331 @@
+---
+title: 连接到 Azure 表存储
+description: 了解如何在 Aspire 解决方案中从 C#、Go、Python 和 TypeScript 使用方应用连接到 Azure 表存储。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import tableIcon from '@assets/icons/azure-table-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={tableIcon}
+  alt="Azure 表存储徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 Azure 表存储资源。有关 AppHost API 功能 — 添加存储帐户、表资源、Azurite 模拟器配置等 — 请参阅 [Azure 表存储托管集成](../azure-storage-tables-host/)。
+
+当你从 AppHost 引用 Azure 表存储资源时，Aspire 会以环境变量的形式将连接信息注入到使用方应用。你的应用可以直接读取这些环境变量 — 这种模式在任何语言中的工作方式都相同 — 或者在 C# 中使用 Aspire Azure Data Tables 客户端集成，以实现自动依赖注入、运行状况检查和遥测。
+
+## 连接属性
+
+Aspire 将每个属性作为名为 `[RESOURCE]_[PROPERTY]` 的环境变量公开。例如，名为 `tables` 的资源的 `ConnectionString` 属性会变为 `TABLES_CONNECTIONSTRING`。
+
+Azure 表存储资源公开以下连接属性：
+
+| 属性名称 | 环境变量 | 说明 |
+|--------------------|-------------------------------|-------------|
+| `ConnectionString` | `{RESOURCE}_CONNECTIONSTRING` | 完整的 Azure 存储连接字符串。在使用 Azurite 模拟器本地运行时可用，或在生产环境中配置为基于密钥的访问时可用。 |
+| `TableEndpoint`    | `{RESOURCE}_TABLEENDPOINT`    | 表存储服务终结点的 URI，格式为 `https://{accountname}.table.core.windows.net/`。在使用 Azure 托管标识或生产环境中的基于令牌的访问时可用。 |
+
+**示例值：**
+
+```
+TABLES_CONNECTIONSTRING: DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=...;TableEndpoint=http://127.0.0.1:10002/devstoreaccount1;
+TABLES_TABLEENDPOINT: https://mystorageaccount.table.core.windows.net/
+```
+
+:::note
+你的应用代码在创建 `TableClient` 时指定表名 — Aspire 不会将其作为环境变量注入。
+:::
+
+## 从应用连接
+
+请选择使用方应用所用的语言。每个示例都假设你的 AppHost 添加了名为 `tables` 的 Azure 表存储资源，并在使用方应用中引用了该资源。
+
+<Tabs syncKey="azure-storage-tables-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，推荐的方法是使用 Aspire Azure Data Tables 客户端集成。它通过依赖注入注册 [`TableServiceClient`](https://learn.microsoft.com/dotnet/api/azure.data.tables.tableserviceclient)，并自动添加运行状况检查和遥测。如果你更愿意直接读取环境变量，请参阅此选项卡末尾的[读取环境变量](#在-c-中读取环境变量)部分。
+
+### 安装客户端集成
+
+在客户端使用方项目中安装 [📦 Aspire.Azure.Data.Tables](https://www.nuget.org/packages/Aspire.Azure.Data.Tables) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Azure.Data.Tables" />
+
+### 添加表存储客户端
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddAzureTableServiceClient`，以注册 `TableServiceClient`：
+
+```csharp title="Program.cs"
+builder.AddAzureTableServiceClient(connectionName: "tables");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 Azure 表存储资源名称匹配。有关详细信息，请参阅[添加 Azure 表存储资源](../azure-storage-tables-host/#add-azure-table-storage-resource)。
+</Aside>
+
+通过依赖注入解析服务客户端：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(TableServiceClient client)
+{
+    // Use client...
+}
+```
+
+### 添加键控表存储客户端
+
+要注册多个具有不同连接名称的 `TableServiceClient` 实例，请使用 `AddKeyedAzureTableServiceClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedAzureTableServiceClient(name: "tables1");
+builder.AddKeyedAzureTableServiceClient(name: "tables2");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("tables1")] TableServiceClient tablesClient1,
+    [FromKeyedServices("tables2")] TableServiceClient tablesClient2)
+{
+    // Use clients...
+}
+```
+
+有关详细信息，请参阅 [.NET 依赖项注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+### 配置
+
+Aspire Azure Data Tables 客户端集成提供多种配置方式。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddAzureTableServiceClient`：
+
+```csharp title="Program.cs"
+builder.AddAzureTableServiceClient("tables");
+```
+
+连接字符串从 `ConnectionStrings` 节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "tables": "DefaultEndpointsProtocol=https;AccountName=myaccount;AccountKey=...;EndpointSuffix=core.windows.net"
+  }
+}
+```
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:Azure:Data:Tables` 键从 _appsettings.json_（或任何其他配置源）加载 `AzureDataTablesSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Azure": {
+      "Data": {
+        "Tables": {
+          "ServiceUri": "https://myaccount.table.core.windows.net/",
+          "DisableHealthChecks": false,
+          "DisableTracing": false,
+          "ClientOptions": {
+            "EnableTenantDiscovery": true
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+**内联委托。** 传递 `Action<AzureDataTablesSettings>` 以内联方式配置设置：
+
+```csharp title="Program.cs"
+builder.AddAzureTableServiceClient(
+    "tables",
+    settings => settings.DisableHealthChecks = true);
+```
+
+你还可以配置 `TableClientOptions`：
+
+```csharp title="Program.cs"
+builder.AddAzureTableServiceClient(
+    "tables",
+    configureClientBuilder: clientBuilder =>
+        clientBuilder.ConfigureOptions(
+            options => options.EnableTenantDiscovery = true));
+```
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。Azure Data Tables 客户端集成会添加：
+
+- 一项尝试连接到 Azure 表存储服务的运行状况检查。
+- 与 `/health` HTTP 终结点的集成，必须先通过所有已注册的运行状况检查，应用才会被视为已准备好接受流量。
+
+要禁用运行状况检查，请在配置中将 `DisableHealthChecks` 设置为 `true`。
+
+### 可观测性和遥测
+
+Aspire Azure Data Tables 客户端集成通过 OpenTelemetry 自动配置日志记录和跟踪。
+
+**日志记录**类别：
+
+- `Azure.Core`
+- `Azure.Identity`
+
+**跟踪**活动：
+
+- `Azure.Data.Tables.TableServiceClient`
+
+**指标：** 由于 Azure SDK 的限制，Azure Data Tables 集成目前默认不支持指标。
+
+### 在 C\# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境中读取 Aspire 注入的连接字符串，并使用 [📦 Azure.Data.Tables](https://www.nuget.org/packages/Azure.Data.Tables/) NuGet 包直接构造 `TableServiceClient`：
+
+```csharp title="Program.cs"
+using Azure.Data.Tables;
+
+var connectionString = Environment.GetEnvironmentVariable("TABLES_CONNECTIONSTRING");
+var tableEndpoint = Environment.GetEnvironmentVariable("TABLES_TABLEENDPOINT");
+
+// Use connection string (emulator or key-based access)
+var client = !string.IsNullOrEmpty(connectionString)
+    ? new TableServiceClient(connectionString)
+    : new TableServiceClient(new Uri(tableEndpoint!));
+
+// Get a client for a specific table
+var tableClient = client.GetTableClient("mytable");
+await tableClient.CreateIfNotExistsAsync();
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用 [`azure-sdk-for-go/sdk/data/aztables`](https://github.com/Azure/azure-sdk-for-go/tree/main/sdk/data/aztables) 包：
+
+```bash title="Terminal"
+go get github.com/Azure/azure-sdk-for-go/sdk/data/aztables
+```
+
+读取注入的环境变量并连接：
+
+```go title="main.go"
+package main
+
+import (
+    "context"
+    "os"
+
+    "github.com/Azure/azure-sdk-for-go/sdk/data/aztables"
+)
+
+func main() {
+    connectionString := os.Getenv("TABLES_CONNECTIONSTRING")
+    tableEndpoint := os.Getenv("TABLES_TABLEENDPOINT")
+
+    var client *aztables.ServiceClient
+    var err error
+
+    if connectionString != "" {
+        // Emulator or key-based access
+        client, err = aztables.NewServiceClientFromConnectionString(connectionString, nil)
+    } else {
+        // Token-based access using Managed Identity
+        client, err = aztables.NewServiceClient(tableEndpoint, nil, nil)
+    }
+    if err != nil {
+        panic(err)
+    }
+
+    // List tables
+    pager := client.NewListTablesPager(nil)
+    for pager.More() {
+        page, err := pager.NextPage(context.Background())
+        if err != nil {
+            panic(err)
+        }
+        for _, table := range page.Value {
+            _ = table
+        }
+    }
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装 [`azure-data-tables`](https://pypi.org/project/azure-data-tables/) 包：
+
+```bash title="Terminal"
+pip install azure-data-tables
+```
+
+读取注入的环境变量并连接：
+
+```python title="app.py"
+import os
+from azure.data.tables import TableServiceClient
+
+connection_string = os.getenv("TABLES_CONNECTIONSTRING")
+table_endpoint = os.getenv("TABLES_TABLEENDPOINT")
+
+if connection_string:
+    # Emulator or key-based access
+    client = TableServiceClient.from_connection_string(connection_string)
+else:
+    # Token-based access using Managed Identity
+    from azure.identity import DefaultAzureCredential
+    client = TableServiceClient(endpoint=table_endpoint, credential=DefaultAzureCredential())
+
+# List tables
+for table in client.list_tables():
+    print(table.name)
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 [`@azure/data-tables`](https://www.npmjs.com/package/@azure/data-tables) 包：
+
+```bash title="Terminal"
+npm install @azure/data-tables
+```
+
+读取注入的环境变量并连接：
+
+```typescript title="index.ts"
+import { TableServiceClient } from '@azure/data-tables';
+
+const connectionString = process.env.TABLES_CONNECTIONSTRING;
+const tableEndpoint = process.env.TABLES_TABLEENDPOINT;
+
+let client: TableServiceClient;
+
+if (connectionString) {
+    // Emulator or key-based access
+    client = TableServiceClient.fromConnectionString(connectionString);
+} else {
+    // Token-based access using Managed Identity
+    const { DefaultAzureCredential } = await import('@azure/identity');
+    client = new TableServiceClient(tableEndpoint!, new DefaultAzureCredential());
+}
+
+// List tables
+for await (const table of client.listTables()) {
+    console.log(table.name);
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    如果你的应用需要与 Aspire 默认名称不同的特定环境变量名称，可以通过 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 从 AppHost 传递各个连接属性。有关详细信息，请参阅 [AppHost 参考](/zh-cn/get-started/app-host/)。
+</Aside>

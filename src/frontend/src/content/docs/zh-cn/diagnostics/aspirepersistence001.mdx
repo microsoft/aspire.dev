@@ -1,0 +1,81 @@
+---
+title: 编译器错误 ASPIREPERSISTENCE001
+seoTitle: 'ASPIREPERSISTENCE001：实验性资源生存期 API'
+description: 了解导致 Aspire 编译器错误 ASPIREPERSISTENCE001 的原因，以及在使用实验性资源生存期 API 时如何抑制它。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge
+  text="Version introduced: 13.4"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> Resource lifetime types and members are for evaluation purposes only and are subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+当 C# AppHost 使用实验性的共享资源生存期 API 时，会报告此诊断错误。这些 API 可在受支持的资源上配置会话、持久、父进程和资源作用域生存期。
+
+以下 API 和类型受此诊断保护：
+
+- <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithSessionLifetime" />
+- <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithPersistentLifetime" />
+- <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithParentProcessLifetime" />
+- <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithLifetimeOf" />
+- `PersistenceAnnotation`
+- `PersistenceMode`
+
+## 示例
+
+以下代码会生成 `ASPIREPERSISTENCE001`：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var worker = builder.AddExecutable("worker", "node", "../worker", "server.js")
+    .WithPersistentLifetime();
+
+builder.Build().Run();
+```
+
+## 更正此错误
+
+当你特意选择使用实验性的共享生存期 API 时，请抑制此诊断。对于容器资源，你可以改用受支持的容器专用 `WithLifetime(ContainerLifetime.Persistent)` 和 `WithLifetime(ContainerLifetime.Session)` API。
+
+可通过以下方法之一抑制此错误：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREPERSISTENCE001.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREPERSISTENCE001</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 使用 `#pragma warning disable ASPIREPERSISTENCE001` 指令在代码中抑制该诊断：
+
+  ```csharp title="AppHost.cs"
+  var builder = DistributedApplication.CreateBuilder(args);
+
+  #pragma warning disable ASPIREPERSISTENCE001
+  var worker = builder.AddExecutable("worker", "node", "../worker", "server.js")
+      .WithPersistentLifetime();
+  #pragma warning restore ASPIREPERSISTENCE001
+
+  builder.Build().Run();
+  ```
+
+## 另请参阅
+
+- [配置资源生存期](/zh-cn/app-host/resource-lifetimes/)

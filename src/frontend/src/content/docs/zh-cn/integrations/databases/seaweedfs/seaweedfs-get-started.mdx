@@ -1,0 +1,123 @@
+---
+title: SeaweedFS 集成入门
+description: 在 Aspire 中运行 SeaweedFS，使用其原生 Filer API 或 S3 网关，然后将 .NET 客户端连接到已配置的终结点。
+---
+
+import {
+  Aside,
+  Badge,
+  Steps,
+  Tabs,
+  TabItem,
+} from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+[SeaweedFS](https://seaweedfs.com/) 是一个分布式存储系统，提供原生 Master、Volume 和 Filer API，以及可选的 S3 兼容网关。Community Toolkit 为其 S3 和 Filer API 提供 AppHost 集成和 .NET 客户端包。
+
+## 为什么将 SeaweedFS 与 Aspire 一起使用
+
+- 仅启用应用程序使用的 API。
+- 引用 SeaweedFS 资源可将动态分配的终结点和 S3 凭据传递给依赖项目。
+- 将集群文件持久化到 Docker 卷或主机绑定装载中。
+- 注册带有配置和运行状况检查的类型化 .NET 客户端。
+
+## 先决条件
+
+- [Aspire CLI](/zh-cn/get-started/install-cli/) 以及其他 [Aspire 先决条件](/zh-cn/get-started/prerequisites/)。
+- 用于运行 SeaweedFS 容器的 Docker。
+- Community Toolkit 客户端包需要 .NET 10 或更高版本。
+
+## 该集成如何协同工作
+
+托管包会启动包含 Master 和 Volume 服务的 SeaweedFS 容器。为原生 Filer API 添加 `WithFiler`，或为 S3 兼容网关添加 `WithS3`。S3 网关还会启用 Filer API，因为它依赖 Filer API。客户端包从 Aspire 配置中读取终结点和凭据值，并注册匹配的 .NET 客户端。
+
+```mermaid
+architecture-beta
+  group apphost(iconoir:network)[AppHost]
+  group seaweed(iconoir:box)[SeaweedFS container]
+  service hosting(iconoir:puzzle)[SeaweedFS hosting integration] in apphost
+  service resource(iconoir:cloud)[SeaweedFS resource] in apphost
+  service master(iconoir:code)[Master and Volume APIs] in seaweed
+  service filer(iconoir:code)[Native Filer API] in seaweed
+  service s3(api)[S3 gateway] in seaweed
+  service client(logos:dotnet)[.NET application]
+  hosting:R --> L:resource
+  resource:R --> L:master
+  resource:R --> L:filer
+  resource:R --> L:s3
+  client:L --> R:s3
+```
+
+## 开始使用 SeaweedFS
+
+<Steps>
+
+1. 在 AppHost 中安装托管包。
+
+   <InstallPackage
+     packageName="CommunityToolkit.Aspire.Hosting.SeaweedFS"
+     shortName="seaweedfs"
+   />
+
+2. 添加资源，并选择启用原生 Filer API、S3 网关或两者。有关终结点、安全性和持久化选项，请参阅[在 AppHost 中托管 SeaweedFS](/zh-cn/integrations/databases/seaweedfs/seaweedfs-host/)。
+
+3. 在 .NET 项目中安装客户端包，并为 AppHost 中使用的同一资源名称注册客户端。有关 S3 和 Filer 客户端示例，请参阅[连接到 SeaweedFS](/zh-cn/integrations/databases/seaweedfs/seaweedfs-connect/)。
+
+</Steps>
+
+## 最小 AppHost 流程
+
+S3 网关默认使用目标端口 `8333`，并在目标端口 `8888` 上启用 Filer API。除非你进行配置，否则 Aspire 会分配主机端口：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const seaweedfs = await builder.addSeaweedFS('seaweedfs');
+await seaweedfs.withS3();
+await seaweedfs.withDataVolume();
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(seaweedfs);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var seaweedfs = builder.AddSeaweedFS("seaweedfs")
+    .WithS3()
+    .WithDataVolume();
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(seaweedfs);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+  `WithS3` 会隐式启用并公开 Filer API。若要在不使用 S3 的情况下使用原生 Filer
+  API，请改为调用 `WithFiler`。
+</Aside>
+
+## 另请参阅
+
+- [在 AppHost 中托管 SeaweedFS](/zh-cn/integrations/databases/seaweedfs/seaweedfs-host/)
+- [连接到 SeaweedFS](/zh-cn/integrations/databases/seaweedfs/seaweedfs-connect/)
+- [SeaweedFS 文档](https://seaweedfs.com/)
+- [📦 CommunityToolkit.Aspire.Hosting.SeaweedFS](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.SeaweedFS)
+- [📦 CommunityToolkit.Aspire.SeaweedFS.Client](https://www.nuget.org/packages/CommunityToolkit.Aspire.SeaweedFS.Client)

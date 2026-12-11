@@ -1,0 +1,66 @@
+---
+title: Mosquitto 集成入门
+description: 将 Eclipse Mosquitto MQTT 代理添加到 Aspire AppHost，从应用程序资源中引用它，并在开发期间持久化代理数据。
+---
+
+import { Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+[Eclipse Mosquitto](https://mosquitto.org/) 是一个 MQTT 消息代理。Community Toolkit 集成在容器中运行 Mosquitto，并向后引用的 Aspire 资源公开其 MQTT 终结点。
+
+## 先决条件
+
+- 一个 Aspire AppHost 项目
+- 每个连接到该代理的应用程序所需的 MQTT 客户端库
+
+## 将 Mosquitto 添加到 AppHost
+
+在 AppHost 中安装 [📦 CommunityToolkit.Aspire.Hosting.Mosquitto](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.Mosquitto) 包：
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.Mosquitto
+```
+
+创建代理资源，并从你的应用程序中引用它。有关端口、存储和代理配置，请参阅[在 AppHost 中设置 Mosquitto](../mosquitto-host/)。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const mqtt = await builder.addMosquitto('mqtt');
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(mqtt);
+await api.waitFor(mqtt);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+var mqtt = builder.AddMosquitto("mqtt");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(mqtt)
+    .WaitFor(mqtt);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+该资源向引用它的资源提供 MQTT 连接 URI。其默认配置允许匿名连接，因此在将代理暴露到受信任的开发环境之外前，请使用自定义 Mosquitto 配置。
+
+## 另请参阅
+
+- [在 AppHost 中设置 Mosquitto](../mosquitto-host/)
+- [Mosquitto 文档](https://mosquitto.org/documentation/)
+- [CommunityToolkit.Aspire.Hosting.Mosquitto 源代码和测试](https://github.com/CommunityToolkit/Aspire/tree/main/src/CommunityToolkit.Aspire.Hosting.Mosquitto)

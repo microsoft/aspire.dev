@@ -1,0 +1,1007 @@
+---
+title: "Aspire 13.5 中的新增功能"
+seoTitle: "Aspire 13.5：AppHost 交互性与 TypeScript 正式发布"
+description: "了解 Aspire 13.5 为交互式 AppHost、TypeScript 正式发布（GA）、CLI、仪表板、Visual Studio Code 和云部署带来的更新。"
+sidebar:
+  label: Aspire 13.5
+  order: 0
+tableOfContents:
+  minHeadingLevel: 2
+  maxHeadingLevel: 2
+publishDate: 2026-08-18
+resourceImage: ~/assets/whats-new/aspire-13.5/projects.png
+---
+
+import {
+  Steps,
+  Aside,
+  Icon,
+  Tabs,
+  TabItem,
+} from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+import LearnMore from '@components/LearnMore.astro';
+import OsAwareTabs from '@components/OsAwareTabs.astro';
+import ReleaseCommunity from '@components/ReleaseCommunity.astro';
+import { Image } from 'astro:assets';
+
+import dashboardResources from '@assets/whats-new/aspire-13.5/projects.png';
+import dashboardStructuredLogsFiltered from '@assets/whats-new/aspire-13.5/structured-logs-filtered.png';
+import dashboardTracesFiltering from '@assets/whats-new/aspire-13.5/traces-filtering.png';
+
+Aspire 13.5 让 AppHost 更加交互化：支持终端会话、由 C# 和 TypeScript 共享的交互服务，以及用户定义的资源命令参数。它还将 TypeScript AppHost 提升为**正式发布（GA）**，新增 HTTPS 开发人员证书和 Kubernetes 持久卷，并焕新了 CLI、仪表板以及适用于 Visual Studio Code 的 Aspire 扩展。
+
+我们非常期待听到你的想法。欢迎在 [<Icon name="discord" class='d-inline' /> Discord](https://aka.ms/aspire-discord) 与团队和社区交流，或在 [<Icon name="github" class='d-inline' /> GitHub](https://github.com/microsoft/aspire/issues) 上提交反馈和问题。
+
+本次发布引入了以下内容：
+
+- 更可交互的 AppHost：终端会话、更丰富的用户交互、命令参数、HTTPS 证书以及跨作用域的 Azure 引用。
+- TypeScript AppHost 正式发布，并支持自定义运行状况检查、容器文件复制、更快的启动速度和可靠性修复。
+- 更顺畅的工具链：Aspire CLI、仪表板和 Visual Studio Code 扩展在安装、遥测筛选、调试、发现和资源命令方面都有改进。
+- Kubernetes 和 AKS 的持久存储，以及更可预测的 Azure 托管。
+- 通过新的 `Aspire.Hosting.Radius` 包提供的预览版 Radius 部署目标，以及对 Foundry Local、Redis 模块、开发隧道和 Blazor 网关发布的更新。
+- 更新的项目模板，包括对 .NET 11 预览版的支持。
+- ……以及更多内容。
+
+## 🆙 升级到 Aspire 13.5
+
+<span id="upgrade-to-aspire-13-5"></span>
+<br />
+
+<Aside type="caution">
+Aspire 13.5 包含重大更改。升级前请查看[重大更改](#breaking-changes)部分。
+</Aside>
+
+如果你的 Aspire CLI 版本低于 13，请先[安装最新的稳定版本](/zh-cn/get-started/install-cli/)。
+
+有关通用的升级指南，请参阅[升级 Aspire](/zh-cn/whats-new/upgrade-aspire/)。
+
+升级到 Aspire 13.5 最简单的方法是使用 [`aspire update` 命令](/zh-cn/reference/cli/commands/aspire-update/)：
+
+<Steps>
+
+1. 更新 Aspire CLI 本身：
+
+   ```bash title="Aspire CLI — Update the CLI"
+   aspire update --self
+   ```
+
+1. 更新你的项目（在仓库根目录运行）：
+
+   ```bash title="Aspire CLI — Update all Aspire packages"
+   aspire update
+   ```
+
+</Steps>
+
+或者从零安装 CLI。Aspire CLI 通过你已经在用的包管理器分发——自 13.4 时期加入，如今已成为推荐的获取方式——请选择适合你环境的一种：
+
+<Tabs syncKey='install-pkg'>
+<TabItem label='Homebrew'>
+
+```bash title="Install with Homebrew"
+brew install --cask microsoft/aspire/aspire
+```
+
+</TabItem>
+<TabItem label='npm'>
+
+```bash title="Install with npm"
+npm install -g @microsoft/aspire-cli
+```
+
+</TabItem>
+<TabItem label='NuGet'>
+
+```bash title="Install with the .NET CLI"
+dotnet tool install -g Aspire.Cli
+```
+
+</TabItem>
+<TabItem label='WinGet'>
+
+```powershell title="Install with WinGet"
+winget install Microsoft.Aspire
+```
+
+</TabItem>
+<TabItem label='mise'>
+
+```bash title="Install with mise"
+mise use -g aspire
+```
+
+</TabItem>
+<TabItem label='Nix'>
+
+```bash title="Install with Nix"
+nix profile add github:microsoft/aspire#aspire-cli
+```
+
+</TabItem>
+</Tabs>
+
+更喜欢一行安装脚本？它在所有平台上仍然可用：
+
+<OsAwareTabs syncKey="terminal">
+  <Fragment slot="unix">
+
+    ```bash title="Aspire CLI — Install Aspire CLI"
+    curl -sSL https://aspire.dev/install.sh | bash
+    ```
+
+  </Fragment>
+  <Fragment slot="windows">
+
+    ```powershell title="Aspire CLI — Install Aspire CLI"
+    irm https://aspire.dev/install.ps1 | iex
+    ```
+
+  </Fragment>
+</OsAwareTabs>
+
+<LearnMore>
+  有关每一种安装方法，请参阅[安装 CLI](/zh-cn/get-started/install-cli/)。
+</LearnMore>
+
+<Aside type="note" title="C# AppHost 现在默认使用 CLI 捆绑包">
+  从 13.5 模板创建的新 C# AppHost 会设置 `AspireUseCliBundle=true`，因此它们解析的是 [Aspire CLI 捆绑包](#cli-bundle-by-default)，而不是直接引用仪表板和 DCP 包。如果你从 .NET CLI 运行，则无需手动操作——`dotnet run` 会通过 `dnx` 即时获取捆绑包并委托给 `aspire run`。这是一项值得了解的行为变更；现有项目除非选择加入，否则不受影响，因为 SDK 的默认值仍为 `AspireUseCliBundle=false`。
+</Aside>
+
+## 🧩 应用模型和 AppHost
+
+AppHost 是 13.5 投入最多的部分。这些新增功能让本地开发更加交互化，并让 C# 和 TypeScript 应用模型更趋一致——从终端会话和更丰富的用户交互，到为更多种类的资源建模。
+
+### 🖥️ 使用 `WithTerminal()` 的交互式终端会话
+
+AppHost 作者现在可以在资源上调用 <ApiReference name="Aspire.Hosting.TerminalResourceBuilderExtensions.WithTerminal" />，以启用交互式终端会话。仪表板可以随意附加到该会话或从中分离，因此你可以直接从仪表板的终端视图驱动以 Aspire 资源形式运行的 REPL、shell 和其他终端程序。终端尺寸可通过 `TerminalOptions` 配置，它公开了 `Columns`（默认 `120`）、`Rows`（默认 `30`）和 `ShowTerminalHost`。
+
+<Aside type="caution">
+  `WithTerminal()` 和 `TerminalOptions` 是实验性的。C# 调用方必须抑制 `ASPIRETERMINAL001` 诊断才能使用它们，并且该 API 可能在未来版本中更改。在该功能处于实验阶段期间，匹配的 `aspire terminal` CLI 命令隐藏在功能标志之后——可通过 `aspire config set features.terminalCommandsEnabled true` 启用。
+</Aside>
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIRETERMINAL001
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddContainer("db", "postgres")
+    .WithTerminal(options =>
+    {
+        options.Columns = 200;
+        options.Rows = 50;
+    });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Polyglot AppHosts expose a parameterless withTerminal(). Terminal dimensions
+// (TerminalOptions.Columns/Rows) can only be configured from C#.
+await builder.addContainer('db', 'postgres').withTerminal();
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  有关详细信息，请参阅[使用 WithTerminal() 的交互式终端会话](/zh-cn/app-host/with-terminal/)。
+</LearnMore>
+
+### 💬 适用于 C# 和 TypeScript AppHost 的交互服务
+
+交互服务及其相关类型现在在 C# 和 TypeScript AppHost 中行为一致，包括提示、消息框、通知和动态输入。核心的提示和输入 API（`PromptInputAsync`、`PromptInputsAsync`、`InteractionInput`、`InputType` 和 `InteractionInputCollection`）现在**稳定**，因此你不再需要在生产代码中抑制 `ASPIREINTERACTION001`。
+
+下面的示例添加了一个资源命令，提示用户选择区域，然后对所选内容执行操作。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.ApplicationModel;
+using Microsoft.Extensions.DependencyInjection;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddContainer("api", "nginx");
+
+api.WithCommand("configure-region", "Configure region", async ctx =>
+{
+    var interaction = ctx.Services.GetRequiredService<IInteractionService>();
+
+    // Commands invoked from the CLI run with NonInteractive = true, where
+    // PromptInputsAsync throws. Only prompt when a UI is attached.
+    if (!interaction.IsAvailable)
+    {
+        return CommandResults.Success();
+    }
+
+    var result = await interaction.PromptInputsAsync(
+        title: "Configure region",
+        message: "Choose the region to deploy to.",
+        inputs:
+        [
+            new InteractionInput
+            {
+                Name = "region",
+                Label = "Region",
+                InputType = InputType.Choice,
+                Options =
+                [
+                    new("us", "United States"),
+                    new("eu", "Europe"),
+                ]
+            }
+        ],
+        cancellationToken: ctx.CancellationToken);
+
+    if (result.Canceled)
+    {
+        return CommandResults.Canceled();
+    }
+
+    var region = result.Data["region"].Value;
+    return CommandResults.Success();
+});
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+import type { InteractionChoiceOption } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addContainer('api', 'nginx');
+
+await api.withCommand('configure-region', 'Configure region', async (ctx) => {
+  const interaction = await ctx.services().getInteractionService();
+
+  if (!(await interaction.isAvailable())) {
+    return { success: true, message: 'No interactive dashboard.' };
+  }
+
+  const regionInput = await interaction.createChoiceInput('region', {
+    choices: [
+      { value: 'us', label: 'United States' },
+      { value: 'eu', label: 'Europe' },
+    ] as InteractionChoiceOption[],
+  });
+
+  const result = await interaction.promptInputs(
+    'Configure region',
+    'Choose the region to deploy to.',
+    [regionInput],
+    { primaryButtonText: 'Apply' }
+  );
+
+  if (await result.canceled()) {
+    return { success: false, message: 'Canceled.' };
+  }
+
+  const region = await result.inputs().value('region');
+  return { success: true, message: `region=${region ?? ''}` };
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  有关完整的 API 接口和 TypeScript 示例，请参阅[交互服务](/zh-cn/extensibility/interaction-service/)。
+</LearnMore>
+
+### 📤 文件上传和进度对话框
+
+交互服务现在可以请求上传文件。添加一个带有 `InputType.File` 的 `InteractionInput`，仪表板便会渲染文件选择器，并可通过可选的 `FileFilter` 和 `MaxFileSize` 加以限制。C# AppHost 通过 `InteractionFile` 的 `ReadAllBytesAsync()` 或 `OpenRead()` 读取上传的内容。TypeScript AppHost 会收到磁盘上的路径 `file.filePath`，以便使用 Node 的 `fs` API 读取。文件输入是**稳定的**，长时间运行的命令可以通过 `PromptProgressAsync` 显示进度对话框。
+
+<Aside type="caution">
+  `PromptProgressAsync`、`ProgressInteractionOptions` 和 `ProgressContext` 是实验性的。C# 调用方必须抑制 [`ASPIREINTERACTION001`](/zh-cn/diagnostics/aspireinteraction001/) 才能使用进度对话框 API。文件上传输入（`InputType.File`）是稳定的，无需抑制。
+</Aside>
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREINTERACTION001
+
+using Aspire.Hosting.ApplicationModel;
+using Microsoft.Extensions.DependencyInjection;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var importer = builder.AddContainer("importer", "nginx");
+
+importer.WithCommand("import-data", "Import data", async ctx =>
+{
+    var interaction = ctx.Services.GetRequiredService<IInteractionService>();
+
+    // Commands invoked from the CLI run with NonInteractive = true, where
+    // PromptInputsAsync throws. Only prompt when a UI is attached.
+    if (!interaction.IsAvailable)
+    {
+        return CommandResults.Success();
+    }
+
+    var result = await interaction.PromptInputsAsync(
+        title: "Import data",
+        message: "Select a JSON file to import.",
+        inputs:
+        [
+            new InteractionInput
+            {
+                Name = "dataFile",
+                Label = "Data file",
+                InputType = InputType.File,
+                FileFilter = ".json",
+                MaxFileSize = 10 * 1024 * 1024, // 10 MB
+                Required = true
+            }
+        ],
+        cancellationToken: ctx.CancellationToken);
+
+    if (result.Canceled)
+    {
+        return CommandResults.Canceled();
+    }
+
+    var file = result.Data["dataFile"].Files?[0];
+    if (file is null)
+    {
+        return CommandResults.Failure("No file was uploaded.");
+    }
+
+    var bytes = await file.ReadAllBytesAsync(ctx.CancellationToken);
+
+    // Progress dialog is experimental (ASPIREINTERACTION001). Run the work in
+    // ProgressInteractionOptions.Work so the dialog closes when the work
+    // completes; without a Work callback it stays open until the token cancels.
+    await interaction.PromptProgressAsync(
+        message: $"Processing {bytes.Length} bytes",
+        title: "Importing...",
+        options: new ProgressInteractionOptions
+        {
+            Work = async progress =>
+            {
+                // Long-running processing runs here while the dialog is shown.
+                await Task.Delay(TimeSpan.FromSeconds(2), progress.CancellationToken);
+            }
+        },
+        cancellationToken: ctx.CancellationToken);
+
+    return CommandResults.Success();
+});
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+import { statSync } from 'node:fs';
+
+const builder = await createBuilder();
+
+const importer = await builder.addContainer('importer', 'nginx');
+
+await importer.withCommand('import-data', 'Import data', async (ctx) => {
+  const interaction = await ctx.services().getInteractionService();
+
+  // Commands invoked from the CLI run without an attached UI, where prompting
+  // throws. Only prompt when the interaction service is available.
+  if (!(await interaction.isAvailable())) {
+    return { success: true, message: 'No interactive dashboard.' };
+  }
+
+  const fileInput = await interaction.createFileInput('dataFile', {
+    label: 'Data file',
+    fileFilter: '.json',
+    maxFileSize: 10 * 1024 * 1024, // 10 MB
+    required: true,
+  });
+
+  const result = await interaction.promptInput(
+    'Import data',
+    'Select a JSON file to import.',
+    fileInput,
+    { primaryButtonText: 'Import' });
+
+  if (result.canceled) {
+    return { success: false, message: 'Canceled.' };
+  }
+
+  // Uploaded files are written to disk; read them through their filePath.
+  const file = result.input?.files?.[0];
+  if (!file?.filePath) {
+    return { success: false, message: 'No file was uploaded.' };
+  }
+
+  const bytes = statSync(file.filePath).size;
+
+  // The work callback runs while the progress dialog is shown; the dialog
+  // closes when the callback completes.
+  await interaction.promptProgress(`Processing ${bytes} bytes`, {
+    title: 'Importing...',
+    options: {
+      work: async () => {
+        await new Promise<void>((resolve) => setTimeout(resolve, 2000));
+      },
+    },
+  });
+
+  return { success: true, message: 'Imported.' };
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  有关输入、验证和结果处理的信息，请参阅[交互服务](/zh-cn/extensibility/interaction-service/)。
+</LearnMore>
+
+### ⚙️ 带有用户定义参数的资源命令
+
+资源命令现在可以声明命名参数。仪表板会在命令运行前提示输入这些参数，而 CLI 会将每个参数公开为 `--<name>` 选项，并在缺少必需选项时报告错误。使用 `InteractionInput` 描述符填充 `CommandOptions.Arguments`，然后在命令回调中从 `ExecuteCommandContext.Arguments` 读取值。TypeScript AppHost 通过 Aspire 类型系统（ATS）导出获得相同的能力。该机制是**稳定的**，支持交互式部署或设置工作流。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.ApplicationModel;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddContainer("api", "nginx")
+    .WithCommand(
+        name: "echo",
+        displayName: "Echo",
+        executeCommand: ctx =>
+        {
+            var message = ctx.Arguments["message"].Value;
+            // Use the collected argument...
+            return Task.FromResult(CommandResults.Success());
+        },
+        commandOptions: new CommandOptions
+        {
+            Description = "Echo a message.",
+            Arguments =
+            [
+                new InteractionInput
+                {
+                    Name = "message",
+                    Label = "Message",
+                    InputType = InputType.Text,
+                    Required = true
+                }
+            ]
+        });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder, InputType } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addContainer('api', 'nginx').withCommand('echo', 'Echo', async (ctx) => {
+  const args = await ctx.arguments();
+  const message = await args.value('message');
+  // Use the collected argument...
+  return { success: true, message: `message=${message ?? ''}` };
+}, {
+  commandOptions: {
+    arguments: [
+      { name: 'message', inputType: InputType.Text, required: true },
+    ],
+  },
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  有关完整的命令 API，请参阅[自定义资源命令](/zh-cn/fundamentals/custom-resource-commands/)。
+</LearnMore>
+
+### 🔐 项目资源的 HTTPS 证书
+
+项目和可执行文件资源现在可以直接在 AppHost 中配置 HTTPS 证书。使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpsDeveloperCertificate" /> 注入本地 ASP.NET Core 开发人员证书，使用 `WithHttpsCertificate(certificate, password)` 提供显式的 `X509Certificate2`，或使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpsCertificateConfiguration" /> 获得完全控制。<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithoutHttpsCertificate" /> 可让资源选择退出。
+
+<Aside type="caution">
+  HTTPS 证书 API 是实验性的。C# 调用方必须抑制 [`ASPIRECERTIFICATES001`](/zh-cn/diagnostics/aspirecertificates001/) 才能使用它们。
+</Aside>
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIRECERTIFICATES001
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddProject<Projects.Api>("api")
+    .WithHttpsDeveloperCertificate();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addProject('api', './src/Api').withHttpsDeveloperCertificate();
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  有关证书选项和部署注意事项，请参阅[证书配置](/zh-cn/app-host/certificate-configuration/)。
+</LearnMore>
+
+### ☁️ 跨作用域引用现有 Azure 资源
+
+Aspire 13.5 让你更容易指向位于应用自己的资源组、订阅或租户**之外**的 Azure 资源。`AsExistingInResourceGroup(name, resourceGroup, subscription)`、`AsExistingInSubscription(name, subscription)` 和 `AsExistingInTenant(name)` 方法——以及它们的 `RunAsExisting*` 和 `PublishAsExisting*` 变体——会附加现有资源注解，使预配引用你指定作用域中的资源。每个方法都接受字面字符串或 `ParameterResource` 值，因此作用域详细信息可以来自参数和机密。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var name = builder.AddParameter("sb-name");
+var resourceGroup = builder.AddParameter("sb-rg");
+var subscription = builder.AddParameter("sb-sub");
+
+builder.AddAzureServiceBus("sb")
+    .AsExistingInResourceGroup(name, resourceGroup, subscription);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const name = await builder.addParameter('sb-name');
+const resourceGroup = await builder.addParameter('sb-rg');
+const subscription = await builder.addParameter('sb-sub');
+
+await builder.addAzureServiceBus('sb')
+  .asExistingInResourceGroup(name, resourceGroup, subscription);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  有关运行模式与发布模式的行为，请参阅[使用现有 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)。
+</LearnMore>
+
+## 🟦 TypeScript AppHost 改进
+
+TypeScript（及多语言）AppHost 支持现在在 13.5 中**正式发布**——`ASPIREATS001` 实验性诊断已移除，因此你不再需要抑制任何内容即可用 TypeScript 编写 AppHost。随着正式发布落地，此版本补齐了与 C# 之间的若干剩余差距。
+
+### 💚 自定义运行状况检查
+
+TypeScript AppHost 现在可以使用 `builder.addHealthCheck(name, check)` 注册自定义运行状况检查回调，并通过 `resource.withHealthCheck(key)` 将它们（或内置检查）附加到资源。回调返回一个 `HealthCheckResult`，其中包含 `status`、可选的 `description` 和可选的 `data`。项目资源还新增了 `withEndpointsInEnvironment(endpointNames)`，用于控制将哪些终结点注入环境变量。这使 TypeScript 的能力与 C# 对齐：在 C# 中，自定义检查通过 `AddHealthChecks().AddCheck(...)` 注册，并使用相同的 `WithHealthCheck(key)` 方法附加。
+
+```typescript title="apphost.mts"
+import { createBuilder, HealthStatus } from './.aspire/modules/aspire.mjs';
+import type { HealthCheckResult } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const myCheck = async (): Promise<HealthCheckResult> => ({
+  status: HealthStatus.Healthy,
+  description: 'All systems nominal',
+  data: { version: '1.0' },
+});
+await builder.addHealthCheck('my_check', myCheck);
+
+await builder.addRedis('cache').withHealthCheck('my_check');
+
+await builder.build().run();
+```
+
+<LearnMore>
+  有关 TypeScript AppHost 模型，请参阅 [TypeScript AppHost](/zh-cn/app-host/typescript-apphost/)；有关运行状况检查的一般信息，请参阅[运行状况检查](/zh-cn/fundamentals/health-checks/)。
+</LearnMore>
+
+### 🐳 容器文件复制
+
+TypeScript AppHost 现在可以将主机文件复制到容器资源中，从而与 C# 达到同等能力。使用 `withContainerFiles(destinationPath, sourcePath, options)` 复制目录，或使用 `withContainerFilesCallback(destinationPath, callback, options)` 在生成时动态生成文件。所有权和权限通过 `ContainerFilesOptions`（`defaultOwner`、`defaultGroup`、`umask`）控制。C# 通过 `WithContainerFiles(...)` 重载公开相同能力，这些重载接受源目录或生成时回调。
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addContainer('myapp', 'nginx')
+  .withContainerFiles('/usr/share/nginx/html', './wwwroot', {
+    defaultOwner: 101, // nginx user UID
+    defaultGroup: 101,
+    umask: 0o022,
+  })
+  .withContainerFilesCallback('/etc/nginx/conf.d', async (ctx) => {
+    const conf = await ctx.createFile('default.conf', {
+      contents: 'server { listen 80; }',
+      mode: 0o644,
+    });
+    return [conf];
+  });
+
+await builder.build().run();
+```
+
+<LearnMore>
+  有关完整的回调接口，请参阅[容器文件](/zh-cn/app-host/container-files/)。
+</LearnMore>
+
+### ⚡ 更快的启动速度和可靠性修复
+
+TypeScript AppHost 启动不再等待固定延迟后才让 CLI 尝试连接；CLI 现在会将 RPC 连接重试循环与进程退出进行竞争，从而缩短从 `aspire run` 到 AppHost 激活的时间。此版本还修复了若干可靠性问题：
+
+- 当存于 `IOptions.Configure` 中的异步回调在 `BeforeStartEvent` 期间被调用时出现的死锁。
+- <ApiReference name="Aspire.Hosting.BrowserLogsBuilderExtensions.WithBrowserLogs" /> 的启动可靠性问题：即使浏览器最终变得可响应，被跟踪的浏览器会话仍可能失败；CDP 启动超时已增加。
+- 在容器创建之前访问无代理容器终结点引用时发生的失败。
+- 对于使用 `*.dev.localhost` 资源服务 URL 的多语言 AppHost，`aspire run` 会失败的问题。
+
+## 🖥️ Aspire CLI
+
+CLI 是 Aspire 开发体验的核心，13.5 让它更易于安装、保持最新，并更清楚地了解其运行方式。
+
+### 📦 通过 npm 和 Nix 安装
+
+Aspire CLI 现在以 npm 包（`@microsoft/aspire-cli`）的形式提供，在 Nix 上则通过 flake（`nix profile add github:microsoft/aspire#aspire-cli`）提供。更新命令和更新通知程序会检测通过 npm 安装的版本，并输出匹配的 npm 命令，而不是覆盖托管的二进制文件。当 CLI 无法从 GitHub 发布资产获取 Aspire 技能包时，它会回退到内嵌捆绑包，并显示非致命警告，而不是让命令失败。
+
+<LearnMore>
+  有关所有安装方法，请参阅[安装 CLI](/zh-cn/get-started/install-cli/)。
+</LearnMore>
+
+### 🎯 默认使用 CLI 捆绑包
+
+<span id="cli-bundle-by-default"></span>
+
+*CLI 捆绑包*是 AppHost 可以自行解析的 Aspire CLI 副本，因此 `dotnet run` 和 `aspire run` 的行为完全一致，团队中的每个人——以及 CI——都能使用一致的 CLI 版本，而无需单独进行全局安装。在 13.5 中，从模板创建的新 C# AppHost 通过设置 `AspireUseCliBundle=true` 自动选择加入，因此开箱即会解析捆绑包。
+
+以下是实际意义：
+
+- **新项目无需任何手动操作。** 当捆绑包已启用且 CLI 为 13.5.0 或更高版本时，`dotnet run` 会通过 `dnx` 即时获取捆绑包并委托给 `aspire run`。与早期版本相比这是行为变更，但你无需进行任何配置。
+- **现有项目不受影响**，除非它们选择加入。SDK 级别的默认值仍为选择加入（`false`）；在 AppHost 中设置 `AspireUseCliBundle=true` 即可采用，或者通过本地工具清单固定 CLI，以获得可重复的 `dnx` 调用。
+- **状态始终明确。** 诊断会准确告诉你发生了什么，而不是静默失败：无法解析捆绑包时为 `ASPIRE009`（错误），项目选择退出时为 `ASPIRE010`（警告），`dnx` 不可用时为 `ASPIRE011`。你可以通过 `AspireCliInvocationMode=Dnx` 强制使用 DNX 调用路径。
+
+### 🛠️ 命令改进
+
+- **`aspire stop --force`** 执行正常停止，然后清理 AppHost 的持久资源，永久删除其数据，且无需额外的确认提示。
+- **`aspire update --migrate`** 迁移旧版 TypeScript AppHost 入口点（`apphost.ts` → `apphost.mts`）。
+- **`aspire doctor`** 报告操作系统详细信息（包括来自 `/etc/os-release` 的 Linux 发行版信息）、检测 Visual Studio Code，并添加 DCP 运行状况检查。JSON 输出包含供工具使用的结构化 `operating-system` 检查。
+- **`aspire docs search`** 返回更相关的结果。
+- 陈旧的 AppHost 反向通道套接字会被自动清理，因此不再阻塞 `aspire add` 等命令，并且启动期间 Ctrl+C/SIGTERM 的处理更加响应及时。
+
+<LearnMore>
+  请参阅 [`aspire stop`](/zh-cn/reference/cli/commands/aspire-stop/)、[`aspire update`](/zh-cn/reference/cli/commands/aspire-update/) 和 [`aspire doctor`](/zh-cn/reference/cli/commands/aspire-doctor/) 的参考文档。
+</LearnMore>
+
+## 📊 仪表板
+
+在运行 Aspire 应用时，仪表板往往是您首先看到的内容，而 13.5 对它进行了大幅更新——官方品牌标识、更精准的遥测筛选，以及内置终端视图。
+
+### 🎨 焕新的官方品牌 UI
+
+仪表板采用官方 Aspire 品牌标识和焕新的视觉设计，基于全新的设计令牌系统构建，并全面提升了 UI 的可访问性。
+
+<Image src={dashboardResources} alt="Aspire 仪表板的资源页面，展示焕新的官方品牌 UI，其中列出了正在运行的资源及其终结点。" />
+
+### 🔎 更精准的遥测筛选
+
+- 使用专用的搜索限定符按时间戳筛选日志和跟踪。
+- 使用新增的 `==` 和 `!=` 运算符匹配精确数值。
+- 按文本筛选控制台日志输出。
+- 当仪表板与 AppHost 的连接断开时，会显示更清晰的重连对话框。
+
+<Image src={dashboardStructuredLogsFiltered} alt="Aspire 仪表板的结构化日志页面，已应用筛选器以缩小显示的日志条目范围。" />
+
+<Image src={dashboardTracesFiltering} alt="Aspire 仪表板的跟踪页面，展示用于聚焦特定跟踪集的筛选控件。" />
+
+### 🖥️ 终端视图
+
+使用 `WithTerminal()` 配置的正在运行的资源默认会在仪表板的终端视图中打开，因此您可以立即与实时会话交互。处于等待、启动中、已退出或失败状态的资源会回退到控制台日志视图，直到进入运行状态。
+
+Aspire 13.5 中已移除仪表板的 AI 助手聊天功能。
+
+其他仪表板修复包括：更友好的运行状况检查错误消息（取代原始异常堆栈）、去重后的副本显示名称，以及在应用资源筛选器时正确的遥测流式传输。
+
+## 🧰 Visual Studio Code 扩展
+
+适用于 Visual Studio Code 的 Aspire 扩展更名为 **Aspire**（并更新了图标和显示名称），同时新增了一系列功能：
+
+- 在侧面板中打开仪表板，而不是在外部浏览器中打开。
+- 通过 WebKit Inspector Protocol 调试 Bun，并调试 MAUI 项目。
+- 从树视图中运行“启动”、“停止”和自定义资源命令。
+- 通过上下文菜单操作处理工作区中发现的空闲 AppHost，包括从 `launchSettings.json` 中获取 `launchUrl`。
+- 在各面板中看到一致的密钥掩码、缺失值警告和参数截断。
+- 遵循工作区排除设置、在发现期间对文件更改进行防抖，并将终端命令作为结构化 shell 参数传递以防止命令注入。
+- 使用更丰富的扩展 API 接口进行 C# Dev Kit 集成。
+
+<Aside type="caution">
+  扩展不再自动打开仪表板。请通过 **Aspire: Dashboard Browser** 设置或 `launch.json` 中的 `dashboardBrowser` 值选择加入。
+</Aside>
+
+<LearnMore>
+  有关安装和用法，请参阅 [Aspire Visual Studio Code 扩展](/zh-cn/get-started/aspire-vscode-extension/)。
+</LearnMore>
+
+## 🚀 部署
+
+<span id="deployment-and-integrations"></span>
+
+从本地开发走向已部署环境正变得越来越顺畅。此版本新增了一流的 Kubernetes 和 AKS 存储，以及更可预测的 Azure Container Apps 命名和网络。
+
+### 📦 适用于 Kubernetes 和 AKS 的持久卷
+
+现在可以将 Kubernetes 的 `PersistentVolumeClaim` 建模为一流的资源。在 Kubernetes 环境中调用 `AddPersistentVolume(name)`，使用 <ApiReference name="Aspire.Hosting.KubernetesPersistentVolumeExtensions.WithStorageClass" />、<ApiReference name="Aspire.Hosting.KubernetesPersistentVolumeExtensions.WithCapacity" /> 和 <ApiReference name="Aspire.Hosting.KubernetesPersistentVolumeExtensions.WithAccessMode" /> 进行配置，并使用 <ApiReference name="Aspire.Hosting.KubernetesPersistentVolumeExtensions.WithPersistentVolume" /> 将其绑定到工作负载。任何绑定了持久卷的工作负载都会渲染为 `StatefulSet` 而不是 `Deployment`。相同的 <ApiReference name="Aspire.Hosting.AzureKubernetesPersistentVolumeExtensions.AddPersistentVolume" /> API 也可通过 `Aspire.Hosting.Azure.Kubernetes` 在 AKS 环境中使用。
+
+<Aside type="caution">
+  计算环境的卷 API 是实验性的，并会发出 [`ASPIRECOMPUTE002`](/zh-cn/diagnostics/aspirecompute002/)，C# 调用方必须抑制该诊断才能使用它们。
+</Aside>
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIRECOMPUTE002
+
+using Aspire.Hosting.Kubernetes;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var k8s = builder.AddKubernetesEnvironment("k8s");
+
+var data = k8s.AddPersistentVolume("data")
+    .WithStorageClass("managed-csi")
+    .WithCapacity("20Gi")
+    .WithAccessMode(PersistentVolumeAccessMode.ReadWriteOnce);
+
+builder.AddContainer("postgres", "postgres:16")
+    .WithVolume("data", "/var/lib/postgresql/data")
+    .WithPersistentVolume(data);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder, PersistentVolumeAccessMode } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const k8s = await builder.addKubernetesEnvironment('k8s');
+
+const data = await k8s.addPersistentVolume('data')
+  .withStorageClass('managed-csi')
+  .withCapacity('20Gi')
+  .withAccessMode(PersistentVolumeAccessMode.ReadWriteOnce);
+
+// The polyglot withVolume() reorders parameters to (target, name?), so the
+// mount path comes first. withKubernetesPersistentVolume() then binds by name.
+await builder.addContainer('postgres', 'postgres:16')
+  .withVolume('/var/lib/postgresql/data', 'data')
+  .withKubernetesPersistentVolume(data);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  有关详细信息，请参阅[持久卷](/zh-cn/deployment/kubernetes/persistent-volumes/)和[部署到 AKS](/zh-cn/deployment/kubernetes/aks/)。
+</LearnMore>
+
+### 🏷️ Azure Container Apps 的唯一资源命名
+
+Azure Container Apps 环境可以通过 <ApiReference name="Aspire.Hosting.AzureContainerAppExtensions.WithUniqueResourceNaming" /> 选择使用确定性的、抗冲突的资源名称，这在将多个环境部署到同一资源组时非常有用。名称会加入 `uniqueString(resourceGroup().id)` 后缀，同时保留每个环境的数字，因此 `cae1` 和 `cae2` 保持不同。
+
+<Aside type="caution">
+  `WithUniqueResourceNaming()` 是实验性的，并会发出 [`ASPIREACANAMING002`](/zh-cn/diagnostics/aspireacanaming002/)，C# 调用方必须抑制该诊断才能使用它。在已部署的环境上启用它会更改环境的 `name`，从而导致 Azure 重新创建该环境——请将其应用于新部署，或应用于确实需要不同名称的环境。
+</Aside>
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREACANAMING002
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureContainerAppEnvironment("acaenv")
+    .WithUniqueResourceNaming();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addAzureContainerAppEnvironment('acaenv')
+  .withUniqueResourceNaming();
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  有关更多配置选项，请参阅[配置 Azure Container Apps 环境](/zh-cn/integrations/cloud/azure/configure-container-apps/)。
+</LearnMore>
+
+### 🔗 Azure 环境的虚拟网络集成
+
+Azure Container Apps 和 Azure App Service 环境现在可以放入委派子网中。使用 `WithServiceDelegation(serviceName)` 声明子网，然后使用 `WithDelegatedSubnet(subnet)` 将其附加到环境。虚拟网络构建器 API 位于 `Aspire.Hosting.Azure.Network` 中，并会发出 [`ASPIREAZURE003`](/zh-cn/diagnostics/aspireazure003/) 实验性诊断。
+
+<LearnMore>
+  有关 App Service 托管，请参阅 [Azure App Service 托管集成](/zh-cn/integrations/cloud/azure/azure-app-service/azure-app-service-host/)。
+</LearnMore>
+
+## ✨ 新集成
+
+<span id="new-and-updated-integrations"></span>
+
+Aspire 13.5 通过新的 `Aspire.Hosting.Radius` 包添加了预览版 [Radius](https://radapp.io/) 部署目标。将 `AddRadiusEnvironment(name)` 与 <ApiReference name="Aspire.Hosting.RadiusExtensions.WithNamespace" /> 配合使用，即可将应用发布到 Radius 环境。发布时的基础结构配置（`ConfigureRadiusInfrastructure`）和项目容器映像替代项由实验性诊断控制。
+
+## 📦 集成更新
+
+现有集成获得了新能力：
+
+- **Foundry Local。** `AddFoundry(name).RunAsFoundryLocal()` 现在会驱动已安装的 **foundry CLI** 进行生命周期管理，并且资源可以通过 <ApiReference name="Aspire.Hosting.HostedAgentResourceBuilderExtensions.AsHostedAgent" /> 公开为托管代理，其中 `HostedAgentProtocol` 为 `Responses` 或 `Invocations`。
+- **Redis 模块。** `AddRedis(...).WithModule(path)` 将 Redis 模块加载到容器中，`RedisModules` 常量（`Json`、`Search`、`BloomFilter`、`TimeSeries`）指向 Redis 8+ 映像中随附的模块——请参见下面的示例。
+- **开发隧道区域。** `DevTunnelOptions.Region`（`DevTunnelRegion?` 枚举）可让你固定创建隧道的区域。
+- **Docker Compose 上的 Blazor 网关。** Blazor 网关资源现在支持 Docker Compose 发布。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddRedis("cache")
+    .WithModule(RedisModules.Json)
+    .WithModule(RedisModules.Search);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder, RedisModules } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addRedis('cache')
+  .withModule(RedisModules.Json)
+  .withModule(RedisModules.Search);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  有关 Redis 托管，请参阅 [Redis 托管集成](/zh-cn/integrations/caching/redis/redis-host/)；有关隧道，请参阅[开发隧道](/zh-cn/integrations/devtools/dev-tunnels/)；有关 Foundry，请参阅 [Azure AI Foundry](/zh-cn/integrations/ai/foundry/foundry-get-started/)。
+</LearnMore>
+
+## 🏗️ 模板
+
+新的项目模板除当前 LTS 外还面向 **.NET 11 预览版**，并且 C# AppHost 模板默认设置 `AspireUseCliBundle=true`，因此新搭建的项目开箱即会解析 CLI 捆绑包。
+
+## ⚠️ 重大更改
+
+<span id="breaking-changes"></span>
+
+以下重大更改包含在 Aspire 13.5 中：
+
+1. **`ServiceProvider` 重命名为 `Services`。** 托管上下文类型上的 `ServiceProvider` 属性现在为 `Services`。请更新代码以使用新的属性名。
+
+2. **<ApiReference name="Aspire.Hosting.AzureResourceExtensions.PublishAsConnectionString" /> 已标记为过时。** 在发布模式的应用模型代码中改用 <ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.AddConnectionString" />。
+
+3. **`aspire ps --resources` 和 `--include-hidden` 已移除。** `aspire ps` 现在侧重于 AppHost 级别的摘要；使用 `aspire describe` 获取详细的资源数据。（`--include-hidden` 仍保留在 `aspire resource` 子命令上。）
+
+4. **GitHub Models 集成已弃用。** GitHub Models 不再向新客户提供，因此 `Aspire.Hosting.GitHub.Models` 已弃用。其公共 API 已标记为 `[Obsolete]`，该包也不再出现在 `aspire add` 输出中；它将在未来版本中移除。请迁移到 [Azure AI Foundry 集成](/zh-cn/integrations/ai/foundry/foundry-get-started/)。
+
+5. **无代理终结点的端口分配时机已更改。** 没有显式公共 `port` 的无代理终结点现在会在服务准备期间、创建工作负载资源之前获得端口。默认分配范围为 `10000-32767`，可通过 `ASPIRE_PROXYLESS_ENDPOINT_PORT_RANGE=start-end` 覆盖。
+
+6. **Go 多语言：现在直接传递单个可选的 `options` DTO。** 当导出的 API 恰好只有一个可选的 `options` DTO 参数时，Go 代码生成器现在会直接传递该 DTO 类型，而不再将其包装在生成的方法选项结构中。使用包装形式的 Go AppHost 必须在重新生成 SDK 后更新其调用点。
+
+7. **`TerminalOptions.Shell` 已移除；`Columns`/`Rows` 增加了验证。** `TerminalOptions` 不再具有 `Shell` 属性，并且将 `Columns`/`Rows` 设置为零或负值时会抛出 `ArgumentOutOfRangeException`。内部终端实现类型由 `ASPIRETERMINAL001` 实验性诊断控制。
+
+8. **`DevTunnelRegion` 枚举值已规范化。** 区域枚举名称已规范化——例如 `UKSouth`（而不是 `UkSouth`）和 `SoutheastAsia`（而不是 `SouthEastAsia`）。请更新任何引用旧拼写的代码。
+
+9. **仪表板 AI Assistant 已移除。** 仪表板的 AI Assistant 聊天界面已移除。
+
+10. **VS Code 仪表板自动启动已移除。** 扩展不再自动打开仪表板；请通过 `dashboardBrowser` 设置或 `launch.json` 值选择加入。
+
+11. **Orleans 提供程序注解已设为内部。** `OrleansProviderTypeAnnotation` 和 `ProviderConfiguration` 现在为内部。
+
+12. **`DotnetProjectResource` 已移动到 `Aspire.Hosting.Dotnet` 并设为实验性。** 它现在位于 `Aspire.Hosting.Dotnet` 命名空间中，并会发出 `ASPIREDOTNETPROJECT001` 诊断。用于按路径为 .NET 项目建模的相关 <ApiReference name="Aspire.Hosting.DotnetProjectHostingExtensions.AddDotnetProject" /> API 也受同一诊断控制。
+
+<Aside type="caution" title="审查已弃用的 API">
+  请审查代码中在托管上下文类型上使用 `ServiceProvider` 以及使用 `PublishAsConnectionString` 扩展方法的地方。这些用法在 Aspire 13.5 中会生成编译器警告，并可能在未来版本中变为更严格的错误。如果你使用 `Aspire.Hosting.GitHub.Models` 集成，请计划在该包移除前迁移。
+</Aside>
+
+## 🚧 已知问题
+
+<span id="known-issues"></span>
+
+### 混合使用 Aspire 13.4 和 13.5 包可能在运行时失败
+
+Aspire 13.5 SDK 和核心包与某些 Aspire 13.4.6 托管集成包不二进制兼容。混合使用 13.4 和 13.5 包系列的 AppHost 可能在启动时失败，并出现 `MissingMethodException` 或 `TypeLoadExceptions`（有时表现为多个 `TypeLoadException`）。
+
+受影响的混合版本场景包括：
+
+- `Aspire.Hosting.Kubernetes` 和 `Aspire.Hosting.Azure.Kubernetes`：涉及 `ProjectResource.get_DefaultHttpsEndpoint` 的 `MissingMethodException`。
+- `Aspire.Hosting.Azure.Functions`：涉及 `WithDebugSupport` 的 `MissingMethodException`。
+- `Aspire.Hosting.Go`、`Aspire.Hosting.JavaScript` 和 `Aspire.Hosting.Python`：涉及 `ExecutableLaunchConfiguration` 的 `TypeLoadException`。
+
+不要混合使用 Aspire 13.4 和 13.5 的包。要么完全停留在 Aspire 13.4 SDK 和集成包上，要么将 SDK 和所有 `Aspire.Hosting.*` 集成包一起升级到匹配的 13.5 系列。稳定包使用 13.5.0 版本；预览版集成使用 `13.5.0-preview.*` 系列中的相应版本。
+
+如果你发现问题，请在 [GitHub 上报告](https://github.com/microsoft/aspire/issues)。
+
+## 🙏 社区
+
+Aspire 以开放方式构建，本次发布离不开你的支持。衷心感谢每一位帮助成就 Aspire 13.5 的人。
+
+<ReleaseCommunity version="13.5" />

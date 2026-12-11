@@ -1,0 +1,222 @@
+---
+title: Aspire 中的 WPF 和 Windows Forms
+description: 了解如何在本地开发期间将 WPF 和 Windows Forms 桌面应用与 Aspire 管理的后端服务一起编排。
+---
+
+import { Image } from 'astro:assets';
+import { Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import dotnetIcon from '@assets/icons/dotnet.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={dotnetIcon}
+  alt=".NET 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+WPF（Windows Presentation Foundation）和 Windows Forms 是用于构建 Windows 应用的 .NET 桌面 UI 框架。由于它们是标准的 .NET 项目，你可以使用与 Web 服务和辅助角色服务相同的 <ApiReference name="Aspire.Hosting.DotnetProjectHostingExtensions.AddDotnetProject" /> API 在 Aspire AppHost 中注册它们，并让它们与后端服务并存。随后，在开发期间运行 AppHost 时，Aspire 会将桌面应用作为本地进程资源启动并监视。
+
+:::note
+WPF 和 Windows Forms 应用需要 Windows，且**不会**容器化，也不会包含在 [`aspire deploy`](/zh-cn/reference/cli/commands/aspire-deploy/) 输出中。Aspire 仅在开发期间将它们作为本地进程进行编排。对于生产部署，请使用现有的桌面工具（MSIX、ClickOnce 等）。
+:::
+
+## 将 WPF 或 Windows Forms 添加到 AppHost
+
+桌面项目使用 [.NET / C# 应用集成](/zh-cn/integrations/frameworks/dotnet/dotnet-host/)，因此不需要特定于桌面的包。
+
+<Steps>
+
+1. **添加 .NET 托管集成**到 AppHost（如果尚未安装）：
+
+   ```bash title="Terminal"
+   aspire add Aspire.Hosting.Dotnet
+   ```
+
+1. **注册项目**：在 AppHost 中按路径注册项目，并连接它所需的服务引用：
+
+   <Tabs syncKey='aspire-lang'>
+   <TabItem id='typescript' label='TypeScript'>
+
+   ```typescript title="apphost.mts"
+   import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+   const builder = await createBuilder();
+
+   const api = await builder.addDotnetProject('api', '../ApiService/ApiService.csproj');
+
+   await builder
+     .addDotnetProject('desktop', '../MyWpfApp/MyWpfApp.csproj')
+     .withReference(api)
+     .waitFor(api);
+
+   await builder.build().run();
+   ```
+
+   </TabItem>
+   <TabItem id='csharp' label='C#'>
+
+   ```csharp title="AppHost.cs"
+   var builder = DistributedApplication.CreateBuilder(args);
+
+   var api = builder.AddDotnetProject("api", "../ApiService/ApiService.csproj");
+
+   builder.AddDotnetProject("desktop", "../MyWpfApp/MyWpfApp.csproj")
+       .WithReference(api)
+       .WaitFor(api);
+
+   builder.Build().Run();
+   ```
+
+   </TabItem>
+   <TabItem id='go' label='Go'>
+
+   ```go title="apphost.go"
+   api := builder.AddDotnetProject("api", "../ApiService/ApiService.csproj")
+
+   builder.AddDotnetProject("desktop", "../MyWpfApp/MyWpfApp.csproj").
+   	WithReference(api).
+   	WaitFor(api)
+   ```
+
+   </TabItem>
+   </Tabs>
+
+   运行 AppHost 时，桌面应用会作为进程资源与其他所有已注册服务一起自动启动。
+1. **向桌面项目添加服务发现**，使其在运行时能够解析 Aspire 管理的服务地址。引用 `Aspire.ServiceDefaults` 项目（或直接安装 `Microsoft.Extensions.ServiceDiscovery`），然后在启动代码中配置通用主机。
+
+   对于 **WPF**，在 `App.xaml.cs` 中重写 `OnStartup`：
+
+   ```csharp title="App.xaml.cs (WPF)"
+   public partial class App : Application
+   {
+       public IServiceProvider Services { get; private set; } = default!;
+
+       protected override void OnStartup(StartupEventArgs e)
+       {
+           base.OnStartup(e);
+
+           var host = Host.CreateDefaultBuilder()
+               .ConfigureServices(services =>
+               {
+                   services.AddServiceDiscovery();
+                   services.AddHttpClient<ApiClient>(client =>
+                   {
+                       client.BaseAddress = new Uri("https+http://api");
+                   }).AddServiceDiscovery();
+               })
+               .Build();
+
+           Services = host.Services;
+           host.Start();
+       }
+   }
+   ```
+
+   对于 **Windows Forms**，在 `Program.cs` 中配置主机：
+
+   ```csharp title="Program.cs (Windows Forms)"
+   var host = Host.CreateDefaultBuilder(args)
+       .ConfigureServices(services =>
+       {
+           services.AddServiceDiscovery();
+           services.AddHttpClient<ApiClient>(client =>
+           {
+               client.BaseAddress = new Uri("https+http://api");
+           }).AddServiceDiscovery();
+           services.AddTransient<MainForm>();
+       })
+       .Build();
+
+   Application.EnableVisualStyles();
+   Application.SetCompatibleTextRenderingDefault(false);
+   Application.Run(host.Services.GetRequiredService<MainForm>());
+   ```
+
+   :::tip
+   `https+http://` 方案告诉 HTTP 客户端优先使用 HTTPS，但在不可用时回退到 HTTP。服务名称（`api`）必须与 `AppHost.cs` 中定义的资源名称匹配。
+   :::
+
+</Steps>
+
+## 仅开发环境编排
+
+常见模式是仅在本地开发期间注册桌面应用，而在 CI 或暂存环境中跳过它。检查 AppHost 环境，以有条件地添加资源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const env = await builder.environment.get();
+
+const postgres = await builder.addPostgres('postgres');
+const db = await postgres.addDatabase('mydb');
+
+const api = await builder
+  .addDotnetProject('api', '../ApiService/ApiService.csproj')
+  .withReference(db);
+
+if (await env.isDevelopment()) {
+  await builder
+    .addDotnetProject('desktop', '../MyWpfApp/MyWpfApp.csproj')
+    .withReference(api)
+    .waitFor(api);
+}
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres")
+    .AddDatabase("mydb");
+
+var api = builder.AddDotnetProject("api", "../ApiService/ApiService.csproj")
+    .WithReference(postgres);
+
+if (builder.Environment.IsDevelopment())
+{
+    builder.AddDotnetProject("desktop", "../MyWpfApp/MyWpfApp.csproj")
+        .WithReference(api)
+        .WaitFor(api);
+}
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+## 限制
+
+- **仅限 Windows**：WPF 和 Windows Forms 需要 Windows。在 macOS 或 Linux 上，桌面资源将无法启动，因为这些平台没有 .NET WPF/WinForms 运行时。
+- **不支持部署**：[`aspire deploy`](/zh-cn/reference/cli/commands/aspire-deploy/) 不会为桌面应用生成部署产物。它们仅被视为开发时资源。
+- **仪表板生命周期**：AppHost 运行时桌面应用会自动启动。使用仪表板的**停止**、**启动**、**重启**和**重新生成**命令来控制桌面应用进程。
+
+## 与 .NET MAUI 的比较
+
+| 功能 | WPF / WinForms | .NET MAUI |
+|---------|---------------|-----------|
+| Aspire 托管包 | `Aspire.Hosting.Dotnet`（`AddDotnetProject`） | `Aspire.Hosting.Maui` |
+| 平台支持 | 仅限 Windows | Windows、macOS、iOS、Android |
+| Dev Tunnels 支持 | 不适用 | iOS/Android 内置 |
+| 使用 Aspire 的生产部署 | 不支持 | 不支持 |
+
+对于跨平台桌面和移动方案，请考虑 [.NET MAUI 集成](/zh-cn/integrations/dotnet/maui/)。
+
+## 另请参阅
+
+- [.NET MAUI 集成](/zh-cn/integrations/dotnet/maui/)
+- [在 AppHost 中设置 .NET / C# 应用](/zh-cn/integrations/frameworks/dotnet/dotnet-host/)
+- [AppHost 概述](/zh-cn/get-started/app-host/)
+- [.NET 中的服务发现](/zh-cn/fundamentals/networking-overview/)
+- [WPF 文档](https://learn.microsoft.com/dotnet/desktop/wpf/)
+- [Windows Forms 文档](https://learn.microsoft.com/dotnet/desktop/winforms/)

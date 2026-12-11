@@ -1,0 +1,76 @@
+---
+title: 编译器错误 ASPIREBROWSERLOGS001
+seoTitle: "ASPIREBROWSERLOGS001：浏览器日志类型和成员仅供评估使用"
+description: 了解 Aspire 编译器错误 ASPIREBROWSERLOGS001 的成因，以及如何修复它，使 AppHost 能够顺利生成。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge
+  text="Version introduced: 13.3"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> Browser logs types and members are for evaluation purposes only and are subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+当使用 Aspire 中 `Aspire.Hosting.Browsers` 包提供的实验性浏览器日志 API 时，会报告此诊断错误，包括：
+
+- <ApiReference name="Aspire.Hosting.BrowserLogsBuilderExtensions.WithBrowserLogs" /> 扩展方法
+- `BrowserUserDataMode` 枚举
+- 其他用于配置受跟踪的浏览器会话的类型和成员
+
+这些 API 允许你将受跟踪的 Chromium 浏览器会话附加到 AppHost 中的任何 HTTP/HTTPS 资源，使浏览器控制台输出流入 Aspire 仪表板中该资源的控制台日志流。有关详细信息，请参阅[浏览器日志](/zh-cn/integrations/devtools/browser-logs/)。
+
+## 示例
+
+以下代码会生成 `ASPIREBROWSERLOGS001`：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddViteApp("web", "../web")
+    .WithBrowserLogs();
+
+builder.Build().Run();
+```
+
+## 更正此错误
+
+可通过以下任一方法抑制此错误：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREBROWSERLOGS001.severity = none
+  ```
+
+  有关编辑器配置文件的详细信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREBROWSERLOGS001</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 在代码中使用 `#pragma warning disable ASPIREBROWSERLOGS001` 指令抑制：
+
+  ```csharp title="Suppressing the error"
+  #pragma warning disable ASPIREBROWSERLOGS001
+
+  var builder = DistributedApplication.CreateBuilder(args);
+
+  builder.AddViteApp("web", "../web")
+      .WithBrowserLogs();
+
+  builder.Build().Run();
+  ```
+
+## 另请参阅
+
+- [浏览器日志](/zh-cn/integrations/devtools/browser-logs/)

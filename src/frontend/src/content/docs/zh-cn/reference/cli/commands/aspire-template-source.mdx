@@ -1,0 +1,111 @@
+---
+title: aspire template source 命令
+description: 了解 aspire template source 命令及其用法。此命令组管理 aspire new 用来发现模板的全局模板源。
+---
+
+import Include from '@components/Include.astro';
+
+## 名称
+
+`aspire template source` - 管理全局模板源。
+
+## 语法
+
+```bash title="Aspire CLI"
+aspire template source [command] [options]
+```
+
+## 描述
+
+`aspire template source` 命令管理全局模板源。模板源是包含模板的具名位置：可以是 Git 仓库，也可以是绝对本地目录。源存储在全局 Aspire 配置中，因此会应用于计算机上的每个项目。
+
+当至少配置了一个源时，交互式 [`aspire new`](../aspire-new/#选择模板) 模板选择器会列出每个源中的模板以及内置模板。如果在 `aspire new` 发现模板时无法读取已配置的源，命令会针对该源发出警告，并继续处理其他源。
+
+模板源要求使用 `aspire.config.json` 配置格式。如果你的全局配置仍使用旧格式，这些命令会失败，并指引你运行 `aspire config info` 进行迁移。
+
+### 源显示名称
+
+在 `aspire new` 选择器中，每个源的模板会分组在一个标题下，该标题默认为源名称。若要显示更友好的标题，请为该源设置可选的 `displayName` 键：
+
+```bash title="Aspire CLI"
+aspire config set templateSources.company.displayName "Company templates" --global
+```
+
+源名称仍是源的身份标识，因此具有相同显示名称的源不会合并。空或仅包含空白字符的 `displayName` 会回退到源名称。
+
+### 从项目派生的提示默认值
+
+模板作者可以在 `aspire new` 提示中将从项目派生的值显示为默认值。在模板的 `.template.config/aspirecli.host.json` 文件（如果特定于 Aspire 的文件不存在，则为 `dotnetcli.host.json`）中，将可选字符串参数上的 `defaultValueSource` 设置为使用它的 `coalesce` 符号的名称：
+
+```json title=".template.config/aspirecli.host.json"
+{
+  "symbolInfo": {
+    "displayName": { "defaultValueSource": "displayNameValue" }
+  }
+}
+```
+
+```json title=".template.config/template.json (symbols)"
+{
+  "displayName": { "type": "parameter", "datatype": "string", "defaultValue": "" },
+  "displayNameValue": {
+    "type": "generated",
+    "generator": "coalesce",
+    "parameters": { "sourceVariableName": "displayName", "fallbackVariableName": "name" },
+    "replaces": "DISPLAY_NAME"
+  }
+}
+```
+
+使用此配置后，`displayName` 提示会将项目名称显示为其默认值。该参数必须具有空默认值，并且其回退值只能通过 `regex` 和 `coalesce` 符号依赖于项目名称。否则，`aspire new` 会报告无效的提示默认值。
+
+## 选项
+
+以下选项可用：
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-help.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-log-level.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-non-interactive.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-nologo.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-banner.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-wait.md" />
+
+## 命令
+
+以下命令可用：
+
+| 命令 | 功能 |
+| --- | --- |
+| [`aspire template source add <name>`](../aspire-template-source-add/) | 在确认你信任该源后添加具名模板源。 |
+| [`aspire template source list`](../aspire-template-source-list/) | 列出已配置的模板源。 |
+| [`aspire template source remove <name>`](../aspire-template-source-remove/) | 删除具名模板源。 |
+
+## 示例
+
+- 从 Git 仓库添加模板源：
+
+  ```bash title="Aspire CLI"
+  aspire template source add company --repository https://github.com/example/templates
+  ```
+
+- 列出已配置的模板源：
+
+  ```bash title="Aspire CLI"
+  aspire template source list
+  ```
+
+- 删除模板源：
+
+  ```bash title="Aspire CLI"
+  aspire template source remove company
+  ```
+
+## 另请参阅
+
+- [aspire new 命令](../aspire-new/)
+- [aspire template 命令](../aspire-template/)

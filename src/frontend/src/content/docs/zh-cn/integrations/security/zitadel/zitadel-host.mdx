@@ -1,0 +1,324 @@
+---
+title: Zitadel 托管集成
+description: 在 Aspire AppHost 中配置 Zitadel 容器，包括 PostgreSQL、管理员参数、外部域、TLS 和运行状况检查。
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+[Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire) 的 Zitadel 托管集成会在 AppHost 中为 `ZitadelResource` 容器建模。请先阅读 [Zitadel 集成入门](/zh-cn/integrations/security/zitadel/zitadel-get-started/) 了解概述。有关应用程序身份验证的信息，请参阅 [连接到 Zitadel](/zh-cn/integrations/security/zitadel/zitadel-connect/)。
+
+## 安装
+
+在 AppHost 中安装 [📦 CommunityToolkit.Aspire.Hosting.Zitadel](https://nuget.org/packages/CommunityToolkit.Aspire.Hosting.Zitadel) 包：
+
+<InstallPackage
+  packageName="CommunityToolkit.Aspire.Hosting.Zitadel"
+  shortName="zitadel"
+/>
+
+安装 [📦 Aspire.Hosting.PostgreSQL](https://nuget.org/packages/Aspire.Hosting.PostgreSQL) 以声明数据库：
+
+<InstallPackage packageName="Aspire.Hosting.PostgreSQL" shortName="postgres" />
+
+TypeScript AppHost 使用来自 `./.aspire/modules/aspire.mjs` 的生成绑定。Zitadel 包导出 `addZitadel`、`withDatabase`、`withExistingDatabase` 和 `withExternalDomain`。
+
+## 添加 Zitadel 资源
+
+添加 PostgreSQL 服务器，并将其附加到 Zitadel 资源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const zitadel = await builder.addZitadel('zitadel');
+await zitadel.withDatabase(postgres);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres");
+var zitadel = builder.AddZitadel("zitadel")
+    .WithDatabase(postgres);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+该集成使用 `ghcr.io/zitadel/zitadel` 映像。已审阅的源代码默认使用标签 `v4.16.2`。它使用 `start-from-init --masterkeyFromEnv` 启动容器，公开名为 `http`、目标端口为 `8080` 的终结点，并添加一个 **Zitadel 仪表板** 链接。
+
+必需的 `name` 参数用于在 Aspire 中标识资源。可选参数用于配置：
+
+- `port`：主机端口。省略它可动态分配端口。
+- `username`：用于第一个管理员用户名的参数资源。
+- `password`：用于第一个管理员密码的参数资源。
+- `masterKey`：用于 Zitadel 主密钥的参数资源。
+
+<Aside type="caution">
+  Zitadel 需要 PostgreSQL。仅添加 Zitadel 资源不会添加或配置数据库。在运行 AppHost 之前，请使用数据库帮助程序附加服务器或数据库。
+</Aside>
+
+## 配置数据库
+
+### 选择数据库名称
+
+传入 PostgreSQL 服务器会创建一个数据库资源。设置 `databaseName` 可以选择其名称；省略该值或提供空白值将使用 `zitadel-db`。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const zitadel = await builder.addZitadel('zitadel');
+await zitadel.withDatabase(postgres, { databaseName: 'identity' });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres");
+var zitadel = builder.AddZitadel("zitadel")
+    .WithDatabase(postgres, databaseName: "identity");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+### 使用现有数据库资源并持久化数据
+
+传入数据库资源可重用已在 AppHost 中声明的数据库。TypeScript 将此重载命名为 `withExistingDatabase`；C# 的两个重载都使用 `WithDatabase`。
+
+为 **PostgreSQL** 添加数据卷，使身份数据不随数据库容器的生命周期而丢失：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+await postgres.withDataVolume();
+const database = await postgres.addDatabase('identity');
+
+const zitadel = await builder.addZitadel('zitadel');
+await zitadel.withExistingDatabase(database);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres")
+    .WithDataVolume();
+var database = postgres.AddDatabase("identity");
+
+var zitadel = builder.AddZitadel("zitadel")
+    .WithDatabase(database);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+这会选择现有的 Aspire 数据库资源，而不是任意的数据库连接字符串。若要使用主机目录绑定装载而非托管卷，请使用 PostgreSQL 的数据绑定装载 API。有关存储配置的信息，请参阅 [PostgreSQL 托管](/zh-cn/integrations/databases/postgres/postgres-host/)。Zitadel 包没有定义自己的数据卷或数据绑定装载帮助程序。
+
+两个数据库重载都会设置以下环境变量：
+
+| 环境变量 | 值来源 |
+| ------------------------------------------ | ------------------------------------ |
+| `ZITADEL_DATABASE_POSTGRES_HOST`           | PostgreSQL 服务器主机引用     |
+| `ZITADEL_DATABASE_POSTGRES_PORT`           | PostgreSQL 服务器端口引用     |
+| `ZITADEL_DATABASE_POSTGRES_DATABASE`       | 选定的数据库名称               |
+| `ZITADEL_DATABASE_POSTGRES_USER_USERNAME`  | PostgreSQL 服务器用户名           |
+| `ZITADEL_DATABASE_POSTGRES_USER_PASSWORD`  | PostgreSQL 服务器密码参数 |
+| `ZITADEL_DATABASE_POSTGRES_ADMIN_USERNAME` | 同一服务器用户名             |
+| `ZITADEL_DATABASE_POSTGRES_ADMIN_PASSWORD` | 同一服务器密码参数   |
+
+该帮助程序还会添加对数据库的引用并等待其就绪。它不会创建单独的 PostgreSQL 管理员凭据和应用程序凭据。
+
+## 配置管理员凭据和主密钥
+
+默认情况下，该集成使用用户名 `admin`。它会生成一个至少包含一个小写字母、一个大写字母、一个数字和一个特殊字符的密码。它还会生成一个最低长度为 32 的机密主密钥参数，并具有相同的字符类别保证。
+
+提供参数资源可控制这些值。在运行此示例之前，请在 AppHost 的机密存储或其他安全配置提供程序中配置这些机密值：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const username = await builder.addParameter('identity-admin', {
+  value: 'admin',
+});
+const password = await builder.addParameter('identity-password', {
+  secret: true,
+});
+const masterKey = await builder.addParameter('identity-master-key', {
+  secret: true,
+});
+
+const postgres = await builder.addPostgres('postgres');
+const zitadel = await builder.addZitadel('zitadel', {
+  username,
+  password,
+  masterKey,
+});
+await zitadel.withDatabase(postgres);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var username = builder.AddParameter("identity-admin", "admin");
+var password = builder.AddParameter("identity-password", secret: true);
+var masterKey = builder.AddParameter("identity-master-key", secret: true);
+
+var postgres = builder.AddPostgres("postgres");
+var zitadel = builder.AddZitadel("zitadel",
+    username: username,
+    password: password,
+    masterKey: masterKey)
+    .WithDatabase(postgres);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+用户名和密码将填充 `ZITADEL_FIRSTINSTANCE_ORG_HUMAN_USERNAME` 和 `ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORD`。主密钥将填充 `ZITADEL_MASTERKEY`。这些是初始化设置，而不是应用程序客户端凭据。
+
+该集成设置 `ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORDCHANGEREQUIRED=false`。它还设置 `ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED=false`，因此该示例不需要单独的 Login V2 容器。
+
+<Aside type="caution">
+  请提供满足 Zitadel 要求的 32 字符主密钥，并将其与持久化数据库一同保护。托管帮助程序会原样传递自定义值，不会验证其长度或复杂性。请勿将密码或主密钥提交到源代码管理。
+</Aside>
+
+## 配置外部域和端口
+
+默认外部域取自终结点的目标主机。单元测试对默认资源断言 `localhost`。该集成在可用时将终结点端口作为 `ZITADEL_EXTERNALPORT` 提供。
+
+当客户端需要稳定的颁发机构 URL 时，请使用外部域帮助程序覆盖域，并使用固定的主机端口：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const zitadel = await builder.addZitadel('zitadel', { port: 8080 });
+await zitadel.withDatabase(postgres);
+await zitadel.withExternalDomain('auth.example.com');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres");
+var zitadel = builder.AddZitadel("zitadel", port: 8080)
+    .WithDatabase(postgres)
+    .WithExternalDomain("auth.example.com");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+只传递主机名，而不是包含方案或端口的 URL。该帮助程序会设置 `ZITADEL_EXTERNALDOMAIN`，并拒绝 null、空字符串或仅包含空白字符的字符串。它不会为该主机名配置 DNS、反向代理或证书。使用自定义域之前，请单独进行相应准备。
+
+<Aside type="note">
+  上游 README 在 `AddZitadel` 上包含 `externalDomain` 参数，并描述了 `name.dev.localhost` 默认值。当前源代码和生成的 API 导出没有该参数。请改用外部域帮助程序和实际终结点主机。
+</Aside>
+
+### TLS 行为
+
+该集成参与 Aspire 的证书配置。当向配置回调提供证书时，它会设置：
+
+- `ZITADEL_EXTERNALSECURE=true`
+- `ZITADEL_TLS_ENABLED=true`
+- `ZITADEL_TLS_CERTPATH` 设置为证书路径
+- `ZITADEL_TLS_KEYPATH` 设置为密钥路径
+
+在运行模式下，当存在已配置的证书或适用的开发人员证书时，该集成会将终结点方案更改为 HTTPS。终结点名称保持为 `http`，因为 Zitadel 绑定到单个端口。不要假定终结点名称决定其 URL 方案。有关 Aspire 的证书设置，请参阅 [证书配置](/zh-cn/app-host/certificate-configuration/)。
+
+## 托管集成运行状况检查
+
+托管集成在 `/healthz` 注册 HTTP 运行状况检查。它检查 Zitadel 运行状况终结点是否成功响应。使用使用方的等待依赖项将启动延迟到 Zitadel 运行正常之后，如 [连接页](/zh-cn/integrations/security/zitadel/zitadel-connect/) 所示。
+
+上游容器测试会等待 PostgreSQL 和 Zitadel 运行正常，然后从 `/healthz` 断言 HTTP `200 OK`。单独的测试会演练根仪表板和 `/.well-known/openid-configuration`。托管运行状况检查本身不测试 OIDC 客户端注册，也不完成用户登录。
+
+## 导出的 AppHost API 参考
+
+| C# API                                                      | TypeScript API                                                  | 行为                                                                                                                                           |
+| ----------------------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AddZitadel(name, port?, username?, password?, masterKey?)` | `addZitadel(name, { port?, username?, password?, masterKey? })` | 添加容器、终结点、初始凭据、证书配置和 HTTP 运行状况检查。可以省略 TypeScript 选项对象。 |
+| `WithDatabase(server, databaseName?)`                       | `withDatabase(server, { databaseName? })`                       | 向 PostgreSQL 服务器添加数据库，然后配置 Zitadel 使用该数据库。可以省略 TypeScript 选项对象。                           |
+| `WithDatabase(database)`                                    | `withExistingDatabase(database)`                                | 使用先前声明的 PostgreSQL 数据库资源。                                                                                           |
+| `WithExternalDomain(externalDomain)`                        | `withExternalDomain(externalDomain)`                            | 覆盖 `ZITADEL_EXTERNALDOMAIN`。                                                                                                                |
+
+`ZitadelResource` 派生自 `ContainerResource`。其公共 C# API 包括构造函数 `ZitadelResource(string name)` 以及必需且可设置的 `AdminUsernameParameter` 和 `AdminPasswordParameter` 属性。首选使用生成器 API，以便配置容器注释和环境设置。这些属性不是单独的 TypeScript 导出，并且该资源不实现 `IResourceWithConnectionString`。
+
+有关终结点约定和应用程序端配置的信息，请参阅 [连接到 Zitadel](/zh-cn/integrations/security/zitadel/zitadel-connect/)。
+
+## 另请参阅
+
+- [Zitadel 文档](https://zitadel.com/docs)
+- [PostgreSQL 托管集成](/zh-cn/integrations/databases/postgres/postgres-host/)
+- [Zitadel 托管源](https://github.com/CommunityToolkit/Aspire/blob/main/src/CommunityToolkit.Aspire.Hosting.Zitadel/ZitadelHostingExtensions.cs)
+- [生成的公共 API](https://github.com/CommunityToolkit/Aspire/blob/main/src/CommunityToolkit.Aspire.Hosting.Zitadel/api/CommunityToolkit.Aspire.Hosting.Zitadel.cs)
+- [Zitadel 托管测试](https://github.com/CommunityToolkit/Aspire/tree/main/tests/CommunityToolkit.Aspire.Hosting.Zitadel.Tests)

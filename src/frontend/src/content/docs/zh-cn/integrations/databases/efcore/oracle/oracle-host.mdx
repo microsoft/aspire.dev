@@ -1,0 +1,177 @@
+---
+title: 在 AppHost 中设置 Oracle
+seoTitle: "在 Aspire AppHost 中设置 Oracle：托管集成"
+description: 了解如何使用 Aspire Oracle 托管集成在 Aspire 解决方案中协调和配置 Oracle 数据库。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps } from '@astrojs/starlight/components';
+import ContainerImages from '@components/ContainerImages.astro';
+import InstallPackage from '@components/InstallPackage.astro';
+import oracleIcon from '@assets/icons/oracle-icon.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={oracleIcon}
+  alt="Oracle 数据库徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Oracle 托管集成的参考。它列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Oracle 服务器和数据库资源建模的 AppHost API（附带 C# 示例）。
+
+如果你刚接触 Oracle EF Core 集成，请先阅读 [Oracle EF Core 集成入门](/zh-cn/integrations/databases/efcore/oracle/oracle-get-started/)指南。关于使用方 C# 应用如何连接此页所公开的数据库，请参阅[使用 EF Core 连接到 Oracle](../oracle-connect/)。
+
+<Aside type="note">
+Oracle EF Core 托管集成尚不支持 TypeScript AppHost。
+</Aside>
+
+## 安装
+
+Aspire Oracle 托管集成将 Oracle 资源建模为以下类型：
+
+- `OracleDatabaseServerResource`
+- `OracleDatabaseResource`
+
+若要访问这些类型和 API，以便在 AppHost 项目中将其表示为资源，请安装 [📦 Aspire.Hosting.Oracle](https://www.nuget.org/packages/Aspire.Hosting.Oracle) NuGet 包：
+
+```bash title="Terminal"
+aspire add oracle
+```
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Oracle@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Oracle" Version="*" />
+```
+
+## 添加 Oracle 服务器和数据库资源
+
+在 AppHost 项目中，调用 <ApiReference name="Aspire.Hosting.OracleDatabaseBuilderExtensions.AddOracle" /> 以添加并返回 Oracle 服务器资源构建器。在返回的资源构建器上链接调用 <ApiReference name="Aspire.Hosting.OracleDatabaseBuilderExtensions.AddDatabase" />，以将 Oracle 数据库添加到服务器资源：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var oracle = builder.AddOracle("oracle")
+                    .WithLifetime(ContainerLifetime.Persistent);
+
+var oracledb = oracle.AddDatabase("oracledb");
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+       .WithReference(oracledb)
+       .WaitFor(oracledb);
+
+// After adding all resources, run the app...
+```
+
+<Steps>
+
+1. 当 Aspire 将容器映像添加到 AppHost 时（如前面的示例中使用 `container-registry.oracle.com/database/free` 映像所示），它会在本地计算机上创建新的 Oracle 服务器实例。
+
+1. Oracle 数据库容器启动可能较慢，因此最好使用 `ContainerLifetime.Persistent` 持久生存期，以避免不必要的重新启动。有关详细信息，请参阅[容器资源生存期](/zh-cn/architecture/resource-model/#内置资源与生命周期)。
+
+1. Oracle 服务器资源包含默认凭据，其中的 `password` 使用 `CreateDefaultPasswordParameter` 方法随机生成。
+
+1. <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 调用会在使用方项目中配置一个连接，其名称与引用的数据库资源相同，即前面示例中的 `"oracledb"`。
+
+</Steps>
+
+<Aside type="note">
+当你从 AppHost 引用 Oracle 资源时，Aspire 会向使用方项目提供若干属性，例如连接 URI、主机名和端口号。有关这些属性的完整列表，请参阅[连接属性](../oracle-connect/#connection-properties)。
+</Aside>
+
+<ContainerImages package="Aspire.Hosting.Oracle" />
+
+## 添加带密码参数的 Oracle 资源
+
+Oracle 资源包含带随机密码的默认凭据。Oracle 支持使用 `ORACLE_PWD` 环境变量配置基于配置的默认密码。当你想要显式提供密码时，将其作为参数传递：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var password = builder.AddParameter("password", secret: true);
+
+var oracle = builder.AddOracle("oracle", password)
+                    .WithLifetime(ContainerLifetime.Persistent);
+
+var oracledb = oracle.AddDatabase("oracledb");
+
+var myService = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+                       .WithReference(oracledb)
+                       .WaitFor(oracledb);
+```
+
+前面的代码获取一个参数以传递给 `AddOracle` API，并在内部将该参数分配给 Oracle 容器的 `ORACLE_PWD` 环境变量。`password` 参数通常指定为用户机密：
+
+```json title="secrets.json"
+{
+  "Parameters": {
+    "password": "Non-default-P@ssw0rd"
+  }
+}
+```
+
+有关详细信息，请参阅[外部参数](/zh-cn/get-started/resources/)。
+
+## 添加带数据卷的 Oracle 资源
+
+若要向 Oracle 资源添加数据卷，请调用 <ApiReference name="Aspire.Hosting.OracleDatabaseBuilderExtensions.WithDataVolume" /> 方法：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var oracle = builder.AddOracle("oracle")
+                    .WithDataVolume()
+                    .WithLifetime(ContainerLifetime.Persistent);
+
+var oracledb = oracle.AddDatabase("oracledb");
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+       .WithReference(oracledb)
+       .WaitFor(oracledb);
+
+// After adding all resources, run the app...
+```
+
+数据卷用于在容器生命周期之外持久保存 Oracle 数据。数据卷挂载在 Oracle 容器中的 `/opt/oracle/oradata` 路径下；如果未提供 `name` 参数，则会随机生成名称。有关数据卷的详细信息，以及为什么它们优于[绑定装载](#添加带数据绑定装载的-oracle-资源)，请参阅 [Docker 文档：卷](https://docs.docker.com/engine/storage/volumes)。
+
+:::danger
+密码存储在数据卷中。使用数据卷时，如果密码发生更改，在删除该卷之前将无法正常工作。
+:::
+
+## 添加带数据绑定装载的 Oracle 资源
+
+若要向 Oracle 资源添加数据绑定装载，请调用 <ApiReference name="Aspire.Hosting.OracleDatabaseBuilderExtensions.WithDataBindMount" /> 方法：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var oracle = builder.AddOracle("oracle")
+                    .WithDataBindMount(source: @"C:\Oracle\Data");
+
+var oracledb = oracle.AddDatabase("oracledb");
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+       .WithReference(oracledb)
+       .WaitFor(oracledb);
+
+// After adding all resources, run the app...
+```
+
+<Aside>
+数据[绑定装载](https://docs.docker.com/engine/storage/bind-mounts/)的功能相比[卷](https://docs.docker.com/engine/storage/volumes/)有限，后者提供更好的性能、可移植性和安全性，因此更适合生产环境。但是，绑定装载允许直接访问和修改主机系统上的文件，非常适合需要实时更改的开发和测试。
+
+数据绑定装载依赖主机的文件系统在容器重启之间持久保存 Oracle 数据。绑定装载路径在 Windows 上为 `C:\Oracle\Data`（在 Unix 上为 `/Oracle/Data`）。有关数据绑定装载的详细信息，请参阅 [Docker 文档：绑定装载](https://docs.docker.com/engine/storage/bind-mounts)。
+</Aside>
+
+## 托管集成运行状况检查
+
+Oracle 托管集成会自动为 Oracle 资源添加运行状况检查。该运行状况检查会验证 Oracle 服务器正在运行，并且可以与其建立连接。
+
+该托管集成依赖于 [📦 AspNetCore.HealthChecks.Oracle](https://www.nuget.org/packages/AspNetCore.HealthChecks.Oracle) NuGet 包。

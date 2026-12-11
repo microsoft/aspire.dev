@@ -1,0 +1,102 @@
+---
+title: 自定义 Entra ID 基础结构
+seoTitle: 在 Aspire 中自定义 Microsoft Entra ID 基础结构
+description: 使用 ConfigureInfrastructure 为 Aspire 生成的 Microsoft Graph 应用程序和服务主体添加标记和服务管理引用。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+对于 Aspire 创建的每个注册，它都会生成 Bicep，用于声明应用程序、其服务主体以及任何联合凭据、权限授予和角色分配。使用 `ConfigureInfrastructure` 设置 Aspire 未建模的属性，例如标记和服务管理引用。你不需要 `bicepconfig.json`。
+
+`ConfigureInfrastructure` 仅适用于 Aspire 创建的注册。对现有注册的引用不产生任何基础结构。有关详细信息，请参阅[现有注册](/zh-cn/integrations/security/microsoft-entra-id/existing-registrations/)。有关 Azure 集成中共享的模式，请参阅[自定义 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)。
+
+## 自定义应用程序和服务主体
+
+Graph 模型在 `Aspire.Hosting.Azure.EntraId.Provisioning` 命名空间中是公开的。主声明的 Bicep 标识符为 `application` 和 `servicePrincipal`，而不是 Aspire 资源的名称。请按标识符查找它们。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+TypeScript AppHost 需要 `Aspire.Hosting.Azure.Provisioning.EntraId` 包，该包为 Graph 模型生成类型化代理。使用 Aspire CLI 添加它：
+
+```bash title="Add typed Microsoft Graph infrastructure customization"
+aspire add Aspire.Hosting.Azure.Provisioning.EntraId
+```
+
+:::caution[实验性 API]
+`Aspire.Hosting.Azure.Provisioning.EntraId` 包是实验性的。用于 TypeScript 和其他多语言 AppHost 的类型化预配代理可能会在后续版本中更改。
+:::
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const serviceReference = await builder.addParameter("service-reference");
+const entra = await builder.addEntraIdApplication("entra");
+
+await entra.configureInfrastructure(async (infrastructure) => {
+    const application = await infrastructure.getMicrosoftGraphApplicationByIdentifier("application");
+    const tags = await application.tags.get();
+    await tags.add("department:engineering");
+    await application.serviceManagementReference.set(infrastructure.bicep().parameter(serviceReference));
+
+    const principal = await infrastructure.getMicrosoftGraphServicePrincipalByIdentifier("servicePrincipal");
+    const principalTags = await principal.tags.get();
+    await principalTags.add("department:engineering");
+});
+
+await builder.build().run();
+```
+
+代理属性使用异步 `get()` 和 `set()` 操作。属性接受字面量或来自 `infrastructure.bicep()` 的共享 Bicep 值，因此参数会保持为部署时值。有关详细信息，请参阅[使用 Bicep 帮助程序撰写 Azure 基础结构](/zh-cn/integrations/cloud/azure/bicep-helpers/)。
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+在 C# 中，这些模型通过 `Aspire.Hosting.Azure.EntraId` 包提供，不需要额外的包。使用 `GetProvisionableResources()` 查找声明：
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure.EntraId.Provisioning;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var entra = builder.AddEntraIdApplication("entra")
+    .ConfigureInfrastructure(infrastructure =>
+    {
+        var application = infrastructure.GetProvisionableResources()
+            .OfType<MicrosoftGraphApplication>()
+            .Single(r => r.BicepIdentifier == "application");
+        application.Tags.Add("department:engineering");
+        application.ServiceManagementReference = "your-service-management-reference";
+
+        var principal = infrastructure.GetProvisionableResources()
+            .OfType<MicrosoftGraphServicePrincipal>()
+            .Single(r => r.BicepIdentifier == "servicePrincipal");
+        principal.Tags.Add("department:engineering");
+    });
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+## 了解标记和服务管理引用
+
+Microsoft Graph [应用程序](https://learn.microsoft.com/graph/templates/bicep/reference/applications)和[服务主体](https://learn.microsoft.com/graph/templates/bicep/reference/serviceprincipals)的标记是字符串数组，而不是 Azure 的键/值标记。添加你需要的准确字符串。应用程序还有一个 `serviceManagementReference` 属性，它包含对服务或资产管理数据库的引用。
+
+在服务主体的标记中添加，而不要替换它们。Aspire 会设置 `WindowsAzureActiveDirectoryIntegratedApp` 标记，这会使服务主体保留在**企业应用程序**列表中。
+
+## 选择正确的声明
+
+通过标识符 `application` 选择应用程序。使用默认 `api://{clientId}` URI 的注册具有第二个 `MicrosoftGraphApplication` 声明，其标识符为 `applicationIdentity`。
+
+对于 Aspire 建模的设置（例如显示名称、重定向 URI、角色和范围），请使用 Aspire API。若要检查模块，请参阅[检查生成的 Bicep](/zh-cn/integrations/cloud/azure/customize-resources/#检查生成的-bicep)。
+
+## 另请参阅
+
+- [自定义 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)
+- [使用 Bicep 帮助程序撰写 Azure 基础结构](/zh-cn/integrations/cloud/azure/bicep-helpers/)
+- [生命周期和权限](/zh-cn/integrations/security/microsoft-entra-id/lifecycle-and-permissions/)

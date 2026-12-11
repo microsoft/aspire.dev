@@ -1,0 +1,129 @@
+---
+title: aspire wait 命令
+seoTitle: Aspire CLI 的 aspire wait 命令参考
+description: 了解 aspire wait 命令，该命令会阻塞，直到命名资源达到目标状态，并支持可配置的超时。
+---
+
+import Include from '@components/Include.astro';
+
+## 名称
+
+`aspire wait` - 等待资源达到目标状态。
+
+## 语法
+
+```bash title="Aspire CLI"
+aspire wait <resource> [options]
+```
+
+## 描述
+
+`aspire wait` 命令会阻塞，直到正在运行的 AppHost 中的命名资源达到目标状态。当你使用 `aspire run --detach` 启动 AppHost 后需要等待资源就绪时，这对于 CI/CD 管道和自动化工作流非常有用。
+
+此处的 `--timeout` 选项控制等待 *资源* 达到目标状态的时间。它不同于 `ASPIRE_CLI_START_TIMEOUT` 环境变量，该变量控制 `aspire run` 和 `aspire start` 等待 *AppHost 本身* 完成启动的时间。有关详细信息，请参阅[aspire run](/zh-cn/reference/cli/commands/aspire-run/#配置启动超时)。
+
+该命令通过 backchannel 连接到正在运行的 AppHost，并实时流式传输资源状态更改。它会在进入等待循环之前验证指定的资源是否存在，因此资源名称中的拼写错误会被立即捕获，而不是导致静默超时。如果资源进入 `FailedToStart` 状态，等待会立即失败并返回退出代码 18，即使目标状态为 `down` 也是如此——未能启动的资源永远不会被视为成功的 "down" 结果。
+
+在未使用 `--apphost` 选项执行时，该命令会：
+
+1. 扫描所有正在运行的 AppHost 进程。
+2. 如果当前目录范围内有多个 AppHost 正在运行，则提示你选择要作为目标的一个。
+3. 如果范围内只有一个 AppHost 正在运行，则直接连接到它。
+4. 如果未找到范围内的 AppHost，但存在范围外的 AppHost，则显示所有正在运行的 AppHost 供选择。
+
+## 参数
+
+- **`<resource>`**
+
+  要等待的资源名称。此名称必须与正在运行的 AppHost 中定义的资源名称匹配。
+
+## 选项
+
+以下选项可用：
+
+- **`--status <healthy|up|down>`**
+
+  要等待的目标状态。默认为 `healthy`。支持以下值：
+
+  | 值        | 条件                                                                   |
+  | --------- | ---------------------------------------------------------------------- |
+  | `healthy` | 资源正在运行且运行正常，或者正在运行但未配置任何健康检查               |
+  | `up`      | 资源正在运行，无论健康状态如何                                         |
+  | `down`    | 资源已结束、已退出或未能启动                                           |
+
+  值不区分大小写。
+
+- **`--timeout <seconds>`**
+
+  等待资源达到目标状态的最大秒数。默认为 `120`。必须为正整数。
+
+- **`--apphost <apphost>`**
+
+  Aspire AppHost 项目文件的路径。指定后，该命令会连接到从该项目文件运行的 AppHost，而不提示选择。
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-help.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-log-level.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-non-interactive.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-nologo.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-banner.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-wait.md" />
+
+## 退出代码
+
+| 代码 | 含义                                                                            |
+| ---- | ------------------------------------------------------------------------------- |
+| 0    | 资源达到目标状态                                                                |
+| 7    | 未找到正在运行的 AppHost                                                        |
+| 17   | 在资源达到目标状态之前超时                                                      |
+| 18   | 资源进入 `FailedToStart` 状态，无论目标状态如何                                  |
+
+## 示例
+
+- 等待资源运行正常（默认）：
+
+  ```bash title="Aspire CLI"
+  aspire wait webfrontend
+  ```
+
+- 等待资源正在运行：
+
+  ```bash title="Aspire CLI"
+  aspire wait mydb --status up
+  ```
+
+- 等待资源停止：
+
+  ```bash title="Aspire CLI"
+  aspire wait worker --status down
+  ```
+
+- 等待 60 秒的自定义超时：
+
+  ```bash title="Aspire CLI"
+  aspire wait webfrontend --timeout 60
+  ```
+
+- 以特定 AppHost 项目为目标：
+
+  ```bash title="Aspire CLI"
+  aspire wait mydb --apphost './src/MyApp.AppHost/MyApp.AppHost.csproj'
+  ```
+
+- 在 CI/CD 管道中与 `aspire run --detach` 配合使用：
+
+  ```bash title="Aspire CLI"
+  aspire run --detach
+  aspire wait webfrontend
+  aspire wait mydb --status healthy
+  ```
+
+## 另请参阅
+
+- [aspire run](/zh-cn/reference/cli/commands/aspire-run/)
+- [aspire ps](/zh-cn/reference/cli/commands/aspire-ps/)
+- [aspire stop](/zh-cn/reference/cli/commands/aspire-stop/)

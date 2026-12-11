@@ -1,0 +1,648 @@
+---
+title: 在 AppHost 中设置 Azure Web PubSub
+description: 了解如何使用 Aspire Azure Web PubSub 托管集成在 Aspire 解决方案中协调并配置 Azure Web PubSub 资源。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import webPubSubIcon from '@assets/icons/azure-webpubsub-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={webPubSubIcon}
+  alt="Azure Web PubSub 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Azure Web PubSub 托管集成的参考。它列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Azure Web PubSub 资源建模的 AppHost API，并提供了 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 的示例。
+
+如果你刚接触 Azure Web PubSub 集成，请先阅读 [Azure Web PubSub 集成入门](/zh-cn/integrations/cloud/azure/azure-web-pubsub/azure-web-pubsub-get-started/)指南。若要了解消费应用如何读取此页公开的连接信息，请参阅[连接到 Azure Web PubSub](../azure-web-pubsub-connect/)。
+
+## 安装
+
+若要开始构建使用 Azure Web PubSub 的 Aspire 应用，请安装 [📦 Aspire.Hosting.Azure.WebPubSub](https://www.nuget.org/packages/Aspire.Hosting.Azure.WebPubSub) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add azure-web-pubsub
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Azure.WebPubSub@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Azure.WebPubSub" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add azure-web-pubsub
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会使用 Azure Web PubSub 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.WebPubSub": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add azure-web-pubsub
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会使用 Azure Web PubSub 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.WebPubSub": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Azure Web PubSub 资源
+
+在 AppHost 项目中安装托管集成后，你可以添加 Azure Web PubSub 资源，如以下示例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var webPubSub = builder.AddAzureWebPubSub("web-pubsub");
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(webPubSub);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const webPubSub = await builder.addAzureWebPubSub("web-pubsub");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(webPubSub);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+webPubSub := builder.AddAzureWebPubSub("web-pubsub")
+
+builder.AddGoApp("api", "./api").
+	WithReference(webPubSub)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. <ApiReference name="Aspire.Hosting.AzureWebPubSubExtensions.AddAzureWebPubSub" /> 调用会在 AppHost 中声明名为 `web-pubsub` 的 Azure Web PubSub 资源。
+
+1. AppHost 引用调用会在消费项目中配置一个以所引用资源命名的连接，例如前面示例中的 `web-pubsub`。
+
+</Steps>
+
+<Aside type="caution">
+  调用 `AddAzureWebPubSub` 时，它会隐式调用
+  <ApiReference name="Aspire.Hosting.AzureProvisionerExtensions.AddAzureProvisioning" />——这增加了在应用启动期间
+  动态生成 Azure 资源的支持。应用必须配置适当的
+  订阅和位置。有关详细信息，请参阅[本地预配：
+  配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)。
+  当你[使用模拟器运行资源](#使用模拟器在本地运行-azure-web-pubsub)时，
+  本地运行会使用容器而不是预配 Azure Web PubSub，因此本地开发
+  不需要 Azure 订阅。发布仍以 Azure Web PubSub 为目标。
+</Aside>
+
+<Aside type="note">
+    当从 AppHost 引用 Azure Web PubSub 资源时，Aspire 会以环境变量的形式使服务终结点可供消费项目使用。有关这些属性的完整列表以及各语言的连接示例，请参阅[连接到 Azure Web PubSub](../azure-web-pubsub-connect/)。
+</Aside>
+
+## 添加 Azure Web PubSub 中心资源
+
+中心是 Azure Web PubSub 中连接和事件处理程序的逻辑分组。若要向 Web PubSub 资源添加中心，请链式调用 <ApiReference name="Aspire.Hosting.AzureWebPubSubExtensions.AddHub" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var webPubSub = builder.AddAzureWebPubSub("web-pubsub");
+var messagesHub = webPubSub.AddHub(name: "messages", hubName: "messageHub");
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const webPubSub = await builder.addAzureWebPubSub("web-pubsub");
+const messagesHub = await webPubSub.addHub("messages", { hubName: "messageHub" });
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+webPubSub := builder.AddAzureWebPubSub("web-pubsub")
+messagesHub := webPubSub.AddHub("messages", aspire.AddHubHubName("messageHub"))
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+前面的代码向 `web-pubsub` 资源添加名为 `messages` 的中心资源，其中心名称为 `messageHub`。
+
+## 向中心添加事件处理程序
+
+事件处理程序允许后端服务接收来自 Azure Web PubSub 的事件。若要向中心添加事件处理程序，请链式调用 <ApiReference name="Aspire.Hosting.AzureWebPubSubExtensions.AddEventHandler" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var worker = builder.AddDotnetProject("worker", "../WorkerService/WorkerService.csproj")
+    .WithExternalHttpEndpoints();
+
+var webPubSub = builder.AddAzureWebPubSub("web-pubsub");
+var messagesHub = webPubSub.AddHub(name: "messages", hubName: "messageHub");
+
+messagesHub.AddEventHandler(
+    $"{worker.GetEndpoint("https")}/eventhandler/",
+    systemEvents: ["connected"]);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const worker = await builder.addNodeApp("worker", "./worker", "index.js");
+await worker.withExternalHttpEndpoints();
+const workerEndpoint = await worker.getEndpoint("https");
+
+const webPubSub = await builder.addAzureWebPubSub("web-pubsub");
+const messagesHub = await webPubSub.addHub("messages", { hubName: "messageHub" });
+
+await messagesHub.addEventHandler(workerEndpoint, {
+    systemEvents: ["connected"],
+});
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+worker := builder.AddGoApp("worker", "./worker").
+	WithHttpsEndpoint().
+	WithExternalHttpEndpoints()
+workerEndpoint := worker.GetEndpoint("https")
+
+webPubSub := builder.AddAzureWebPubSub("web-pubsub")
+messagesHub := webPubSub.AddHub("messages", aspire.AddHubHubName("messageHub"))
+
+messagesHub.AddEventHandler(aspire.RefExpr("{0}", workerEndpoint), aspire.AddEventHandlerSystemEvents([]string{"connected"}))
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+前面的代码注册一个指向工作服务外部 HTTPS 终结点的事件处理程序 URL。有关详细信息，请参阅 [Azure Web PubSub 事件处理程序](https://learn.microsoft.com/azure-web-pubsub/howto-develop-eventhandler)。
+
+## 使用模拟器在本地运行 Azure Web PubSub
+
+对于本地开发，Aspire 可以以容器方式运行 Azure Web PubSub 模拟器，而不是预配 Azure Web PubSub 资源。在 Web PubSub 资源生成器上链式调用 `RunAsEmulator`（或 `runAsEmulator`）：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var webPubSub = builder.AddAzureWebPubSub("web-pubsub")
+    .RunAsEmulator();
+var chat = webPubSub.AddHub("chat");
+
+var web = builder.AddProject<Projects.WebFrontend>("webfrontend")
+    .WithReference(chat)
+    .WaitFor(webPubSub);
+
+chat.AddEventHandler(
+    $"{web.GetEndpoint("http")}/events",
+    systemEvents: ["connected"]);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const webPubSub = await builder.addAzureWebPubSub("web-pubsub")
+    .runAsEmulator();
+const chat = await webPubSub.addHub("chat");
+
+await builder.addNodeApp("webfrontend", "./web-frontend", "server.js")
+    .withReference(chat)
+    .waitFor(webPubSub);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+webPubSub := builder.AddAzureWebPubSub("web-pubsub").
+	RunAsEmulator()
+chat := webPubSub.AddHub("chat")
+
+web := builder.AddGoApp("webfrontend", "./webfrontend").
+	WithHttpEndpoint(aspire.HttpEndpointEnv("PORT"))
+web.WithReference(chat)
+web.WaitFor(webPubSub)
+webEndpoint := web.GetEndpoint("http")
+
+chat.AddEventHandler(
+	aspire.RefExpr("{0}/events", webEndpoint),
+	aspire.AddEventHandlerSystemEvents([]string{"connected"}))
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+调用 `RunAsEmulator` 时，AppHost 会在本地运行期间运行 `mcr.microsoft.com/webpubsub/emulator:1.0.0-beta.3` 容器，并为消费应用提供包含模拟器 HTTP 终结点和访问密钥的连接字符串。`RunAsEmulator` 在发布时不起作用，因此发布仍会预配 Azure Web PubSub。
+
+请记住以下模拟器行为：
+
+- 使用 `AddHub` 和 `AddEventHandler` 添加的中心和事件处理程序会在模拟器中进行配置，无论你是在调用 `RunAsEmulator` 之前还是之后添加它们。
+- 本地事件处理程序回调应使用 HTTP 终结点，如前面的 C# 和 Go 示例所示。
+- 模拟器不支持事件处理程序身份验证。在使用模拟器时为事件处理程序配置身份验证设置，会导致 Aspire 生成模拟器配置时出现 `NotSupportedException`。
+- 模拟器终结点使用 HTTP。使用 `@azure/web-pubsub` 的 JavaScript 客户端在连接到它时必须传递 `allowInsecureConnection: true`。有关详细信息，请参阅[连接到模拟器](../azure-web-pubsub-connect/#connect-to-the-emulator)。
+
+默认情况下，模拟器容器公开以下终结点：
+
+| 终结点   | 方案 | 目标端口 | 主机端口 |
+| ---------- | ------ | ----------- | --------- |
+| `emulator` | `http` | 8080        | 动态      |
+
+### 配置模拟器主机端口
+
+若要使用固定的主机端口，请在 `RunAsEmulator` 回调中配置 `emulator` 终结点：
+
+```csharp title="AppHost.cs"
+var webPubSub = builder.AddAzureWebPubSub("web-pubsub")
+    .RunAsEmulator(emulator =>
+        emulator.WithEndpoint("emulator", endpoint => endpoint.Port = 8080));
+```
+
+前面的代码将模拟器映射到主机端口 `8080`。
+
+## 分配 Azure Web PubSub 角色
+
+默认情况下，预配 Azure Web PubSub 资源时会将 `WebPubSubServiceOwner` 角色分配给消费服务的标识。若要自定义角色分配，请调用 `WithRoleAssignments`（或 `withRoleAssignments`）：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var webPubSub = builder.AddAzureWebPubSub("web-pubsub");
+
+var api = builder.AddDotnetProject("api", "../ApiService/ApiService.csproj")
+    .WithReference(webPubSub);
+
+// Assign WebPubSubServiceReader role (read-only access)
+builder.AddAzureWebPubSub("web-pubsub")
+    .WithRoleAssignments(api, [AzureWebPubSubRole.WebPubSubServiceReader]);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder, AzureWebPubSubRole } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const webPubSub = await builder.addAzureWebPubSub("web-pubsub");
+
+const api = await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(webPubSub);
+
+// Assign WebPubSubServiceReader role (read-only access)
+await builder.addAzureEnvironment()
+    .withRoleAssignments(webPubSub, [AzureWebPubSubRole.WebPubSubServiceReader]);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+webPubSub := builder.AddAzureWebPubSub("web-pubsub")
+
+builder.AddGoApp("api", "./api").
+	WithReference(webPubSub)
+
+// Assign WebPubSubServiceReader role (read-only access)
+builder.AddAzureEnvironment().
+	WithWebPubSubRoleAssignments(webPubSub, []aspire.AzureWebPubSubRole{
+		aspire.AzureWebPubSubRoleWebPubSubServiceReader,
+	})
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+Azure Web PubSub 的可用角色如下：
+
+| 角色 | 说明 |
+| ---- | ----------- |
+| `WebPubSubContributor` | 参与 Azure Web PubSub 资源 |
+| `WebPubSubServiceOwner` | 对 Web PubSub 服务的完全访问权限，包括数据和管理操作 |
+| `WebPubSubServiceReader` | 对 Web PubSub 服务的只读访问权限 |
+
+## 连接到现有 Azure Web PubSub 实例
+
+你可能有一个想要连接的现有 Azure Web PubSub 服务。链式调用 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.AsExisting" /> 以注明你的资源由外部管理：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var existingPubSubName = builder.AddParameter("existingPubSubName");
+var existingPubSubResourceGroup = builder.AddParameter("existingPubSubResourceGroup");
+
+var webPubSub = builder.AddAzureWebPubSub("web-pubsub")
+    .AsExisting(existingPubSubName, existingPubSubResourceGroup);
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(webPubSub);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const existingPubSubName = await builder.addParameter("existingPubSubName");
+
+const webPubSub = await builder.addAzureWebPubSub("web-pubsub");
+await webPubSub.asExisting(existingPubSubName);
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(webPubSub);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+existingPubSubName := builder.AddParameter("existingPubSubName")
+
+webPubSub := builder.AddAzureWebPubSub("web-pubsub")
+webPubSub.AsExisting(existingPubSubName)
+
+builder.AddGoApp("api", "./api").
+	WithReference(webPubSub)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+有关将 Azure 资源视为现有资源的详细信息，请参阅[使用现有 Azure 资源](/zh-cn/integrations/cloud/azure/overview/#使用现有-azure-资源)。
+
+<Aside type="note">
+  或者，你可以向 AppHost 添加连接字符串。这种方法类型不够严格，
+  并且不适用于角色分配或基础结构自定义。
+</Aside>
+
+## 预配生成的 Bicep
+
+当你发布应用时，Aspire 预配 API 会随清单文件一起生成 Bicep。Bicep 是用于定义 Azure 资源的域特定语言。有关详细信息，请参阅 [Bicep 概述](https://learn.microsoft.com/azure-resource-manager/bicep/overview)。
+
+当你添加 Azure Web PubSub 资源时，会生成以下 Bicep：
+
+```bicep title="web-pubsub.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+param sku string = 'Free_F1'
+
+param capacity int = 1
+
+param messages_url_0 string
+
+resource web_pubsub 'Microsoft.SignalRService/webPubSub@2024-03-01' = {
+  name: take('webpubsub-${uniqueString(resourceGroup().id)}', 63)
+  location: location
+  properties: {
+    disableLocalAuth: true
+  }
+  sku: {
+    name: sku
+    capacity: capacity
+  }
+  tags: {
+    'aspire-resource-name': 'web-pubsub'
+  }
+}
+
+resource messages 'Microsoft.SignalRService/webPubSub/hubs@2024-03-01' = {
+  name: 'messages'
+  properties: {
+    eventHandlers: [
+      {
+        urlTemplate: messages_url_0
+        userEventPattern: '*'
+        systemEvents: [
+          'connected'
+        ]
+      }
+    ]
+  }
+  parent: web_pubsub
+}
+
+output endpoint string = 'https://${web_pubsub.properties.hostName}'
+
+output name string = web_pubsub.name
+```
+
+前面的 Bicep 会预配 Azure Web PubSub 资源。此外，还会在单独的模块中为 Azure 资源创建角色分配：
+
+```bicep title="web-pubsub-roles.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+param web_pubsub_outputs_name string
+
+param principalType string
+
+param principalId string
+
+resource web_pubsub 'Microsoft.SignalRService/webPubSub@2024-03-01' existing = {
+  name: web_pubsub_outputs_name
+}
+
+resource web_pubsub_WebPubSubServiceOwner 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(web_pubsub.id, principalId, subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '12cf5a90-567b-43ae-8102-96cf46c7d9b4'))
+  properties: {
+    principalId: principalId
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '12cf5a90-567b-43ae-8102-96cf46c7d9b4')
+    principalType: principalType
+  }
+  scope: web_pubsub
+}
+```
+
+生成的 Bicep 只是一个起点，并会受到 C# 中预配基础结构更改的影响。直接对 Bicep 文件所做的自定义会被覆盖，因此请通过 C# 预配 API 进行更改，以确保它们反映在生成的文件中。
+
+## 自定义预配基础结构
+
+所有 Aspire Azure 资源都是 `AzureProvisioningResource` 类型的子类。此类型通过提供 Fluent API 来使用 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> API 配置 Azure 资源，从而支持自定义生成的 Bicep：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureWebPubSub("web-pubsub")
+    .ConfigureInfrastructure(infra =>
+    {
+        var webPubSubService = infra.GetProvisionableResources()
+                                    .OfType<WebPubSubService>()
+                                    .Single();
+
+        webPubSubService.Sku.Name = "Standard_S1";
+        webPubSubService.Sku.Capacity = 5;
+        webPubSubService.Tags.Add("ExampleKey", "Example value");
+    });
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const webPubSub = await builder.addAzureWebPubSub("web-pubsub");
+await webPubSub.configureInfrastructure(async (infra) => {
+    const resources = await infra.getProvisionableResources();
+    const service = resources.find(r => r.$type === "WebPubSubService");
+    if (service) {
+        service.sku = { name: "Standard_S1", capacity: 5 };
+        service.tags = { ExampleKey: "Example value" };
+    }
+});
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+前面的代码：
+
+- 链式调用 `ConfigureInfrastructure`（或 `configureInfrastructure`）API：
+  - `infra` 参数是 `AzureResourceInfrastructure` 类型的实例。
+  - 通过调用 `GetProvisionableResources` 方法检索可预配资源。
+  - 检索单个 `WebPubSubService` 资源。
+  - `Sku` 的名称和容量分别设置为 `Standard_S1` 和 `5`。
+  - 使用键 `ExampleKey` 和值 `Example value` 添加一个标记。
+
+还有更多配置选项可用。有关详细信息，请参阅 [Azure.Provisioning 自定义](/zh-cn/integrations/cloud/azure/customize-resources/#azureprovisioning-自定义)。
+
+## 连接属性
+
+有关 Azure Web PubSub 连接属性的完整参考，以及 C#、TypeScript、Python 和 Go 中的消费应用如何读取它们，请参阅[连接到 Azure Web PubSub](../azure-web-pubsub-connect/)。
+
+## 托管集成运行状况检查
+
+Azure Web PubSub 托管集成会注册一个运行状况检查，用于验证服务终结点是否可访问。该运行状况检查已接入 Aspire 仪表板，因此你可以与其他服务一起监视 Azure Web PubSub 资源的状态。

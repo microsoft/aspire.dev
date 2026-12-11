@@ -1,0 +1,301 @@
+---
+title: 在 AppHost 中设置 Dapr 资源
+description: 安装 Community Toolkit Dapr 托管集成，并配置边车、状态存储、发布/订阅、元数据和 Azure 部署。
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+import daprLightIcon from '@assets/icons/dapr-light-icon.png';
+import daprDarkIcon from '@assets/icons/dapr-icon.png';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<ThemeImage
+  light={daprLightIcon}
+  dark={daprDarkIcon}
+  alt="Dapr logo"
+  width={100}
+  height={100}
+  classOverride="float-inline-left icon"
+  zoomable={false}
+/>
+
+本文是 [📦 CommunityToolkit.Aspire.Hosting.Dapr](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.Dapr) 包的 AppHost API 参考。如果你是初次使用该集成，请从 [Dapr 与 Aspire 入门](../dapr-get-started/)开始。有关应用侧终结点变量和 SDK 示例，请参阅[将 Aspire 应用连接到 Dapr 边车](../dapr-connect/)。
+
+## 安装
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.Dapr
+```
+
+或者手动添加包：
+
+```csharp title="AppHost.cs"
+#:package CommunityToolkit.Aspire.Hosting.Dapr@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="CommunityToolkit.Aspire.Hosting.Dapr" Version="*" />
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.Dapr
+```
+
+这会将包添加到 `aspire.config.json`。执行 `aspire restore` 后，`.aspire/modules/aspire.mjs` 将包含 Dapr API。
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 和
+  [`aspire restore`](/zh-cn/reference/cli/commands/aspire-restore/) 的详细信息。
+</LearnMore>
+
+:::caution[TypeScript 限制]
+Dapr TypeScript 导出可用，但在所审核的 Community Toolkit 提交中，从 **项目资源** 引用 Dapr 组件的源测试因能力分派问题而被跳过。下面的 TypeScript 示例使用容器应用资源，与已签入的验证 AppHost 匹配。
+:::
+
+## 添加边车和组件资源
+
+添加 Dapr，创建状态存储和发布/订阅组件资源，然后从边车引用这些组件：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDapr();
+
+var stateStore = builder.AddDaprStateStore("statestore");
+var pubSub = builder.AddDaprPubSub("pubsub");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithDaprSidecar(sidecar => sidecar
+        .WithReference(stateStore)
+        .WithReference(pubSub));
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addDapr();
+
+const stateStore = builder.addDaprStateStore('statestore');
+const pubSub = builder.addDaprPubSub('pubsub');
+
+await builder
+  .addContainer('api', 'nginx')
+  .withEndpoint({ name: 'http', scheme: 'http', targetPort: 80 })
+  .configureDaprSidecar(async (sidecar) => {
+    await sidecar.withOptions({
+      appId: 'api',
+      appPort: 80,
+      appProtocol: 'http',
+    });
+    await sidecar.withReference(await stateStore);
+    await sidecar.withReference(await pubSub);
+  });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+`AddDaprStateStore` 和 `AddDaprPubSub` 会创建通用组件资源。当需要其他 Dapr 组件类型时，请使用通用组件 API：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var binding = builder.AddDaprComponent(
+    "outbound",
+    "bindings.http");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const binding = builder.addDaprComponent('outbound', 'bindings.http');
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+## 配置边车选项
+
+使用 `DaprSidecarOptions` 或其 TypeScript 等效项来配置应用 ID、应用终结点、Dapr 终结点、运行状况探测、日志记录、指标、组件路径和其他 `dapr run` 设置：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using CommunityToolkit.Aspire.Hosting.Dapr;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithDaprSidecar(new DaprSidecarOptions
+    {
+        AppId = "catalog-api",
+        AppPort = 8080,
+        AppProtocol = "http",
+        EnableApiLogging = true,
+        ResourcesPaths = ["./components"]
+    });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder
+  .addContainer('api', 'nginx')
+  .withEndpoint({ name: 'http', scheme: 'http', targetPort: 80 })
+  .withDaprSidecar({
+    sidecarOptions: {
+      appId: 'catalog-api',
+      appPort: 80,
+      appProtocol: 'http',
+      enableApiLogging: true,
+      resourcesPaths: ['./components'],
+    },
+  });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+## 配置组件元数据
+
+使用 `WithMetadata` 或 `withMetadata` 设置静态值。该托管集成还公开了用于终结点引用、引用表达式和参数的重载，以便元数据可以跟随 Aspire 管理的资源。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var redis = builder.AddRedis("redis");
+var redisPassword = builder.AddParameter("redis-password", secret: true);
+
+var stateStore = builder.AddDaprStateStore("statestore")
+    .WithMetadata("actorStateStore", "true")
+    .WithMetadata("redisHost", redis.GetEndpoint("tcp"))
+    .WithMetadata("redisPassword", redisPassword.Resource);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const redis = builder
+  .addContainer('redis', 'redis')
+  .withEndpoint({ name: 'tcp', targetPort: 6379 });
+const redisEndpoint = await redis.getEndpoint('tcp');
+const redisPassword = await builder.addParameter('redis-password', {
+  secret: true,
+});
+
+const stateStore = builder
+  .addDaprStateStore('statestore')
+  .withMetadata('actorStateStore', 'true')
+  .withMetadataEndpoint('redisHost', redisEndpoint)
+  .withMetadataParameter('redisPassword', redisPassword);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+## 仪表板集成
+
+每个 Dapr 边车都是一个隐藏资源，其名称派生自其应用资源，例如 `api-dapr`。Aspire 仪表板会随应用程序模型的其余部分一起显示边车的状态、终结点、日志、跟踪和指标。
+
+## 部署到 Azure 容器应用
+
+安装 [📦 CommunityToolkit.Aspire.Hosting.Azure.Dapr](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.Azure.Dapr)，然后在 Azure 容器应用环境中启用 Dapr 组件：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var environment = builder.AddAzureContainerAppEnvironment("cae");
+environment.WithDaprComponents();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const environment = await builder.addAzureContainerAppEnvironment('cae');
+await environment.withDaprComponents();
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+发布时，该集成会将本地 Dapr 组件和边车设置转换为 Azure 容器应用 Dapr 配置。
+
+:::note
+核心 Dapr 集成仅在运行模式下注入本地边车终结点。Azure 容器应用会在部署后提供边车终结点。
+:::
+
+## 另请参阅
+
+- [将 Aspire 应用连接到 Dapr 边车](../dapr-connect/)
+- [Dapr 组件](https://docs.dapr.io/concepts/components-concept/)
+- [配置 Azure 容器应用](/zh-cn/integrations/cloud/azure/configure-container-apps/)
+- [📦 CommunityToolkit.Aspire.Hosting.Dapr](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.Dapr)

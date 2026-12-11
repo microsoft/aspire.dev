@@ -1,0 +1,95 @@
+---
+title: RabbitMQ 集成入门
+description: 了解 Aspire RabbitMQ 集成如何预配 RabbitMQ 代理资源，并为队列、交换和消费方配置 .NET 客户端。
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import rabbitmqIcon from '@assets/icons/rabbitmq-icon.svg';
+
+<Image
+  src={rabbitmqIcon}
+  alt="RabbitMQ 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[RabbitMQ](https://www.rabbitmq.com/) 是一个可靠的开源消息代理，支持多种消息传送协议，并且易于部署在云环境、本地环境和你的计算机上。Aspire RabbitMQ 集成让你把 RabbitMQ 服务器建模为 AppHost 中的一等资源，然后把连接信息交给任何使用方应用——无论使用何种语言。
+
+## 为什么将 RabbitMQ 与 Aspire 一起使用
+
+通过 Aspire 添加 RabbitMQ——而不是手动连接容器和连接字符串——可以带来：
+
+- **零配置本地开发。** Aspire 从 [`docker.io/library/rabbitmq`](https://hub.docker.com/_/rabbitmq) 容器映像运行 RabbitMQ，并自动为你生成凭据。
+- **跨语言一致的连接信息。** 一旦你从使用方应用引用 RabbitMQ 资源，Aspire 就会以可预测的格式将连接属性作为环境变量注入，该格式适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **内置运行状况检查。** 托管集成会自动注册运行状况检查，以便仪表板和你的编排器能够判断 RabbitMQ 何时就绪。
+- **仪表板可观测性。** RabbitMQ 资源会与其他服务一起显示在 Aspire 仪表板中，并带有日志、状态和遥测。
+- **一等 C# 客户端集成。** C# 应用可以使用 `Aspire.RabbitMQ.Client` 包实现依赖注入、运行状况检查和 OpenTelemetry，所有这些都通过同一资源名称配置。
+- **可选管理插件。** 通过一次调用即可将 RabbitMQ 管理 UI 添加为子资源，在本地开发期间提供基于浏览器的监视。
+
+## 各部分如何协同工作
+
+RabbitMQ 集成有两部分：你在 AppHost 中用于为 RabbitMQ 资源建模的**托管集成**，以及引用该资源的使用方应用的**连接方式**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service rabbitmq(logos:rabbitmq-icon)[RabbitMQ server] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:rabbitmq
+  rabbitmq:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于 AppHost 项目中，将 RabbitMQ 服务器建模为资源。**客户端集成**位于每个使用方应用中，使用 Aspire 注入的连接信息发送和接收消息。
+
+要达到这一目标需要两个步骤：在 AppHost 中为 RabbitMQ 资源建模，然后从每个需要它的应用连接到它。
+
+<Steps>
+
+1. ### 在 AppHost 中为 RabbitMQ 建模
+
+    将 RabbitMQ 托管集成添加到 AppHost，然后声明 RabbitMQ 资源，并从需要与代理通信的应用中引用它。[RabbitMQ 托管集成](/zh-cn/integrations/messaging/rabbitmq/rabbitmq-host/)一文介绍了所有功能——数据卷、数据绑定挂载、自定义参数和管理插件——并配有并排的 C# 和 TypeScript 示例。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/messaging/rabbitmq/rabbitmq-host/'>
+        在 AppHost 中设置 RabbitMQ
+    </LinkButton>
+
+2. ### 从使用方应用连接
+
+    当你从使用方应用引用 RabbitMQ 资源时，Aspire 会将其连接信息作为环境变量注入。有关连接属性参考以及适用于 C#、Go、Python 和 TypeScript 的各语言示例（包括完整的 C# 客户端集成），请参阅[连接到 RabbitMQ](/zh-cn/integrations/messaging/rabbitmq/rabbitmq-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/messaging/rabbitmq/rabbitmq-connect/'>
+        连接到 RabbitMQ
+    </LinkButton>
+
+</Steps>
+
+## 与消息传送框架一起使用
+
+在 Aspire 管理 RabbitMQ 资源并提供连接信息的基础上，你可以在其上叠加更高级的消息传送框架，例如 [MassTransit](https://masstransit.io/) 或 [NServiceBus](https://particular.net/nservicebus)。这些框架基于原始 RabbitMQ 连接构建，增加了消息处理程序、可恢复性、saga 和事务性发件箱支持等能力，而 Aspire 继续在底层处理资源生命周期和连接配置。
+
+例如，[Particular Service Platform Aspire 集成](https://docs.particular.net/platform/aspire/)可以将 NServiceBus 终结点和支持性 Service Platform 组件与 RabbitMQ 资源一起编排。
+
+## 另请参阅
+
+- [RabbitMQ 文档](https://www.rabbitmq.com/docs/)
+- [AMQP 0-9-1 协议概述](https://www.rabbitmq.com/tutorials/amqp-concepts/)
+- [Aspire 中配合 RabbitMQ 使用 Particular Service Platform（示例）](https://docs.particular.net/samples/aspire/platform-rabbitmq/)

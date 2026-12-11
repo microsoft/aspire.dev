@@ -1,0 +1,235 @@
+---
+title: Azure 存储资源管理器集成
+description: 使用 Aspire Community Toolkit 扩展，将基于浏览器的 Azure 存储资源管理器容器添加到官方 Aspire Azure 存储资源中。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+import storageIcon from '@assets/icons/azure-storagecontainer-icon.png';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<Image
+  src={storageIcon}
+  alt="Azure 存储徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire) 的 Azure 扩展会向官方 Aspire Azure 存储托管集成添加一个基于浏览器的存储资源管理器。在开发期间，将资源管理器容器附加到 Blob、队列或表服务资源，即可检查其数据。
+
+该附加组件使用 [sebagomez/azurestorageexplorer](https://github.com/sebagomez/azurestorageexplorer)，这是一个容器化 Web 应用。Aspire 会提供所附加服务的连接字符串，并在父存储帐户以 Azurite 运行时配置模拟器模式。
+
+<Aside type="note">
+  此集成运行的是社区 Web 应用，而不是 [Microsoft Azure 存储资源管理器桌面应用程序](https://azure.microsoft.com/products/storage/storage-explorer/)。无需进行桌面安装。
+</Aside>
+
+## 先决条件
+
+- 设置 [Aspire AppHost](/zh-cn/get-started/app-host/) 和[容器运行时先决条件](/zh-cn/get-started/prerequisites/)。
+- 使用官方 Azure 存储托管集成来定义存储帐户和服务资源。有关简介，请参阅 [Azure Blob 存储集成入门](/zh-cn/integrations/cloud/azure/azure-storage-blobs/azure-storage-blobs-get-started/)。
+- 对于下面的本地示例，请将存储帐户作为 Azurite 模拟器运行。如果该帐户改用 Azure，请按照官方托管集成的[本地预配配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)进行操作。
+
+## 安装
+
+在 AppHost 中安装官方基础包 [📦 Aspire.Hosting.Azure.Storage](https://nuget.org/packages/Aspire.Hosting.Azure.Storage)：
+
+<InstallPackage
+  packageName="Aspire.Hosting.Azure.Storage"
+  shortName="azure-storage"
+/>
+
+然后安装附加组件 [📦 CommunityToolkit.Aspire.Hosting.Azure.Extensions](https://nuget.org/packages/CommunityToolkit.Aspire.Hosting.Azure.Extensions)：
+
+<InstallPackage
+  packageName="CommunityToolkit.Aspire.Hosting.Azure.Extensions"
+  shortName="CommunityToolkit.Aspire.Hosting.Azure.Extensions"
+/>
+
+Toolkit 包会导出用于存储装饰器和资源管理器主机端口配置的 TypeScript AppHost 绑定。将包添加到 TypeScript AppHost 后，使用生成的 `./.aspire/modules/aspire.mjs` 模块。
+
+## 将资源管理器附加到 Azure 存储
+
+添加官方存储帐户资源，将其作为模拟器运行，并为每个需要浏览器 UI 的服务附加一个资源管理器：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const storage = await builder.addAzureStorage('storage').runAsEmulator({
+  configureContainer: async (azurite) => {
+    await azurite
+      .withArgs(['--disableProductStyleUrl'])
+      .withBlobPort(27000)
+      .withQueuePort(27001)
+      .withTablePort(27002);
+  },
+});
+
+const blobs = await storage.addBlobs('blobs').withAzureStorageExplorer();
+const queues = await storage.addQueues('queues').withAzureStorageExplorer();
+const tables = await storage.addTables('tables').withAzureStorageExplorer();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.AddAzureStorage("storage")
+    .RunAsEmulator(azurite =>
+    {
+        azurite
+            .WithArgs("--disableProductStyleUrl")
+            .WithBlobPort(27000)
+            .WithQueuePort(27001)
+            .WithTablePort(27002);
+    });
+
+var blobs = storage.AddBlobs("blobs").WithAzureStorageExplorer();
+var queues = storage.AddQueues("queues").WithAzureStorageExplorer();
+var tables = storage.AddTables("tables").WithAzureStorageExplorer();
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+这会创建 `blobs-explorer`、`queues-explorer` 和 `tables-explorer`，作为各自存储服务的子资源。每次调用都会创建自己的容器。仅附加你需要的资源管理器。
+
+`--disableProductStyleUrl` 参数遵循 Toolkit 的 TypeScript 示例。当连接使用容器网络主机名时，它会使 Azurite 采用路径样式的帐户寻址。示例中的固定端口属于 Azurite，而不是资源管理器 Web UI。
+
+运行 AppHost，然后从 Aspire 仪表板打开资源管理器的 `http` 终结点。默认情况下，Aspire 会为资源管理器分配随机主机端口，并将请求转发到容器端口 `8080`。
+
+<Aside type="tip">
+  该装饰器返回原始存储服务构建器。继续使用 `WithReference` 或 `withReference` 从使用方应用引用 `blobs`、`queues` 或 `tables`。资源管理器是一个开发 UI，不会替换服务资源或其客户端集成。
+</Aside>
+
+## 配置资源管理器容器
+
+使用可选的 `configureContainer` 回调来配置资源管理器本身。使用 `WithHostPort` 或 `withHostPort` 设置可预测的 UI 端口，并在回调内使用标准容器 API，例如 `WithImageTag` 或 `withImageTag`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const storage = await builder.addAzureStorage('storage').runAsEmulator({
+  configureContainer: async (azurite) => {
+    await azurite.withArgs(['--disableProductStyleUrl']);
+  },
+});
+
+const blobs = await storage.addBlobs('blobs').withAzureStorageExplorer({
+  configureContainer: async (explorer) => {
+    await explorer.withHostPort(8068).withImageTag('4.0.0');
+  },
+  name: 'storage-browser',
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.AddAzureStorage("storage")
+    .RunAsEmulator(azurite =>
+    {
+        azurite.WithArgs("--disableProductStyleUrl");
+    });
+
+var blobs = storage.AddBlobs("blobs")
+    .WithAzureStorageExplorer(
+        configureContainer: explorer =>
+        {
+            explorer
+                .WithHostPort(8068)
+                .WithImageTag("4.0.0");
+        },
+        name: "storage-browser");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+此示例将资源管理器命名为 `storage-browser`，在主机端口 `8068` 上公开其 HTTP 终结点，并显式选择默认映像标记。请选择一个可用的主机端口。要恢复随机分配，请向主机端口方法传递 `null`。
+
+默认映像为 `docker.io/sebagomez/azurestorageexplorer:4.0.0`。要选择其他已发布的标记，请在回调内更改该标记。请在该回调内配置资源管理器，因为装饰器返回的值是存储服务构建器。
+
+### 导出的 AppHost API
+
+该包添加以下公共扩展方法：
+
+| C# API | TypeScript API | 目标与行为 |
+| ------ | -------------- | ---------- |
+| `WithAzureStorageExplorer(configureContainer: null, name: null)` | `withAzureStorageExplorer({ configureContainer, name })` | 可用于 `AzureBlobStorageResource`、`AzureQueueStorageResource` 和 `AzureTableStorageResource` 构建器。添加一个资源管理器并返回原始服务构建器。这两个选项都是可选的。 |
+| `WithHostPort(port)` | `withHostPort(port)` | 可用于传递给回调的资源管理器构建器。设置其 `http` 终结点的主机端口。接受 `null` 以进行随机分配。 |
+
+装饰器选项包括：
+
+- `configureContainer`：接收 `AzureStorageExplorerResource` 构建器的回调。在 TypeScript 中使用异步回调。
+- `name`：资源管理器的可选 AppHost 资源名称。默认值为所附加服务的名称后跟 `-explorer`。请为每个资源管理器指定唯一的名称。
+
+导出的 `AzureStorageExplorerResource` 派生自 `ContainerResource` 并公开终结点引用：
+
+| C# 属性 | TypeScript 访问器 | 值 |
+| ------- | ----------------- | -- |
+| `PrimaryEndpoint` | `primaryEndpoint()` | 资源管理器的 `http` 终结点引用。 |
+| `Host` | `host()` | 引用该终结点主机的表达式。 |
+| `Port` | `port()` | 引用该终结点端口的表达式。 |
+
+这些引用描述的是资源管理器 UI，而不是 Azure 存储服务终结点。此包中没有公共的 `AddAzureStorageExplorer` AppHost 方法。请通过服务装饰器附加该 UI。
+
+## 连接接线和启动行为
+
+该装饰器会自动将容器连接到其附加的服务：
+
+- 将 `AZURE_STORAGE_CONNECTIONSTRING` 设置为对该服务的必需连接字符串引用。Blob 资源管理器接收 Blob 服务的连接字符串，而不是单独构造的帐户级字符串。
+- 添加对附加服务的等待依赖关系。
+- 当父存储帐户配置为模拟器时，设置 `AZURITE=true`。
+- 为应用程序模型添加指向所附加服务的父关系。
+
+不要将存储凭据或模拟器地址硬编码到资源管理器配置中。连接字符串引用会为该容器解析服务的连接信息。
+
+该附加组件不注册任何资源管理器专用的运行状况检查或 HTTP 探测。上游 C# 集成测试会等待资源管理器资源变为运行正常，然后验证对 `/` 的 HTTP 请求返回 `200 OK`。该测试并不构成针对存储访问的单独运行状况检查。
+
+<Aside type="note">
+  资源管理器容器通过 `ExcludeFromManifest` 从发布清单中排除。请将其用作本地开发工具。通过官方 Azure 存储托管集成配置存储部署。
+</Aside>
+
+## 另请参阅
+
+- [Azure Blob 存储托管集成](/zh-cn/integrations/cloud/azure/azure-storage-blobs/azure-storage-blobs-host/)
+- [Azure 队列存储托管集成](/zh-cn/integrations/cloud/azure/azure-storage-queues/azure-storage-queues-host/)
+- [Azure 表存储托管集成](/zh-cn/integrations/cloud/azure/azure-storage-tables/azure-storage-tables-host/)
+- [连接到 Azure Blob 存储](/zh-cn/integrations/cloud/azure/azure-storage-blobs/azure-storage-blobs-connect/)
+- [Azure 存储资源管理器 Web 应用](https://github.com/sebagomez/azurestorageexplorer)
+- [Toolkit Azure 扩展 README 和源代码](https://github.com/CommunityToolkit/Aspire/tree/main/src/CommunityToolkit.Aspire.Hosting.Azure.Extensions)
+- [Toolkit Azure 扩展测试](https://github.com/CommunityToolkit/Aspire/tree/main/tests/CommunityToolkit.Aspire.Hosting.Azure.Extensions.Tests)

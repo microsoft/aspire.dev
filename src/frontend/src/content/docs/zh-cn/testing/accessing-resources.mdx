@@ -1,0 +1,72 @@
+---
+title: 在测试中访问资源
+seoTitle: 使用 xUnit 从集成测试访问 Aspire 资源
+description: 从测试中解析和检查 Aspire AppHost 资源 —— 集成场景下的连接字符串、终结点、HTTP 客户端和服务发现 URI。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+本文介绍如何在测试中访问 Aspire AppHost 中的资源。AppHost 表示完整的应用程序环境，并包含应用程序可用的所有资源。使用 Aspire 编写功能测试或集成测试时，你可能需要访问这些资源以验证应用程序的行为。
+
+## 访问 HTTP 资源
+
+要访问 HTTP 资源，请使用 `HttpClient` 请求并接收响应。`DistributedApplication` 和 `DistributedApplicationFactory` 都提供 `CreateHttpClient` 方法，用于基于 AppHost 中的资源名称为特定资源创建 `HttpClient` 实例。该方法还接受可选的 `endpointName` 参数，因此如果资源有多个终结点，你可以指定使用哪一个。
+
+## 访问其他资源
+
+在测试中，你可能希望根据其他资源提供的连接信息来访问它们，例如查询数据库以验证数据状态。为此，使用 `GetConnectionString` 方法检索资源的连接字符串，然后将其提供给测试中的客户端库，以便与该资源交互。
+
+## 确保资源可用
+
+从 Aspire 9 开始，支持等待依赖资源可用（通过[健康检查](/zh-cn/fundamentals/health-checks/)机制）。这在测试中很有用，可以确保在尝试访问资源之前该资源已可用。`ResourceNotificationService` 类提供 `WaitForResourceAsync` 方法，用于等待命名资源可用。该方法接受资源名称和所需状态作为参数，并返回一个 `Task`，在资源可用时完成。你可以通过 `app.ResourceNotifications` 访问 `ResourceNotificationService`，如下例所示。
+
+<Aside type="note">
+  建议在等待资源时提供超时，以防止在资源始终不可用的情况下测试无限期挂起。
+</Aside>
+
+```csharp
+using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+await app.ResourceNotifications.WaitForResourceAsync(
+    "webfrontend",
+    KnownResourceStates.Running,
+    cts.Token);
+```
+
+资源一旦开始执行就会进入 `KnownResourceStates.Running` 状态，但这并不意味着它已准备好处理请求。如果你希望等待资源准备好处理请求，并且资源配置了健康检查，可以使用 `WaitForResourceHealthyAsync` 方法等待资源变为健康状态。
+
+```csharp
+using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+await app.ResourceNotifications.WaitForResourceHealthyAsync(
+    "webfrontend",
+    cts.Token);
+```
+
+这种资源通知模式确保在运行测试之前资源已可用，避免因资源未就绪而导致测试失败的潜在问题。
+
+<Aside type="tip">
+  如果资源在启动期间失败（例如容器立即退出或找不到可执行文件），Aspire 会在发布终态（`Exited` 或 `FailedToStart`）通知之前刷新已捕获的资源日志。这意味着使用终态等待 `WaitForResourceAsync` 的测试代码可以依赖这样的保证：等待完成时，资源的 stdout/stderr 输出已存在于捕获的宿主日志中，从而使快速失败资源的诊断更容易。
+</Aside>
+
+## 启动与停止
+
+在某些情况下，你可能希望手动启动资源，例如资源是通过 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithExplicitStart" /> 创建且最初未启动。
+
+```csharp
+using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+await app.ResourceCommands.ExecuteCommandAsync(
+    "webfrontend",
+    KnownResourceCommands.StartCommand,
+    cts.Token);
+```
+
+你可能还希望手动停止资源，以查看应用程序在特定资源关闭时是否具有韧性。
+
+```csharp
+using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+await app.ResourceCommands.ExecuteCommandAsync(
+    "webfrontend",
+    KnownResourceCommands.StopCommand,
+    cts.Token);
+```

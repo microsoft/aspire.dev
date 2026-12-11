@@ -1,0 +1,58 @@
+---
+title: Chroma 集成入门
+description: 使用 Aspire 运行 Chroma 向量数据库，并通过注入的终结点或 Community Toolkit .NET 客户端连接使用方应用。
+---
+
+import { Aside, Badge, Steps } from '@astrojs/starlight/components';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+[Chroma](https://www.trychroma.com/) 存储嵌入和文档，用于相似度搜索。[Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire) 为 Chroma 服务器提供托管集成，并为其 v2 API 提供 .NET 客户端集成。
+
+## 为什么将 Chroma 与 Aspire 一起使用
+
+- 在 AppHost 中声明 Chroma 容器，并将其分配的终结点传递给使用方应用。
+- 使用命名卷或主机目录绑定挂载持久化集合。
+- 在启动依赖应用之前等待服务器的心跳。
+- 注册一个单例 .NET 客户端，带有心跳运行状况检查以及客户端 OpenTelemetry 跟踪和指标。
+
+## 各部分如何协同工作
+
+[📦 CommunityToolkit.Aspire.Hosting.Chroma](https://nuget.org/packages/CommunityToolkit.Aspire.Hosting.Chroma) 包在容器中运行 `chromadb/chroma`。资源引用会向使用方应用提供连接字符串以及服务器的主机、端口和 URI。
+
+[📦 CommunityToolkit.Aspire.Chroma](https://nuget.org/packages/CommunityToolkit.Aspire.Chroma) 包在 .NET 应用中注册来自 ChromaDotNet.Client 的 `ChromaDB.Client.ChromaClient`。其他语言可以使用注入的 URI 及自己的客户端或 HTTP 请求。
+
+```mermaid
+flowchart LR
+    AppHost@{ icon: "iconoir:network", form: "square", label: "AppHost hosting integration" } --> Chroma@{ icon: "logos:chroma", form: "square", label: "Chroma container" }
+    AppHost -->|Connection information| App@{ icon: "iconoir:code", form: "square", label: "Consuming app" }
+    App -->|HTTP v2 API| Chroma
+```
+
+<Aside type="note">
+  托管资源为服务器建模，而不是为单个集合建模。请通过使用方应用创建集合并插入嵌入。除非另行配置，客户端使用 `default_tenant` 和 `default_database`。
+</Aside>
+
+## 先决条件
+
+- 完成 [Aspire 先决条件](/zh-cn/get-started/prerequisites/)。
+- 为 Chroma 服务器启动受支持的容器运行时。
+- 创建 AppHost 和一个使用方应用。对于 .NET 示例，请将名为 `Api` 的 ASP.NET Core 项目添加到 AppHost 的项目引用中。
+
+## 设置集成
+
+<Steps>
+
+1. 在 AppHost 中安装托管包并添加名为 `chroma` 的资源。在使用方应用中引用它，并将应用配置为等待 Chroma。有关可运行的 AppHost 示例和持久化选项，请参阅 [Chroma 托管集成](/zh-cn/integrations/databases/chroma/chroma-host/)。
+
+2. 在使用方 .NET 应用中安装客户端包并注册 `AddChromaClient("chroma")`。连接名称必须与资源名称一致。有关注册、键控客户端以及其他语言中的示例，请参阅[使用 Chroma 集成进行连接](/zh-cn/integrations/databases/chroma/chroma-connect/)。
+
+3. 使用 `aspire run` 运行解决方案。在仪表板中检查 Chroma 资源的状态和控制台日志，然后调用使用方应用。
+
+</Steps>
+
+## 另请参阅
+
+- [Chroma 文档](https://docs.trychroma.com/)
+- [Chroma 托管集成](/zh-cn/integrations/databases/chroma/chroma-host/)
+- [使用 Chroma 集成进行连接](/zh-cn/integrations/databases/chroma/chroma-connect/)

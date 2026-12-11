@@ -1,0 +1,124 @@
+---
+title: AppHost 中的 Flyway 集成
+description: 将 Flyway 添加为 Aspire 容器资源，并配置装载的迁移目录以及可选的遥测选择加入。
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+本页介绍 `CommunityToolkit.Aspire.Hosting.Flyway` AppHost API。有关概述和先决条件，请参阅 [Flyway 集成入门](/zh-cn/integrations/databases/flyway/flyway-get-started/)。
+
+## 安装
+
+在 AppHost 中安装该包：
+
+<InstallPackage
+  packageName="CommunityToolkit.Aspire.Hosting.Flyway"
+  shortName="flyway"
+/>
+
+该包需要 .NET 10 或更高版本。必须能够使用 Docker 才能运行 Flyway 容器。
+
+## 添加 Flyway 资源
+
+使用 `AddFlyway` 将主机上的迁移脚本目录装载到容器中的 `/flyway/sql`。`migrationScriptsPath` 可以是绝对路径，也可以是相对于 AppHost 工作目录的路径，并且 Docker 必须能够访问它。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const flyway = await builder.addFlyway('flyway', './migrations');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+using CommunityToolkit.Aspire.Hosting.Flyway;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var flyway = builder.AddFlyway("flyway", "./migrations");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+该资源使用 `flyway/flyway:13` 容器映像，将 `FLYWAY_LOCATIONS` 设置为 `filesystem:/flyway/sql`，默认禁用 Redgate 遥测，并以只读方式绑定装载脚本目录。
+
+## 配置迁移脚本
+
+按照 Flyway 的命名和版本控制规则，将 SQL 迁移放在传递给 `AddFlyway` 的目录中。该集成不会将文件复制到容器中，而是装载主机路径。请在容器的整个生命周期内保持这些文件存在且可读。
+
+## 配置数据库提供程序
+
+通用 Flyway 包不会为资源添加数据库连接。请将数据库资源添加到 AppHost，并使用该数据库提供程序的 Flyway 扩展为该引擎配置 Flyway。PostgreSQL 扩展会配置 Flyway 的连接参数，但不会添加资源依赖关系。请在 C# 中使用 `flywayMigration.WaitFor(postgresDb)`，或在 TypeScript 中使用 `flywayMigration.waitFor(postgresDb)` 添加显式依赖关系，以便在运行迁移之前数据库已准备就绪。
+
+## 选择加入 Flyway 遥测
+
+Flyway 遥测默认通过 `REDGATE_DISABLE_TELEMETRY=true` 禁用。仅当你选择将 Flyway 使用情况数据发送到 Redgate 时，才调用 `WithTelemetryOptIn`：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const flyway = await builder.addFlyway('flyway', './migrations');
+await flyway.withTelemetryOptIn();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+using CommunityToolkit.Aspire.Hosting.Flyway;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var flyway = builder.AddFlyway("flyway", "./migrations")
+    .WithTelemetryOptIn();
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+## 运行状况和生命周期
+
+Flyway 建模为容器资源。该包不会添加应用程序级运行状况检查，也不提供使用方应用的客户端集成。请使用仪表板日志和状态检查 Flyway 进程，并查阅特定于提供程序的扩展以了解其迁移生命周期行为。
+
+<Aside type="note">
+  迁移资源是容器，而不是长期运行的数据库服务。
+  该包不会公开数据库客户端，也不会添加服务器运行状况探测。
+</Aside>
+
+## 导出的 AppHost API
+
+- `AddFlyway(name, migrationScriptsPath)` 创建 Flyway 容器并装载脚本目录。
+- `WithTelemetryOptIn()` 将 `REDGATE_DISABLE_TELEMETRY` 更改为 `false`。
+
+这些是该包导出的全部 AppHost API。
+
+## 另请参阅
+
+- [Flyway 集成入门](/zh-cn/integrations/databases/flyway/flyway-get-started/)
+- [Flyway 文档](https://documentation.red-gate.com/flyway)
+- [📦 CommunityToolkit.Aspire.Hosting.Flyway](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.Flyway)

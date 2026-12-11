@@ -1,0 +1,129 @@
+---
+title: Logto 集成入门
+description: 在 Aspire AppHost 中结合 PostgreSQL 运行 Logto，然后在使用方应用中配置 OpenID Connect 登录或 JWT 持有者身份验证。
+prev: false
+---
+
+import {
+  Aside,
+  Badge,
+  Steps,
+  Tabs,
+  TabItem,
+} from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+[Logto](https://logto.io/) 是一个身份平台，支持 OpenID Connect (OIDC) 登录和访问令牌身份验证。[Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire) 提供用于结合 PostgreSQL 运行 Logto 的托管集成，以及用于配置 ASP.NET Core 身份验证的 .NET 客户端集成。
+
+## 为什么将 Logto 与 Aspire 一起使用
+
+- 在 AppHost 中为身份服务器及其 PostgreSQL 依赖项建模。托管集成会提供数据库 URL 并等待 PostgreSQL。
+- 当 Logto 需要缓存时添加 Redis，并使用卷或绑定装载持久化容器数据。
+- 通过 Logto 的 `/api/status` 终结点检查服务器是否就绪。
+- 通过资源引用将 Logto 终结点传递给使用方应用，而不必维护单独的连接字符串。
+- 使用 .NET 客户端包配置浏览器登录和 API 令牌验证。
+
+## 各部分如何协同工作
+
+```mermaid
+flowchart LR
+    AppHost@{ icon: "iconoir:network", form: "square", label: "Aspire AppHost" } --> Logto@{ icon: "iconoir:lock", form: "square", label: "Logto container" }
+    Logto --> PostgreSQL@{ icon: "logos:postgresql", form: "square", label: "PostgreSQL" }
+    Logto -. Optional cache .-> Redis@{ icon: "logos:redis", form: "square", label: "Redis" }
+    AppHost -- Connection information --> Web@{ icon: "iconoir:app-window", form: "square", label: "Web app: OIDC sign-in" }
+    AppHost -- Connection information --> API@{ icon: "iconoir:code", form: "square", label: "API: JWT validation" }
+    Web -- Sign-in redirect --> Logto
+    API -- OIDC discovery and signing keys --> Logto
+```
+
+托管包会创建一个具有主 HTTP 终结点和管理控制台终结点的 `LogtoResource`。引用该资源会将它的主终结点提供给使用方应用。客户端包配置身份验证处理程序；它不会注册通用的 Logto 管理 API 客户端。
+
+应用程序注册与业务流程分离。请在 Logto 管理控制台中创建一个传统 Web 应用程序以进行浏览器登录。对于 API，请注册一个 API 资源，并将其标识符用作可接受的令牌受众。
+
+## 先决条件
+
+- 一个具有受支持容器运行时的 [Aspire 开发环境](/zh-cn/get-started/prerequisites/)。
+- 一个 AppHost 以及要引用的 ASP.NET Core Web 或 API 项目。
+- 启动后可以访问 Logto 管理控制台以注册应用程序和 API 资源。
+
+## 设置本地 Logto 实例
+
+在 AppHost 中安装 [📦 CommunityToolkit.Aspire.Hosting.Logto](https://nuget.org/packages/CommunityToolkit.Aspire.Hosting.Logto)：
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.Logto" />
+
+托管包依赖 PostgreSQL 和 Redis 托管集成。其导出的 API 同时支持 TypeScript 和 C# AppHost。安装该包后，请先通过 Aspire CLI 重新生成 TypeScript AppHost 绑定，然后再使用这些示例。
+
+<Steps>
+
+1.  将 PostgreSQL 和 Logto 添加到 AppHost。为此初始本地设置启用数据库种子数据：
+
+          <Tabs syncKey="aspire-lang">
+
+    <TabItem id="typescript" label="TypeScript">
+
+    ```typescript title="apphost.mts"
+    import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+    const builder = await createBuilder();
+
+    const postgres = await builder.addPostgres('postgres');
+    const logto = await builder.addLogto('logto', postgres);
+    await logto.withDatabaseSeeding();
+
+    const web = await builder.addDotnetProject('web', '../Web/Web.csproj');
+    await web.withReference(logto);
+    await web.waitFor(logto);
+
+    await builder.build().run();
+    ```
+
+    </TabItem>
+
+    <TabItem id="csharp" label="C#">
+
+    ```csharp title="AppHost.cs"
+    var builder = DistributedApplication.CreateBuilder(args);
+
+    var postgres = builder.AddPostgres("postgres");
+    var logto = builder.AddLogto("logto", postgres)
+        .WithDatabaseSeeding();
+
+    builder.AddDotnetProject("web", "../Web/Web.csproj")
+        .WithReference(logto)
+        .WaitFor(logto);
+
+    // After adding all resources, run the app...
+    builder.Build().Run();
+    ```
+
+    </TabItem>
+
+    </Tabs>
+
+    请将 `Web` 替换为你的使用方项目的路径或项目类型。
+
+2.  运行 `aspire run`。在 Aspire 仪表板中打开 `logto` 资源的 `admin` 终结点。完成 Logto 设置，并创建使用方应用所需的应用程序或 API 资源。
+
+3.  使用 `AddLogtoOIDC("logto")` 配置使用方应用以进行浏览器登录，或使用 `AddLogtoJwtBearer("logto", ...)` 配置 API 访问令牌验证。有关所需设置和完整的 .NET 示例，请遵循[连接指南](/zh-cn/integrations/security/logto/logto-connect/)。
+
+</Steps>
+
+<Aside type="caution">
+  数据库种子数据是可选加入的。它会更改容器启动行为，使每次容器启动时都运行
+  `npm run cli db seed -- --swe && npm start`。在对现有数据使用此启动模式之前，
+  请选择适合你的环境的初始化和迁移过程。
+</Aside>
+
+## 选择流程
+
+- [Logto 托管集成](/zh-cn/integrations/security/logto/logto-host/)：配置端口、PostgreSQL、Redis、持久化、环境设置和托管运行状况检查。
+- [Logto 客户端集成](/zh-cn/integrations/security/logto/logto-connect/)：使用连接属性，配置 OIDC 或 JWT 身份验证，并从其他语言连接。
+
+## 另请参阅
+
+- [Logto 文档](https://docs.logto.io/)
+- [Logto 集成示例](https://github.com/CommunityToolkit/Aspire/tree/main/examples/logto)
+- [Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire)

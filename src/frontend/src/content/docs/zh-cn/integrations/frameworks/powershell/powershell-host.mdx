@@ -1,0 +1,229 @@
+---
+title: 在 AppHost 中配置 PowerShell 脚本
+description: 在 Aspire 中配置 PowerShell 运行空间池、脚本、参数、依赖项、仪表板操作和生命周期行为。
+---
+
+import { Badge, TabItem, Tabs } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import powershellIcon from '@assets/icons/powershell-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={powershellIcon}
+  alt="PowerShell 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+<Badge text="⭐ 社区工具包" variant="tip" size="large" />
+
+本文介绍 Community Toolkit PowerShell 托管集成。如果你不熟悉它，请从 [PowerShell 集成入门](/zh-cn/integrations/frameworks/powershell/powershell-get-started/)开始。
+
+:::note[先决条件]
+将 `CommunityToolkit.Aspire.Hosting.PowerShell` 包添加到你的 AppHost。该集成在进程内托管 PowerShell SDK，不需要 `pwsh` 可执行文件。
+:::
+
+## 安装包
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```bash title="Terminal"
+aspire add communitytoolkit-powershell
+```
+
+或者将 [📦 CommunityToolkit.Aspire.Hosting.PowerShell](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.PowerShell) 添加到 AppHost 项目。
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```bash title="Terminal"
+aspire add communitytoolkit-powershell
+```
+
+这会将包添加到 `aspire.config.json` 并生成 TypeScript AppHost 模块。
+
+</TabItem>
+</Tabs>
+
+## 添加运行空间池
+
+<ApiReference name="CommunityToolkit.Aspire.Hosting.PowerShell.DistributedApplicationBuilderExtensions.AddPowerShell" /> 添加运行空间池资源。资源名称显示在仪表板中。默认情况下，池使用 `ConstrainedLanguage` 模式，具有一到五个运行空间。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using System.Management.Automation;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var scripts = builder.AddPowerShell(
+    name: "scripts",
+    languageMode: PSLanguageMode.FullLanguage,
+    minRunspaces: 2,
+    maxRunspaces: 8);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const scripts = await builder.addPowerShell('scripts', 'FullLanguage', 2, 8);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+请为你运行的脚本使用最严格的合适语言模式。接受 `PSLanguageMode` 的 C# 重载标记为 `[AspireExportIgnore]`，因为该枚举与 ATS 不兼容。导出的 TypeScript 桥接接受语言模式名称作为字符串；无效名称会在 Aspire 构造 AppHost 时失败。
+
+## 添加脚本和参数
+
+<ApiReference name="CommunityToolkit.Aspire.Hosting.PowerShell.PowerShellRunspacePoolResourceBuilderExtensions.AddScript" /> 创建子脚本资源。Aspire 在构建 AppHost 时分析脚本，在池运行后启动脚本，并将输出、错误、警告、信息、详细和调试记录流式传输到资源日志。
+
+使用 <ApiReference name="CommunityToolkit.Aspire.Hosting.PowerShell.PowerShellScriptResourceBuilderExtensions.WithArgs" /> 将值绑定到 PowerShell `param()` 块。C# `object[]` 重载接受任何类型的值，但标记为 `[AspireExportIgnore]`，因为 `object[]` 与 ATS 不兼容。导出的 TypeScript 桥接接受字符串。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var scripts = builder.AddPowerShell("scripts");
+scripts.AddScript("process-data", """
+    param($count, $name)
+    Write-Information "Processing $count items for $name"
+    """)
+    .WithArgs(5, "demo");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const scripts = await builder.addPowerShell('scripts');
+await scripts
+  .addScript(
+    'process-data',
+    'param($count, $name) Write-Information "Processing $count items for $name"'
+  )
+  .withArgs(['5', 'demo']);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+脚本在 AppHost 进程的当前工作目录中执行。该集成没有 <ApiReference name="Aspire.Hosting.ExecutableResourceBuilderExtensions.WithWorkingDirectory" /> API，因此当其文件操作必须独立于主机的启动目录时，请使用绝对路径或在脚本中设置位置。
+
+脚本资源实现标准环境批注接口，但进程内运行程序不会将这些批注投射到运行空间中。脚本可以通过 PowerShell 的 `$env:` 提供程序读取 AppHost 进程继承的环境变量。
+
+## 将连接字符串传递给脚本
+
+在 C# 中，运行空间池上的 `WithReference` 使连接字符串作为只读 PowerShell 变量可用。默认情况下，变量名是被引用资源的名称。传递 `connectionName` 可选择其他变量名。`optional: true` 允许连接字符串不可用。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddRedis("cache");
+var scripts = builder.AddPowerShell("scripts")
+    .WithReference(cache, connectionName: "redisConnection");
+
+scripts.AddScript("seed", """
+    Write-Information "Redis connection: $redisConnection"
+    """);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+特定于 PowerShell 的池 `WithReference` API 标记为 `[AspireExportIgnore]`，因为 `IResourceBuilder<IResourceWithConnectionString>` 当前未在此集成中针对 ATS 导出进行验证。你可以使用标准 TypeScript AppHost 关系（如 `waitFor`），但它们不会创建 PowerShell 连接字符串变量。
+
+</TabItem>
+</Tabs>
+
+池在打开之前解析这些变量。这与环境变量不同：连接字符串添加到 PowerShell 会话状态，而不是进程环境。
+
+## 对脚本和资源排序
+
+使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitFor" /> 表示就绪依赖项。每个脚本会自动等待其父池。当某个脚本必须在另一个脚本启动之前完成时，请使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitForCompletion" />。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var scripts = builder.AddPowerShell("scripts");
+var setup = scripts.AddScript("setup", """
+    Write-Information "Setting up"
+    """);
+
+scripts.AddScript("process", """
+    Write-Information "Processing after setup"
+    """)
+    .WaitForCompletion(setup);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const scripts = await builder.addPowerShell('scripts');
+const setup = await scripts.addScript(
+  'setup',
+  'Write-Information "Setting up"'
+);
+
+await scripts
+  .addScript('process', 'Write-Information "Processing after setup"')
+  .waitForCompletion(setup);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+## 仪表板行为、运行状况和发布
+
+仪表板报告池状态和每个脚本的调用状态。已完成的脚本是有限资源，会达到 **Finished** 状态；它不是 HTTP 服务。该集成不会为 PowerShell 资源添加终结点、HTTP 运行状况检查或运行状况探测。
+
+脚本运行时，其仪表板资源具有 **Stop script execution** 操作。该操作会停止 PowerShell 管道；脚本未运行时该操作禁用。在诊断脚本时，你可以在脚本中使用 `Wait-Debugger`，并将 PowerShell 调试器附加到 AppHost 进程。
+
+PowerShell 池和脚本会从部署清单中排除。它们在本地编排期间在 AppHost 进程中运行，不会作为容器或部署资源导出。
+
+## 另请参阅
+
+- [PowerShell 文档](https://learn.microsoft.com/powershell/)
+- [PowerShell 集成入门](/zh-cn/integrations/frameworks/powershell/powershell-get-started/)
+- [Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire)

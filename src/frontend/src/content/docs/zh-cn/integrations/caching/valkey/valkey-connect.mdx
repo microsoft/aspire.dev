@@ -1,0 +1,304 @@
+---
+title: 连接到 Valkey
+seoTitle: "从 Aspire 应用连接到 Valkey（C#、Python、TypeScript）"
+description: 了解如何从 Aspire 解决方案中的 C#、Go、Python 和 TypeScript 使用方应用连接到 Valkey。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import valkeyIcon from '@assets/icons/valkey-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={valkeyIcon}
+  alt="Valkey 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 Valkey 资源。有关 AppHost API 表面（添加 Valkey 资源、数据卷、持久化、参数等）的信息，请参阅 [Valkey 托管集成](../valkey-host/)。
+
+当你从 AppHost 引用 Valkey 资源时，Aspire 会将连接信息作为环境变量注入到使用方应用中。你的应用可以直接读取这些环境变量（此模式在任何语言中的用法都相同）；在使用 C# 时，也可以使用 Aspire Redis 客户端集成（Valkey 兼容 RESP）来实现自动依赖注入、运行状况检查和遥测。
+
+当 AppHost 对类型化的 Valkey 资源建模（例如 `AddValkey("cache")`）并从使用方应用引用该资源时，这些连接属性可用。如果 AppHost 使用 `AddConnectionString("cache")` 或 `addConnectionString("cache")`，使用方应用会收到单个 `ConnectionStrings` 值（`ConnectionStrings:cache` / `ConnectionStrings__cache`），而不是 `CACHE_URI`、`CACHE_HOST` 和 `CACHE_PORT` 等解构后的资源变量。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `cache` 的资源的 `Uri` 属性会变为 `CACHE_URI`。
+
+Valkey 资源公开以下连接属性：
+
+| 属性名称 | 说明 |
+| ------------- | ----------- |
+| `Host`        | Valkey 服务器的主机名或 IP 地址 |
+| `Port`        | Valkey 服务器正在侦听的端口号 |
+| `Password`    | 用于身份验证的密码 |
+| `Uri`         | 连接 URI，格式为 `valkey://:{Password}@{Host}:{Port}` |
+
+**示例连接字符串：**
+
+```
+Uri: valkey://:p%40ssw0rd1@localhost:6379
+```
+
+## 环境变量和连接字符串格式
+
+Aspire 公开连接信息的方式取决于 Valkey 资源在 AppHost 中的建模方式：
+
+### 使用 `WithReference`（类型化 Valkey 资源）
+
+当你的 AppHost 使用 `builder.AddValkey("cache")` 添加类型化的 Valkey 资源并使用 `.WithReference(cache)` 引用它时，Aspire 会使用 `[RESOURCE]_[PROPERTY]` 格式将**各个连接属性**作为环境变量注入：
+
+- `CACHE_HOST` = 主机名
+- `CACHE_PORT` = 端口号
+- `CACHE_PASSWORD` = 密码（如果已设置）
+- `CACHE_URI` = 完整连接 URI
+
+这是**推荐的方法**，因为 Aspire 会管理资源生命周期和配置，并提供类型化的客户端集成。
+
+### 使用 `AddConnectionString`（外部连接字符串）
+
+当 AppHost 使用 `builder.AddConnectionString("cache")` 引用 Aspire 控制范围之外的现有、预先配置的 Valkey 实例时，只会注入**一个连接字符串**环境变量：
+
+- `ConnectionStrings__cache` = 提供给 <ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.AddConnectionString" /> 的完整连接字符串
+
+使用此方法时，**没有各个属性变量**（`CACHE_HOST`、`CACHE_PORT` 等）。使用方应用必须自行分析连接字符串，或使用直接接受连接字符串的客户端库。
+
+## 从应用进行连接
+
+选择你的使用方应用所用的语言。每个示例都假设你的 AppHost 添加了名为 `cache` 的 Valkey 资源，并从使用方应用引用了该资源。
+
+<Tabs syncKey="valkey-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，推荐的方法是 Aspire Redis 客户端集成——Valkey 兼容 RESP，因此同一客户端即可使用。它通过依赖注入注册 [`IConnectionMultiplexer`](https://stackexchange.github.io/StackExchange.Redis/Basics.html)，并自动添加运行状况检查和遥测。如果你更愿意直接读取环境变量，请参阅此选项卡末尾的[在 C# 中读取环境变量](#在-c-中读取环境变量)部分。
+
+### 安装客户端集成
+
+在使用客户端的项目中安装 [📦 Aspire.StackExchange.Redis](https://www.nuget.org/packages/Aspire.StackExchange.Redis) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.StackExchange.Redis" />
+
+### 添加 Redis 客户端
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddRedisClient`，以注册 `IConnectionMultiplexer`：
+
+```csharp title="Program.cs"
+builder.AddRedisClient(connectionName: "cache");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 Valkey 资源名称匹配。有关详细信息，请参阅[添加 Valkey 资源](../valkey-host/#add-valkey-resource)。
+</Aside>
+
+通过依赖注入解析连接多路复用器：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(IConnectionMultiplexer connectionMux)
+{
+    // Use connection multiplexer...
+}
+```
+
+### 添加键控 Redis 客户端
+
+若要使用不同的连接名称注册多个 `IConnectionMultiplexer` 实例，请使用 `AddKeyedRedisClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedRedisClient(name: "chat");
+builder.AddKeyedRedisClient(name: "queue");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("chat")] IConnectionMultiplexer chatMux,
+    [FromKeyedServices("queue")] IConnectionMultiplexer queueMux)
+{
+    // Use connections...
+}
+```
+
+### 配置
+
+Aspire Redis 客户端集成提供多种配置方式。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddRedisClient`：
+
+```csharp title="Program.cs"
+builder.AddRedisClient("cache");
+```
+
+连接字符串从 `ConnectionStrings` 节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "cache": "localhost:6379"
+  }
+}
+```
+
+有关详细信息，请参阅 [Stack Exchange Redis 配置](https://stackexchange.github.io/StackExchange.Redis/Configuration.html#basic-configuration-strings)。
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:StackExchange:Redis` 键从 _appsettings.json_（或任何其他配置源）加载 `StackExchangeRedisSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "StackExchange": {
+      "Redis": {
+        "ConnectionString": "localhost:6379",
+        "DisableHealthChecks": false,
+        "DisableTracing": false
+      }
+    }
+  }
+}
+```
+
+**内联委托。** 传递 `Action<StackExchangeRedisSettings>` 以内联方式配置设置，例如禁用跟踪：
+
+```csharp title="Program.cs"
+builder.AddRedisClient(
+    "cache",
+     static settings => settings.DisableTracing = true);
+```
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。Redis 客户端集成会添加一个运行状况检查，用于验证 Valkey 实例是否可访问以及能否执行命令。该运行状况检查已连接到 `/health` HTTP 终结点——必须先通过所有已注册的运行状况检查，应用才会被视为已准备好接受流量。
+
+### 可观测性和遥测
+
+Aspire Redis 客户端集成通过 OpenTelemetry 自动配置日志记录、跟踪和指标。
+
+**日志记录**类别：
+
+- `Aspire.StackExchange.Redis`
+
+**跟踪**活动：
+
+- `OpenTelemetry.Instrumentation.StackExchangeRedis`
+
+**指标**通过 OpenTelemetry 发出。上述任一遥测功能都可以通过前面的配置选项禁用。
+
+### 分布式缓存和输出缓存
+
+Valkey 也适用于 Aspire 分布式缓存和输出缓存客户端集成，因为它们构建在同一个 Redis 客户端之上。安装相应的包并按照其指南操作：
+
+- [Aspire.StackExchange.Redis.DistributedCaching](https://www.nuget.org/packages/Aspire.StackExchange.Redis.DistributedCaching) — 请参阅 [Redis 分布式缓存入门](/zh-cn/integrations/caching/redis-distributed/redis-distributed-get-started/)。
+- [Aspire.StackExchange.Redis.OutputCaching](https://www.nuget.org/packages/Aspire.StackExchange.Redis.OutputCaching) — 请参阅 [Redis 输出缓存入门](/zh-cn/integrations/caching/redis-output/redis-output-get-started/)。
+
+### 在 C\# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境中读取 Aspire 注入的连接 URI，并将其直接传递给 [📦 StackExchange.Redis](https://www.nuget.org/packages/StackExchange.Redis/)：
+
+```csharp title="Program.cs"
+using StackExchange.Redis;
+
+var connectionString = Environment.GetEnvironmentVariable("CACHE_URI");
+var mux = await ConnectionMultiplexer.ConnectAsync(connectionString!);
+
+var db = mux.GetDatabase();
+// Use db to interact with Valkey...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用 [`go-redis`](https://github.com/redis/go-redis)，它是 RESP 协议中维护最活跃的 Go 客户端：
+
+```bash title="Terminal"
+go get github.com/redis/go-redis/v9
+```
+
+读取注入的环境变量并连接：
+
+```go title="main.go"
+package main
+
+import (
+    "context"
+    "os"
+    "github.com/redis/go-redis/v9"
+)
+
+func main() {
+    // Read the Aspire-injected connection URI
+    opt, err := redis.ParseURL(os.Getenv("CACHE_URI"))
+    if err != nil {
+        panic(err)
+    }
+
+    rdb := redis.NewClient(opt)
+    defer rdb.Close()
+
+    _ = rdb.Ping(context.Background()).Err()
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装 [`redis-py`](https://github.com/redis/redis-py)，这是官方 Python 客户端，适用于包括 Valkey 在内的 RESP 服务器：
+
+```bash title="Terminal"
+pip install redis
+```
+
+读取注入的环境变量并连接：
+
+```python title="app.py"
+import os
+import redis
+
+# Read the Aspire-injected connection URI
+client = redis.from_url(os.getenv("CACHE_URI"))
+
+client.ping()
+# Use client to interact with Valkey...
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 [`ioredis`](https://github.com/redis/ioredis)，这是最流行的 Node.js RESP 客户端：
+
+```bash title="Terminal"
+npm install ioredis
+```
+
+读取注入的环境变量并连接：
+
+```typescript title="index.ts"
+import Redis from 'ioredis';
+
+// Read Aspire-injected connection properties
+const client = new Redis({
+    host: process.env.CACHE_HOST,
+    port: Number(process.env.CACHE_PORT),
+    password: process.env.CACHE_PASSWORD,
+});
+
+await client.ping();
+```
+
+或者直接使用连接 URI：
+
+```typescript title="Connect with URI"
+import Redis from 'ioredis';
+
+const client = new Redis(process.env.CACHE_URI!);
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    如果你的应用需要与 Aspire 默认名称不同的特定环境变量名称，可以从 AppHost 传递各个连接属性。请参阅托管集成参考中的[传递自定义环境变量](../valkey-host/#pass-custom-environment-variables)。
+</Aside>

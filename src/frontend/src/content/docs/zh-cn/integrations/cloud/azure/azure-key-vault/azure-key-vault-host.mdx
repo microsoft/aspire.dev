@@ -1,0 +1,596 @@
+---
+title: 在 AppHost 中设置 Azure Key Vault
+description: 了解如何使用 Aspire Azure Key Vault 托管集成在 Aspire 解决方案中协调并配置 Azure Key Vault 资源。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import keyVaultIcon from '@assets/icons/azure-keyvault-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={keyVaultIcon}
+  alt="Azure Key Vault 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Azure Key Vault 托管集成的参考文档。它列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Azure Key Vault 资源建模的 AppHost API，并给出了 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 示例。
+
+如果你不熟悉 Azure Key Vault 集成，请先参阅 [Azure Key Vault 集成入门](/zh-cn/integrations/cloud/azure/azure-key-vault/azure-key-vault-get-started/)指南。有关使用方应用如何读取此页所公开连接信息的说明，请参阅[连接到 Azure Key Vault](../azure-key-vault-connect/)。
+
+## 安装
+
+若要开始构建使用 Azure Key Vault 的 Aspire 应用，请安装 [📦 Aspire.Hosting.Azure.KeyVault](https://www.nuget.org/packages/Aspire.Hosting.Azure.KeyVault) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add azure-key-vault
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Azure.KeyVault@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Azure.KeyVault" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add azure-key-vault
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Azure Key Vault 托管集成包更新到你的 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.KeyVault": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add azure-key-vault
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Azure Key Vault 托管集成包更新到你的 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.KeyVault": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Azure Key Vault 资源
+
+在 AppHost 项目中安装托管集成后，便可按以下示例添加 Azure Key Vault 资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var keyVault = builder.AddAzureKeyVault("key-vault");
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(keyVault);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const keyVault = await builder.addAzureKeyVault("key-vault");
+
+await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .withReference(keyVault);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+keyVault := builder.AddAzureKeyVault("key-vault")
+
+api := builder.AddGoApp("apiservice", "./api").
+	WithReference(keyVault)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 方法会在使用方项目中配置一个连接，该连接的名称与所引用的 Key Vault 资源相同。
+
+<Aside type="caution">
+  调用 <ApiReference name="Aspire.Hosting.AzureKeyVaultResourceExtensions.AddAzureKeyVault" /> 时，它会隐式调用 <ApiReference name="Aspire.Hosting.AzureProvisionerExtensions.AddAzureProvisioning" />，后者会添加在应用启动期间动态生成 Azure 资源的支持。应用必须配置适当的订阅和位置。有关详细信息，请参阅[本地预配：配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)。
+</Aside>
+
+<Aside type="note">
+  当你从 AppHost 引用 Azure Key Vault 资源时，Aspire 会以环境变量的形式向使用方项目提供保管库 URI。有关这些属性的完整列表以及按语言划分的连接示例，请参阅[连接到 Azure Key Vault](../azure-key-vault-connect/)。
+</Aside>
+
+## 连接到现有的 Azure Key Vault 实例
+
+你可能已有一个想要连接的 Azure Key Vault 实例。可链式调用 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.AsExisting" />，以标注该资源已存在于 Azure 中：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var existingKeyVaultName = builder.AddParameter("existingKeyVaultName");
+var existingKeyVaultResourceGroup = builder.AddParameter("existingKeyVaultResourceGroup");
+
+var keyVault = builder.AddAzureKeyVault("key-vault")
+    .AsExisting(existingKeyVaultName, existingKeyVaultResourceGroup);
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(keyVault);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const existingKeyVaultName = await builder.addParameter("existingKeyVaultName");
+
+const keyVault = await builder.addAzureKeyVault("key-vault");
+await keyVault.asExisting(existingKeyVaultName);
+
+await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .withReference(keyVault);
+
+await builder.build().run();
+```
+
+<Aside type="note">
+  TypeScript AppHost 的 `asExisting` 方法接受保管库名称参数，但不接受资源组参数。若要按模式进行控制，请使用 `runAsExisting` 或 `publishAsExisting`。
+</Aside>
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+existingKeyVaultName := builder.AddParameter("existingKeyVaultName")
+existingKeyVaultResourceGroup := builder.AddParameter("existingKeyVaultResourceGroup")
+
+keyVault := builder.AddAzureKeyVault("key-vault").
+	AsExisting(existingKeyVaultName, aspire.AsExistingResourceGroup(existingKeyVaultResourceGroup))
+
+api := builder.AddGoApp("apiservice", "./api").
+	WithReference(keyVault)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+  或者，除了在 AppHost 中表示 Azure Key Vault 资源，你也可以直接添加连接字符串。此方法是弱类型的，并且不支持角色分配或基础结构自定义。
+</Aside>
+
+## 基于角色的访问
+
+默认情况下，`AddAzureKeyVault` 会为使用方项目配置 [Key Vault 管理员内置角色](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/security#key-vault-administrator)。若要分配限制性更强的角色（例如 `KeyVaultSecretsUser`），请在使用方资源上使用 `WithRoleAssignments`（或 `withRoleAssignments`）：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var keyVault = builder.AddAzureKeyVault("key-vault")
+    .WithRoleAssignments(builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj"),
+        KeyVaultBuiltInRole.KeyVaultSecretsUser);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder, AzureKeyVaultRole } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const keyVault = await builder.addAzureKeyVault("key-vault");
+
+const api = await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj");
+await api.withRoleAssignments(keyVault, [AzureKeyVaultRole.KeyVaultSecretsUser]);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+keyVault := builder.AddAzureKeyVault("key-vault")
+
+api := builder.AddGoApp("apiservice", "./api")
+api.WithKeyVaultRoleAssignments(keyVault, []aspire.AzureKeyVaultRole{
+	aspire.AzureKeyVaultRoleKeyVaultSecretsUser,
+})
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+若要清除默认角色分配并仅配置特定的角色，请在添加所需角色之前先调用 <ApiReference name="Aspire.Hosting.AzureResourceExtensions.ClearDefaultRoleAssignments" />。
+
+## 机密引用
+
+你可以直接从 AppHost 引用存储在 Azure Key Vault 中的机密，并将其传递给其他资源。这样，你就能将机密值注入环境变量，而无需以纯文本形式存储它们。
+
+### 将机密添加到 Key Vault
+
+若要从 AppHost 向 Key Vault 资源添加机密，请调用 <ApiReference name="Aspire.Hosting.AzureKeyVaultResourceExtensions.AddSecret" /> 并提供名称和参数：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var keyVault = builder.AddAzureKeyVault("key-vault");
+
+var apiKey = builder.AddParameter("api-key", secret: true);
+keyVault.AddSecret("my-api-key", apiKey);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const keyVault = await builder.addAzureKeyVault("key-vault");
+
+const apiKey = await builder.addParameter("api-key", { secret: true });
+await keyVault.addSecret("my-api-key", apiKey);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+keyVault := builder.AddAzureKeyVault("key-vault")
+
+apiKey := builder.AddParameter("api-key", aspire.AddParameterSecret(true))
+keyVault.AddSecret("my-api-key", apiKey)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+### 引用现有的机密
+
+若要引用保管库中的现有机密并将其传递给使用方资源，请使用 <ApiReference name="Aspire.Hosting.AzureKeyVaultResourceExtensions.GetSecret" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var existingKeyVaultName = builder.AddParameter("existingKeyVaultName");
+var existingKeyVaultResourceGroup = builder.AddParameter("existingKeyVaultResourceGroup");
+
+var keyVault = builder.AddAzureKeyVault("key-vault")
+    .AsExisting(existingKeyVaultName, existingKeyVaultResourceGroup);
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(keyVault)
+    .WithEnvironment("API_KEY", keyVault.GetSecret("my-api-key"));
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const existingKeyVaultName = await builder.addParameter("existingKeyVaultName");
+
+const keyVault = await builder.addAzureKeyVault("key-vault");
+await keyVault.asExisting(existingKeyVaultName);
+
+const secretRef = await keyVault.getSecret("my-api-key");
+
+await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .withReference(keyVault)
+    .withEnvironment("API_KEY", secretRef);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+existingKeyVaultName := builder.AddParameter("existingKeyVaultName")
+existingKeyVaultResourceGroup := builder.AddParameter("existingKeyVaultResourceGroup")
+
+keyVault := builder.AddAzureKeyVault("key-vault").
+	AsExisting(existingKeyVaultName, aspire.AsExistingResourceGroup(existingKeyVaultResourceGroup))
+
+api := builder.AddGoApp("apiservice", "./api").
+	WithReference(keyVault).
+	WithEnvironment("API_KEY", keyVault.GetSecret("my-api-key"))
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 预配生成的 Bicep
+
+如果你不熟悉 [Bicep](https://learn.microsoft.com/azure/azure-resource-manager/bicep/overview)，它是一种用于定义 Azure 资源的域特定语言。使用 Aspire 时，你无需手动编写 Bicep，预配 API 会为你生成 Bicep。添加 Azure Key Vault 资源时，将生成以下 Bicep：
+
+```bicep title="Generated Bicep — key-vault.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+resource key_vault 'Microsoft.KeyVault/vaults@2024-11-01' = {
+  name: take('keyvault-${uniqueString(resourceGroup().id)}', 24)
+  location: location
+  properties: {
+    tenantId: tenant().tenantId
+    sku: {
+      family: 'A'
+      name: 'standard'
+    }
+    enableRbacAuthorization: true
+  }
+  tags: {
+    'aspire-resource-name': 'key-vault'
+  }
+}
+
+output vaultUri string = key_vault.properties.vaultUri
+
+output name string = key_vault.name
+```
+
+前面的 Bicep 是一个用于预配 Azure Key Vault 资源的模块。此外，还会在单独的模块中为 Azure 资源创建角色分配：
+
+```bicep title="Generated Bicep — key-vault-roles.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+param key_vault_outputs_name string
+
+param principalType string
+
+param principalId string
+
+resource key_vault 'Microsoft.KeyVault/vaults@2024-11-01' existing = {
+  name: key_vault_outputs_name
+}
+
+resource key_vault_KeyVaultSecretsUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(key_vault.id, principalId, subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6'))
+  properties: {
+    principalId: principalId
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6')
+    principalType: principalType
+  }
+  scope: key_vault
+}
+```
+
+生成的 Bicep 只是一个起点，并且会受到预配基础结构更改的影响。直接对 Bicep 文件所做的自定义将会被覆盖，因此请通过预配 API 进行更改，以确保这些更改反映在生成的文件中。
+
+## 自定义预配基础结构
+
+所有 Aspire Azure 资源都是 `AzureProvisioningResource` 类型的子类。此类型提供一个 Fluent API，可使用 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> API 配置 Azure 资源，从而支持自定义生成的 Bicep：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureKeyVault("key-vault")
+    .ConfigureInfrastructure(infra =>
+    {
+        var keyVault = infra.GetProvisionableResources()
+                            .OfType<KeyVaultService>()
+                            .Single();
+
+        keyVault.Properties.Sku = new()
+        {
+            Family = KeyVaultSkuFamily.A,
+            Name = KeyVaultSkuName.Premium,
+        };
+        keyVault.Properties.EnableRbacAuthorization = true;
+        keyVault.Tags.Add("ExampleKey", "Example value");
+    });
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const keyVault = await builder.addAzureKeyVault("key-vault");
+await keyVault.configureInfrastructure(async (infra) => {
+    const kv = (await infra.getProvisionableResources())
+        .filter(r => r.resourceType === 'Microsoft.KeyVault/vaults')[0];
+
+    if (kv) {
+        kv.properties.sku = { family: 'A', name: 'premium' };
+        kv.tags['ExampleKey'] = 'Example value';
+    }
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+keyVault := builder.AddAzureKeyVault("key-vault")
+keyVault.ConfigureInfrastructure(func(infra aspire.AzureResourceInfrastructure) {
+	// Customize the generated Bicep resources here.
+})
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+此外还有许多可用的配置选项。有关详细信息，请参阅 [Azure.Provisioning 自定义](/zh-cn/integrations/cloud/azure/customize-resources/#azureprovisioning-自定义)。
+
+## 连接属性
+
+有关 Azure Key Vault 连接属性的完整参考，以及 C#、TypeScript、Python 和 Go 中的使用方应用如何读取这些属性，请参阅[连接到 Azure Key Vault](../azure-key-vault-connect/)。
+
+## 托管集成运行状况检查
+
+Azure Key Vault 托管集成默认不注册运行状况检查，因为 Azure Key Vault 是托管服务。使用方应用 `SecretClient` 的运行状况检查由[客户端集成](../azure-key-vault-connect/)提供。

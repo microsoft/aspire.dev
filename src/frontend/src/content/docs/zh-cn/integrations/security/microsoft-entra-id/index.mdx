@@ -1,0 +1,224 @@
+---
+title: Microsoft Entra ID 集成
+seoTitle: 适用于 Aspire AppHost 的 Microsoft Entra ID 集成
+description: 在 AppHost 中建模 Microsoft Entra ID 应用程序注册，使用 Azure 预配创建它们或引用现有注册，并将设置传递给应用。
+---
+
+import { Badge, CardGrid, LinkCard, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+
+<Badge text="🧪 预览" variant="note" size="large" />
+
+Microsoft Entra ID 托管集成在 AppHost 中建模 Microsoft Entra ID 应用程序注册。Aspire 可以创建注册及其服务主体，你也可以引用已存在的注册。无论采用哪种方式，集成都会将注册的设置作为环境变量传递给引用它的资源。
+
+该集成配置注册以及应用读取的设置。它不会安装身份验证中间件，也不会保护路由。请使用 [Microsoft.Identity.Web](https://learn.microsoft.com/entra/msal/dotnet/microsoft-identity-web/) 或应用所用语言的等效库来让用户登录并验证令牌，并在 API 中验证作用域或角色。
+
+:::caution[预览]
+Entra ID 集成是 Aspire 17.0 中的预览功能。`Aspire.Hosting.Azure.EntraId` 包以预览版本提供，其 API 在集成稳定之前可能会发生变化。可选加入的 `Aspire.Hosting.Azure.Provisioning.EntraId` 包（可从 TypeScript 和其他多语言 AppHost [自定义生成的基础结构](/zh-cn/integrations/security/microsoft-entra-id/customize-infrastructure/)）是实验性的。
+:::
+
+## 先决条件
+
+- 你需要一个 Microsoft Entra ID 租户。
+- 若要创建注册，你需要 Azure 订阅、部署到资源组的权限、在订阅的租户中创建应用程序注册和服务主体的权限，以及 Bicep 0.36.1 或更高版本的 Azure CLI。租户策略可能会限制注册的创建。
+- 若要引用现有注册，你需要一个在 [Microsoft Entra 管理中心](https://entra.microsoft.com)创建的应用程序注册。此路径不需要 Azure 或 Microsoft Graph 访问权限。
+
+首次 Bicep 编译会从 `mcr.microsoft.com` 下载 Microsoft Graph Bicep 扩展，因此在 Aspire 创建注册时必须能够访问该注册表。
+
+## 托管集成
+
+将 [📦 Aspire.Hosting.Azure.EntraId](https://www.nuget.org/packages/Aspire.Hosting.Azure.EntraId) 包添加到 AppHost：
+
+<InstallPackage packageName="Aspire.Hosting.Azure.EntraId" />
+
+该集成在 C#、TypeScript、Python、Go、Java 和 Rust AppHost 中可用，行为相同。方法名称遵循各语言的约定，可选参数以选项对象或关键字参数的形式传递。这些页面中的示例使用 C# 和 TypeScript。
+
+示例使用 `AddDotnetProject` 添加 .NET 项目，该方法来自 [Dotnet 托管集成](/zh-cn/integrations/frameworks/dotnet/dotnet-host/)。
+
+## 添加注册并引用它
+
+`AddEntraIdApplication` 添加一个由 Aspire 创建的注册。使用 `WithReference` 从应用引用它，以便为该应用提供该注册的设置。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const entraApi = await builder.addEntraIdApplication("entra-api");
+
+const entraWeb = await builder.addEntraIdApplication("entra-web");
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withReference(entraApi);
+
+const web = await builder.addDotnetProject("web", "../Web/Web.csproj");
+await web.withReference(entraWeb);
+
+await entraWeb.withRedirectUris(await web.getEndpoint("https"), {
+    callbackPaths: ["/signin-oidc", "/signout-callback-oidc"],
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var entraApi = builder.AddEntraIdApplication("entra-api");
+
+var entraWeb = builder.AddEntraIdApplication("entra-web");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(entraApi);
+
+var web = builder.AddDotnetProject("web", "../Web/Web.csproj")
+    .WithReference(entraWeb);
+
+entraWeb.WithRedirectUris(web.GetEndpoint("https"), "/signin-oidc", "/signout-callback-oidc");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+`WithRedirectUris` 从 Web 应用的 HTTPS 终结点推导登录和注销回调，因此你无需硬编码端口或主机名。有关详细信息，请参阅[重定向 URI 和登录](/zh-cn/integrations/security/microsoft-entra-id/redirect-uris-and-sign-in/)。
+
+AppHost 启动时，Aspire 会创建注册及其服务主体。注册创建在订阅的租户中，该租户不一定是你的帐户的主租户。请使用订阅和位置配置[本地 Azure 预配](/zh-cn/integrations/cloud/azure/local-provisioning/)，并在运行 AppHost 之前登录 Azure CLI。
+
+注册会在仪表板中显示为资源：
+
+- 准备就绪后，它会报告 **运行中**，链接到租户的 OpenID Connect 发现文档，并以属性形式显示其租户 ID、客户端 ID 和其他设置。在 Azure 公有云和国家云中，它还会链接到 Azure 门户中的应用程序注册。
+- 如果某个设置无效，它会报告 **启动失败**，其控制台日志会解释原因。如果未配置 Azure 预配，它会报告 **缺少订阅配置**。要解决这些错误以及其他错误，请参阅[排查 Entra ID 错误](/zh-cn/integrations/security/microsoft-entra-id/lifecycle-and-permissions/#排查-entra-id-错误)。
+
+如果租户策略禁止创建注册，请使用 [`AddExistingEntraIdApplication`](/zh-cn/integrations/security/microsoft-entra-id/existing-registrations/) 进行仅配置的引用。
+
+## 应用接收的设置
+
+`WithReference` 会将设置作为环境变量注入。名称取决于应用的类型。
+
+- .NET 项目接收 `AzureAd__{Key}` 形式的键，例如 `AzureAd__TenantId` 和 `AzureAd__ClientId`。.NET 配置会将它们映射到 Microsoft.Identity.Web 读取的 `AzureAd` 节。
+- 其他资源接收以注册资源名称开头的大写下划线名称，例如 `entra-api` 资源的 `ENTRA_API_TENANT_ID` 和 `ENTRA_API_CLIENT_ID`。
+
+.NET 项目将这些设置作为普通配置读取。例如，API 使用注入的 `AzureAd` 节验证令牌：
+
+```csharp title="Program.cs"
+builder.Services.AddAuthentication()
+    .AddMicrosoftIdentityWebApi(builder.Configuration.GetSection("AzureAd"));
+```
+
+其他应用读取这些变量，并将它们映射到其身份验证库的选项中。添加引用不会安装或配置身份验证库。
+
+| 设置 | 出现时机 |
+| ------- | ----------------- |
+| `Instance`、`TenantId`、`ClientId` | 始终存在。 |
+| `AppHomeTenantId` | 登录受众允许其他租户。此时 `TenantId` 包含 `organizations`、`common` 或 `consumers`。 |
+| `ClientCredentials` 条目 | 配置了凭据。请参阅[客户端凭据](/zh-cn/integrations/security/microsoft-entra-id/client-credentials/)。 |
+| `Scopes` | 注册公开了已启用的作用域。请参阅[公开和调用 API](/zh-cn/integrations/security/microsoft-entra-id/expose-and-call-apis/)。 |
+| `DownstreamApis` 条目 | 注册声明了对其他 API 的权限。对于 .NET 项目，`DownstreamApis` 节与 `AzureAd` 节同级。 |
+| `Audiences` 条目 | 调用了 `WithAudience`。 |
+| `ClientCapabilities`、`SendX5C`、`AllowWebApiToBeAuthorizedByACL`、`ExtraQueryParameters` | 调用了匹配的 `WithClientCapability`、`WithSendX5C`、`WithAllowWebApiToBeAuthorizedByACL` 或 `WithExtraQueryParameter` 方法。 |
+
+### 更改环境变量名称
+
+使用 `connectionName` 更改单个引用的前缀。每个引用应用都会选择自己的名称，而不会影响对同一注册的其他引用。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const worker = await builder.addContainer("worker", "my-worker-image");
+await worker.withReference(entraApi, { connectionName: "ENTRA" });
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var worker = builder.AddContainer("worker", "my-worker-image")
+    .WithReference(entraApi, connectionName: "ENTRA");
+```
+
+</TabItem>
+</Tabs>
+
+此引用会生成诸如 `ENTRA_TENANT_ID` 和 `ENTRA_CLIENT_ID` 之类的名称。对于 .NET 项目，连接名称中的冒号会变成双下划线，因此 `Entra:Web` 会生成 `Entra__Web__ClientId`。
+
+对于 .NET 项目，`DownstreamApis` 条目会忽略连接名称。对于其他资源，它们嵌套在该名称之下，例如 `ENTRA_DOWNSTREAM_APIS_...`。要更改 `DownstreamApis` 前缀，请参阅[调用方接收的设置](/zh-cn/integrations/security/microsoft-entra-id/expose-and-call-apis/#调用方接收的设置)。
+
+## 运行和发布行为
+
+同一注册在运行 AppHost 时与发布或部署它时的行为可能不同。
+
+| 行为 | 运行 | 发布和部署 |
+| -------- | --- | ------------------ |
+| 创建的注册 | AppHost 启动时通过 Azure 预配创建。 | 与其他 Azure 资源一起部署。 |
+| 现有注册 | 仅配置。Aspire 不会部署 Bicep，也不会查询 Microsoft Graph。 | 仅配置，且从发布清单中排除。 |
+| 来自终结点的重定向 URI | 使用终结点的最终浏览器 URL。 | 使用计算环境的主机，并要求 TLS。 |
+| 本地开发人员证书 | 预配短期证书凭据。 | 不使用。 |
+| Aspire 创建的托管标识联合 | 不使用。 | 信任应用的用户分配托管标识。 |
+| 你配置的托管标识联合 | 生效。 | 生效。 |
+| 向托管标识分配的应用角色 | 不使用。 | 在部署期间分配。 |
+
+有关完整的生命周期、所需权限和已知限制，请参阅[生命周期和权限](/zh-cn/integrations/security/microsoft-entra-id/lifecycle-and-permissions/)。
+
+## 后续步骤
+
+<CardGrid>
+  <LinkCard
+    title="保护 Web 应用和 API"
+    description="让用户登录，并在本地和 Azure 上调用 API"
+    href="/zh-cn/integrations/security/microsoft-entra-id/secure-web-and-api/"
+  />
+  <LinkCard
+    title="重定向 URI 和登录"
+    description="注册回调、ID 令牌和登录受众"
+    href="/zh-cn/integrations/security/microsoft-entra-id/redirect-uris-and-sign-in/"
+  />
+  <LinkCard
+    title="客户端凭据"
+    description="配置机密、证书和托管标识"
+    href="/zh-cn/integrations/security/microsoft-entra-id/client-credentials/"
+  />
+  <LinkCard
+    title="公开和调用 API"
+    description="声明作用域、权限、同意和预授权"
+    href="/zh-cn/integrations/security/microsoft-entra-id/expose-and-call-apis/"
+  />
+  <LinkCard
+    title="应用程序角色"
+    description="声明角色并将其分配给托管标识"
+    href="/zh-cn/integrations/security/microsoft-entra-id/app-roles/"
+  />
+  <LinkCard
+    title="现有注册"
+    description="引用 Aspire 不管理的注册"
+    href="/zh-cn/integrations/security/microsoft-entra-id/existing-registrations/"
+  />
+  <LinkCard
+    title="自定义基础结构"
+    description="编辑生成的 Microsoft Graph 资源"
+    href="/zh-cn/integrations/security/microsoft-entra-id/customize-infrastructure/"
+  />
+  <LinkCard
+    title="生命周期和权限"
+    description="了解部署、清理和限制"
+    href="/zh-cn/integrations/security/microsoft-entra-id/lifecycle-and-permissions/"
+  />
+</CardGrid>
+
+## 另请参阅
+
+- [本地 Azure 预配](/zh-cn/integrations/cloud/azure/local-provisioning/)
+- [自定义 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)
+- [Azure 用户分配的托管标识](/zh-cn/integrations/cloud/azure/user-assigned-identity/)
+- [Microsoft Entra ID 文档](https://learn.microsoft.com/entra/identity-platform/)
+- [Microsoft Graph 的 Bicep 模板](https://learn.microsoft.com/graph/templates/bicep/overview-bicep-templates-for-graph)
+- [使用 Microsoft Entra ID 保护 Aspire 应用](https://devblogs.microsoft.com/aspire/securing-dotnet-aspire-apps-with-microsoft-entra-id/)

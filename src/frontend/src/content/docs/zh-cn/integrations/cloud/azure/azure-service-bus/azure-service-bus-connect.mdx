@@ -1,0 +1,392 @@
+---
+title: 连接到 Azure Service Bus
+seoTitle: 使用 Aspire 从 .NET 应用连接到 Azure Service Bus
+description: 了解如何在 Aspire 解决方案中从 C#、Go、Python 和 TypeScript 使用方应用连接到 Azure Service Bus。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import serviceBusIcon from '@assets/icons/azure-servicebus-icon.png';
+
+<Image
+  src={serviceBusIcon}
+  alt="Azure Service Bus 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 Azure Service Bus 资源。有关 AppHost API 表面（添加 Service Bus 命名空间、队列、主题、订阅、模拟器等）的信息，请参阅 [Azure Service Bus 托管集成](../azure-service-bus-host/)。
+
+当你从 AppHost 引用 Service Bus 资源时，Aspire 会将连接信息作为环境变量注入到使用方应用中。你的应用可以直接读取这些环境变量（此模式在任何语言中的用法都相同），也可以在使用 C# 时使用 Aspire Azure Service Bus 客户端集成，以实现自动依赖注入、运行状况检查和遥测。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `messaging` 的资源的 `Endpoint` 属性会变为 `MESSAGING_ENDPOINT`。
+
+### Service Bus 命名空间
+
+Service Bus 命名空间资源公开以下连接属性：
+
+| 属性名称 | 说明 |
+| -------------------------- | ------------------------------------------------------------------------------------------- |
+| `Host`                     | Service Bus 命名空间的主机名                                                   |
+| `Port`                     | Service Bus 命名空间的端口（仅模拟器）                                       |
+| `Endpoint`                 | 命名空间终结点，格式为 `sb://{namespace}.servicebus.windows.net`           |
+| `FullyQualifiedNamespace`  | 完全限定的命名空间主机名，例如 `{namespace}.servicebus.windows.net`          |
+| `ConnectionString`         | **仅模拟器。** 包含用于本地模拟器连接的 SAS 密钥材料。             |
+
+### Service Bus 队列
+
+Service Bus 队列资源继承其父命名空间的所有属性，并添加：
+
+| 属性名称 | 说明 |
+| ------------- | --------------------- |
+| `QueueName`   | 队列的名称 |
+
+### Service Bus 主题
+
+Service Bus 主题资源继承其父命名空间的所有属性，并添加：
+
+| 属性名称 | 说明 |
+| ------------- | --------------------- |
+| `TopicName`   | 主题的名称 |
+
+### Service Bus 订阅
+
+Service Bus 订阅资源继承其父主题的所有属性，并添加：
+
+| 属性名称 | 说明 |
+| ------------------ | ----------------------------- |
+| `SubscriptionName` | 订阅的名称  |
+
+## 从应用进行连接
+
+选择你的使用方应用所用的语言。每个示例都假设你的 AppHost 添加了名为 `messaging` 的 Azure Service Bus 命名空间资源，并从使用方应用引用了该资源。
+
+<Tabs syncKey="azure-service-bus-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，推荐的方法是 Aspire Azure Service Bus 客户端集成。它通过依赖注入注册 [`ServiceBusClient`](https://learn.microsoft.com/dotnet/api/azure.messaging.servicebus.servicebusclient)，并自动添加运行状况检查和遥测。
+
+### 安装客户端集成
+
+在使用客户端的项目中安装 [📦 Aspire.Azure.Messaging.ServiceBus](https://www.nuget.org/packages/Aspire.Azure.Messaging.ServiceBus) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Azure.Messaging.ServiceBus" />
+
+### 添加 Service Bus 客户端
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddAzureServiceBusClient`，以注册 `ServiceBusClient`：
+
+```csharp title="Program.cs"
+builder.AddAzureServiceBusClient(connectionName: "messaging");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 Service Bus 资源名称匹配。有关详细信息，请参阅[添加 Azure Service Bus 资源](../azure-service-bus-host/#add-azure-service-bus-resource)。
+</Aside>
+
+通过依赖注入解析客户端：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(ServiceBusClient client)
+{
+    // Use client to send or receive messages...
+}
+```
+
+### 添加键控 Service Bus 客户端
+
+若要使用不同的连接名称注册多个 `ServiceBusClient` 实例，请使用 `AddKeyedAzureServiceBusClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedAzureServiceBusClient(name: "mainBus");
+builder.AddKeyedAzureServiceBusClient(name: "loggingBus");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("mainBus")] ServiceBusClient mainBusClient,
+    [FromKeyedServices("loggingBus")] ServiceBusClient loggingBusClient)
+{
+    // Use clients...
+}
+```
+
+有关键控服务的详细信息，请参阅 [.NET 依赖项注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+### 配置
+
+Aspire Azure Service Bus 客户端集成提供多种配置方式。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddAzureServiceBusClient`：
+
+```csharp title="Program.cs"
+builder.AddAzureServiceBusClient("messaging");
+```
+
+连接字符串从 `ConnectionStrings` 节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "messaging": "Endpoint=sb://{namespace}.servicebus.windows.net/;SharedAccessKeyName={keyName};SharedAccessKey={key};"
+  }
+}
+```
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:Azure:Messaging:ServiceBus` 键从 _appsettings.json_（或任何其他配置源）加载 `AzureMessagingServiceBusSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Azure": {
+      "Messaging": {
+        "ServiceBus": {
+          "ConnectionString": "Endpoint=sb://{namespace}.servicebus.windows.net/;SharedAccessKeyName={keyName};SharedAccessKey={key};",
+          "DisableTracing": false
+        }
+      }
+    }
+  }
+}
+```
+
+有关完整的配置架构，请参阅 [Aspire.Azure.Messaging.ServiceBus/ConfigurationSchema.json](https://github.com/microsoft/aspire/blob/v9.1.0/src/Components/Aspire.Azure.Messaging.ServiceBus/ConfigurationSchema.json)。
+
+**命名配置。** 该集成支持针对多个实例的命名配置：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Azure": {
+      "Messaging": {
+        "ServiceBus": {
+          "bus1": {
+            "ConnectionString": "Endpoint=sb://namespace1.servicebus.windows.net/;SharedAccessKeyName=keyName;SharedAccessKey=mykey;"
+          },
+          "bus2": {
+            "ConnectionString": "Endpoint=sb://namespace2.servicebus.windows.net/;SharedAccessKeyName=keyName;SharedAccessKey=mykey;"
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+**内联委托。** 传递 `Action<AzureMessagingServiceBusSettings>` 以内联方式配置设置：
+
+```csharp title="Program.cs"
+builder.AddAzureServiceBusClient(
+    "messaging",
+    static settings => settings.DisableTracing = true);
+```
+
+还可以使用可选的 `configureClientOptions` 参数配置 `ServiceBusClientOptions`：
+
+```csharp title="Program.cs"
+builder.AddAzureServiceBusClient(
+    "messaging",
+    configureClientOptions:
+        clientOptions => clientOptions.Identifier = "myapp");
+```
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。Azure Service Bus 客户端集成会验证 Service Bus 是否可访问。该运行状况检查连接到 `/health` HTTP 终结点，必须先通过所有已注册的运行状况检查，应用才会被视为已准备好接受流量。
+
+### 可观测性和遥测
+
+Aspire Azure Service Bus 客户端集成通过 OpenTelemetry 自动配置日志记录、跟踪和指标。
+
+**日志记录**类别：
+
+- `Azure.Core`
+- `Azure.Identity`
+- `Azure-Messaging-ServiceBus`
+
+**跟踪**活动：
+
+- `Message`
+- `ServiceBusSender.Send`
+- `ServiceBusSender.Schedule`
+- `ServiceBusSender.Cancel`
+- `ServiceBusReceiver.Receive`
+- `ServiceBusReceiver.ReceiveDeferred`
+- `ServiceBusReceiver.Peek`
+- `ServiceBusReceiver.Abandon`
+- `ServiceBusReceiver.Complete`
+- `ServiceBusReceiver.DeadLetter`
+- `ServiceBusReceiver.Defer`
+- `ServiceBusReceiver.RenewMessageLock`
+- `ServiceBusSessionReceiver.RenewSessionLock`
+- `ServiceBusSessionReceiver.GetSessionState`
+- `ServiceBusSessionReceiver.SetSessionState`
+- `ServiceBusProcessor.ProcessMessage`
+- `ServiceBusSessionProcessor.ProcessSessionMessage`
+- `ServiceBusRuleManager.CreateRule`
+- `ServiceBusRuleManager.DeleteRule`
+- `ServiceBusRuleManager.GetRules`
+
+<Aside type="note">
+Azure Service Bus 分布式跟踪目前为预览版。在创建客户端之前设置实验性开关以启用它：
+
+```csharp title="Program.cs"
+AppContext.SetSwitch("Azure.Experimental.EnableActivitySource", true);
+```
+
+有关详细信息，请参阅 [Azure Service Bus：分布式跟踪和关联](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-end-to-end-tracing)。
+</Aside>
+
+由于 Azure SDK 的限制，目前默认不发出**指标**。
+
+</TabItem>
+<TabItem label="Go">
+
+使用 [Azure SDK for Go](https://github.com/Azure/azure-sdk-for-go/tree/main/sdk/messaging/azservicebus)：
+
+```bash title="Terminal"
+go get github.com/Azure/azure-sdk-for-go/sdk/messaging/azservicebus
+go get github.com/Azure/azure-sdk-for-go/sdk/azidentity
+```
+
+读取 Aspire 注入的环境变量并创建客户端。对于 Azure 托管环境（使用托管标识），请使用 `DefaultAzureCredential`：
+
+```go title="main.go"
+package main
+
+import (
+    "os"
+    "github.com/Azure/azure-sdk-for-go/sdk/azidentity"
+    "github.com/Azure/azure-sdk-for-go/sdk/messaging/azservicebus"
+)
+
+func main() {
+    // Read the Aspire-injected fully qualified namespace
+    fullyQualifiedNamespace := os.Getenv("MESSAGING_FULLYQUALIFIEDNAMESPACE")
+
+    credential, err := azidentity.NewDefaultAzureCredential(nil)
+    if err != nil {
+        panic(err)
+    }
+
+    client, err := azservicebus.NewClient(fullyQualifiedNamespace, credential, nil)
+    if err != nil {
+        panic(err)
+    }
+    defer client.Close(nil)
+}
+```
+
+使用本地模拟器时，请改用 `ConnectionString` 属性：
+
+```go title="main.go (emulator)"
+package main
+
+import (
+    "os"
+    "github.com/Azure/azure-sdk-for-go/sdk/messaging/azservicebus"
+)
+
+func main() {
+    // Read the Aspire-injected connection string (emulator only)
+    connectionString := os.Getenv("MESSAGING_CONNECTIONSTRING")
+
+    client, err := azservicebus.NewClientFromConnectionString(connectionString, nil)
+    if err != nil {
+        panic(err)
+    }
+    defer client.Close(nil)
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装 [azure-servicebus](https://pypi.org/project/azure-servicebus/) 包：
+
+```bash title="Terminal"
+pip install azure-servicebus azure-identity
+```
+
+读取 Aspire 注入的环境变量并创建客户端。对于 Azure 托管环境（使用托管标识），请使用 `DefaultAzureCredential`：
+
+```python title="app.py"
+import os
+from azure.servicebus import ServiceBusClient
+from azure.identity import DefaultAzureCredential
+
+# Read the Aspire-injected fully qualified namespace
+fully_qualified_namespace = os.getenv("MESSAGING_FULLYQUALIFIEDNAMESPACE")
+
+credential = DefaultAzureCredential()
+client = ServiceBusClient(fully_qualified_namespace, credential)
+
+# Use client to send or receive messages...
+```
+
+使用本地模拟器时，请改用 `ConnectionString` 属性：
+
+```python title="app.py (emulator)"
+import os
+from azure.servicebus import ServiceBusClient
+
+# Read the Aspire-injected connection string (emulator only)
+connection_string = os.getenv("MESSAGING_CONNECTIONSTRING")
+
+client = ServiceBusClient.from_connection_string(connection_string)
+
+# Use client to send or receive messages...
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 [@azure/service-bus](https://www.npmjs.com/package/@azure/service-bus) 包：
+
+```bash title="Terminal"
+npm install @azure/service-bus @azure/identity
+```
+
+读取 Aspire 注入的环境变量并创建客户端。对于 Azure 托管环境（使用托管标识），请使用 `DefaultAzureCredential`：
+
+```typescript title="index.ts"
+import { ServiceBusClient } from '@azure/service-bus';
+import { DefaultAzureCredential } from '@azure/identity';
+
+// Read the Aspire-injected fully qualified namespace
+const fullyQualifiedNamespace = process.env.MESSAGING_FULLYQUALIFIEDNAMESPACE!;
+
+const credential = new DefaultAzureCredential();
+const client = new ServiceBusClient(fullyQualifiedNamespace, credential);
+
+// Use client to create senders and receivers...
+await client.close();
+```
+
+使用本地模拟器时，请改用 `ConnectionString` 属性：
+
+```typescript title="index.ts (emulator)"
+import { ServiceBusClient } from '@azure/service-bus';
+
+// Read the Aspire-injected connection string (emulator only)
+const connectionString = process.env.MESSAGING_CONNECTIONSTRING!;
+
+const client = ServiceBusClient.fromConnectionString(connectionString);
+
+// Use client to create senders and receivers...
+await client.close();
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+  如果你的应用需要与 Aspire 默认名称不同的特定环境变量名称，可以从 AppHost 传递自定义连接属性。有关资源及其属性如何配置的详细信息，请参阅 [Azure Service Bus 托管集成](../azure-service-bus-host/)。
+</Aside>

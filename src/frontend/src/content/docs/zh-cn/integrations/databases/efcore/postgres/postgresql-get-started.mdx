@@ -1,0 +1,89 @@
+---
+title: PostgreSQL EF Core 集成入门
+description: 了解为何使用 Aspire PostgreSQL EF Core 集成，以及它们如何在 Aspire AppHost 中协同工作。
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import postgresIcon from '@assets/icons/postgresql-icon.png';
+
+<Image
+  src={postgresIcon}
+  alt="PostgreSQL 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[PostgreSQL](https://www.postgresql.org/) 是一个成熟的开源对象关系数据库，以可靠性、功能丰富和性能出色而著称。Aspire PostgreSQL EF Core 集成让 .NET 应用可以使用 [Entity Framework Core](https://learn.microsoft.com/ef/core/)，与在 AppHost 中通过 [PostgreSQL 托管集成](/zh-cn/integrations/databases/postgres/postgres-host/) 建模的 PostgreSQL 数据库进行交互。
+
+## 为什么将 PostgreSQL 与 EF Core 和 Aspire 一起使用
+
+在解决方案中结合 PostgreSQL、EF Core 和 Aspire 可为你带来以下优势：
+
+- **零配置本地开发。** Aspire 从 [`docker.io/library/postgres`](https://hub.docker.com/_/postgres) 容器映像运行 PostgreSQL，并自动为你生成凭据。
+- **强类型数据访问。** EF Core 的 `DbContext` 将你的 C# 模型类映射到 PostgreSQL 表，并支持完整的 LINQ 查询和编译时安全性。
+- **自动依赖注入。** 只需一次 `AddNpgsqlDbContext<T>` 调用即可在 DI 容器中注册你的 `DbContext` 子类——无需手动配置连接字符串。
+- **内置运行状况检查。** 集成会注册一个 EF Core `CanConnectAsync` 运行状况检查，使编排器能够判断数据库何时可访问。
+- **开箱即用的 OpenTelemetry。** 日志、分布式跟踪和指标会自动为 EF Core 及底层 Npgsql 驱动程序配置好。
+- **EF 迁移支持。** 使用标准的 `dotnet ef migrations` 工作流；运行时连接详细信息由 Aspire 处理。
+
+## 各部分如何协同工作
+
+PostgreSQL EF Core 集成包含两个方面：在 AppHost 中用于为数据库资源建模的**托管集成**，以及在每个使用方 .NET 应用中使用的 **EF Core 客户端集成**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Postgres hosting] in apphost
+  service db(database)[postgresdb] in apphost
+
+  service efcore(iconoir:server-connection)[EF Core client] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:db
+  db:R --> L:efcore
+  efcore:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，将 PostgreSQL 服务器和数据库建模为资源。**EF Core 客户端集成**位于每个使用方 .NET 应用中，使用 Aspire 注入的连接信息通过依赖注入注册 `DbContext`。
+
+实现这一目标分为两步：在 AppHost 中为 PostgreSQL 建模，然后在使用方应用中使用 EF Core 进行连接。
+
+<Steps>
+
+1. ### 在 AppHost 中为 PostgreSQL 建模
+
+   将 PostgreSQL 托管集成添加到 AppHost，然后声明一个 PostgreSQL 服务器、一个或多个数据库，并从需要与数据库通信的应用中引用它们。[PostgreSQL 托管集成](/zh-cn/integrations/databases/postgres/postgres-host/) 参考文档介绍了所有功能——添加数据库、pgAdmin、pgWeb、数据卷、初始化脚本等。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/databases/postgres/postgres-host/'>
+        在 AppHost 中设置 PostgreSQL
+    </LinkButton>
+
+2. ### 在使用方应用中使用 EF Core 进行连接
+
+   安装 `Aspire.Npgsql.EntityFrameworkCore.PostgreSQL` 包，并调用 `AddNpgsqlDbContext<T>` 注册你的 `DbContext` 子类。有关完整参考——连接属性、键控服务、配置提供程序、运行状况检查和遥测——请参阅[使用 EF Core 连接到 PostgreSQL](/zh-cn/integrations/databases/efcore/postgres/postgresql-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/databases/efcore/postgres/postgresql-connect/'>
+        使用 EF Core 连接到 PostgreSQL
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [PostgreSQL 集成入门](/zh-cn/integrations/databases/postgres/postgres-get-started/)
+- [Entity Framework Core 概述](https://learn.microsoft.com/ef/core/)
+- [EF Core 迁移](https://learn.microsoft.com/ef/core/managing-schemas/migrations/)

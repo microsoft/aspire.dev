@@ -1,0 +1,377 @@
+---
+title: 'C# 服务默认值'
+seoTitle: 'Aspire C# ServiceDefaults 项目：OTel 与弹性'
+description: "了解面向 C# 应用的 Aspire ServiceDefaults 项目如何跨服务连接 OpenTelemetry、运行状况检查、服务发现和弹性默认值。"
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+本文介绍面向 C# 应用的 Aspire 服务默认值项目，它是一组扩展方法，可以：
+
+- 将遥测、运行状况检查和服务发现连接到你的应用。
+- 可自定义且可扩展。
+
+云原生应用通常需要大量配置，以确保它们在不同环境中可靠且安全地运行。Aspire 提供了许多帮助器方法和工具，以简化 OpenTelemetry、运行状况检查、环境变量等配置的管理。
+
+基于文件的 AppHost 配置不包含 C# 服务默认值项目。使用基于文件的 AppHost 时，请运行以下命令为需要它的资源生成一个：
+
+```bash title='.NET CLI — Create new service defaults template'
+dotnet new aspire-servicedefaults -n YourAppName.ServiceDefaults
+```
+
+## 浏览 Service Defaults 项目
+
+当你**加入 Aspire 编排**或创建新的 Aspire 项目时，_YourAppName.ServiceDefaults.csproj_ 项目会被添加到你的解决方案中。例如，在构建 API 时，你会调用应用的 _Program.cs_ 文件中的 `AddServiceDefaults` 方法：
+
+```csharp
+builder.AddServiceDefaults();
+```
+
+`AddServiceDefaults` 方法处理以下任务：
+
+- 配置 OpenTelemetry 指标和跟踪。
+- 添加默认的运行状况检查终结点。
+- 添加服务发现功能。
+- 配置 `HttpClient` 以配合服务发现使用。
+
+有关详细信息，请参阅[提供的扩展方法)](#提供的扩展方法)，了解 `AddServiceDefaults` 方法的详情。
+
+<Aside type="caution">
+  Aspire 服务默认值项目专门用于共享 _Extensions.cs_ 文件及其功能。不要在此项目中包含其他共享功能或模型。请为此类用途使用常规的共享类库项目。
+</Aside>
+
+## 项目特征
+
+_YourAppName.ServiceDefaults_ 项目是一个 .NET 10.0 库，包含以下 XML：
+
+```xml title="YourAppName.ServiceDefaults.csproj" {11}
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsAspireSharedProject>true</IsAspireSharedProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+
+    <PackageReference Include="Microsoft.Extensions.Http.Resilience" Version="10.0.0" />
+    <PackageReference Include="Microsoft.Extensions.ServiceDiscovery" Version="10.0.0" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.12.0" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.12.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.12.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="1.12.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" Version="1.12.0" />
+  </ItemGroup>
+
+</Project>
+```
+
+服务默认值项目模板对 `Microsoft.AspNetCore.App` 施加了 `FrameworkReference` 依赖。
+
+<Aside type="tip">
+  如果你不想依赖 `Microsoft.AspNetCore.App`，可以创建自定义的服务默认值项目。有关详细信息，请参阅[自定义服务默认值)](#自定义服务默认值)。
+</Aside>
+
+`IsAspireSharedProject` 属性设置为 `true`，表示此项目是共享项目。Aspire 工具使用此项目作为添加到 Aspire 解决方案的其他项目的参考。当你将新项目加入编排时，它会自动引用 _YourAppName.ServiceDefaults_ 项目，并更新 _Program.cs_ 文件以调用 `AddServiceDefaults` 方法。
+
+## 提供的扩展方法
+
+_YourAppName.ServiceDefaults_ 项目公开单个 _Extensions.cs_ 文件，其中包含若干有主见的扩展方法：
+
+- `AddServiceDefaults`：添加服务默认值功能。
+- `ConfigureOpenTelemetry`：配置 OpenTelemetry 指标和跟踪。
+- `AddDefaultHealthChecks`：添加默认的运行状况检查终结点。
+- `MapDefaultEndpoints`：将运行状况检查终结点映射到 `/health`，将存活终结点映射到 `/alive`。
+
+### 添加服务默认值功能
+
+`AddServiceDefaults` 方法使用以下有主见的功能定义默认配置：
+
+```csharp title="Extensions.cs"
+public static TBuilder AddServiceDefaults<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
+{
+    builder.ConfigureOpenTelemetry();
+
+    builder.AddDefaultHealthChecks();
+
+    builder.Services.AddServiceDiscovery();
+
+    builder.Services.ConfigureHttpClientDefaults(http =>
+    {
+        // Turn on resilience by default
+        http.AddStandardResilienceHandler();
+
+        // Turn on service discovery by default
+        http.AddServiceDiscovery();
+    });
+
+    // Uncomment the following to restrict the allowed schemes for service discovery.
+    // builder.Services.Configure<ServiceDiscoveryOptions>(options =>
+    // {
+    //     options.AllowedSchemes = ["https"];
+    // });
+
+    return builder;
+}
+```
+
+前面的代码：
+
+- 通过调用 `ConfigureOpenTelemetry` 方法配置 OpenTelemetry 指标和跟踪。
+- 通过调用 `AddDefaultHealthChecks` 方法添加默认的运行状况检查终结点。
+- 通过调用 `AddServiceDiscovery` 方法添加[服务发现](/zh-cn/fundamentals/service-discovery/)功能。
+- 通过调用 `ConfigureHttpClientDefaults` 方法配置 `HttpClient` 默认值 — 该方法基于[构建可复原的 HTTP 应用：关键开发模式](https://learn.microsoft.com/dotnet/core/resilience/http-resilience)：
+  - 通过调用 `AddStandardResilienceHandler` 方法添加标准 HTTP 弹性处理程序。
+  - 通过调用 `AddServiceDiscovery` 方法指定 `IHttpClientBuilder` 应使用服务发现。
+- 返回 `IHostApplicationBuilder` 实例以支持方法链式调用。
+
+### OpenTelemetry 配置
+
+遥测是任何云原生应用的关键部分。Aspire 为 OpenTelemetry 提供了一组有主见的默认值，通过 `ConfigureOpenTelemetry` 方法进行配置：
+
+```csharp title="Extensions.cs"
+public static TBuilder ConfigureOpenTelemetry<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
+{
+    builder.Logging.AddOpenTelemetry(logging =>
+    {
+        logging.IncludeFormattedMessage = true;
+        logging.IncludeScopes = true;
+    });
+
+    builder.Services.AddOpenTelemetry()
+        .WithMetrics(metrics =>
+        {
+            metrics.AddAspNetCoreInstrumentation()
+                .AddHttpClientInstrumentation()
+                .AddRuntimeInstrumentation();
+        })
+        .WithTracing(tracing =>
+        {
+            tracing.AddSource(builder.Environment.ApplicationName)
+                .AddAspNetCoreInstrumentation(tracing =>
+                    // Exclude health check requests from tracing
+                    tracing.Filter = context =>
+                        !context.Request.Path.StartsWithSegments(HealthEndpointPath)
+                            && !context.Request.Path.StartsWithSegments(AlivenessEndpointPath)
+                )
+                // Uncomment the following line to enable gRPC instrumentation (requires the OpenTelemetry.Instrumentation.GrpcNetClient package)
+                //.AddGrpcClientInstrumentation()
+                .AddHttpClientInstrumentation();
+        });
+
+    builder.AddOpenTelemetryExporters();
+
+    return builder;
+}
+```
+
+`ConfigureOpenTelemetry` 方法：
+
+- 添加 Aspire 遥测日志记录，以包含格式化的消息和作用域。
+- 添加 OpenTelemetry 指标和跟踪，包括：
+  - 运行时插桩指标。
+  - ASP.NET Core 插桩指标。
+  - HttpClient 插桩指标。
+  - 在开发环境中，使用 `AlwaysOnSampler` 查看所有跟踪。
+  - ASP.NET Core、gRPC 和 HTTP 插桩的跟踪详细信息。
+- 通过调用 `AddOpenTelemetryExporters` 添加 OpenTelemetry 导出器。
+
+`AddOpenTelemetryExporters` 方法私下定义如下：
+
+```csharp title="Extensions.cs"
+private static TBuilder AddOpenTelemetryExporters<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
+{
+    var useOtlpExporter = !string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]);
+
+    if (useOtlpExporter)
+    {
+        builder.Services.AddOpenTelemetry().UseOtlpExporter();
+    }
+
+    // Uncomment the following lines to enable the Azure Monitor exporter (requires the Azure.Monitor.OpenTelemetry.AspNetCore package)
+    //if (!string.IsNullOrEmpty(builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"]))
+    //{
+    //    builder.Services.AddOpenTelemetry()
+    //       .UseAzureMonitor();
+    //}
+
+    return builder;
+}
+```
+
+`AddOpenTelemetryExporters` 方法根据以下条件添加 OpenTelemetry 导出器：
+
+- 如果设置了 `OTEL_EXPORTER_OTLP_ENDPOINT` 环境变量，则添加 OpenTelemetry 导出器。
+- Aspire 服务默认值的使用方可以选择取消注释某些代码，以启用 Prometheus 导出器或 Azure Monitor 导出器。
+
+### 运行状况检查配置
+
+各种工具和系统使用运行状况检查来评估应用的就绪情况。Aspire 为运行状况检查提供了一组有主见的默认值，通过 `AddDefaultHealthChecks` 方法进行配置：
+
+```csharp title="Extensions.cs"
+public static TBuilder AddDefaultHealthChecks<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
+{
+    builder.Services.AddHealthChecks()
+        // Add a default liveness check to ensure app is responsive
+        .AddCheck("self", () => HealthCheckResult.Healthy(), ["live"]);
+
+    return builder;
+}
+```
+
+`AddDefaultHealthChecks` 方法添加默认的存活检查，以确保应用有响应。对 `AddHealthChecks` 的调用会注册 `HealthCheckService`。
+
+#### Web 应用的运行状况检查配置
+
+若要在 Web 应用中公开运行状况检查，Aspire 会自动确定解决方案中引用的项目类型，并添加对 `MapDefaultEndpoints` 的相应调用：
+
+```csharp title="Extensions.cs"
+public static WebApplication MapDefaultEndpoints(this WebApplication app)
+{
+    // Adding health checks endpoints to applications in non-development environments has security implications.
+    // See https://aka.ms/dotnet/aspire/healthchecks for details before enabling these endpoints in non-development environments.
+    if (app.Environment.IsDevelopment())
+    {
+        // All health checks must pass for app to be considered ready to accept traffic after starting
+        app.MapHealthChecks(HealthEndpointPath);
+
+        // Only health checks tagged with the "live" tag must pass for app to be considered alive
+        app.MapHealthChecks(AlivenessEndpointPath, new HealthCheckOptions
+        {
+            Predicate = r => r.Tags.Contains("live")
+        });
+    }
+
+    return app;
+}
+```
+
+`MapDefaultEndpoints` 方法：
+
+- 允许使用方选择取消注释某些代码，以启用 Prometheus 终结点。
+- 将运行状况检查终结点映射到 `/health`。
+- 将存活终结点映射到 `/alive` 路由，其中运行状况检查标记包含 `live`。
+
+<Aside type="note">
+  当前的入门模板为 ASP.NET Core 项目包含对 `WithHttpsHealthCheck` 的调用。为了在开发期间保持请求跟踪日志更简洁，**服务默认值**项目模板默认排除了已配置的运行状况终结点（`/health` 和 `/alive`）的跟踪。
+</Aside>
+
+## 自定义服务默认值
+
+如果项目模板提供的默认服务配置无法满足你的需求，你可以选择创建自己的服务默认值项目。当你的使用方项目（例如 Worker 项目或 WinForms 项目）无法或不愿意对 `Microsoft.AspNetCore.App` 具有 `FrameworkReference` 依赖时，这尤其有用。
+
+为此，请创建新的 .NET 10.0 类库项目并将必要的依赖项添加到项目文件，请参考以下示例：
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <PackageReference Include="Microsoft.Extensions.ServiceDiscovery" />
+    <PackageReference Include="Microsoft.Extensions.Http.Resilience" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" />
+  </ItemGroup>
+</Project>
+```
+
+然后创建一个包含配置应用默认值所需方法的扩展类：
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using OpenTelemetry.Logs;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Trace;
+
+namespace Microsoft.Extensions.Hosting;
+
+public static class AppDefaultsExtensions
+{
+    public static IHostApplicationBuilder AddAppDefaults(
+        this IHostApplicationBuilder builder)
+    {
+        builder.ConfigureAppOpenTelemetry();
+
+        builder.Services.AddServiceDiscovery();
+
+        builder.Services.ConfigureHttpClientDefaults(http =>
+        {
+            // Turn on resilience by default
+            http.AddStandardResilienceHandler();
+
+            // Turn on service discovery by default
+            http.AddServiceDiscovery();
+        });
+
+        return builder;
+    }
+
+    public static IHostApplicationBuilder ConfigureAppOpenTelemetry(
+        this IHostApplicationBuilder builder)
+    {
+        builder.Logging.AddOpenTelemetry(logging =>
+        {
+            logging.IncludeFormattedMessage = true;
+            logging.IncludeScopes = true;
+        });
+
+        builder.Services.AddOpenTelemetry()
+            .WithMetrics(static metrics =>
+            {
+                metrics.AddRuntimeInstrumentation();
+            })
+            .WithTracing(tracing =>
+            {
+                if (builder.Environment.IsDevelopment())
+                {
+                    // We want to view all traces in development
+                    tracing.SetSampler(new AlwaysOnSampler());
+                }
+
+                tracing.AddGrpcClientInstrumentation()
+                       .AddHttpClientInstrumentation();
+            });
+
+        builder.AddOpenTelemetryExporters();
+
+        return builder;
+    }
+
+    private static IHostApplicationBuilder AddOpenTelemetryExporters(
+        this IHostApplicationBuilder builder)
+    {
+        var useOtlpExporter =
+            !string.IsNullOrWhiteSpace(
+                builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]);
+
+        if (useOtlpExporter)
+        {
+            builder.Services.Configure<OpenTelemetryLoggerOptions>(
+                logging => logging.AddOtlpExporter());
+            builder.Services.ConfigureOpenTelemetryMeterProvider(
+                metrics => metrics.AddOtlpExporter());
+            builder.Services.ConfigureOpenTelemetryTracerProvider(
+                tracing => tracing.AddOtlpExporter());
+        }
+
+        return builder;
+    }
+}
+```
+
+这只是一个示例，你可以自定义 `AppDefaultsExtensions` 类以满足你的特定需求。
+
+## 后续步骤
+
+此代码源自 Aspire 入门应用模板，旨在作为起点。你可以根据需要随意修改此代码以满足你的需求。需要注意的是，服务默认值项目及其功能会自动应用于 Aspire 解决方案中的所有项目资源。

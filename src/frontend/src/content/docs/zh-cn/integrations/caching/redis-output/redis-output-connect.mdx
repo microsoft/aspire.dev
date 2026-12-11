@@ -1,0 +1,190 @@
+---
+title: 连接到 Redis 输出缓存
+description: 了解如何使用 Aspire.StackExchange.Redis.OutputCaching 注册由 Redis 支持的 ASP.NET Core OutputCacheStore — 包括配置、运行状况检查、遥测，以及 [OutputCache] 特性的用法。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import redisIcon from '@assets/icons/redis-icon.png';
+
+<Image
+  src={redisIcon}
+  alt="Redis 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文介绍 ASP.NET Core 应用如何连接到已在 AppHost 中建模的 Redis 资源，并将其用作输出缓存存储。有关 AppHost API 集合（添加 Redis 资源、数据卷、持久化等）的详细信息，请参阅[在 AppHost 中设置 Redis 输出缓存](../redis-output-host/)。
+
+推荐的 C# 客户端集成是 [📦 Aspire.StackExchange.Redis.OutputCaching](https://www.nuget.org/packages/Aspire.StackExchange.Redis.OutputCaching)。它通过依赖注入注册 `IOutputCacheStore`，并使用 Aspire 从 AppHost 注入的连接信息自动接好运行状况检查和 OpenTelemetry。
+
+## 连接属性
+
+当使用方项目引用 Redis 资源时，Aspire 会将每个连接属性作为名为 `[RESOURCE]_[PROPERTY]` 的环境变量注入。对于名为 `cache` 的资源，这些变量为：
+
+| 属性名称 | 环境变量 | 描述 |
+| ------------- | -------------------- | ----------- |
+| `Host`        | `CACHE_HOST`         | Redis 服务器的主机名或 IP 地址 |
+| `Port`        | `CACHE_PORT`         | Redis 服务器正在侦听的端口号 |
+| `Password`    | `CACHE_PASSWORD`     | 用于身份验证的密码 |
+| `Uri`         | `CACHE_URI`          | 完整的连接 URI：`redis://:{Password}@{Host}:{Port}` |
+
+**示例连接 URI：**
+
+```
+redis://:p%40ssw0rd1@localhost:6379
+```
+
+## 从应用连接
+
+ASP.NET Core 输出缓存是仅限 C# 的功能 — 此处仅展示 C# 客户端集成。以下步骤假设你的 AppHost 添加了名为 `cache` 的 Redis 资源，并从 ASP.NET Core 项目引用它，如[在 AppHost 中设置 Redis 输出缓存](../redis-output-host/#add-redis-resource)所示。
+
+<Tabs syncKey="redis-consuming-lang">
+<TabItem label="C#">
+
+### 安装客户端集成
+
+在使用方项目中安装 [📦 Aspire.StackExchange.Redis.OutputCaching](https://www.nuget.org/packages/Aspire.StackExchange.Redis.OutputCaching) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.StackExchange.Redis.OutputCaching" />
+
+### 注册输出缓存存储
+
+在 _Program.cs_ 中，调用 `AddRedisOutputCache` 以注册 `IOutputCacheStore` 并添加输出缓存中间件：
+
+```csharp title="Program.cs"
+builder.AddRedisOutputCache(connectionName: "cache");
+```
+
+<Aside type="tip">
+  `connectionName` 必须与 AppHost 中声明的 Redis 资源名称匹配。请参阅[添加 Redis 资源](../redis-output-host/#add-redis-resource)。
+</Aside>
+
+然后将中间件添加到请求管道：
+
+```csharp title="Program.cs"
+var app = builder.Build();
+
+app.UseOutputCache();
+```
+
+### 在终结点上使用 `[OutputCache]`
+
+对于最小 API 终结点，请使用 `CacheOutput()` 扩展方法或 `[OutputCache]` 特性：
+
+```csharp title="Program.cs"
+app.MapGet("/cached", () => "Hello world!")
+   .CacheOutput();
+
+app.MapGet(
+    "/attribute",
+    [OutputCache(Duration = 60)] () => Results.Ok("Hello world!"));
+```
+
+对于 MVC 控制器，请将 `[OutputCache]` 直接应用到操作方法：
+
+```csharp title="WeatherController.cs"
+[ApiController]
+[Route("[controller]")]
+public class WeatherController : ControllerBase
+{
+    [HttpGet]
+    [OutputCache(Duration = 60)]
+    public IEnumerable<WeatherForecast> Get()
+    {
+        // Response is cached in Redis for 60 seconds
+        return GetForecasts();
+    }
+}
+```
+
+### 配置
+
+该客户端集成提供三种方式来提供配置。
+
+**连接字符串。** 将连接名称传递给 `AddRedisOutputCache`，并在 `ConnectionStrings` 中添加匹配的条目：
+
+```csharp title="Program.cs"
+builder.AddRedisOutputCache("cache");
+```
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "cache": "localhost:6379"
+  }
+}
+```
+
+有关详细信息，请参阅 [Stack Exchange Redis 配置](https://stackexchange.github.io/StackExchange.Redis/Configuration.html#basic-configuration-strings)。
+
+**配置提供程序。** 该集成使用 `Aspire:StackExchange:Redis:OutputCaching` 键从任何 `Microsoft.Extensions.Configuration` 源读取 `StackExchangeRedisSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "StackExchange": {
+      "Redis": {
+        "OutputCaching": {
+          "ConnectionString": "localhost:6379",
+          "DisableHealthChecks": false,
+          "DisableTracing": false
+        }
+      }
+    }
+  }
+}
+```
+
+**内联委托。** 传递 `Action<StackExchangeRedisSettings>` 以以内联方式配置设置，例如禁用运行状况检查：
+
+```csharp title="Program.cs"
+builder.AddRedisOutputCache(
+    "cache",
+    static settings => settings.DisableHealthChecks = true);
+```
+
+若要配置底层的 `ConfigurationOptions`：
+
+```csharp title="Program.cs"
+builder.AddRedisOutputCache(
+    "cache",
+    configureOptions: options => options.ConnectTimeout = 3000);
+```
+
+### 客户端集成运行状况检查
+
+默认情况下，Aspire 集成会启用运行状况检查。Redis 输出缓存集成会添加一个运行状况检查，用于验证 Redis 实例可访问且可执行命令。该运行状况检查已接入 `/health` HTTP 终结点 — 所有已注册的运行状况检查都必须通过，应用才会被视为已准备好接受流量。
+
+### 可观测性和遥测
+
+Aspire Redis 输出缓存集成会通过 OpenTelemetry 自动配置日志记录、跟踪和指标。
+
+**日志记录**类别：
+
+- `Aspire.StackExchange.Redis`
+
+**跟踪**活动：
+
+- `OpenTelemetry.Instrumentation.StackExchangeRedis`
+
+**指标**通过 OpenTelemetry 发出。可通过上述配置选项禁用其中任何遥测功能。
+
+</TabItem>
+</Tabs>
+
+## TypeScript、Go 和 Python 应用
+
+`Aspire.StackExchange.Redis.OutputCaching` 是一个 .NET 包，而 ASP.NET Core 输出缓存是仅限 C# 的功能。如果你的使用方应用使用 TypeScript、Go 或 Python 编写，并且需要直接与同一个 Redis 资源交互，请读取 Aspire 注入的 `CACHE_URI`（或 `CACHE_HOST` / `CACHE_PORT` / `CACHE_PASSWORD`）环境变量，并使用任何兼容 RESP 的客户端库。有关各语言的连接详细信息，请参阅 [Redis 客户端集成](/zh-cn/integrations/caching/redis/redis-connect/)。
+
+:::tip[注册商标]{icon="information"}
+
+<span id="registered-trademark"></span>
+Redis 是 Redis Ltd. 的注册商标。其中的所有权利均归 Redis Ltd. 所有。
+Microsoft 的任何使用仅出于引用目的，并不表示
+Redis 与 Microsoft 之间存在任何赞助、认可或关联关系。
+
+:::

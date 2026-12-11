@@ -1,0 +1,219 @@
+---
+title: 什么是 Aspire 集成？
+description: Aspire 集成概述页，展示 Aspire 如何在 Aspire AppHost 中与各种工具和平台协同工作。
+tableOfContents: true
+lastUpdated: false
+editUrl: false
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+
+Aspire 集成是 AppHost 包，用于添加 API，以便定义应用所依赖的资源，例如数据库、缓存、消息传递系统和云服务。
+
+<Aside type="tip">
+  始终尽量使用最新版本的 Aspire 集成，以享用最新功能、改进和安全更新。
+</Aside>
+
+## 集成的作用
+
+集成告诉 Aspire 如何创建应用模型中的资源、如何连接到这些资源，以及如何传递它们的连接详细信息。集成可以启动本地资源、创建或连接到云资源，也可以指向现有服务，例如本地 SQL 服务器。
+
+在 AppHost 中，集成向 `IDistributedApplicationBuilder` 添加方法，以便你在[_应用模型_](/zh-cn/architecture/overview/#应用模型架构)中描述这些资源。主要特点包括：
+
+- 在[官方包](/zh-cn/integrations/gallery/?search=hosting)中标记为 `aspire`、`integration` 和 `hosting`
+- 既可从 Aspire 官方发行版获取，也可通过 Community Toolkit 获取社区贡献
+- 为不同的服务和平台定义资源
+- 将连接信息传递给引用了这些资源的应用
+
+## 通过引用将资源连接到使用方项目
+
+在 AppHost 中创建资源后，可以调用“with reference”API 将资源传递给 API 或 Web 前端等应用。引用会告知 Aspire 某个应用依赖于某个资源。Aspire 启动时，会通过设置环境变量向应用提供所需的连接详细信息。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service pghosting(iconoir:puzzle)[PostgreSQL hosting integration] in apphost
+  service postgres(logos:postgresql)[PostgreSQL server] in apphost
+  service redishosting(iconoir:puzzle)[Redis hosting integration] in apphost
+  service redis(logos:redis)[Redis cache] in apphost
+
+  service app(iconoir:code)[App] in consumer
+
+  pghosting:R --> L:postgres
+  postgres:R --> L:app
+
+  redishosting:R --> L:redis
+  redis:R --> T:app
+```
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddRedis("cache");
+var db = builder.AddPostgres("postgres").AddDatabase("appdb");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(cache)
+    .WithReference(db);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service pghosting(iconoir:puzzle)[PostgreSQL hosting integration] in apphost
+  service postgres(logos:postgresql)[PostgreSQL server] in apphost
+  service redishosting(iconoir:puzzle)[Redis hosting integration] in apphost
+  service redis(logos:redis)[Redis cache] in apphost
+
+  service app(iconoir:code)[App] in consumer
+
+  pghosting:R --> L:postgres
+  postgres:R --> L:app
+
+  redishosting:R --> L:redis
+  redis:R --> T:app
+```
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addRedis("cache");
+const db = (await builder.addPostgres("postgres")).addDatabase("appdb");
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withReference(cache);
+await api.withReference(db);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```mermaid
+architecture-beta
+
+  group apphost(server)[AppHost]
+  group consumer(server)[Consuming app]
+
+  service pghosting(server)[PostgreSQL hosting integration] in apphost
+  service postgres(logos:postgresql)[PostgreSQL server] in apphost
+  service redishosting(server)[Redis hosting integration] in apphost
+  service redis(logos:redis)[Redis cache] in apphost
+
+  service app(server)[App] in consumer
+
+  pghosting:R --> L:postgres
+  postgres:R --> L:app
+
+  redishosting:R --> L:redis
+  redis:R --> T:app
+```
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+cache := builder.AddRedis("cache")
+db := builder.AddPostgres("postgres").AddDatabase("appdb")
+
+api := builder.AddDotnetProject("api", "../Api/Api.csproj").
+	WithReference(cache).
+	WithReference(db)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+### 由引用设置的环境变量
+
+Aspire 设置的环境变量取决于所引用的资源类型。例如：
+
+- **连接字符串资源**：Aspire 设置 `ConnectionStrings__{name}` 环境变量，其中 `{name}` 与资源名称匹配。例如，引用名为 `"cache"` 的资源会注入 `ConnectionStrings__cache=localhost:54321`，该值是连接字符串。
+- **服务终结点资源**：Aspire 为应用终结点设置 `{NAME}_{SCHEME}` 变量。例如，引用名为 `apiservice`、可在端口 7001 上访问的项目，会设置 `APISERVICE_HTTPS=https://localhost:7001`。
+
+其他环境变量通常包括凭据、端口号和其他连接详细信息。
+
+### 从环境变量读取连接详细信息
+
+任何应用都可以读取这些环境变量，直接连接到其依赖项，而无需任何 Aspire 特定的库。
+
+<Tabs syncKey="consuming-project-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="Program.cs"
+// Read the environment variable directly
+var redisConnectionString = Environment.GetEnvironmentVariable("ConnectionStrings__cache");
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="app.ts"
+// Read the environment variable directly
+const redisConnectionString = process.env["ConnectionStrings__cache"];
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="main.go"
+import "os"
+
+// Read the environment variable directly
+redisConnectionString := os.Getenv("ConnectionStrings__cache")
+```
+
+</TabItem>
+<TabItem id="python" label="Python">
+
+```python title="app.py"
+import os
+
+# Read the environment variable directly
+redis_connection_string = os.getenv("ConnectionStrings__cache")
+```
+
+</TabItem>
+</Tabs>
+
+## 集成可以做什么
+
+并非每个集成都提供所有能力。每个包支持对其所建模的资源有意义的能力。视包而定，集成可以：
+
+- **定义资源**：将容器、云资源、可执行资源或对现有基础结构的引用添加到 AppHost 模型。
+- **共享连接信息**：通过引用将终结点、连接字符串、凭据和其他资源详细信息传递给使用方应用。
+- **支持本地开发**：在本地运行常见依赖项，并在 Aspire 仪表板中查看其状态。
+- **支持部署**：在应用模型中保留资源关系，以便部署工具了解应用与资源如何连接。
+
+## 版本控制注意事项
+
+Aspire 集成会在每个版本中更新，以使用其依赖资源的当前稳定版本。例如，当容器映像有新版本时，相关集成可以更新为使用该版本。Aspire 更新类型（主版本、次版本、补丁）不一定与底层资源的更新类型一致。例如，必要时 Aspire 补丁版本可能包含容器映像的主版本更新。
+
+当资源发生重大中断性变更时，Aspire 可能会临时提供特定于版本的集成包，以简化升级。

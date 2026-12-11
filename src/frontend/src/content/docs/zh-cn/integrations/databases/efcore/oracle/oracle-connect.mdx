@@ -1,0 +1,261 @@
+---
+title: 使用 EF Core 连接到 Oracle
+description: 了解如何使用 Aspire Oracle Entity Framework Core 客户端集成，在 Aspire 解决方案中从 C# 使用方应用连接到 Oracle 数据库。
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import { Image } from 'astro:assets';
+import oracleIcon from '@assets/icons/oracle-icon.svg';
+
+<Image
+  src={oracleIcon}
+  alt="Oracle 数据库徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方 C# 应用如何连接到已在 AppHost 中建模的 Oracle 资源。有关 AppHost API 表面（包括添加 Oracle 服务器、数据库、卷等更多内容），请参阅[在 AppHost 中设置 Oracle](../oracle-host/)。
+
+当你从 AppHost 引用 Oracle 数据库资源时，Aspire 会将连接信息作为环境变量注入使用方应用。在 C# 中，可使用 Aspire Oracle Entity Framework Core 客户端集成来实现自动 `DbContext` 注册、运行状况检查、重试和遥测。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `oracledb` 的资源的 `Uri` 属性会变为 `ORACLEDB_URI`。
+
+### Oracle 服务器
+
+Oracle 服务器资源公开以下连接属性：
+
+| 属性名称          | 说明 |
+| ---------------------- | ----------- |
+| `Host`                 | Oracle 服务器的主机名或 IP 地址 |
+| `Port`                 | Oracle 服务器正在侦听的端口号 |
+| `Username`             | 用于身份验证的用户名 |
+| `Password`             | 用于身份验证的密码 |
+| `Uri`                  | 采用 oracle:// 格式的连接 URI，格式为 `oracle://{Username}:{Password}@{Host}:{Port}` |
+| `JdbcConnectionString` | JDBC 格式的连接字符串，格式为 `jdbc:oracle:thin:@//{Host}:{Port}`。用户名和密码凭据通过单独的 `Username` 和 `Password` 属性提供。 |
+
+**示例连接字符串：**
+
+```
+Uri: oracle://system:p%40ssw0rd1@localhost:1521
+JdbcConnectionString: jdbc:oracle:thin:@//localhost:1521
+```
+
+### Oracle 数据库
+
+Oracle 数据库资源继承其父服务器资源的所有属性，并增加：
+
+| 属性名称          | 说明 |
+| ---------------------- | ----------- |
+| `Uri`                  | 包含数据库名称的连接 URI，格式为 `oracle://{Username}:{Password}@{Host}:{Port}/{DatabaseName}` |
+| `JdbcConnectionString` | 包含数据库名称的 JDBC 连接字符串，格式为 `jdbc:oracle:thin:@//{Host}:{Port}/{DatabaseName}`。用户名和密码凭据通过单独的 `Username` 和 `Password` 属性提供。 |
+| `DatabaseName`         | 数据库的名称 |
+
+**示例连接字符串：**
+
+```
+Uri: oracle://system:p%40ssw0rd1@localhost:1521/FREEPDB1
+JdbcConnectionString: jdbc:oracle:thin:@//localhost:1521/FREEPDB1
+```
+
+## 从应用连接
+
+将 Aspire Oracle EF Core 客户端集成添加到 C# 使用方应用，以注册 Oracle Database 的 `DbContext`，并自动获得运行状况检查和遥测。
+
+<Tabs syncKey="oracle-efcore-consuming-lang">
+<TabItem label="C#">
+
+### 安装客户端集成
+
+在客户端使用方项目中安装 [📦 Aspire.Oracle.EntityFrameworkCore](https://www.nuget.org/packages/Aspire.Oracle.EntityFrameworkCore) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Oracle.EntityFrameworkCore" />
+
+### 添加 Oracle 数据库上下文
+
+在 `Program.cs` 中，对 `IHostApplicationBuilder` 调用 `AddOracleDatabaseDbContext`，以注册可通过依赖项注入容器使用的 `DbContext`：
+
+```csharp title="Program.cs"
+builder.AddOracleDatabaseDbContext<ExampleDbContext>(connectionName: "oracledb");
+```
+
+<Aside type="tip">
+`connectionName` 参数必须与在 AppHost 项目中添加 Oracle 数据库资源时使用的名称一致。有关详细信息，请参阅[添加 Oracle 服务器和数据库资源](../oracle-host/#add-oracle-server-and-database-resources)。
+</Aside>
+
+通过依赖项注入解析 `DbContext` 实例。例如，从示例服务中检索该上下文：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(ExampleDbContext context)
+{
+    // Use database context...
+}
+```
+
+有关依赖项注入的详细信息，请参阅 [.NET 依赖项注入](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection)。
+
+### 扩展 Oracle 数据库上下文
+
+你可能更愿意使用标准的 Entity Framework Core 方法来注册数据库上下文，然后用 Aspire 功能对其进行增强。请先注册上下文：
+
+```csharp title="Program.cs"
+builder.Services.AddDbContext<ExampleDbContext>(options =>
+    options.UseOracle(builder.Configuration.GetConnectionString("oracledb")
+        ?? throw new InvalidOperationException("Connection string 'oracledb' not found.")));
+```
+
+<Aside type="note">
+传递给 `GetConnectionString` 的连接字符串名称必须与在 AppHost 项目中添加 Oracle 资源时使用的名称一致。有关详细信息，请参阅[添加 Oracle 服务器和数据库资源](../oracle-host/#add-oracle-server-and-database-resources)。
+</Aside>
+
+使用此方法，你可以获得更大的灵活性：
+
+- 重用现有的 `DbContext` 配置代码，而无需为 Aspire 重写它。
+- 使用 Entity Framework Core 侦听器修改数据库操作。
+- 选择不使用 Entity Framework Core 上下文池，在某些情况下这可能带来更好的性能。
+
+然后调用 `EnrichOracleDatabaseDbContext` 添加 Aspire 风格的重试、运行状况检查、日志记录和遥测：
+
+```csharp title="Program.cs"
+builder.EnrichOracleDatabaseDbContext<ExampleDbContext>(
+    configureSettings: settings =>
+    {
+        settings.DisableRetry = false;
+        settings.CommandTimeout = 30; // seconds
+    });
+```
+
+`settings` 参数是 `OracleEntityFrameworkCoreSettings` 的实例。
+
+### 配置
+
+Aspire Oracle Entity Framework Core 集成提供多种配置方法，以满足项目的需求和约定。
+
+#### 使用连接字符串
+
+使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddOracleDatabaseDbContext`：
+
+```csharp title="Program.cs"
+builder.AddOracleDatabaseDbContext<ExampleDbContext>("oracleConnection");
+```
+
+连接字符串从 `ConnectionStrings` 节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "oracleConnection": "Data Source=TORCL;User Id=OracleUser;Password=Non-default-P@ssw0rd;"
+  }
+}
+```
+
+`EnrichOracleDatabaseDbContext` 方法不会使用 `ConnectionStrings` 配置节，因为它要求已注册 `DbContext`。
+
+有关详细信息，请参阅 [ODP.NET 文档](https://www.oracle.com/database/technologies/appdev/dotnet/odp.html)。
+
+#### 使用配置提供程序
+
+该集成通过 `Aspire:Oracle:EntityFrameworkCore` 键支持从 `appsettings.json` 等配置文件加载 `Microsoft.Extensions.Configuration`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Oracle": {
+      "EntityFrameworkCore": {
+        "DisableHealthChecks": true,
+        "DisableTracing": true,
+        "DisableRetry": false,
+        "CommandTimeout": 30
+      }
+    }
+  }
+}
+```
+
+<Aside type="tip">
+`CommandTimeout` 属性以秒为单位。如上一个示例所示设置时，超时为 30 秒。
+</Aside>
+
+#### 使用内联委托
+
+传递 `Action<OracleEntityFrameworkCoreSettings>` 以内联配置设置，例如禁用运行状况检查：
+
+```csharp title="Program.cs"
+builder.AddOracleDatabaseDbContext<ExampleDbContext>(
+    "oracle",
+    static settings => settings.DisableHealthChecks = true);
+```
+
+或
+
+```csharp title="Program.cs"
+builder.EnrichOracleDatabaseDbContext<ExampleDbContext>(
+    static settings => settings.DisableHealthChecks = true);
+```
+
+#### 配置选项
+
+以下是可配置选项及其对应的默认值：
+
+| 名称 | 说明 |
+|--|--|
+| `ConnectionString` | 要连接的 Oracle 数据库的连接字符串。 |
+| `DisableHealthChecks` | 一个布尔值，指示是否禁用数据库运行状况检查。 |
+| `DisableTracing` | 一个布尔值，指示是否禁用 OpenTelemetry 跟踪。 |
+| `DisableRetry` | 一个布尔值，指示是否应禁用命令重试。 |
+| `CommandTimeout` | 等待命令执行的时间（秒）。 |
+
+### 客户端集成运行状况检查
+
+默认情况下，Aspire 集成会为所有服务启用[运行状况检查](/zh-cn/fundamentals/health-checks/)。有关详细信息，请参阅 [Aspire 集成概述](/zh-cn/integrations/overview/)。
+
+默认情况下，Aspire Oracle Entity Framework Core 集成会执行以下操作：
+
+- 检查 `OracleEntityFrameworkCoreSettings.DisableHealthChecks` 是否为 `true`。
+- 如果是，则添加 `DbContextHealthCheck`，它会调用 EF Core 的 `CanConnectAsync` 方法。运行状况检查的名称是 `TContext` 类型的名称。
+
+### 可观测性和遥测
+
+Aspire 集成会自动设置日志记录、跟踪和指标配置，这些配置有时被称为*可观测性支柱*。可使用[配置](#配置)部分介绍的方法禁用遥测功能。
+
+#### 日志记录
+
+Aspire Oracle Entity Framework Core 集成使用以下日志类别：
+
+- `Microsoft.EntityFrameworkCore.ChangeTracking`
+- `Microsoft.EntityFrameworkCore.Database.Command`
+- `Microsoft.EntityFrameworkCore.Database.Connection`
+- `Microsoft.EntityFrameworkCore.Database.Transaction`
+- `Microsoft.EntityFrameworkCore.Infrastructure`
+- `Microsoft.EntityFrameworkCore.Migrations`
+- `Microsoft.EntityFrameworkCore.Model`
+- `Microsoft.EntityFrameworkCore.Model.Validation`
+- `Microsoft.EntityFrameworkCore.Query`
+- `Microsoft.EntityFrameworkCore.Update`
+
+#### 跟踪
+
+Aspire Oracle Entity Framework Core 集成使用 OpenTelemetry 发出以下跟踪活动：
+
+- `OpenTelemetry.Instrumentation.EntityFrameworkCore`
+
+#### 指标
+
+Aspire Oracle Entity Framework Core 集成目前支持以下指标：
+
+- `Microsoft.EntityFrameworkCore`
+
+</TabItem>
+</Tabs>
+
+## 另请参阅
+
+- [Oracle Database](https://www.oracle.com/database/)
+- [Oracle 数据库文档](https://docs.oracle.com/en/database/oracle/oracle-database/index.html)
+- [Entity Framework Core 文档](https://learn.microsoft.com/ef/core)
+- [Aspire 集成](/zh-cn/integrations/overview/)
+- [Aspire GitHub 存储库](https://github.com/microsoft/aspire)

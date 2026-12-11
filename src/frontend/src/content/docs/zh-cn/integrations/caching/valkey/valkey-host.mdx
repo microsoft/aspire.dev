@@ -1,0 +1,591 @@
+---
+title: 在 AppHost 中设置 Valkey
+seoTitle: "在 Aspire AppHost 中设置 Valkey：托管集成"
+description: 了解如何使用 Aspire Valkey 托管集成在 Aspire 解决方案中协调并配置 Valkey 资源。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import ContainerImages from '@components/ContainerImages.astro';
+import LearnMore from '@components/LearnMore.astro';
+import valkeyIcon from '@assets/icons/valkey-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={valkeyIcon}
+  alt="Valkey 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Valkey 托管集成的参考文档。它列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Valkey 资源建模的 AppHost API，并附有 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 的示例。
+
+如果你是 Valkey 集成的新手，请先阅读 [Valkey 集成入门](/zh-cn/integrations/caching/valkey/valkey-get-started/) 指南。有关使用方应用如何读取此页公开的连接信息，请参阅[连接到 Valkey](../valkey-connect/)。
+
+## 安装
+
+若要开始构建使用 Valkey 的 Aspire 应用，请安装 [📦 Aspire.Hosting.Valkey](https://www.nuget.org/packages/Aspire.Hosting.Valkey) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add valkey
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Valkey@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Valkey" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add valkey
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会使用 Valkey 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Valkey": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add valkey
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会使用 Valkey 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Valkey": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Valkey 资源
+
+在你的 AppHost 项目中安装托管集成后，即可按以下示例添加 Valkey 资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddValkey("cache");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(cache);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addValkey("cache");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(cache);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+cache := builder.AddValkey("cache")
+
+api := builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(cache)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 当 Aspire 向 AppHost 添加容器映像时（如前面使用 `docker.io/valkey/valkey` 映像的示例所示），它会在本地计算机上创建新的 Valkey 实例。
+
+1. 默认情况下，Valkey 资源配置有随机生成的密码。若要设置显式密码，请参阅[使用参数添加 Valkey 资源](#使用参数添加-valkey-资源)。
+
+1. AppHost 引用调用会在使用方项目中配置一个以所引用 Valkey 资源命名的连接，例如前面示例中的 `cache`。
+
+</Steps>
+
+<Aside type="note">
+    当你在 AppHost 中引用 Valkey 资源时，Aspire 会向使用方项目提供若干属性，例如连接 URI、主机名、端口号和密码。有关这些属性的完整列表以及各语言的连接示例，请参阅[连接到 Valkey](../valkey-connect/)。
+</Aside>
+
+<ContainerImages package="Aspire.Hosting.Valkey" />
+
+## 使用数据卷添加 Valkey 资源
+
+按以下示例向 Valkey 资源添加数据卷：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddValkey("cache")
+    .WithDataVolume(isReadOnly: false);
+
+var exampleProject = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(cache);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addValkey("cache");
+await cache.withDataVolume({ isReadOnly: false });
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(cache);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+cache := builder.AddValkey("cache").
+	WithDataVolume(aspire.DataVolumeIsReadOnly(false))
+
+api := builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(cache)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+数据卷用于在容器生命周期之外持久保存 Valkey 数据。数据卷挂载在 Valkey 容器的 `/data` 路径下；如果未提供 `name` 参数，则会随机生成名称。调用 <ApiReference name="Aspire.Hosting.ValkeyBuilderExtensions.WithDataVolume" /> 还会启用 Valkey 持久化，以便内存中的状态在容器重启后仍然保留。有关数据卷的详细信息，以及为什么首选数据卷而非[绑定装载](#使用数据绑定装载添加-valkey-资源)的说明，请参阅 [Docker 文档：卷](https://docs.docker.com/engine/storage/volumes)。
+
+## 使用数据绑定装载添加 Valkey 资源
+
+按以下示例向 Valkey 资源添加数据绑定装载：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddValkey("cache")
+    .WithDataBindMount(
+        source: "/Valkey/Data",
+        isReadOnly: false);
+
+var exampleProject = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(cache);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addValkey("cache");
+await cache.withDataBindMount("/Valkey/Data", { isReadOnly: false });
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(cache);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+cache := builder.AddValkey("cache").
+	WithDataBindMount("/Valkey/Data", aspire.DataBindMountIsReadOnly(false))
+
+api := builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(cache)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+    数据[绑定装载](https://docs.docker.com/engine/storage/bind-mounts/)与[卷](https://docs.docker.com/engine/storage/volumes/)相比功能有限，而卷提供更好的性能、可移植性和安全性，因此更适合生产环境。不过，绑定装载允许直接访问和修改主机系统上的文件，非常适合需要实时更改的开发和测试场景。
+</Aside>
+
+数据绑定装载依赖主机文件系统在容器重启后持久保存 Valkey 数据。数据绑定装载会挂载到 Valkey 容器中主机计算机上的 `C:\Valkey\Data`（Windows）或 `/Valkey/Data`（Unix）路径。与 `WithDataVolume` 一样，此调用也会启用持久化。有关数据绑定装载的详细信息，请参阅 [Docker 文档：绑定装载](https://docs.docker.com/engine/storage/bind-mounts)。
+
+## 使用持久化添加 Valkey 资源
+
+若要显式配置 Valkey 快照持久化，请在数据卷或绑定装载之外调用 <ApiReference name="Aspire.Hosting.ValkeyBuilderExtensions.WithPersistence" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddValkey("cache")
+    .WithDataVolume()
+    .WithPersistence(
+        interval: TimeSpan.FromMinutes(5),
+        keysChangedThreshold: 100);
+
+var exampleProject = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(cache);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addValkey("cache");
+await cache.withDataVolume();
+await cache.withPersistence({
+    interval: 5 * 60 * 1000,
+    keysChangedThreshold: 100,
+});
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(cache);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+cache := builder.AddValkey("cache").
+	WithDataVolume().
+	WithPersistence(aspire.PersistenceInterval(5*60*1000),
+		aspire.PersistenceKeysChangedThreshold(100))
+
+api := builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(cache)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+前面的代码向 Valkey 资源添加显式持久化：每当配置的键数量发生变化时，就按配置的间隔为数据创建快照。C# AppHost 的 `interval` 接受 `TimeSpan`；TypeScript 和 Go AppHost 接受以毫秒表示的相同值。
+
+## 使用参数添加 Valkey 资源
+
+当你想显式提供 Valkey 容器使用的端口和密码时，可以将它们作为参数传递：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var password = builder.AddParameter("password", secret: true);
+
+var cache = builder.AddValkey("cache", port: 6379, password: password);
+
+var exampleProject = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(cache);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const password = await builder.addParameter("password", { secret: true });
+
+const cache = await builder.addValkey("cache", { port: 6379, password });
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(cache);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+password := builder.AddParameter("password", aspire.AddParameterSecret(true))
+
+cache := builder.AddValkey("cache", aspire.AddValkeyPort(6379),
+	aspire.AddValkeyPassword(password))
+
+api := builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(cache)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+如果未提供 `password` 参数，Aspire 会使用 `CreateDefaultPasswordParameter` 方法自动生成强密码。
+
+## 传递自定义环境变量
+
+默认情况下，Aspire 使用从资源名称派生的变量名称（例如 `CACHE_URI`、`CACHE_HOST`、`CACHE_PORT`、`CACHE_PASSWORD`）注入 Valkey 连接信息。如果你的使用方应用需要使用不同的环境变量名称集，请从 AppHost 传递各个连接属性：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddValkey("cache");
+
+var app = builder.AddExecutable("my-app", "node", "app.js", ".")
+    .WithReference(cache)
+    .WithEnvironment(context =>
+    {
+        context.EnvironmentVariables["VALKEY_HOST"] = cache.Resource.PrimaryEndpoint.Property(EndpointProperty.Host);
+        context.EnvironmentVariables["VALKEY_PORT"] = cache.Resource.PrimaryEndpoint.Property(EndpointProperty.Port);
+        context.EnvironmentVariables["VALKEY_PASSWORD"] = cache.Resource.PasswordParameter;
+    });
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder, EndpointProperty } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addValkey("cache");
+const cacheEndpoint = await cache.getEndpoint("tcp");
+const cacheHost = await cacheEndpoint.property(EndpointProperty.Host);
+const cachePort = await cacheEndpoint.property(EndpointProperty.Port);
+
+await builder.addNodeApp("my-app", "./app", "index.js")
+    .withReference(cache)
+    .withEnvironment("VALKEY_HOST", cacheHost)
+    .withEnvironment("VALKEY_PORT", cachePort)
+    .withEnvironment("VALKEY_PASSWORD", await cache.passwordParameter());
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+cache := builder.AddValkey("cache")
+cacheEndpoint := cache.GetEndpoint("tcp")
+cacheHost := cacheEndpoint.Property(aspire.EndpointPropertyHost)
+cachePort := cacheEndpoint.Property(aspire.EndpointPropertyPort)
+
+app := builder.AddNodeApp("my-app", "./app", "index.js").
+	WithReference(cache).
+	WithEnvironment("VALKEY_HOST", cacheHost).
+	WithEnvironment("VALKEY_PORT", cachePort).
+	WithEnvironment("VALKEY_PASSWORD", cache.PasswordParameter())
+
+
+application, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := application.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+## 连接到现有 Valkey 实例
+
+若要引用由外部管理的 Valkey 实例，而不是以容器方式运行一个实例，请使用 <ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.AddConnectionString" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddConnectionString("cache");
+
+var exampleProject = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(cache);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addConnectionString("cache");
+
+await builder.addNodeApp("my-app", "./app", "index.js")
+    .withReference(cache);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+cache := builder.AddConnectionString("cache")
+
+app := builder.AddNodeApp("my-app", "./app", "index.js").
+	WithReference(cache)
+
+// After adding all resources, run the app...
+application, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := application.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+使用 `AddConnectionString` 和 `addConnectionString` 时，Aspire 会从 AppHost 配置中的 `ConnectionStrings:cache`（或环境变量 `ConnectionStrings__cache`）解析 `cache`。使用方应用会将该值作为单个连接字符串接收，而不是接收解构后的 Valkey 资源特定连接属性变量（例如 `CACHE_HOST`、`CACHE_PORT` 或 `CACHE_URI`）。
+
+<span id="add-valkey-resource-with-a-repl-command"></span>
+
+## 打开交互式 REPL
+
+在 Aspire 13.6 或更高版本中，向 Valkey 资源添加 <ApiReference name="Aspire.Hosting.ValkeyBuilderExtensions.WithRepl" />，以启用可在[终端停靠区](/zh-cn/dashboard/terminals/#使用终端停靠区)中打开 `valkey-cli` 的 **REPL** 命令。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+await builder.addValkey('cache').withRepl();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddValkey("cache").WithRepl();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+cache := builder.AddValkey("cache").WithRepl()
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+该命令需要选择启用，仅在运行模式下且容器正在运行时可用。它通过 Docker 或 Podman 使用容器自带的客户端，因此无需本地 Valkey 客户端。凭据通过环境变量而不是命令行参数传递。
+
+在关闭终端选项卡之前，请使用 `quit`。仅关闭选项卡可能会使客户端继续在容器内运行；停止容器会终止所有剩余进程。
+
+:::caution
+该客户端使用资源配置的凭据，并且可以修改或删除数据。请仅对受信任的仪表板用户启用它，包括通过隧道或远程开发会话访问仪表板的任何人。
+:::
+
+## 连接属性
+
+有关 Valkey 资源连接属性的完整参考，以及 C#、TypeScript、Python 和 Go 中使用方应用如何读取这些属性，请参阅[连接到 Valkey](../valkey-connect/)。
+
+## 托管集成运行状况检查
+
+Valkey 托管集成会自动为 Valkey 资源添加运行状况检查。该运行状况检查会验证 Valkey 实例正在运行，并且可以与其建立连接。
+
+该托管集成依赖于 [📦 AspNetCore.HealthChecks.Redis](https://www.nuget.org/packages/AspNetCore.HealthChecks.Redis) NuGet 包；由于 Valkey 使用 Redis 序列化协议，该包同样适用于 Valkey。

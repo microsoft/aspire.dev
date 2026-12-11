@@ -1,0 +1,656 @@
+---
+title: 在 AppHost 中设置 Azure Database for PostgreSQL
+description: 了解如何使用 Aspire Azure PostgreSQL 托管集成，在 Aspire 解决方案中协调和配置 Azure Database for PostgreSQL 灵活服务器。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import postgresqlIcon from '@assets/icons/azure-postgresql-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={postgresqlIcon}
+  alt="Azure Database for PostgreSQL 徽标"
+  width={80}
+  height={80}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Azure PostgreSQL 托管集成的参考。它列举了 AppHost API（包含 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 的示例），供你在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Azure Database for PostgreSQL 灵活服务器和数据库资源建模。
+
+如果你是 Azure PostgreSQL 集成的新手，请先参阅[适用于 PostgreSQL 的 Azure 数据库集成入门](/zh-cn/integrations/cloud/azure/azure-postgresql/azure-postgresql-get-started/)指南。若要了解使用方应用如何读取此页公开的连接信息，请参阅[连接到 Azure PostgreSQL](../azure-postgresql-connect/)。有关 PostgreSQL Entity Framework Core (EF Core) 客户端集成的信息，请参阅 [PostgreSQL Entity Framework Core 集成入门](/zh-cn/integrations/databases/efcore/postgres/postgresql-get-started/)。
+
+## 安装
+
+若要开始构建使用 Azure Database for PostgreSQL 的 Aspire 应用，请安装 [📦 Aspire.Hosting.Azure.PostgreSQL](https://www.nuget.org/packages/Aspire.Hosting.Azure.PostgreSQL) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add azure-postgres
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方法：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Azure.PostgreSQL@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Azure.PostgreSQL" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add azure-postgres
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Azure PostgreSQL 托管集成包更新到你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.PostgreSQL": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add azure-postgres
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Azure PostgreSQL 托管集成包更新到你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.PostgreSQL": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Azure Database for PostgreSQL 资源
+
+在 AppHost 项目中安装托管集成后，你可以添加 PostgreSQL 灵活服务器资源，然后添加数据库资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddAzurePostgresFlexibleServer("postgres");
+var postgresdb = postgres.AddDatabase("postgresdb");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+.WaitFor(postgresdb)
+.WithReference(postgresdb);
+
+// After adding all resources, run the app...
+
+builder.Build().Run();
+
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addAzurePostgresFlexibleServer("postgres");
+const postgresdb = await postgres.addDatabase("postgresdb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .waitFor(postgresdb)
+    .withReference(postgresdb);
+
+// After adding all resources, run the app...
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+postgres := builder.AddAzurePostgresFlexibleServer("postgres")
+postgresdb := postgres.AddDatabase("postgresdb")
+
+builder.AddGoApp("api", "./api").
+	WaitFor(postgresdb).
+	WithReference(postgresdb)
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+前面的代码添加了一个名为 `postgres` 的 Azure PostgreSQL 灵活服务器资源以及一个名为 `postgresdb` 的数据库。<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 调用会将连接信息注入到使用方项目。
+
+<Aside type="caution">
+  当你调用 <ApiReference name="Aspire.Hosting.AzurePostgresExtensions.AddAzurePostgresFlexibleServer" /> /
+  `addAzurePostgresFlexibleServer` 时，它会隐式调用
+  <ApiReference name="Aspire.Hosting.AzureProvisionerExtensions.AddAzureProvisioning" />，从而添加在应用启动期间
+  动态生成 Azure 资源的支持。应用必须配置相应的
+  订阅和位置。有关详细信息，请参阅[本地预配：
+  配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)。
+</Aside>
+
+<Aside type="note">
+  当你在 AppHost 中引用 Azure PostgreSQL 资源时，Aspire 会向使用方项目
+  提供多个属性，例如连接 URI、主机名和端口号。
+  有关这些属性的完整列表以及
+  各语言的连接示例，请参阅[连接到 Azure
+  PostgreSQL](../azure-postgresql-connect/)。
+</Aside>
+
+## 向现有服务器添加数据库
+
+你可以向同一灵活服务器资源添加多个命名数据库：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddAzurePostgresFlexibleServer("postgres");
+var catalogDb = postgres.AddDatabase("catalogdb");
+var ordersDb = postgres.AddDatabase("ordersdb");
+
+builder.AddDotnetProject("catalog", "../CatalogService/CatalogService.csproj")
+.WithReference(catalogDb)
+.WaitFor(catalogDb);
+
+builder.AddDotnetProject("orders", "../OrdersService/OrdersService.csproj")
+.WithReference(ordersDb)
+.WaitFor(ordersDb);
+
+// After adding all resources, run the app...
+
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addAzurePostgresFlexibleServer("postgres");
+const catalogDb = await postgres.addDatabase("catalogdb");
+const ordersDb = await postgres.addDatabase("ordersdb");
+
+await builder.addNodeApp("catalog", "./catalog", "index.js")
+    .withReference(catalogDb)
+    .waitFor(catalogDb);
+
+await builder.addNodeApp("orders", "./orders", "index.js")
+    .withReference(ordersDb)
+    .waitFor(ordersDb);
+
+// After adding all resources, run the app...
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+postgres := builder.AddAzurePostgresFlexibleServer("postgres")
+catalogDb := postgres.AddDatabase("catalogdb")
+ordersDb := postgres.AddDatabase("ordersdb")
+
+builder.AddGoApp("catalog", "./catalog").
+	WithReference(catalogDb).
+	WaitFor(catalogDb)
+
+builder.AddGoApp("orders", "./orders").
+	WithReference(ordersDb).
+	WaitFor(ordersDb)
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+你还可以通过在选项中传递 `databaseName` 来自定义底层数据库名称（与 Aspire 资源名称不同）：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var postgresdb = postgres.AddDatabase("postgresdb", databaseName: "app_catalog");
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+const postgresdb = await postgres.addDatabase("postgresdb", { databaseName: "app_catalog" });
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+postgresdb := postgres.AddDatabase("postgresdb", aspire.AddDatabaseDatabaseName("app_catalog"))
+```
+</TabItem>
+</Tabs>
+
+## 在开发期间以本地容器运行
+
+Azure PostgreSQL 托管集成支持将 PostgreSQL 服务器作为本地 Docker 容器运行。这有利于本地开发和测试——无需 Azure 订阅，也无需连接到现有的 Azure PostgreSQL 实例，即可获得真实的 PostgreSQL 服务器。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddAzurePostgresFlexibleServer("postgres")
+.RunAsContainer();
+
+var postgresdb = postgres.AddDatabase("postgresdb");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+.WithReference(postgresdb)
+.WaitFor(postgresdb);
+
+// After adding all resources, run the app...
+
+builder.Build().Run();
+
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addAzurePostgresFlexibleServer("postgres");
+await postgres.runAsContainer();
+
+const postgresdb = await postgres.addDatabase("postgresdb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(postgresdb)
+    .waitFor(postgresdb);
+
+// After adding all resources, run the app...
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+postgres := builder.AddAzurePostgresFlexibleServer("postgres")
+postgres.RunAsContainer()
+
+postgresdb := postgres.AddDatabase("postgresdb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(postgresdb).
+	WaitFor(postgresdb)
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+调用 <ApiReference name="Aspire.Hosting.AzurePostgresExtensions.RunAsContainer" /> 时，Aspire 会使用 [`docker.io/library/postgres`](https://hub.docker.com/_/postgres) 容器映像并自动生成凭据。相同的使用方应用代码和环境变量名称在本地容器模式和 Azure 模式下均有效。
+
+<Aside type="tip">
+  `RunAsContainer` / `runAsContainer` API 公开了一个可选委托
+  （TypeScript 中的 `configureContainer`），可用于自定义底层
+  `PostgresServerResource`。例如，你可以添加 **pgAdmin** 或 **pgWeb**、
+  附加数据卷、添加初始化绑定装载等。有关完整的选项列表，
+  请参阅 [PostgreSQL 托管
+  集成](/zh-cn/integrations/databases/postgres/postgres-host/#添加-postgresql-服务器资源)。
+</Aside>
+
+### 交叉参考：本地容器与 Azure PostgreSQL
+
+如果你正在针对本地容器进行开发，并且希望为过渡或生产环境切换到 Azure PostgreSQL，请将 AppHost 中的 <ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.AddPostgres" /> 更改为 `AddAzurePostgresFlexibleServer`。注入到使用方应用的连接信息使用相同的环境变量名称，因此无需更改应用程序代码。
+
+有关这两种托管集成的比较，请参阅 [PostgreSQL 托管集成](/zh-cn/integrations/databases/postgres/postgres-host/)。
+
+## 连接到现有 Azure PostgreSQL 灵活服务器
+
+如果你有现有的 Azure Database for PostgreSQL 灵活服务器，希望连接到它而不是预配新服务器，请使用 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.AsExisting" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var existingPostgresName = builder.AddParameter("existingPostgresName");
+var existingPostgresResourceGroup = builder.AddParameter("existingPostgresResourceGroup");
+
+var postgres = builder.AddAzurePostgresFlexibleServer("postgres")
+.AsExisting(existingPostgresName, existingPostgresResourceGroup);
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+.WithReference(postgres);
+
+// After adding all resources, run the app...
+
+builder.Build().Run();
+
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const existingPostgresName = await builder.addParameter("existingPostgresName");
+const existingPostgresResourceGroup = await builder.addParameter("existingPostgresResourceGroup");
+
+const postgres = await builder.addAzurePostgresFlexibleServer("postgres");
+await postgres.asExisting(existingPostgresName, existingPostgresResourceGroup);
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(postgres);
+
+// After adding all resources, run the app...
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+existingPostgresName := builder.AddParameter("existingPostgresName")
+existingPostgresResourceGroup := builder.AddParameter("existingPostgresResourceGroup")
+
+postgres := builder.AddAzurePostgresFlexibleServer("postgres")
+postgres.AsExisting(existingPostgresName, aspire.AsExistingResourceGroup(existingPostgresResourceGroup))
+
+builder.AddGoApp("api", "./api").
+	WithReference(postgres)
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+有关将 Azure 资源视为现有资源的详细信息，请参阅[使用现有 Azure 资源](/zh-cn/integrations/cloud/azure/overview/#使用现有-azure-资源)。
+
+## 配置密码身份验证
+
+默认情况下，Azure PostgreSQL 灵活服务器配置为使用 [Microsoft Entra ID](https://learn.microsoft.com/azure/postgresql/flexible-server/concepts-azure-ad-authentication) 身份验证——应用配置中不存储用户名或密码。如果你需要密码身份验证（例如，为了连接不支持 Entra 令牌的旧客户端），请调用 <ApiReference name="Aspire.Hosting.AzurePostgresExtensions.WithPasswordAuthentication" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var username = builder.AddParameter("username", secret: true);
+var password = builder.AddParameter("password", secret: true);
+
+var postgres = builder.AddAzurePostgresFlexibleServer("postgres")
+.WithPasswordAuthentication(username, password);
+
+var postgresdb = postgres.AddDatabase("postgresdb");
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+.WithReference(postgresdb)
+.WaitFor(postgresdb);
+
+// After adding all resources, run the app...
+
+builder.Build().Run();
+
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const username = await builder.addParameter("username", { secret: true });
+const password = await builder.addParameter("password", { secret: true });
+
+const postgres = await builder.addAzurePostgresFlexibleServer("postgres");
+await postgres.withPasswordAuthentication({ userName: username, password });
+
+const postgresdb = await postgres.addDatabase("postgresdb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(postgresdb)
+    .waitFor(postgresdb);
+
+// After adding all resources, run the app...
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+username := builder.AddParameter("username", aspire.AddParameterSecret(true))
+password := builder.AddParameter("password", aspire.AddParameterSecret(true))
+
+postgres := builder.AddAzurePostgresFlexibleServer("postgres")
+postgres.WithPasswordAuthentication(
+	aspire.PasswordAuthenticationUserName(username),
+	aspire.PasswordAuthenticationPassword(password),
+)
+
+postgresdb := postgres.AddDatabase("postgresdb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(postgresdb).
+	WaitFor(postgresdb)
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+启用密码身份验证后，`Username` 和 `Password` 连接属性也会注入到使用方应用。有关完整的属性参考，请参阅[连接到 Azure PostgreSQL](../azure-postgresql-connect/#connection-properties)。
+
+<Aside type="note">
+  请尽可能优先使用 Entra ID（默认值）而不是密码身份验证。
+  Entra ID 消除了机密轮换开销，是适用于
+  Azure Database for PostgreSQL 的推荐安全模型。
+</Aside>
+
+## 预配生成的 Bicep
+
+如果你不熟悉 [Bicep](https://learn.microsoft.com/azure-resource-manager/bicep/overview)，它是一种用于定义 Azure 资源的域特定语言。使用 Aspire，你无需手写 Bicep——预配 API 会为你生成它。发布应用时，生成的 Bicep 会与清单文件一起输出。添加 Azure PostgreSQL 资源时，会生成以下 Bicep：
+
+```bicep title="Generated Bicep — postgres.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+resource postgres_flexible 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = {
+  name: take('postgresflexible-${uniqueString(resourceGroup().id)}', 63)
+  location: location
+  properties: {
+    authConfig: {
+      activeDirectoryAuth: 'Enabled'
+      passwordAuth: 'Disabled'
+    }
+    availabilityZone: '1'
+    backup: {
+      backupRetentionDays: 7
+      geoRedundantBackup: 'Disabled'
+    }
+    highAvailability: {
+      mode: 'Disabled'
+    }
+    storage: {
+      storageSizeGB: 32
+    }
+    version: '16'
+  }
+  sku: {
+    name: 'Standard_B1ms'
+    tier: 'Burstable'
+  }
+  tags: {
+    'aspire-resource-name': 'postgres-flexible'
+  }
+}
+
+resource postgreSqlFirewallRule_AllowAllAzureIps 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules@2024-08-01' = {
+  name: 'AllowAllAzureIps'
+  properties: {
+    endIpAddress: '0.0.0.0'
+    startIpAddress: '0.0.0.0'
+  }
+  parent: postgres_flexible
+}
+
+output connectionString string = 'Host=${postgres_flexible.properties.fullyQualifiedDomainName}'
+
+output name string = postgres_flexible.name
+```
+
+此外，还会在单独的模块中为 Azure 资源创建角色分配：
+
+```bicep title="Generated Bicep — postgres-flexible-roles.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+param postgres_flexible_outputs_name string
+
+param principalType string
+
+param principalId string
+
+param principalName string
+
+resource postgres_flexible 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' existing = {
+  name: postgres_flexible_outputs_name
+}
+
+resource postgres_flexible_admin 'Microsoft.DBforPostgreSQL/flexibleServers/administrators@2024-08-01' = {
+  name: principalId
+  properties: {
+    principalName: principalName
+    principalType: principalType
+  }
+  parent: postgres_flexible
+}
+```
+
+角色 Bicep 会在灵活服务器上创建管理员记录，授予部署主体基于角色的访问权限。这是 Entra ID（托管标识）身份验证的基础机制——无需密码，因为运行时使用主体的标识来获取短期令牌。
+
+生成的 Bicep 只是一个起点，会受 C# 中预配基础设施更改的影响。直接对 Bicep 文件所做的自定义将被覆盖，因此请通过 C# 预配 API 进行更改，以确保它们反映在生成的文件中。
+
+## 自定义预配基础设施
+
+所有 Aspire Azure 资源都是 `AzureProvisioningResource` 类型的子类。此类型通过提供用于使用 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> API 配置 Azure 资源的 Fluent API，支持自定义生成的 Bicep：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzurePostgresFlexibleServer("postgres")
+  .ConfigureInfrastructure(infra =>
+  {
+      var flexibleServer = infra.GetProvisionableResources()
+                                .OfType<PostgreSqlFlexibleServer>()
+                                .Single();
+
+      flexibleServer.Sku = new PostgreSqlFlexibleServerSku
+      {
+          Tier = PostgreSqlFlexibleServerSkuTier.Burstable,
+      };
+      flexibleServer.HighAvailability = new PostgreSqlFlexibleServerHighAvailability
+      {
+          Mode = PostgreSqlFlexibleServerHighAvailabilityMode.ZoneRedundant,
+          StandbyAvailabilityZone = "2",
+      };
+      flexibleServer.Tags.Add("ExampleKey", "Example value");
+  });
+
+// After adding all resources, run the app...
+
+builder.Build().Run();
+```
+
+<Aside type="note">
+  TypeScript AppHost 可以在集成公开时使用精选的预配帮助程序 API。
+  此示例通过 `ConfigureInfrastructure` 直接自定义 Azure.Provisioning
+  对象；除非集成将场景包装到[多语言](/zh-cn/get-started/glossary/#polyglot)友好的帮助程序中，
+  否则当前仅限 C#。
+</Aside>
+
+前面的代码：
+
+- 链接调用 `ConfigureInfrastructure` API：
+  - `infra` 参数是 `AzureResourceInfrastructure` 类型的实例。
+  - 通过调用 `GetProvisionableResources` 方法检索可预配资源。
+  - 检索单个 `PostgreSqlFlexibleServer`。
+  - 使用 `PostgreSqlFlexibleServerSkuTier.Burstable` 设置 `sku`。
+  - 使用 `PostgreSqlFlexibleServerHighAvailabilityMode.ZoneRedundant` 在备用可用性区域 `"2"` 中设置高可用性属性。
+  - 向灵活服务器添加标记，键为 `ExampleKey`，值为 `Example value`。
+
+还有更多配置选项可用于自定义 PostgreSQL 资源。有关详细信息，请参阅 [Azure.Provisioning 自定义](/zh-cn/integrations/cloud/azure/customize-resources/#azureprovisioning-自定义)。
+
+## 首次部署后创建数据库
+
+当你对 Azure PostgreSQL 资源调用 <ApiReference name="Aspire.Hosting.AzurePostgresExtensions.AddDatabase" /> 时，Aspire 会在**首次**部署期间预配数据库。在使用 `azd up` 的后续部署中，只会重新部署服务器级 Bicep——已存在的数据库不会被重新创建或删除。
+
+<Aside type="note">
+  如果重新部署后数据库未出现，请验证 AppHost 中是否仍存在
+  `AddDatabase` / `addDatabase` 调用，以及 `infra/` 文件夹中的
+  Bicep 输出是否为最新。运行 `azd provision`
+  （而不是 `azd up`）以强制 Aspire 重新评估预配输出。
+</Aside>
+
+如果你需要向现有服务器添加新数据库，请使用更新后的 AppHost 代码重新部署应用程序，或者使用 Azure 门户或 PostgreSQL CLI 手动创建数据库：
+
+```bash title="Create database manually"
+az postgres flexible-server db create \
+  --resource-group <resource-group> \
+  --server-name <server-name> \
+  --database-name <new-database-name>
+```

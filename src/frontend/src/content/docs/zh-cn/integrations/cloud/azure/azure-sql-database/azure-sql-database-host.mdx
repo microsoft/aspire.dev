@@ -1,0 +1,687 @@
+---
+title: 在 AppHost 中设置 Azure SQL Database
+description: 了解如何使用 Aspire Azure SQL Database 托管集成，在 Aspire 解决方案中协调和配置 Azure SQL Database 资源。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import sqlServerIcon from '@assets/icons/azure-sqlserver-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={sqlServerIcon}
+  alt="Azure SQL Database 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Azure SQL Database 托管集成的参考。它列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Azure SQL 服务器和数据库资源建模的 AppHost API，并为 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 提供了示例。
+
+如果你是初次接触 Azure SQL Database 集成，请从 [Azure SQL Database 集成入门](/zh-cn/integrations/cloud/azure/azure-sql-database/azure-sql-database-get-started/)指南开始。有关使用方应用如何读取本页公开的连接信息，请参阅[连接到 Azure SQL Database](../azure-sql-database-connect/)。有关 Azure SQL Database Entity Framework Core 客户端集成，请参阅 [Azure SQL Database EF Core 集成](/zh-cn/integrations/databases/efcore/azure-sql/azure-sql-get-started/)。
+
+## 安装
+
+要开始构建使用 Azure SQL Database 的 Aspire 应用，请安装 [📦 Aspire.Hosting.Azure.Sql](https://www.nuget.org/packages/Aspire.Hosting.Azure.Sql) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add azure-sql
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Azure.Sql@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Azure.Sql" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add azure-sql
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Azure SQL Database 托管集成包添加到 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.Sql": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add azure-sql
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Azure SQL Database 托管集成包添加到 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.Sql": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Azure SQL 服务器资源和数据库
+
+在 AppHost 项目中安装托管集成后，可按以下示例添加 Azure SQL 服务器资源，然后再添加数据库资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sql = builder.AddAzureSqlServer("sql");
+var db = sql.AddDatabase("database");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+.WithReference(db);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const sql = await builder.addAzureSqlServer("sql");
+const db = await sql.addDatabase("database");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(db);
+
+// After adding all resources, run the app...
+await builder.build().run();
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+sql := builder.AddAzureSqlServer("sql")
+db := sql.AddDatabase("database")
+
+builder.AddGoApp("api", "./api").
+	WithReference(db)
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. <ApiReference name="Aspire.Hosting.AzureSqlExtensions.AddAzureSqlServer" /> 调用会为一个在你发布应用时于 Azure 中预配的 Azure SQL 服务器建模。
+
+1. 在返回的资源构建器上调用 <ApiReference name="Aspire.Hosting.AzureSqlExtensions.AddDatabase" /> 会对该服务器中命名的数据库建模。<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 调用会在使用方项目中配置与数据库资源名称匹配的命名连接。
+
+1. 调用 `AddAzureSqlServer` 时，它会隐式调用 <ApiReference name="Aspire.Hosting.AzureProvisionerExtensions.AddAzureProvisioning" />，从而添加在应用启动期间动态生成 Azure 资源的支持。应用必须配置适当的订阅和位置。
+
+</Steps>
+
+<Aside type="caution">
+  调用 `AddAzureSqlServer` 时，它会隐式调用 `AddAzureProvisioning`，
+  从而添加在应用启动期间动态生成 Azure 资源的支持。应用必须配置适当的
+  订阅和位置。有关详细信息，请参阅[本地预配：
+  配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)。
+</Aside>
+
+<Aside type="note">
+  在 AppHost 中引用 Azure SQL Database 资源时，Aspire 会向使用方项目提供
+  若干属性，例如服务器主机名、端口、连接 URI 和 JDBC 连接字符串。有关这些
+  属性的完整列表以及按语言区分的连接示例，请参阅
+  [连接到 Azure SQL Database](../azure-sql-database-connect/)。
+</Aside>
+
+## 以容器方式运行 Azure SQL 服务器资源
+
+在本地开发和测试期间，你可以将 Azure SQL 服务器作为本地 SQL Server 容器运行，而无需预配实际的 Azure 资源。调用 <ApiReference name="Aspire.Hosting.AzureSqlExtensions.RunAsContainer" /> 以切换到本地容器：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sql = builder.AddAzureSqlServer("sql")
+.RunAsContainer();
+
+var db = sql.AddDatabase("database");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+.WithReference(db);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const sql = await builder.addAzureSqlServer("sql");
+await sql.runAsContainer();
+
+const db = await sql.addDatabase("database");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(db);
+
+// After adding all resources, run the app...
+await builder.build().run();
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+sql := builder.AddAzureSqlServer("sql")
+sql.RunAsContainer()
+
+db := sql.AddDatabase("database")
+
+builder.AddGoApp("api", "./api").
+	WithReference(db)
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+当 `RunAsContainer` 处于活动状态时，Aspire 会拉取 SQL Server 容器映像并在本地运行。使用方项目收到的连接环境变量与部署到 Azure 时收到的相同，因此你的代码无需修改即可在本地与云环境之间通用。
+
+<Aside type="tip">
+  `RunAsContainer` 接受一个可选的委托（C#）或选项对象（TypeScript），
+  让你可以自定义底层 `SqlServerServerResource` 配置。例如，你可以添加数据卷
+  或数据绑定装载。有关详细信息，请参阅 [SQL Server 托管
+  集成](/zh-cn/integrations/databases/sql-server/sql-server-host/#使用数据卷添加-sql-server-资源)。
+</Aside>
+
+## 连接到现有的 Azure SQL 服务器
+
+你可能有一个想要连接的现有 Azure SQL Database 服务。链接调用 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.AsExisting" />，以注明你的资源已存在于 Azure 中：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var existingName = builder.AddParameter("existingSqlServerName");
+var existingResourceGroup = builder.AddParameter("existingSqlServerResourceGroup");
+
+var sql = builder.AddAzureSqlServer("sql")
+.AsExisting(existingName, existingResourceGroup)
+.AddDatabase("database");
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+.WithReference(sql);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const existingName = await builder.addParameter("existingSqlServerName");
+const existingResourceGroup = await builder.addParameter("existingSqlServerResourceGroup");
+
+const sql = await builder.addAzureSqlServer("sql");
+await sql.asExisting(existingName, existingResourceGroup);
+const db = await sql.addDatabase("database");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(db);
+
+// After adding all resources, run the app...
+await builder.build().run();
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+existingName := builder.AddParameter("existingSqlServerName")
+existingResourceGroup := builder.AddParameter("existingSqlServerResourceGroup")
+
+sql := builder.AddAzureSqlServer("sql")
+sql.AsExisting(existingName, aspire.AsExistingResourceGroup(existingResourceGroup))
+db := sql.AddDatabase("database")
+
+builder.AddGoApp("api", "./api").
+	WithReference(db)
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+有关将 Azure 资源视为现有资源的详细信息，请参阅[使用现有 Azure 资源](/zh-cn/integrations/cloud/azure/overview/#使用现有-azure-资源)。
+
+## 预配生成的 Bicep
+
+如果你是初次接触 [Bicep](https://learn.microsoft.com/azure/azure-resource-manager/bicep/overview)，它是一种用于定义 Azure 资源的域特定语言。使用 Aspire 时，你无需手动编写 Bicep，预配 API 会为你生成 Bicep。发布应用时，生成的 Bicep 会与清单文件一起输出。添加 Azure SQL 服务器资源时，会生成以下 Bicep：
+
+```bicep title="Generated Bicep — sql.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+param principalId string
+
+param principalName string
+
+resource sqlServerAdminManagedIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: take('sql-admin-${uniqueString(resourceGroup().id)}', 63)
+  location: location
+}
+
+resource sql 'Microsoft.Sql/servers@2024-05-01-preview' = {
+  name: take('sql-${uniqueString(resourceGroup().id)}', 63)
+  location: location
+  properties: {
+    administrators: {
+      administratorType: 'ActiveDirectory'
+      login: sqlServerAdminManagedIdentity.name
+      sid: sqlServerAdminManagedIdentity.properties.principalId
+      tenantId: subscription().tenantId
+      azureADOnlyAuthentication: true
+    }
+    minimalTlsVersion: '1.2'
+    publicNetworkAccess: 'Enabled'
+    version: '12.0'
+  }
+  tags: {
+    'aspire-resource-name': 'sql'
+  }
+}
+
+resource sqlFirewallRule_AllowAllAzureIps 'Microsoft.Sql/servers/firewallRules@2024-05-01-preview' = {
+  name: 'AllowAllAzureIps'
+  properties: {
+    endIpAddress: '0.0.0.0'
+    startIpAddress: '0.0.0.0'
+  }
+  parent: sql
+}
+
+resource database 'Microsoft.Sql/servers/databases@2024-05-01-preview' = {
+  name: 'database'
+  location: location
+  properties: {
+    freeLimitExhaustionBehavior: 'AutoPause'
+    useFreeLimit: true
+  }
+  sku: {
+    name: 'GP_S_Gen5_2'
+  }
+  parent: sql
+}
+
+output sqlServerFqdn string = sql.properties.fullyQualifiedDomainName
+
+output name string = sql.name
+
+output sqlServerAdminName string = sql.properties.administrators.login
+```
+
+生成的 Bicep 会预配一个 Azure SQL 服务器，其中包含托管标识管理员、最低 TLS 1.2，以及一个启用了 Azure 免费套餐的常规用途无服务器数据库。
+
+生成的 Bicep 只是一个起点，并会受到 C# 中预配基础结构更改的影响。直接对 Bicep 文件所做的自定义会被覆盖，因此请通过 C# 预配 API 进行更改，以确保这些更改反映在生成的文件中。
+
+### 自定义预配基础结构
+
+所有 Aspire Azure 资源都是 `AzureProvisioningResource` 类型的子类。该类型通过提供 Fluent API，可使用 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> API 配置 Azure 资源，从而支持自定义生成的 Bicep。例如，你可以配置 `sku`、`version` 等。以下示例演示如何自定义 Azure SQL Database 资源：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sql = builder.AddAzureSqlServer("sql")
+    .ConfigureInfrastructure(infra =>
+    {
+        var sqlServer = infra.GetProvisionableResources()
+            .OfType<SqlServer>()
+            .Single();
+
+        sqlServer.MinTlsVersion = SqlMinimalTlsVersion.Tls1_3;
+
+        var database = infra.GetProvisionableResources()
+            .OfType<SqlDatabase>()
+            .Single();
+
+        database.Sku = new SqlSku { Name = "HS_Gen5_2" }; // Hyperscale
+    })
+    .AddDatabase("database");
+
+builder.Build().Run();
+```
+
+<Aside type="note">
+  当集成公开经过精选的预配帮助程序 API 时，TypeScript AppHost 可以使用它们。
+  此示例通过 `ConfigureInfrastructure` 直接自定义 Azure.Provisioning 对象；
+  除非集成将该场景包装为[多语言](/zh-cn/get-started/glossary/#polyglot)友好的
+  帮助程序，否则该 API 目前仅限 C# 使用。
+</Aside>
+
+前面的代码：
+
+- 链接对 `ConfigureInfrastructure` API 的调用，其中 `infra` 参数是 `AzureResourceInfrastructure` 的实例。
+- 通过调用 `GetProvisionableResources` 检索可预配资源。
+- 将 `SqlServer` 配置为最低 TLS 1.3。
+- 将 `SqlDatabase` 配置为使用超大规模 SKU，而不是默认的无服务器层。
+
+有关详细信息，请参阅[自定义 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)。有关可配置属性的完整列表，请参阅 [Azure.Provisioning.Sql](https://learn.microsoft.com/dotnet/api/azure.provisioning.sql) API 文档。
+
+## 管理员部署脚本
+
+部署 Azure SQL 服务器资源时，Aspire 会运行一个部署脚本，为应用程序的托管标识授予对 SQL 数据库的访问权限。该脚本在 [Azure 容器实例 (ACI)](https://learn.microsoft.com/azure/container-instances/) 上执行，并连接到 SQL 服务器以创建必要的数据库用户和角色分配。
+
+### 专用终结点注意事项
+
+当你向 Azure SQL 服务器资源添加[专用终结点](/zh-cn/integrations/cloud/azure/azure-virtual-network/#添加专用终结点)时，SQL 服务器上的公共网络访问会被禁用。为使部署脚本成功执行，其运行的 ACI 需要通过专用网络访问 SQL 服务器。这需要：
+
+- 一个委托给 ACI 的**子网**，以便容器在虚拟网络内运行。
+- 一个 **Azure 存储帐户**，以便 ACI 可以为部署脚本内容和日志装载文件共享。
+
+当在 Azure SQL 服务器上检测到专用终结点时，Aspire 会自动创建这两个资源。
+
+### 自定义部署脚本行为
+
+你可以通过以下方式修改默认行为：
+
+#### 禁用部署脚本
+
+调用 <ApiReference name="Aspire.Hosting.AzureResourceExtensions.ClearDefaultRoleAssignments" /> 以完全禁用部署脚本：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sql = builder.AddAzureSqlServer("sql")
+.ClearDefaultRoleAssignments();
+
+builder.Build().Run();
+
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const sql = await builder.addAzureSqlServer("sql");
+await sql.clearDefaultRoleAssignments();
+
+await builder.build().run();
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+sql := builder.AddAzureSqlServer("sql")
+sql.ClearDefaultRoleAssignments()
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="caution">
+  调用 `ClearDefaultRoleAssignments` 时，部署脚本不再将应用的托管标识访问权限
+  添加到数据库中。你必须确保已单独为应用程序配置适当的数据库访问权限。
+</Aside>
+
+#### 指定自定义子网
+
+调用 <ApiReference name="Aspire.Hosting.AzureSqlExtensions.WithAdminDeploymentScriptSubnet" />，为部署脚本容器提供你自己的子网：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var vnet = builder.AddAzureVirtualNetwork("vnet");
+var peSubnet = vnet.AddSubnet("pe-subnet", "10.0.2.0/24");
+var aciSubnet = vnet.AddSubnet("aci-subnet", "10.0.3.0/29");
+
+var sql = builder.AddAzureSqlServer("sql")
+.WithAdminDeploymentScriptSubnet(aciSubnet);
+var db = sql.AddDatabase("database");
+
+peSubnet.AddPrivateEndpoint(sql);
+
+builder.Build().Run();
+
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const vnet = await builder.addAzureVirtualNetwork("vnet");
+const peSubnet = await vnet.addSubnet("pe-subnet", "10.0.2.0/24");
+const aciSubnet = await vnet.addSubnet("aci-subnet", "10.0.3.0/29");
+
+const sql = await builder.addAzureSqlServer("sql");
+await sql.withAdminDeploymentScriptSubnet(aciSubnet);
+const db = await sql.addDatabase("database");
+
+await peSubnet.addPrivateEndpoint(sql);
+
+await builder.build().run();
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+vnet := builder.AddAzureVirtualNetwork("vnet")
+peSubnet := vnet.AddSubnet("pe-subnet", "10.0.2.0/24")
+aciSubnet := vnet.AddSubnet("aci-subnet", "10.0.3.0/29")
+
+sql := builder.AddAzureSqlServer("sql")
+sql.WithAdminDeploymentScriptSubnet(aciSubnet)
+sql.AddDatabase("database")
+
+peSubnet.AddPrivateEndpoint(sql)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+#### 指定自定义存储帐户
+
+调用 <ApiReference name="Aspire.Hosting.AzureSqlExtensions.WithAdminDeploymentScriptStorage" />，为部署脚本提供你自己的存储帐户：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var vnet = builder.AddAzureVirtualNetwork("vnet");
+var peSubnet = vnet.AddSubnet("pe-subnet", "10.0.2.0/24");
+
+var storage = builder.AddAzureStorage("scriptstorage");
+var sql = builder.AddAzureSqlServer("sql")
+.WithAdminDeploymentScriptStorage(storage);
+var db = sql.AddDatabase("database");
+
+peSubnet.AddPrivateEndpoint(sql);
+
+builder.Build().Run();
+
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const vnet = await builder.addAzureVirtualNetwork("vnet");
+const peSubnet = await vnet.addSubnet("pe-subnet", "10.0.2.0/24");
+
+const storage = await builder.addAzureStorage("scriptstorage");
+const sql = await builder.addAzureSqlServer("sql");
+await sql.withAdminDeploymentScriptStorage(storage);
+const db = await sql.addDatabase("database");
+
+await peSubnet.addPrivateEndpoint(sql);
+
+await builder.build().run();
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+vnet := builder.AddAzureVirtualNetwork("vnet")
+peSubnet := vnet.AddSubnet("pe-subnet", "10.0.2.0/24")
+
+storage := builder.AddAzureStorage("scriptstorage")
+
+sql := builder.AddAzureSqlServer("sql")
+sql.WithAdminDeploymentScriptStorage(storage)
+sql.AddDatabase("database")
+
+peSubnet.AddPrivateEndpoint(sql)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="caution">
+  存储帐户必须可从部署脚本的 Azure 容器实例访问网络，并且必须启用
+  `AllowSharedKeyAccess`，以便部署脚本可以装载文件共享。
+</Aside>
+
+## 连接属性
+
+有关 Azure SQL Database 连接属性的完整参考，以及 C#、TypeScript、Python 和 Go 中的使用方应用如何读取这些属性，请参阅[连接到 Azure SQL Database](../azure-sql-database-connect/)。
+
+## 托管集成运行状况检查
+
+Azure SQL Database 托管集成会自动为 Azure SQL 服务器资源添加运行状况检查。该运行状况检查会验证 SQL Server 实例正在运行，并且可以与其建立连接。
+
+托管集成依赖于 [📦 AspNetCore.HealthChecks.SqlServer](https://www.nuget.org/packages/AspNetCore.HealthChecks.SqlServer) NuGet 包。

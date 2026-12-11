@@ -1,0 +1,321 @@
+---
+title: 使用卷和绑定挂载持久保存 Aspire 数据
+description: 使用容器卷和绑定挂载配置 Aspire 资源，让数据库、缓存、消息代理和有状态集成在重启后仍保留数据。
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+每次启动和停止 Aspire 项目时，应用也会创建和销毁应用资源容器。在调试会话期间存储在这些容器中的任何数据或文件，都会在后续会话中丢失。许多开发团队希望跨调试会话保留这些数据，例如不必在每次运行时都重新向数据库填充示例数据。
+
+本文介绍如何配置 Aspire 项目，使数据在应用多次启动之间持久保留。在本地开发期间保持连续的数据集在许多场景下都很有用。多种 Aspire 资源容器类型都能利用卷和绑定挂载，例如 PostgreSQL、Redis 和 Azure 存储。
+
+## 何时需要持久保存项目数据
+
+假设你有一个包含数据库资源的 Aspire 解决方案。默认情况下，数据保存在该资源的容器中。由于停止应用时所有资源容器都会被销毁，你会丢失这些数据，下次运行解决方案时也看不到它们。当你希望在多次应用启动之间为测试或调试保留数据库或存储服务中的数据时，这种设置就会带来问题。例如，你可能希望：
+
+- 在跨越多次重启的长时间开发会话中，使用数据库中连续的一组数据。
+- 测试或调试 Azure Blob 存储模拟器中不断变化的文件集。
+- 在多次应用启动之间保留 Redis 实例中的缓存数据或消息。
+
+你可以使用卷或绑定挂载来实现这些目标。这些对象把数据存储在容器外的主机目录中，因此不会随容器一起销毁。这样，你就可以决定哪些服务在 Aspire 项目多次启动之间保留数据。
+
+<Aside type="note">
+  卷和绑定挂载是[容器运行时](/zh-cn/get-started/prerequisites/#安装符合-oci-规范的容器运行时)的功能。
+  Aspire 提供了一些方法，让你可以轻松使用这些功能。
+</Aside>
+
+## 比较卷与绑定挂载
+
+卷和绑定挂载都会把数据存储在容器主机上的目录中。由于该目录位于容器之外，容器停止时数据不会被销毁。但两者的行为有所不同：
+
+- **卷**：由容器运行时创建和控制。卷与容器主机的核心功能相互隔离。
+- **绑定挂载**：容器运行时挂载主机上的文件或目录。容器和主机都能访问绑定挂载的内容。
+
+卷比绑定挂载更安全、更易于移植。它们的性能也更好，因此应尽可能使用卷。只有在需要从主机访问或修改数据时才使用绑定挂载。
+
+## 使用卷
+
+卷是持久保存容器生成数据的推荐方式，Windows 和 Linux 都支持。卷可以同时存储来自多个容器的数据，性能高，并且易于备份或迁移。在 Aspire 中，你可以使用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithVolume" /> 方法为每个资源容器配置卷，该方法接受三个参数：
+
+- **`name`**：卷的可选名称。
+- **`target`**：容器中要持久保存数据的目标路径。
+- **`isReadOnly`**：一个布尔值，指示卷中的数据是否可以更改。默认值为 `false`。
+
+本文后续部分假设你正在 Aspire [AppHost 项目](/zh-cn/get-started/app-host/)中浏览 `Program` 类，并且已定义分布式应用生成器的基础部分：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// TODO:
+//   Consider various code snippets for configuring
+//   volumes here and persistent passwords.
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// TODO:
+//   Consider various code snippets for configuring
+//   volumes here and persistent passwords.
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+第一个代码片段使用 `WithVolume` API 为 SQL Server 资源配置卷。以下代码演示如何在 Aspire AppHost 项目中为 SQL Server 资源配置卷：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var sql = builder.AddSqlServer("sql")
+                 .WithVolume(target: "/var/opt/mssql")
+                 .AddDatabase("sqldb");
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const sql = await builder.addSqlServer("sql");
+await sql.withVolume("/var/opt/mssql");
+const sqldb = await sql.addDatabase("sqldb");
+```
+
+</TabItem>
+</Tabs>
+
+在此例中，`/var/opt/mssql` 设置容器中数据库文件的路径。
+
+所有 Aspire 容器资源都可以使用卷，其中一些还提供了便捷 API 来添加从资源派生的命名卷。以 <ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.WithDataVolume" /> 方法为例，以下代码在功能上与前一个示例等效，但更简洁：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var sql = builder.AddSqlServer("sql")
+                 .WithDataVolume()
+                 .AddDatabase("sqldb");
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const sql = await builder.addSqlServer("sql");
+await sql.withDataVolume();
+const sqldb = await sql.addDatabase("sqldb");
+```
+
+</TabItem>
+</Tabs>
+
+当 AppHost 项目名为 `VolumeMount.AppHost` 时，`WithDataVolume` 方法会自动创建名为 `VolumeMount.AppHost-sql-data` 的命名卷，并挂载到 SQL Server 容器中的 `/var/opt/mssql` 路径。命名约定如下：
+
+- `{appHostProjectName}-{resourceName}-data`：卷名称由 AppHost 项目名称和资源名称派生。
+
+## 使用可移植的卷路径环境变量
+
+卷挂载路径在本地进程执行和部署的容器之间往往不同：项目和可执行文件在内循环中需要主机文件系统路径，而 Docker Compose、Kubernetes 和 Azure Container Apps 需要容器内的挂载路径。`WithVolume` 接受可选的 `env` 参数，使应用在两种模式下都能读取同一个环境变量，而不必根据运行方式做分支判断：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+       .WithVolume("data", "/data", env: "DATA_PATH");
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withVolume("/data", "data", "DATA_PATH");
+```
+
+</TabItem>
+</Tabs>
+
+在此例中：
+
+- 在运行模式下，项目或可执行文件会获得 AppHost 本地存储下一个确定的、按工作负载划分的目录，作为 `DATA_PATH` 的值。
+- 容器，以及在发布或部署模式下的每个工作负载（Docker Compose、Kubernetes 和 Azure Container Apps），都会获得 `/data`（即配置的 `target` 路径）作为 `DATA_PATH` 的值。
+
+<Aside type="note">
+  `env` 参数只适用于项目和可执行文件。容器资源始终把卷挂载到
+  `target`，因此容器等价的环境变量就是
+  `.WithEnvironment("DATA_PATH", "/data")`。
+</Aside>
+
+该约定同样适用于使用 `WithPersistentVolume(..., env: ...)` 绑定的 Kubernetes 持久卷。有关详细信息，请参阅 [Kubernetes 上的持久卷](/zh-cn/deployment/kubernetes/persistent-volumes/#用可移植的路径环境变量绑定)。
+
+## 使用绑定挂载
+
+绑定挂载让容器内部和主机上的进程都能访问数据。例如，建立绑定挂载后，你可以在主机的该目录中复制文件，该文件就会在资源容器的绑定路径中可用。在 Aspire 中，你可以使用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithBindMount" /> 方法为每个资源容器配置绑定挂载，该方法接受三个参数：
+
+- **`source`**：主机上要挂载到容器中的文件夹路径。
+- **`target`**：容器中该文件夹的目标路径。
+- **`isReadOnly`**：一个布尔值，指示绑定挂载中的数据是否可以更改。默认值为 `false`。
+
+请看以下代码片段，它使用 `WithBindMount` API 为 SQL Server 资源配置绑定挂载：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var sql = builder.AddSqlServer("sql")
+                 .WithBindMount(source: @"C:\SqlServer\Data", target: "/var/opt/mssql")
+                 .AddDatabase("sqldb");
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const sql = await builder.addSqlServer("sql");
+await sql.withBindMount("C:\\SqlServer\\Data", "/var/opt/mssql");
+const sqldb = await sql.addDatabase("sqldb");
+```
+
+</TabItem>
+</Tabs>
+
+在此例中：
+
+- `source: @"C:\SqlServer\Data"` 设置主机上要绑定的文件夹。
+- `target: "/var/opt/mssql"` 设置容器中数据库文件的路径。
+
+与卷类似，一些 Aspire 容器资源提供了添加绑定挂载的便捷 API。以 <ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.WithDataBindMount" /> 方法为例，以下代码在功能上与前一个示例等效，但更简洁：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var sql = builder.AddSqlServer("sql")
+                 .WithDataBindMount(source: @"C:\SqlServer\Data")
+                 .AddDatabase("sqldb");
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const sql = await builder.addSqlServer("sql");
+await sql.withDataBindMount("C:\\SqlServer\\Data");
+const sqldb = await sql.addDatabase("sqldb");
+```
+
+</TabItem>
+</Tabs>
+
+### 重复挂载与冲突目标
+
+一个容器对每个目标路径只能有一个挂载。调用 `WithBindMount` 时，它只按以下规则检查该目标上第一个已存在的挂载。`WithVolume` 不执行此检查，因此之后再添加卷仍可能产生冲突挂载：
+
+- **相同的挂载**：如果该目标上第一个已存在的挂载是同源、同 `isReadOnly` 值的绑定挂载，则该调用不做任何操作。完全限定的源在比较前会被规范化，因此同一路径的相对、绝对和带尾部分隔符的形式会被视为相同。在 Windows 上，完全限定路径按不区分大小写比较。有根但未限定的路径（例如 Windows 上的 Docker 套接字路径）由容器运行时解析，必须完全匹配。
+- **冲突的挂载**：如果该目标上第一个已存在的挂载不同，该调用会立即失败，而不是等到容器启动时才失败。在 C# 中，`WithBindMount` 抛出 `InvalidOperationException`；在 TypeScript 中，`withBindMount` 以 `CapabilityError` 拒绝。错误信息会指明两个挂载。冲突可能来自源或只读标志不同的绑定挂载，也可能来自卷。
+
+由于相同的挂载会被忽略，从可能对同一资源多次运行的代码（例如分层扩展方法，或每次重启都会再次运行的 `BeforeResourceStartedEvent` 处理程序）中调用 `WithBindMount` 是安全的。
+
+## 创建持久密码
+
+命名卷要求在多次应用启动之间使用一致的密码。Aspire 方便地提供了随机密码生成功能。再来看前面的示例，其中密码是自动生成的：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var sql = builder.AddSqlServer("sql")
+                 .WithDataVolume()
+                 .AddDatabase("sqldb");
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const sql = await builder.addSqlServer("sql");
+await sql.withDataVolume();
+const sqldb = await sql.addDatabase("sqldb");
+```
+
+</TabItem>
+</Tabs>
+
+由于调用 <ApiReference name="Aspire.Hosting.SqlServerBuilderExtensions.AddSqlServer" /> 时未提供 `password` 参数，Aspire 会为 SQL Server 资源自动生成密码。
+
+<Aside type="caution">
+  这并不是持久密码！它会在每次 AppHost 运行时改变。
+</Aside>
+
+要创建_持久_密码，必须覆盖生成的密码。为此，请在 AppHost 项目目录中运行以下命令来设置本地机密：
+
+```bash title="Aspire CLI"
+aspire secret set Parameters:sql-password <password>
+```
+
+理解这些机密的命名约定很重要。密码以 `Parameters:sql-password` 键存储在配置中。命名约定遵循以下模式：
+
+- `Parameters:{resourceName}-password`：对于 SQL Server 资源（此处命名为 `"sql"`），密码以 `Parameters:sql-password` 键存储在配置中。
+
+同样的模式也适用于其他基于服务器的资源类型，如下表所示：
+
+| 资源类型 | 托管包                                                                          | 示例资源名称 | 覆盖键                     |
+| ------------- | ---------------------------------------------------------------------------------------- | --------------------- | -------------------------------- |
+| MySQL         | [📦 Aspire.Hosting.MySql](https://www.nuget.org/packages/Aspire.Hosting.MySql)           | `mysql`               | `Parameters:mysql-password`      |
+| Oracle        | [📦 Aspire.Hosting.Oracle](https://www.nuget.org/packages/Aspire.Hosting.Oracle)         | `oracle`              | `Parameters:oracle-password`     |
+| PostgreSQL    | [📦 Aspire.Hosting.PostgreSQL](https://www.nuget.org/packages/Aspire.Hosting.PostgreSQL) | `postgresql`          | `Parameters:postgresql-password` |
+| RabbitMQ      | [📦 Aspire.Hosting.RabbitMq](https://www.nuget.org/packages/Aspire.Hosting.RabbitMq)     | `rabbitmq`            | `Parameters:rabbitmq-password`   |
+| SQL Server    | [📦 Aspire.Hosting.SqlServer](https://www.nuget.org/packages/Aspire.Hosting.SqlServer)   | `sql`                 | `Parameters:sql-password`        |
+
+通过覆盖生成的密码，你可以确保密码在多次应用启动之间保持一致。另一种方法是使用 <ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.AddParameter" /> 方法创建可用作密码的参数。以下代码演示如何为 SQL Server 资源创建持久密码：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var sqlPassword = builder.AddParameter("sql-password", secret: true);
+
+var sql = builder.AddSqlServer("sql", password: sqlPassword)
+                 .WithDataVolume()
+                 .AddDatabase("sqldb");
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const sqlPassword = await builder.addParameter("sql-password", { secret: true });
+
+const sql = await builder.addSqlServer("sql", { password: sqlPassword });
+await sql.withDataVolume();
+const sqldb = await sql.addDatabase("sqldb");
+```
+
+</TabItem>
+</Tabs>
+
+`AddParameter` 方法用于创建名为 `sql-password`、被视为机密的参数。随后调用 `AddSqlServer` 方法并传入 `password` 参数，以设置 SQL Server 资源的密码。有关详细信息，请参阅[外部参数](/zh-cn/fundamentals/external-parameters/)。
+
+## 后续步骤
+
+你可以把前文代码中的卷概念应用到多种服务，包括向数据库填充在多次应用启动之间持久保留的数据。尝试把这些技术与以下教程中演示的资源实现结合起来：
+
+- [教程：使用 Aspire 和 Entity Framework Core 将 ASP.NET Core 应用连接到 SQL Server](/zh-cn/integrations/databases/efcore/sql-server/sql-server-get-started/)
+- [Aspire 编排概览](/zh-cn/get-started/app-host/)
+- [Kubernetes 上的持久卷](/zh-cn/deployment/kubernetes/persistent-volumes/)
+- [Aspire 数据库模式](/zh-cn/fundamentals/database-patterns/#在重启之间保留数据库)

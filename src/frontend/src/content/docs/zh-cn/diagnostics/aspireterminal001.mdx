@@ -1,0 +1,74 @@
+---
+title: 编译器警告 ASPIRETERMINAL001
+seoTitle: 'ASPIRETERMINAL001：实验性终端类型和成员'
+description: 了解 Aspire 编译器警告 ASPIRETERMINAL001 的成因，以及如何修复它，使你的 AppHost 能够顺利生成。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge
+  text="Version introduced: 13.5"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> Terminal types and members are for evaluation purposes only and are subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+当在 Aspire 中使用实验性终端 API 时，会报告此诊断警告，包括 AppHost 拥有的终端、终端交互和终端自动化。这些 API 包括 `TerminalService`、`AspireTerminal`、`TerminalLaunchOptions`、`TerminalPlacement`、`TerminalOwner`、`AspireTerminalKey`、`PromptTerminalAsync`、`TerminalInteractionOptions` 和 `TerminalContext`。
+
+从 Aspire 17.0 开始，<ApiReference name="Aspire.Hosting.TerminalResourceBuilderExtensions.WithTerminal" /> 和 `TerminalOptions` 不再是实验性的，并且不会报告此诊断。
+
+## 示例
+
+以下代码会生成 `ASPIRETERMINAL001`：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var options = new TerminalLaunchOptions
+{
+    Title = "Local shell",
+    Executable = "/bin/sh"
+};
+
+builder.Build().Run();
+```
+
+## 更正此警告
+
+使用以下方法之一抑制此警告：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIRETERMINAL001.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIRETERMINAL001</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 在代码中使用 `#pragma warning disable ASPIRETERMINAL001` 指令抑制：
+
+  ```csharp title="Suppressing the warning"
+  #pragma warning disable ASPIRETERMINAL001
+  builder.AddContainer("cache", "redis")
+      .WithTerminal();
+  #pragma warning restore ASPIRETERMINAL001
+  ```
+
+## 另请参阅
+
+- [将终端附加到资源](/zh-cn/app-host/with-terminal/) - 了解 `WithTerminal`
+- [创建 AppHost 拥有的终端](/zh-cn/dashboard/ephemeral-terminals/)
+- [终端交互](/zh-cn/dashboard/terminal-interactions/#终端交互)
+- [仪表板终端体验](/zh-cn/dashboard/terminals/)

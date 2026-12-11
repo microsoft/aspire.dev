@@ -1,0 +1,231 @@
+---
+title: "Azure 上的 Aspire：安全最佳做法"
+next: false
+description: 通过专用网络、托管标识、机密存储、Key Vault 引用和策略护栏，加固面向生产工作负载的 Aspire Azure 部署。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+当你把 Aspire 应用部署到 Azure 时，基础安全状况来自你选择的部署目标和你预配的 Azure 资源。本指南说明 Aspire 默认会为你配置什么，以及如何使用标准公共网络模型或专用网络模型，然后通过托管标识、Key Vault 和监控来加固部署。
+
+## 选择你需要的网络模型
+
+- **Azure Container Apps** 可以公开仅内部或公共终结点。当你希望环境位于虚拟网络内时，请使用委派子网。
+- **Azure App Service** 是面向 Web 类应用和 API 的公共网站模型。数据库、缓存、中转站和其他支持基础结构请使用托管的 Azure 服务，而不要尝试在 App Service 上运行它们。
+
+Aspire 支持这两种 Azure 网络模型：
+
+| 模型 | 含义 |
+| --- | --- |
+| 默认公共模型 | 你的计算使用目标正常的公共入口行为，托管的 Azure 服务保持在其标准公共终结点上。 |
+| 专用网络模型 | 你的应用和服务通过以下任意组合避免公共网络访问：Azure Container Apps 环境的委派子网、托管 Azure 服务的专用终结点，以及用于应用入口的 Azure Front Door Private Link。 |
+
+Azure Container Apps 支持两种模型。如果你不附加委派子网，Aspire 会让环境保持默认的平台托管网络。Azure App Service 网站默认是公共的，因此那里的专用网络主要针对支持的 Azure 服务。要让网站变为专用，请通过 Private Link 把 Azure Front Door 连接到它们。
+
+<LearnMore>
+请先从[部署到 Azure](/zh-cn/deployment/azure/)了解共有的 Azure 部署模型，然后参阅[部署到 Azure Container Apps](/zh-cn/deployment/azure/container-apps/)或[部署到 Azure App Service](/zh-cn/deployment/azure/app-service/)了解特定于目标的行为。
+</LearnMore>
+
+## Aspire 默认保护的内容
+
+Aspire 已经为已部署的 Azure 目标处理了若干安全基础事项：
+
+- 使用托管标识执行从 Azure 容器注册表拉取映像等部署场景
+- 对 Azure Container Apps 和 Azure App Service 上的公共 Web 入口依赖平台托管的 HTTPS 行为
+- 通过资源引用和配置流动连接信息，而不是要求你把机密信息烘焙进容器映像
+
+这些默认值是一个良好的起点。有些部署可以停留在公共模型上，而另一些则需要对支持服务进行更强的网络隔离。
+
+## 需要网络隔离时添加专用网络
+
+如果你停留在默认公共模型上，请关注标识、机密信息、RBAC、按服务设置的防火墙规则和监控。当你需要专用连接时，请添加 [📦 Aspire.Hosting.Azure.Network](https://www.nuget.org/packages/Aspire.Hosting.Azure.Network) 包，以便在 AppHost 中配置虚拟网络、子网、网络安全组（NSG）、NAT 网关和专用终结点。
+
+对于 Azure Container Apps，一种常见的生产模式是把环境放在委派子网中，并把支持 Azure 服务的专用终结点放在单独的子网中：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var vnet = builder.AddAzureVirtualNetwork("vnet");
+var appsSubnet = vnet.AddSubnet("container-apps", "10.0.0.0/23");
+var peSubnet = vnet.AddSubnet("private-endpoints", "10.0.2.0/27");
+
+builder.AddAzureContainerAppEnvironment("aca-env")
+    .WithDelegatedSubnet(appsSubnet);
+
+var keyVault = builder.AddAzureKeyVault("vault");
+peSubnet.AddPrivateEndpoint(keyVault);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const vnet = await builder.addAzureVirtualNetwork("vnet");
+const appsSubnet = await vnet.addSubnet("container-apps", "10.0.0.0/23");
+const peSubnet = await vnet.addSubnet("private-endpoints", "10.0.2.0/27");
+
+const env = await builder.addAzureContainerAppEnvironment("aca-env");
+await env.withDelegatedSubnet(appsSubnet);
+
+const keyVault = await builder.addAzureKeyVault("vault");
+await peSubnet.addPrivateEndpoint(keyVault);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+此模式有几个重要行为：
+
+- <ApiReference name="Aspire.Hosting.AzureVirtualNetworkExtensions.WithDelegatedSubnet" /> 配置 Azure Container Apps 环境所需的子网委派。
+- <ApiReference name="Aspire.Hosting.AzurePrivateEndpointExtensions.AddPrivateEndpoint" /> 自动创建目标服务需要的专用 DNS 区域、虚拟网络链接和 DNS 区域组。
+- 在发布和部署流程中，添加专用终结点还会默认禁用目标 Azure 资源上的公共网络访问。
+- 引用该目标的资源会继续使用相同的连接信息；专用 DNS 会在虚拟网络内把主机名解析为专用 IP。
+
+如果省略 `WithDelegatedSubnet` 和 `AddPrivateEndpoint`，Aspire 会继续使用默认公共模型。
+
+如果你把计算部署到 App Service 而不是 Azure Container Apps，同样的专用终结点指引仍适用于你的支持 Azure 服务。
+
+你还可以向委派子网和专用终结点子网添加 NSG 规则，并在需要更严格的入口和出口控制或确定性的出站 IP 地址时附加 NAT 网关。
+
+:::note
+Azure 虚拟网络集成仅支持发布。在本地 `aspire run` 期间，Aspire 不会预配这些网络资源，也不会应用专用终结点，以便本地应用仍能访问云资源。当前的 VNet API 也仍处于预览阶段。有关更多信息，请参阅 [ASPIREAZURE003](/zh-cn/diagnostics/aspireazure003/)。
+:::
+
+<LearnMore>
+有关 Service Bus Premium 层支持和 Azure SQL 专用终结点部署脚本等特定于服务的要求，请参阅 [Azure 虚拟网络](/zh-cn/integrations/cloud/azure/azure-virtual-network/)。
+</LearnMore>
+
+### 把入口限制为 Azure Front Door
+
+专用终结点和委派子网保护应用与其支持服务之间的流量。要同时控制用户如何访问应用，请把 [Azure Front Door](/zh-cn/integrations/cloud/azure/azure-front-door/) 放在它们前面，并调用 `WithAzureFrontDoorPrivateLink`（TypeScript 中为 `withAzureFrontDoorPrivateLink`）。Aspire 会禁用 Azure Container Apps 环境或每个 Azure App Service 网站上的公共网络访问。在你批准专用终结点连接之前，不会有任何流量到达应用。
+
+<LearnMore>
+有关示例、要求和批准步骤，请参阅 [Private Link 源](/zh-cn/integrations/cloud/azure/azure-front-door/#专用链接源)。
+</LearnMore>
+
+## 保持机密信息和权限在范围内
+
+### 把机密信息存储在 Azure Key Vault 中
+
+把敏感配置数据和机密信息存储在 Azure Key Vault 中，而不是源代码管理或容器映像中：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var keyVault = builder.AddAzureKeyVault("key-vault");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(keyVault);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const keyVault = await builder.addAzureKeyVault("key-vault");
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withReference(keyVault);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+有关更多信息，请参阅 [Aspire Azure Key Vault 集成](/zh-cn/integrations/cloud/azure/azure-key-vault/azure-key-vault-get-started/)。
+
+### 需要显式生命周期控制时使用用户分配的托管标识
+
+要更细粒度地控制权限和角色分配，请把用户分配的托管标识附加到需要它的计算资源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var identity = builder.AddAzureUserAssignedIdentity("app-identity");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithAzureUserAssignedIdentity(identity);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const identity = await builder.addAzureUserAssignedIdentity("app-identity");
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withAzureUserAssignedIdentity(identity);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+有关详细指引，请参阅 [Aspire Azure 用户分配的托管标识集成](/zh-cn/integrations/cloud/azure/user-assigned-identity/)。
+
+## 对已部署应用进行监控和预警
+
+使用已部署的 Aspire 仪表板检查 Aspire 放入 Azure Container Apps 或 Azure App Service 的计算资源，然后使用 Application Insights 和 Azure Monitor 警报检测部署后的可疑行为、反复出现的故障或异常流量模式：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var appInsights = builder.AddAzureApplicationInsights("monitoring");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(appInsights);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const appInsights = await builder.addAzureApplicationInsights("monitoring");
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withReference(appInsights);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+仪表板可帮助你检查已部署的计算资源，但它不会把托管的 Azure 支持服务作为仪表板资源呈现。请为身份验证失败、意外重启、异常延迟峰值以及应用及其依赖的 Azure 服务的异常资源消耗创建 Azure Monitor 警报。
+
+## 其他安全资源
+
+有关 Azure 安全的全面指引，请参阅 [Azure 安全最佳做法和模式](https://learn.microsoft.com/azure/security/fundamentals/best-practices-and-patterns/)。
+
+## 相关内容
+
+- [部署到 Azure](/zh-cn/deployment/azure/)
+- [部署到 Azure Container Apps](/zh-cn/deployment/azure/container-apps/)
+- [部署到 Azure App Service](/zh-cn/deployment/azure/app-service/)
+- [Azure 虚拟网络](/zh-cn/integrations/cloud/azure/azure-virtual-network/)
+- [Azure Front Door Private Link 源](/zh-cn/integrations/cloud/azure/azure-front-door/#专用链接源)
+- [Aspire Azure Key Vault 集成](/zh-cn/integrations/cloud/azure/azure-key-vault/azure-key-vault-get-started/)
+- [Aspire Azure 用户分配的托管标识集成](/zh-cn/integrations/cloud/azure/user-assigned-identity/)

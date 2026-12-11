@@ -1,0 +1,102 @@
+---
+title: flagd 集成入门
+seoTitle: 跨应用语言开始使用 flagd 与 Aspire
+description: '使用 Aspire flagd 托管集成运行功能标志服务器、共享其连接详细信息，并与 OpenFeature 客户端连接。'
+prev: false
+---
+
+import { Aside, Badge, LinkButton, Steps } from '@astrojs/starlight/components';
+import ThemeImage from '@components/ThemeImage.astro';
+import flagdIcon from '@assets/icons/flagd-icon.svg';
+import flagdLightIcon from '@assets/icons/flagd-light-icon.svg';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<ThemeImage
+  light={flagdLightIcon}
+  dark={flagdIcon}
+  alt="flagd 徽标"
+  width={100}
+  height={100}
+  zoomable={false}
+  classOverride="float-inline-left icon"
+/>
+
+[flagd](https://flagd.dev/) 是一个功能标志评估引擎，提供兼容 [OpenFeature](https://openfeature.dev/) 的后端，用于实时管理和评估功能标志。Aspire flagd 集成让你可以在 AppHost 中把 flagd 服务器建模为一等资源，然后把连接信息交给任何使用它的应用——无论使用哪种语言。
+
+## 为什么将 flagd 与 Aspire 配合使用
+
+通过 Aspire 添加 flagd——而不是手动接通容器和连接字符串——可以为你带来：
+
+- **零配置本地开发。** Aspire 从 [`ghcr.io/open-feature/flagd`](https://github.com/open-feature/flagd/pkgs/container/flagd) 容器映像运行 flagd，无需手动管理容器。
+- **跨语言一致的连接信息。** 一旦从使用方应用引用 flagd 资源，Aspire 就会以可预测的格式将连接属性作为环境变量注入，适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **内置运行状况检查。** 托管集成会自动针对 flagd 的 `/healthz` 终结点注册运行状况检查，因此仪表板和你的编排器可以判断服务器何时就绪。
+- **仪表板可观测性。** flagd 资源会连同日志和状态一起显示在 Aspire 仪表板中，与你的其他服务并列。
+- **多语言 OpenFeature 客户端。** flagd 没有专用的 Aspire 客户端包。请配合注入的连接信息，使用适用于 C#、Go、Python 或 TypeScript 的稳定 OpenFeature SDK 和 flagd 提供程序。
+
+## 各部分如何协同工作
+
+flagd 集成有两个方面：你在 AppHost 中用来对 flagd 资源建模的**托管集成**，以及引用它的使用方应用的**连接方案**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service flagd(aspire:flagd)[flagd server] in apphost
+
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:flagd
+  flagd:R --> L:app
+```
+
+**托管集成**存在于你的 AppHost 项目中，并将 flagd 服务器建模为资源。使用方应用引用它，并使用 Aspire 注入的连接信息通过 OpenFeature SDK 评估功能标志。
+
+实现这一目标分为两步：在 AppHost 中对 flagd 资源建模，然后从每个需要它的应用连接到该资源。
+
+<Steps>
+
+1. ### 在 AppHost 中对 flagd 建模
+
+   将 flagd 托管集成添加到你的 AppHost，然后声明一个 flagd 资源，并从需要功能标志的应用中引用它。[flagd 托管集成](/zh-cn/integrations/devtools/flagd/flagd-host/)一文介绍了每项功能——基于文件的标志同步、端口自定义、日志级别和运行状况检查。
+
+   <LinkButton
+     variant="secondary"
+     iconPlacement="end"
+     icon="right-arrow"
+     href="/zh-cn/integrations/devtools/flagd/flagd-host/"
+   >
+     在 AppHost 中设置 flagd
+   </LinkButton>
+
+2. ### 从使用方应用连接
+
+   当你从使用方应用引用 flagd 资源时，Aspire 会将其连接信息作为环境变量注入。有关连接属性参考以及 C#、Go、Python 和 TypeScript 的各语言示例（使用 OpenFeature SDK 和 flagd 提供程序），请参阅[连接到 flagd](/zh-cn/integrations/devtools/flagd/flagd-connect/)。
+
+   <LinkButton
+     variant="secondary"
+     iconPlacement="end"
+     icon="right-arrow"
+     href="/zh-cn/integrations/devtools/flagd/flagd-connect/"
+   >
+     连接到 flagd
+   </LinkButton>
+
+</Steps>
+
+<Aside type="tip">
+
+Flagd 还支持 [OFREP（OpenFeature 远程评估协议）](https://openfeature.dev/specification/appendix-c/)，这是上面所示的 gRPC 提供程序的一种基于 HTTP/REST 的替代方案。OFREP 非常适合[多语言](/zh-cn/get-started/glossary/#polyglot)环境，因为它使用可在任何语言中工作的标准化协议。若要了解更多信息，请参阅[使用 OFREP 提供程序](/zh-cn/integrations/devtools/flagd/flagd-connect/#使用-ofrep-提供程序)。
+
+</Aside>
+
+## 另请参阅
+
+- [flagd 文档](https://flagd.dev/)
+- [OpenFeature 文档](https://openfeature.dev/)
+- [OFREP 规范](https://openfeature.dev/specification/appendix-c/)
+- [Aspire 社区工具包](https://github.com/CommunityToolkit/Aspire)
+- [Aspire 集成概述](/zh-cn/integrations/overview/)

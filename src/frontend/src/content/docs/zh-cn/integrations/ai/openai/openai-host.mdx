@@ -1,0 +1,499 @@
+---
+title: 在 AppHost 中设置 OpenAI
+seoTitle: "在 Aspire AppHost 中设置 OpenAI：托管集成"
+description: 了解如何使用 Aspire OpenAI 托管集成在 Aspire 解决方案中编排和配置 OpenAI 资源。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import openaiIcon from '@assets/icons/openai-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={openaiIcon}
+  alt="OpenAI 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire OpenAI 托管集成的参考文档。它逐一列出用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 OpenAI 父资源和模型资源建模的 AppHost API，并给出 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 的示例。
+
+如果你刚接触 OpenAI 集成，请从 [OpenAI 集成入门](/zh-cn/integrations/ai/openai/openai-get-started/)指南开始。关于使用方应用如何读取本页公开的连接信息，请参阅[连接到 OpenAI](../openai-connect/)。
+
+## 安装
+
+要开始构建使用 OpenAI 的 Aspire 应用，请安装 [📦 Aspire.Hosting.OpenAI](https://www.nuget.org/packages/Aspire.Hosting.OpenAI) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add openai
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.OpenAI@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.OpenAI" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add openai
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会在 `aspire.config.json` 中添加 OpenAI 托管集成包：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.OpenAI": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add openai
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会在 `aspire.config.json` 中添加 OpenAI 托管集成包：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.OpenAI": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 OpenAI 资源
+
+在 AppHost 项目中安装托管集成后，你可以添加一个 OpenAI 父资源，然后在其下添加一个或多个模型资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var openai = builder.AddOpenAI("openai");
+
+var chat = openai.AddModel("chat", "gpt-4o-mini");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(chat);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const openai = await builder.addOpenAI("openai");
+
+const chat = await openai.addModel("chat", "gpt-4o-mini");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(chat);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	openai := builder.AddOpenAI("openai")
+
+	chat := openai.AddModel("chat", "gpt-4o-mini")
+
+	builder.AddNodeApp("api", "./api", "index.js").
+		WithReference(chat)
+
+	// After adding all resources, run the app...
+}
+```
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 调用 <ApiReference name="Aspire.Hosting.OpenAIExtensions.AddOpenAI" /> 会创建一个 `OpenAIResource`，用于为 OpenAI 账户建模。它会为 API 密钥注册一个机密参数，该参数默认取自 `OPENAI_API_KEY` 环境变量。
+
+1. 调用 <ApiReference name="Aspire.Hosting.OpenAIExtensions.AddModel" /> 会创建一个 `OpenAIModelResource` 子资源，其连接字符串由父终结点、API 密钥和你提供的模型名称组成。
+
+1. AppHost 引用调用会在使用方项目中配置一个连接，其名称与所引用的模型资源一致，例如前面示例中的 `chat`。多个模型可以共享父资源提供的单个 API 密钥和终结点。
+
+</Steps>
+
+<Aside type="note">
+    当你从 AppHost 引用 OpenAI 模型资源时，Aspire 会向使用方项目提供多个属性，例如终结点 URI、API 密钥和模型名称。有关这些属性的完整列表以及每种语言的连接示例，请参阅[连接到 OpenAI](../openai-connect/)。
+</Aside>
+
+## 添加多个 OpenAI 模型资源
+
+在同一父资源下添加多个模型子资源，以共享单个 API 密钥和终结点：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var openai = builder.AddOpenAI("openai");
+
+var chat = openai.AddModel("chat", "gpt-4o-mini");
+var embeddings = openai.AddModel("embeddings", "text-embedding-3-small");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(chat)
+    .WithReference(embeddings);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const openai = await builder.addOpenAI("openai");
+
+const chat = await openai.addModel("chat", "gpt-4o-mini");
+const embeddings = await openai.addModel("embeddings", "text-embedding-3-small");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(chat)
+    .withReference(embeddings);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	openai := builder.AddOpenAI("openai")
+
+	chat := openai.AddModel("chat", "gpt-4o-mini")
+	embeddings := openai.AddModel("embeddings", "text-embedding-3-small")
+
+	builder.AddNodeApp("api", "./api", "index.js").
+		WithReference(chat).
+		WithReference(embeddings)
+
+	// After adding all resources, run the app...
+}
+```
+</TabItem>
+</Tabs>
+
+引用 `chat` 会向项目传递名为 `chat` 的连接字符串，引用 `embeddings` 会传递名为 `embeddings` 的连接字符串。两者共享父资源的 API 密钥和终结点。
+
+## 使用默认 API 密钥参数
+
+调用 `AddOpenAI("openai")`（或 `addOpenAI("openai")`）会自动创建一个名为 `openai-openai-apikey` 的机密参数。Aspire 按以下顺序解析其值：
+
+1. `Parameters:openai-openai-apikey` 配置键（用户机密、`appsettings.*` 或环境变量）。
+2. `OPENAI_API_KEY` 环境变量。
+
+如果这两个来源都未提供值，启动时会抛出异常。请通过 Aspire CLI 提供密钥：
+
+```bash title="Terminal"
+aspire secret set Parameters:openai-openai-apikey sk-your-api-key
+```
+
+## 使用自定义 API 密钥参数
+
+创建你自己的机密参数并将其传递给父资源上的 <ApiReference name="Aspire.Hosting.OpenAIExtensions.WithApiKey" />，即可替换默认参数：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var apiKey = builder.AddParameter("my-api-key", secret: true);
+
+var openai = builder.AddOpenAI("openai")
+                    .WithApiKey(apiKey);
+
+var chat = openai.AddModel("chat", "gpt-4o-mini");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(chat);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const apiKey = await builder.addParameter("my-api-key", { secret: true });
+
+const openai = await builder.addOpenAI("openai");
+await openai.withApiKey(apiKey);
+
+const chat = await openai.addModel("chat", "gpt-4o-mini");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(chat);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	apiKey := builder.AddParameter("my-api-key", aspire.AddParameterSecret(true))
+
+	openai := builder.AddOpenAI("openai").
+		WithApiKey(apiKey)
+
+	chat := openai.AddModel("chat", "gpt-4o-mini")
+
+	builder.AddNodeApp("api", "./api", "index.js").
+		WithReference(chat)
+
+	// After adding all resources, run the app...
+}
+```
+</TabItem>
+</Tabs>
+
+<Aside type="note">标记为 <code>secret: true</code> 的参数存储在用户机密存储中，绝不会以明文形式出现在日志或仪表板中。</Aside>
+
+## 添加自定义终结点
+
+覆盖默认的 `https://api.openai.com/v1` 终结点，以使用代理、Azure OpenAI 终结点或任何与 OpenAI 兼容的网关。请在父资源上调用 <ApiReference name="Aspire.Hosting.OpenAIExtensions.WithEndpoint" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var openai = builder.AddOpenAI("openai")
+                    .WithEndpoint("https://my-gateway.example.com/v1");
+
+var chat = openai.AddModel("chat", "gpt-4o-mini");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(chat);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const openai = await builder.addOpenAI("openai");
+await openai.withEndpoint("https://my-gateway.example.com/v1");
+
+const chat = await openai.addModel("chat", "gpt-4o-mini");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(chat);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	openai := builder.AddOpenAI("openai").
+		WithEndpoint("https://my-gateway.example.com/v1")
+
+	chat := openai.AddModel("chat", "gpt-4o-mini")
+
+	builder.AddNodeApp("api", "./api", "index.js").
+		WithReference(chat)
+
+	// After adding all resources, run the app...
+}
+```
+</TabItem>
+</Tabs>
+
+父资源下的所有模型资源都会继承被覆盖的终结点。覆盖后的终结点会体现在 Aspire 注入到使用方应用的 `Endpoint` 和 `Uri` 连接属性中。
+
+## 为每个模型添加运行状况检查
+
+为模型资源添加可选的运行状况检查，以在启动时验证终结点可达性、API 密钥有效性和模型是否存在：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var openai = builder.AddOpenAI("openai");
+
+var chat = openai.AddModel("chat", "gpt-4o-mini")
+                 .WithHealthCheck();
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(chat);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const openai = await builder.addOpenAI("openai");
+
+const chat = await openai.addModel("chat", "gpt-4o-mini");
+await chat.withHealthCheck();
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(chat);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	openai := builder.AddOpenAI("openai")
+
+	chat := openai.AddModel("chat", "gpt-4o-mini").
+		WithHealthCheck()
+
+	builder.AddNodeApp("api", "./api", "index.js").
+		WithReference(chat)
+
+	// After adding all resources, run the app...
+}
+```
+</TabItem>
+</Tabs>
+
+模型运行状况检查会验证终结点可达性、API 密钥有效性（401）和模型是否存在（404）。它针对每个应用程序实例仅执行一次，以降低速率限制的影响。
+
+<Aside type="note">
+在 C# 中，每个 OpenAI 父资源还会自动注册一个针对 `https://status.openai.com/api/v2/status.json` 的状态页运行状况检查。此状态页检查目前未在 TypeScript 或 Go AppHost 中提供。
+</Aside>
+
+## 可用的模型
+
+OpenAI API 的常用模型标识符：
+
+| 类别       | 模型标识符 |
+| ---------- | ----------------- |
+| 聊天       | `gpt-5`、`gpt-4o`、`gpt-4o-mini`、`gpt-4-turbo` |
+| 推理       | `o3`、`o3-mini`、`o4-mini` |
+| 实时       | `gpt-realtime` |
+| 嵌入       | `text-embedding-3-small`、`text-embedding-3-large` |
+| 图像       | `dall-e-3` |
+| 音频       | `whisper-1` |
+
+如需完整且最新的列表，请参阅 [OpenAI 模型文档](https://platform.openai.com/docs/models)。
+
+## 连接属性
+
+有关 OpenAI 连接属性的完整参考，以及 C#、TypeScript、Python 和 Go 中的使用方应用如何读取这些属性，请参阅[连接到 OpenAI](../openai-connect/)。
+
+## 另请参阅
+
+- [OpenAI 集成入门](/zh-cn/integrations/ai/openai/openai-get-started/)
+- [连接到 OpenAI](/zh-cn/integrations/ai/openai/openai-connect/)
+- [OpenAI API 文档](https://platform.openai.com/docs)

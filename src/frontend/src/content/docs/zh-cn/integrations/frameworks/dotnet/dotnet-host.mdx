@@ -1,0 +1,379 @@
+---
+title: 在 AppHost 中设置 .NET / C# 应用
+seoTitle: '在 Aspire AppHost 中设置 .NET / C# 应用：托管集成'
+description: 了解如何使用 Aspire Dotnet 托管集成在 Aspire 解决方案中按路径添加 C# 项目和基于文件的 C# 应用。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+import csharpIcon from '@assets/icons/csharp.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<ThemeImage
+  light={csharpIcon}
+  dark={csharpIcon}
+  alt="C# 徽标"
+  width={100}
+  height={100}
+  zoomable={false}
+  classOverride="float-inline-left icon"
+/>
+
+使用 `Aspire.Hosting.Dotnet` 集成在 [`AppHost`](/zh-cn/get-started/app-host/) 中按路径添加 SDK 风格 .NET 项目和基于 C# 的文件应用。示例涵盖 TypeScript、C# 和 Go AppHost。
+
+如果你是 Dotnet 集成的新用户，请从 [.NET / C# 应用集成入门](/zh-cn/integrations/frameworks/dotnet/dotnet-get-started/)指南开始。
+
+:::note[升级到 Aspire 17？]
+在 Aspire 17 中，`AddProject` 和 `AddCSharpApp` 已过时。请改用稳定版 `Aspire.Hosting.Dotnet` 包中的 `AddDotnetProject`。有关优势、项目路径转换、资源类型更改和兼容性检查，请参阅[迁移到新的 DotnetProjectResource](/zh-cn/integrations/dotnet/migrate-dotnet-project-resource/)。
+:::
+
+:::note[先决条件]
+**.NET SDK** 必须位于运行 AppHost 的计算机的 `PATH` 中。基于 C# 的文件应用（`.cs`）需要 **.NET 10 或更高版本**。
+:::
+
+## 安装
+
+若要按路径添加 .NET 项目或基于 C# 的文件应用，请安装 [📦 Aspire.Hosting.Dotnet](https://www.nuget.org/packages/Aspire.Hosting.Dotnet) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add Aspire.Hosting.Dotnet
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Dotnet@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Dotnet" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add Aspire.Hosting.Dotnet
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息。
+</LearnMore>
+
+这会使用 Dotnet 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Dotnet": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add Aspire.Hosting.Dotnet
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息。
+</LearnMore>
+
+这会使用 Dotnet 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Dotnet": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 按路径添加 .NET 项目或基于文件的应用
+
+使用 <ApiReference name="Aspire.Hosting.DotnetProjectHostingExtensions.AddDotnetProject" /> / `addDotnetProject` 按路径添加资源。支持的输入包括 SDK 风格的 C#、F# 和 Visual Basic 项目文件（`.csproj`、`.fsproj` 和 `.vbproj`）、恰好包含一个受支持项目的目录，或基于 C# 的文件应用（`.cs`）。如果路径不是绝对路径，则相对于 AppHost 目录计算。如果目录包含多个受支持的项目，请指定项目文件名。不支持 F# 脚本和非 SDK 项目系统。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddDotnetProject("api", "../api/api.csproj")
+    .WithHttpEndpoint(port: 8080)
+    .WithExternalHttpEndpoints();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addDotnetProject('api', '../api/api.csproj');
+await api.withHttpEndpoint({ port: 8080 });
+await api.withExternalHttpEndpoints();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+api := builder.AddDotnetProject("api", "../api/api.csproj")
+api.WithHttpEndpoint(aspire.HttpEndpointPort(8080))
+api.WithExternalHttpEndpoints()
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+对于项目文件，资源使用 `dotnet run --project <path>` 启动；对于基于文件的应用，则使用 `dotnet run --file <path>` 启动。终结点、环境变量和服务发现根据项目的 `launchSettings.json` 和 Kestrel 配置进行配置。
+
+由于资源是按路径注册的，AppHost 不需要对该应用使用 `ProjectReference`。在资源启动之前，Aspire 会验证路径；对于基于文件的应用，还会验证活动 .NET SDK 版本是否为 10 或更高版本。
+
+若要在 C# AppHost 中引用资源类型（例如在帮助程序方法签名中），请添加 `using Aspire.Hosting.Dotnet;` 并使用 `IResourceBuilder<DotnetProjectResource>`。
+
+## 添加基于 C# 的文件应用
+
+基于文件的应用是直接使用 `dotnet run --file` 运行的单个 `.cs` 文件，无需 `.csproj`。基于文件的应用需要 **.NET 10 或更高版本**。
+
+<LearnMore>
+  有关应用指令、基于文件的 AppHost 示例和调试注意事项，请参阅 [C# 基于文件的应用](/zh-cn/integrations/dotnet/csharp-file-based-apps/)。
+</LearnMore>
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDotnetProject("inventoryservice", @"..\InventoryService.cs");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addDotnetProject('inventoryservice', '../InventoryService.cs');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder.AddDotnetProject("inventoryservice", "../InventoryService.cs")
+```
+
+</TabItem>
+</Tabs>
+
+## 配置选项
+
+传递选项以选择启动配置文件，或控制 Aspire 如何从项目派生终结点：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDotnetProject("inventoryservice", @"..\InventoryService.cs", options =>
+{
+    options.LaunchProfileName = "https";
+    options.ExcludeLaunchProfile = false;
+    options.ExcludeKestrelEndpoints = false;
+});
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addDotnetProject('inventoryservice', '../InventoryService.cs', {
+  launchProfileName: 'https',
+  excludeLaunchProfile: false,
+  excludeKestrelEndpoints: false,
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder.AddDotnetProject("inventoryservice", "../InventoryService.cs", aspire.AddDotnetProjectOptionsValue(&aspire.DotnetProjectOptions{
+	LaunchProfileName:       aspire.StringPtr("https"),
+	ExcludeLaunchProfile:    aspire.BoolPtr(false),
+	ExcludeKestrelEndpoints: aspire.BoolPtr(false),
+}))
+```
+
+</TabItem>
+</Tabs>
+
+- 省略选项对象，或将 `launchProfileName` 保留为未设置或 null，将选择默认启动配置文件。
+- `excludeLaunchProfile: true` 会完全禁用启动配置文件，并优先于提供的 `launchProfileName`。
+- `excludeKestrelEndpoints: true` 会阻止 Aspire 从项目的 Kestrel 配置派生模型终结点。它不会重写或禁用服务自身的 Kestrel 配置。
+
+<LearnMore>
+  有关配置文件选择顺序以及 `applicationUrl` 值如何变为终结点，请参阅[启动配置文件](/zh-cn/integrations/dotnet/launch-profiles/)。
+</LearnMore>
+
+## 在环境变量中筛选终结点
+
+默认情况下，Aspire 通过 `ASPNETCORE_URLS` 和 `HTTP_PORTS`/`HTTPS_PORTS` 等环境变量将项目的终结点传递给进程。调用 `WithEndpointsInEnvironment` / `withEndpointsInEnvironment` 可以控制包含哪些终结点：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+builder.AddDotnetProject("apiservice", "../ApiService/ApiService.csproj")
+    .WithHttpsEndpoint()
+    .WithHttpsEndpoint(port: 19227, name: "admin")
+    .WithEndpointsInEnvironment(
+        filter: static endpoint => endpoint.Name is not "admin");
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+await builder.addDotnetProject('apiservice', '../ApiService/ApiService.csproj')
+  .withHttpsEndpoint()
+  .withHttpsEndpoint({ port: 19227, name: 'admin' })
+  .withEndpointsInEnvironment(['https']); // include only "https"
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder.AddDotnetProject("apiservice", "../ApiService/ApiService.csproj").
+	WithHttpsEndpoint().
+	WithHttpsEndpoint(aspire.HttpsEndpointPort(19227), aspire.HttpsEndpointName("admin")).
+	WithEndpointsInEnvironment([]string{"https"}) // include only "https"
+```
+
+</TabItem>
+</Tabs>
+
+`admin` 终结点保留在应用程序模型中，但不会通过环境变量暴露给进程。C# 重载接受筛选回调；TypeScript 和 Go 接受要包含的终结点名称。
+
+<LearnMore>
+  有关端口、代理和副本，请参阅[内循环网络](/zh-cn/fundamentals/networking-overview/)。
+</LearnMore>
+
+## 从 IDE 启动
+
+Aspire 会在启动 SDK 风格的项目资源之前生成它们，并呈现任何编译器诊断信息。编译失败会阻止资源启动。无论你是使用 `aspire run` 还是从 IDE 启动应用，都不需要自行生成每个服务。
+
+具有外部生成支持的 IDE（例如 Visual Studio Code）会与 Aspire 协调生成。Aspire 会生成每个资源一次，IDE 启动生成的输出，而不会再次生成它。你可以通过在 AppHost 中调用 <ApiReference name="Aspire.Hosting.DotnetProjectHostingExtensions.WithBuildEnvironment" /> 来自定义 SDK 风格项目的生成，并且完全支持基于文件的应用：它们的生成会像使用 `aspire run` 时一样进行协调和序列化。
+
+不具有外部生成支持的 IDE（例如 Visual Studio）仍会在 Aspire 生成项目资源后启动这些资源，但有以下限制：
+
+- IDE 可能会在启动项目之前再次生成它们，因为 Aspire 无法抑制 IDE 生成。
+- 不支持此生成自定义。Aspire 无法启动应用程序，并报告错误，而不是启动 IDE 无法可靠定位的输出。请使用 `aspire run` 运行应用程序，使用具有外部生成支持的 IDE，或移除生成自定义。
+- 基于文件的应用在启动时会自行生成。它们会等待 Aspire 完成项目资源的生成，但彼此之间不会序列化，因此当共享 `#:project` 输出时，独立的基于文件的应用可能会发生竞争。`WaitForStart` 仅等待基于文件的应用进程启动，而不等待其生成完成。若要避免竞争，请使用 `aspire run` 运行，使用具有外部生成支持的 IDE，或在之前的应用上添加运行状况检查，使其仅在生成完成后通过，并在下一个应用上调用 `WaitFor`。
+
+## 协调生成和还原
+
+在资源启动之前，Aspire 会将共享兼容 SDK 和生成环境的 SDK 风格项目分组到 AppHost 中间输出下的生成的 MSBuild 遍历项目中。生成组依次运行。组内的项目并行生成，并共享一次 NuGet 图还原，从而避免重复还原重叠的依赖项图。调用 `WithBuildEnvironment` 的项目会与这些组分开生成。
+
+由于组还原不会单独调用每个项目的 `Restore` 目标，附加到它的自定义目标（例如 `BeforeTargets="Restore"` 或 `AfterTargets="Restore"`）不会为每个项目运行。如果项目依赖这些挂钩，请在 **AppHost 的**配置中将 `Aspire:Dotnet:RestoreProjectsIndividually` 设置为 `true`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Dotnet": {
+      "RestoreProjectsIndividually": true
+    }
+  }
+}
+```
+
+等效的环境变量是 `Aspire__Dotnet__RestoreProjectsIndividually=true`。该设置默认为 `false`，并应用于 AppHost 中的每个生成的遍历；它不是你的资源的运行时环境变量。使用单独还原时，每个项目会逐个还原，而生成仍保持并行。
+
+当其 MSBuild 上下文启用 `RestoreUseStaticGraphEvaluation` 时，遍历也会单独还原项目，因为 NuGet 的静态还原需要可还原的入口项目。生成资源的日志会报告选择单独还原的原因。还原失败不会使用其他策略重试。
+
+基于文件的应用、具有自定义生成环境的项目、单独的**重新生成**命令和发布会使用各自的生成和还原路径。
+
+### 多线程生成
+
+当为生成选择的 `dotnet` SDK（遵循 `global.json`）支持 MSBuild `-mt` 开关时，Aspire 会将其传递给协调遍历生成、基于文件的应用生成和[重新生成命令](/zh-cn/app-host/hot-reload-and-watch/#推荐的工作流)。多线程任务执行可以缩短资源就绪所需的时间。无需任何配置。
+
+:::note
+项目和遍历生成在 .NET SDK `11.0.100-rc.1` 或更高版本中使用 `-mt`。基于文件的应用生成需要 .NET SDK `11.0.100` 或更高版本。
+:::
+
+## 发布
+
+使用 `AddDotnetProject` 创建的资源会自动配置为 .NET SDK 容器发布管道。将它们与你的[部署目标](/zh-cn/deployment/deploy-with-aspire/)一起使用。
+
+使用 <ApiReference name="Aspire.Hosting.ApplicationModel.ResourceExtensions.WithContainerBuildOptions" /> / `withContainerBuildOptions` 配置支持的映像设置。有关映像命名、标记和注册表，请参阅[容器注册表](/zh-cn/app-host/container-registry/)。
+
+直接构造 `DotnetProjectResource` 不会配置元数据、协调生成或发布。建议优先使用生成器 API。
+
+对于其他发布模型：
+
+- 调用 <ApiReference name="Aspire.Hosting.ExecutableResourceBuilderExtensions.PublishAsDockerFile" /> / `publishAsDockerFile` 使用显式 Dockerfile 而不是 .NET SDK 容器发布。
+- 对于有意仅在本地编排期间可用的资源，调用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.ExcludeFromManifest" />。
+
+:::caution[基于文件的应用和 Native AOT]
+基于文件的应用会保留 SDK 的发布默认值，包括 Native AOT。Native AOT 无法在操作系统之间交叉编译，因此从 Windows 或 macOS 发布 Linux 容器可能会失败。若要保留 Native AOT，请在目标操作系统上发布。如果你有意选择依赖框架的发布，请在 `.cs` 应用中设置 `#:property PublishAot=false`。请参阅 [Native AOT 交叉编译](https://learn.microsoft.com/dotnet/core/deploying/native-aot/cross-compile)。
+:::
+
+## 另请参阅
+
+- [.NET 文档](https://learn.microsoft.com/dotnet/)
+- [.NET / C# 应用集成入门](/zh-cn/integrations/frameworks/dotnet/dotnet-get-started/)
+- [C# 基于文件的应用](/zh-cn/integrations/dotnet/csharp-file-based-apps/)
+- [迁移到新的 DotnetProjectResource](/zh-cn/integrations/dotnet/migrate-dotnet-project-resource/)
+- [Aspire 集成概述](/zh-cn/integrations/overview/)
+- [Aspire GitHub 仓库](https://github.com/microsoft/aspire)

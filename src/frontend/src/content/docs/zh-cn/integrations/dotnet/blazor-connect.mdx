@@ -1,0 +1,130 @@
+---
+title: 连接 Blazor 应用和 API
+description: 了解 Aspire 为 Blazor 资源公开哪些服务发现连接属性，以及如何通过 AppHost 将 Blazor 应用连接到 API。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import blazorIcon from '@assets/icons/blazor-icon.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={blazorIcon}
+  alt="Blazor 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍在你已经在 AppHost 中为 Blazor 应用资源和 API 建模之后，如何将它们连接起来。有关完整的托管 API 表面，请参阅[在 AppHost 中设置 Blazor 托管](../blazor-hosting/)。
+
+## 连接属性
+
+当你使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 时，Aspire 会将服务发现终结点值作为环境变量发布。键格式为：
+
+- `services__{resource-name}__{endpoint-name}__{index}`
+
+例如，如果你引用名为 `weatherapi` 且具有 `http` 终结点的 API 资源，Aspire 会公开：
+
+- `services__weatherapi__http__0`
+
+Blazor 托管应用模型中常用的属性包括：
+
+| 属性                                  | 描述                                   |
+| ------------------------------------- | -------------------------------------- |
+| `services__{resource}__http__0`       | 所引用资源的第一个 HTTP 终结点 URL     |
+| `services__{resource}__https__0`      | 所引用资源的第一个 HTTPS 终结点 URL    |
+| `services__{resource}__{endpoint}__0` | 终结点名称为自定义名称时的命名终结点 URL |
+
+<Aside type="note">
+  有关更广泛的服务发现参考（包括多语言示例），请参阅
+  [服务发现](/zh-cn/fundamentals/service-discovery/)。
+</Aside>
+
+## 从 AppHost 连接
+
+使用 AppHost 将 API 连接到 Blazor WebAssembly 项目资源，然后将客户端应用与 Blazor 网关关联起来。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const weatherApi = await builder.addDotnetProject(
+  'weatherapi',
+  '../WeatherApi/WeatherApi.csproj'
+);
+
+const blazorApp = await builder
+  .addBlazorWasmProject('app', '../Client/Client.csproj')
+  .withReference(await weatherApi.getEndpoint('http'));
+
+await builder
+  .addDotnetProjectBlazorGateway('gateway')
+  .withExternalHttpEndpoints()
+  .withBlazorClientApp(blazorApp);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREBLAZOR001
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var weatherApi = builder.AddDotnetProject("weatherapi", "../WeatherApi/WeatherApi.csproj");
+
+var blazorApp = builder.AddBlazorWasmApp("app", "../Client/Client.csproj")
+    .WithReference(weatherApi.GetEndpoint("http"));
+
+builder.AddDotnetProjectBlazorGateway("gateway")
+    .WithExternalHttpEndpoints()
+    .WithBlazorClientApp(blazorApp);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+## 从使用方应用连接
+
+任何引用相同 API 的应用资源都可以直接使用 `services__...` 值。
+
+<Tabs syncKey='blazor-consuming-lang'>
+<TabItem label='C#'>
+
+```csharp title="Program.cs"
+var weatherApiUrl = Environment.GetEnvironmentVariable("services__weatherapi__http__0");
+```
+
+</TabItem>
+<TabItem label='TypeScript'>
+
+```typescript title="index.ts"
+const weatherApiUrl = process.env.services__weatherapi__http__0;
+```
+
+</TabItem>
+<TabItem label='Python'>
+
+```python title="app.py"
+import os
+
+weather_api_url = os.getenv("services__weatherapi__http__0")
+```
+
+</TabItem>
+</Tabs>
+
+## 另请参阅
+
+- [在 AppHost 中设置 Blazor 托管](/zh-cn/integrations/dotnet/blazor-hosting/)
+- [Blazor 托管入门](/zh-cn/integrations/dotnet/blazor-get-started/)
+- [服务发现](/zh-cn/fundamentals/service-discovery/)

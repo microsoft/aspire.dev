@@ -1,0 +1,92 @@
+---
+title: KurrentDB 集成入门
+description: 了解 Aspire KurrentDB 集成如何托管 KurrentDB 事件存储资源，并将 .NET 客户端连接到你的 Aspire AppHost 项目。
+---
+
+import { Badge, LinkButton, Steps } from '@astrojs/starlight/components';
+import ThemeImage from '@components/ThemeImage.astro';
+import kurrentIcon from '@assets/icons/kurrent-icon.png';
+import kurrentLightIcon from '@assets/icons/kurrent-light-icon.png';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<ThemeImage
+  light={kurrentLightIcon}
+  dark={kurrentIcon}
+  alt="KurrentDB 徽标"
+  width={100}
+  height={100}
+  zoomable={false}
+  classOverride="float-inline-left icon"
+/>
+
+[KurrentDB](https://kurrent.io/) 是一个开源事件溯源数据库（前身为 EventStoreDB），专为将事件存储为不可变的仅追加日志而构建。它为事件驱动和事件溯源架构提供高可用性和可靠性。Aspire KurrentDB 集成让你将 KurrentDB 服务器建模为 AppHost 中的一等资源，然后把连接信息交给任何使用方应用——无论使用何种语言。
+
+## 为什么将 KurrentDB 与 Aspire 一起使用
+
+通过 Aspire 添加 KurrentDB——而不是手动配置容器和连接字符串——可以带来：
+
+- **零配置本地开发。** Aspire 从 [`docker.kurrent.io/kurrent-latest/kurrentdb`](https://docker.kurrent.io) 容器映像运行 KurrentDB，并自动为你生成配置。
+- **跨语言一致的连接信息。** 一旦你从使用方应用引用 KurrentDB 资源，Aspire 就会以可预测的格式将连接属性作为环境变量注入，该格式适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **内置运行状况检查。** 托管集成会自动注册运行状况检查，以便仪表板和你的编排器能够判断 KurrentDB 何时准备就绪。
+- **仪表板可观测性。** KurrentDB 资源会与其他服务一起显示在 Aspire 仪表板中，并带有日志、状态和遥测。
+- **一等 C# 客户端集成。** C# 应用可以使用 `CommunityToolkit.Aspire.KurrentDB` 包实现依赖关系注入、运行状况检查和 OpenTelemetry，所有这些都通过同一资源名称配置好。
+
+## 各部分如何协同工作
+
+KurrentDB 集成有两部分：你在 AppHost 中用于为 KurrentDB 资源建模的**托管集成**，以及引用它的使用方应用的**连接方式**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service kurrentdb(aspire:kurrentdb)[KurrentDB server] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:kurrentdb
+  kurrentdb:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，将 KurrentDB 服务器建模为资源。**客户端集成**位于每个使用方应用中，使用 Aspire 注入的连接信息与 KurrentDB 通信。
+
+要达到这一目标需要两个步骤：在 AppHost 中为 KurrentDB 资源建模，然后从每个需要它的应用连接到它。
+
+<Steps>
+
+1. ### 在 AppHost 中为 KurrentDB 建模
+
+    将 KurrentDB 托管集成添加到 AppHost，然后声明一个 KurrentDB 资源，并从需要存储或读取事件的应用中引用它。[KurrentDB 托管集成](/zh-cn/integrations/databases/kurrentdb/kurrentdb-host/)一文介绍每项功能——数据卷、数据绑定挂载和运行状况检查——并附有 C# 示例。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/databases/kurrentdb/kurrentdb-host/'>
+        在 AppHost 中设置 KurrentDB
+    </LinkButton>
+
+2. ### 从使用方应用连接
+
+    当你从使用方应用引用 KurrentDB 资源时，Aspire 会将其连接信息作为环境变量注入。有关连接属性参考以及适用于 C#、Go、Python 和 TypeScript 的各语言示例（包括完整的 C# 客户端集成），请参阅[连接到 KurrentDB](/zh-cn/integrations/databases/kurrentdb/kurrentdb-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/databases/kurrentdb/kurrentdb-connect/'>
+        连接到 KurrentDB
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [KurrentDB](https://kurrent.io/)
+- [KurrentDB .NET Client](https://github.com/kurrent-io/KurrentDB-Client-Dotnet)
+- [Aspire Community Toolkit GitHub 仓库](https://github.com/CommunityToolkit/Aspire)

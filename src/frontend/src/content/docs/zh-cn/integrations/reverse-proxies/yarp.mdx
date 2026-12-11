@@ -1,0 +1,583 @@
+---
+title: YARP 集成
+seoTitle: 适用于 Aspire AppHost 和应用的 YARP 集成
+description: 了解如何使用 YARP（Yet Another Reverse Proxy）集成实现反向代理功能。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import ContainerImages from '@components/ContainerImages.astro';
+import yarpIcon from '@assets/icons/yarp-icon.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={yarpIcon}
+  alt="YARP 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire YARP 托管集成的参考文档。它列举了用于为 [YARP（Yet Another Reverse Proxy）](https://microsoft.github.io/reverse-proxy/) 资源建模的 AppHost API，并提供了 `AppHost.cs` 和 `apphost.mts` 的示例；你可以在自己的 [`AppHost`](/zh-cn/get-started/app-host/) 项目中使用这些 API。
+
+## 托管集成
+
+YARP 托管集成将 YARP 资源建模为 `YarpResource` 类型。若要访问该类型和 API，请在 AppHost 项目中安装 [📦 Aspire.Hosting.Yarp](https://www.nuget.org/packages/Aspire.Hosting.Yarp) NuGet 包：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```bash title="Terminal"
+aspire add yarp
+```
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Yarp@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Yarp" Version="*" />
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```bash title="Terminal"
+aspire add yarp
+```
+
+这会使用 YARP 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Yarp": "*"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+### 添加 YARP 资源
+
+在 AppHost 中，添加 YARP 资源并以编程方式配置路由：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var catalogService = builder.AddDotnetProject("catalogservice", "../CatalogService/CatalogService.csproj");
+var basketService = builder.AddDotnetProject("basketservice", "../BasketService/BasketService.csproj");
+
+var gateway = builder.AddYarp("gateway")
+    .WithConfiguration(yarp =>
+    {
+        yarp.AddRoute(catalogService);
+        yarp.AddRoute("/api/{**catch-all}", basketService);
+    });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const catalogService = await builder.addDotnetProject(
+  'catalogservice',
+  '../CatalogService/CatalogService.csproj'
+);
+const basketService = await builder.addDotnetProject(
+  'basketservice',
+  '../BasketService/BasketService.csproj'
+);
+
+const gateway = await builder.addYarp('gateway');
+await gateway.withConfiguration(async (yarp) => {
+  await yarp.addCatchAllRoute(catalogService);
+  await yarp.addRoute('/api/{**catch-all}', basketService);
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+当 Aspire 向 AppHost 添加 YARP 资源时，它会使用 [mcr.microsoft.com/dotnet/nightly/yarp](https://mcr.microsoft.com/product/dotnet/nightly/yarp/about) 容器映像创建新的容器化 YARP 实例。
+
+<Aside type="caution">
+  从 Aspire 9.4 开始，<ApiReference name="Aspire.Hosting.FlociHostingExtension.WithConfigFile" /> 方法已被移除。YARP
+  配置现在完全通过基于代码的配置方式完成，具体做法是
+  使用 <ApiReference name="Aspire.Hosting.YarpResourceExtensions.WithConfiguration" /> 方法。这种方式提供更好的 IntelliSense 支持、
+  类型安全性，并且能够与部署场景无缝配合。
+</Aside>
+
+<ContainerImages package="Aspire.Hosting.Yarp" />
+
+### 以编程方式配置
+
+YARP 集成提供了一个 Fluent API，用于以编程方式配置路由、群集和转换：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var catalogService = builder.AddDotnetProject("catalogservice", "../CatalogService/CatalogService.csproj");
+var basketService = builder.AddDotnetProject("basketservice", "../BasketService/BasketService.csproj");
+
+var gateway = builder.AddYarp("gateway")
+    .WithConfiguration(yarp =>
+    {
+        // Add catch-all route for frontend service
+        yarp.AddRoute(catalogService);
+
+        // Add specific path route with transforms
+        yarp.AddRoute("/api/{**catch-all}", basketService)
+            .WithTransformPathRemovePrefix("/api");
+
+        // Configure route matching
+        yarp.AddRoute("/catalog/api/{**catch-all}", catalogService)
+            .WithMatchMethods("GET", "POST")
+            .WithTransformPathRemovePrefix("/catalog");
+    });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const catalogService = await builder.addDotnetProject(
+  'catalogservice',
+  '../CatalogService/CatalogService.csproj'
+);
+const basketService = await builder.addDotnetProject(
+  'basketservice',
+  '../BasketService/BasketService.csproj'
+);
+
+const gateway = await builder.addYarp('gateway');
+await gateway.withConfiguration(async (yarp) => {
+  // Add catch-all route for frontend service
+  await yarp.addCatchAllRoute(catalogService);
+
+  // Add specific path route with transforms
+  (
+    await yarp.addRoute('/api/{**catch-all}', basketService)
+  ).withTransformPathRemovePrefix('/api');
+
+  // Configure route matching
+  (await yarp.addRoute('/catalog/api/{**catch-all}', catalogService))
+    .withMatch({
+      path: '/catalog/api/{**catch-all}',
+      methods: ['GET', 'POST'],
+    })
+    .withTransformPathRemovePrefix('/catalog');
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+#### 路由配置
+
+路由定义传入请求如何匹配并转发到后端服务。
+
+| 场景                           | C#                                | TypeScript                        |
+| ------------------------------ | --------------------------------- | --------------------------------- |
+| 资源的捕获所有路由             | `AddRoute(resource)`              | `addCatchAllRoute(resource)`      |
+| 资源的路由                     | `AddRoute(path, resource)`        | `addRoute(path, resource)`        |
+| 外部服务的路由                 | `AddRoute(path, externalService)` | `addRoute(path, externalService)` |
+| 终结点的路由                   | `AddRoute(path, cluster)`         | `addRoute(path, cluster)`         |
+| URL 目标的路由                 | `AddRoute(path, destination)`     | `addRoute(path, destination)`     |
+
+TypeScript AppHost 使用统一的路由辅助方法。可以将任何受支持的目标传递给 `addRoute(path, target)` 或 `addCatchAllRoute(target)`：YARP 群集、终结点、服务发现资源、外部服务或 URL 字符串。
+
+```typescript title="apphost.mts"
+await gateway.withConfiguration(async (yarp) => {
+  const httpEndpoint = await catalogService.getEndpoint('http');
+  const externalApi = await builder.addExternalService(
+    'external-api',
+    'https://api.example.com'
+  );
+  const endpointCluster = await yarp.addClusterFromEndpoint(httpEndpoint);
+
+  await yarp.addRoute('/from-cluster/{**catch-all}', endpointCluster);
+  await yarp.addRoute('/from-endpoint/{**catch-all}', httpEndpoint);
+  await yarp.addRoute('/from-resource/{**catch-all}', catalogService);
+  await yarp.addRoute('/from-external/{**catch-all}', externalApi);
+  await yarp.addRoute('/from-url/{**catch-all}', 'https://api.example.net');
+  await yarp.addCatchAllRoute(catalogService);
+});
+```
+
+#### 转换
+
+转换会在请求和响应经过代理时对其进行修改：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+yarp.AddRoute("/api/{**catch-all}", basketService)
+    .WithTransformPathRemovePrefix("/api")
+    .WithTransformPathPrefix("/v1")
+    .WithTransformRequestHeader("X-Forwarded-Host", "gateway.example.com")
+    .WithTransformResponseHeader("X-Powered-By", "YARP");
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+(await yarp.addRoute('/api/{**catch-all}', basketService))
+  .withTransformPathRemovePrefix('/api')
+  .withTransformPathPrefix('/v1')
+  .withTransformRequestHeader('X-Forwarded-Host', 'gateway.example.com')
+  .withTransformResponseHeader('X-Powered-By', 'YARP');
+```
+
+</TabItem>
+</Tabs>
+
+常见转换方法包括：
+
+- **路径转换**：`WithTransformPathRemovePrefix`、`WithTransformPathPrefix`、`WithTransformPathSet`；TypeScript 使用 `withTransformPathRemovePrefix`、`withTransformPathPrefix` 和 `withTransformPathSet`。
+- **标头转换**：`WithTransformRequestHeader`、`WithTransformResponseHeader`；TypeScript 使用 `withTransformRequestHeader` 和 `withTransformResponseHeader`。
+- **查询转换**：`WithTransformQueryParameter`、`WithTransformQueryRemoveParameter`；TypeScript 使用 `withTransformQueryValue`、`withTransformQueryRouteValue` 和 `withTransformQueryRemoveKey`。
+- **自定义转换**：<ApiReference name="Aspire.Hosting.Yarp.YarpRouteExtensions.WithTransform" /> 用于自定义转换逻辑。
+
+### 自定义主机端口
+
+若要配置 YARP 资源对外公开的主机端口，请使用主机端口 API：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var gateway = builder.AddYarp("gateway")
+    .WithHostPort(8080)
+    .WithConfiguration(yarp =>
+    {
+        // Configure routes...
+    });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const gateway = await builder.addYarp('gateway').withHostPort({ port: 8080 });
+
+await gateway.withConfiguration(async (yarp) => {
+  // Configure routes...
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+### 服务发现集成
+
+当目标为资源时，YARP 集成会自动与服务发现配合工作：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var catalogService = builder.AddDotnetProject("catalogservice", "../CatalogService/CatalogService.csproj");
+
+var gateway = builder.AddYarp("gateway")
+    .WithConfiguration(yarp =>
+    {
+        // Service discovery automatically resolves catalogservice endpoints
+        yarp.AddRoute("/catalog/{**catch-all}", catalogService);
+    });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const catalogService = await builder.addDotnetProject(
+  'catalogservice',
+  '../CatalogService/CatalogService.csproj'
+);
+
+const gateway = await builder.addYarp('gateway');
+await gateway.withConfiguration(async (yarp) => {
+  // Service discovery automatically resolves catalogservice endpoints
+  await yarp.addRoute('/catalog/{**catch-all}', catalogService);
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+对于外部服务，请使用 <ApiReference name="Aspire.Hosting.ExternalServiceBuilderExtensions.AddExternalService" />：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var externalApi = builder.AddExternalService("external-api")
+    .WithHttpsEndpoint("https://api.example.com");
+
+var gateway = builder.AddYarp("gateway")
+    .WithConfiguration(yarp =>
+    {
+        yarp.AddRoute("/external/{**catch-all}", externalApi);
+    });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const externalApi = await builder.addExternalService(
+  'external-api',
+  'https://api.example.com'
+);
+
+const gateway = await builder.addYarp('gateway');
+await gateway.withConfiguration(async (yarp) => {
+  await yarp.addRoute('/external/{**catch-all}', externalApi);
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+### 静态文件服务
+
+YARP 可以在提供代理路由的同时提供静态文件。使用静态文件 API 启用静态文件服务：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var staticServer = builder.AddYarp("static")
+    .WithStaticFiles("../static");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const staticServer = await builder.addYarp('static').withStaticFiles();
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+若要构建前端应用，可以使用 Docker 多阶段构建：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var frontend = builder.AddYarp("frontend")
+    .WithStaticFiles()
+    .WithDockerfile("../npmapp");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const frontend = await builder
+  .addYarp('frontend')
+  .withDockerfile('../npmapp')
+  .withStaticFiles();
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+#### 将静态文件与路由结合
+
+你可以将静态文件服务与动态路由结合使用：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var apiService = builder.AddDotnetProject("api", "../ApiService/ApiService.csproj");
+
+var gateway = builder.AddYarp("gateway")
+    .WithStaticFiles("../webapp/dist")
+    .WithConfiguration(yarp =>
+    {
+        // API routes take precedence over static files
+        yarp.AddRoute("/api/{**catch-all}", apiService);
+        // Static files are served for all other routes
+    });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const apiService = await builder.addDotnetProject(
+  'api',
+  '../ApiService/ApiService.csproj'
+);
+
+const gateway = await builder.addYarp('gateway').withStaticFiles();
+
+await gateway.withConfiguration(async (yarp) => {
+  // API routes take precedence over static files
+  await yarp.addRoute('/api/{**catch-all}', apiService);
+  // Static files are served for all other routes
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+## HTTPS 终结点
+
+当 YARP 网关和后端服务都使用 HTTPS 时，请使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpsEndpoint" /> 和开发证书配置 HTTPS 终结点。当后端服务公开 HTTPS 终结点时，YARP 可以执行 HTTPS 到 HTTPS 的代理：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Backend service with HTTPS
+var razorPages = builder.AddDotnetProject("razorpages", "../RazorPagesApp/RazorPagesApp.csproj")
+    .WithHttpsEndpoint();
+
+// YARP gateway proxying to the HTTPS backend
+var gateway = builder.AddYarp("gateway")
+    .WithHttpsEndpoint()
+    .WithHttpsDeveloperCertificate()
+    .WithConfiguration(yarp =>
+    {
+        yarp.AddRoute("/{**catch-all}", razorPages);
+    });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Backend service with HTTPS
+const razorPages = await builder
+  .addDotnetProject('razorpages', '../RazorPagesApp/RazorPagesApp.csproj')
+  .withHttpsEndpoint();
+
+// YARP gateway proxying to the HTTPS backend
+const gateway = await builder
+  .addYarp('gateway')
+  .withHttpsEndpoint()
+  .withHttpsDeveloperCertificate();
+
+await gateway.withConfiguration(async (yarp) => {
+  await yarp.addRoute('/{**catch-all}', razorPages);
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+  将 HTTPS 与 YARP 配合使用时，请确保开发证书在你的计算机上
+  受信任。如果看到证书
+  验证错误，请运行 `dotnet dev-certs https --trust`。
+</Aside>
+
+## 另请参阅
+
+- [YARP 文档](https://microsoft.github.io/reverse-proxy/)
+- [Aspire 集成概述](/zh-cn/integrations/overview/)
+- [Aspire GitHub 存储库](https://github.com/microsoft/aspire)

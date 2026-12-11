@@ -1,0 +1,304 @@
+---
+title: 连接到 Qdrant
+seoTitle: "从 Aspire 应用连接到 Qdrant（C#、Python、TypeScript）"
+description: 了解如何从 Aspire 解决方案中的 C#、Go、Python 和 TypeScript 使用方应用连接到 Qdrant。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import qdrantIcon from '@assets/icons/qdrant-icon.svg';
+
+<Image
+  src={qdrantIcon}
+  alt="Qdrant 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 Qdrant 资源。有关 AppHost API 表面（添加 Qdrant 资源、API 密钥参数、数据卷等）的信息，请参阅 [Qdrant 托管集成](../qdrant-host/)。
+
+当你从 AppHost 引用 Qdrant 资源时，Aspire 会将连接信息作为环境变量注入到使用方应用中。你的应用可以直接读取这些环境变量（此模式在任何语言中的用法都相同）；在使用 C# 时，也可以使用 Aspire Qdrant 客户端集成来实现自动依赖注入、运行状况检查和遥测。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `qdrant` 的资源的 `HttpUri` 属性会变为 `QDRANT_HTTPURI`。
+
+Qdrant 同时公开 REST API 和 gRPC API。Qdrant 资源公开以下连接属性：
+
+| 属性名称 | 说明 |
+| ------------- | ----------- |
+| `GrpcHost`    | Qdrant gRPC 终结点的主机名 |
+| `GrpcPort`    | Qdrant gRPC 终结点正在侦听的端口号（默认值：6334） |
+| `HttpHost`    | Qdrant REST 终结点的主机名 |
+| `HttpPort`    | Qdrant REST 终结点正在侦听的端口号（默认值：6333） |
+| `ApiKey`      | 用于身份验证的 API 密钥 |
+| `Uri`         | gRPC 连接 URI，格式为 `http://{GrpcHost}:{GrpcPort}` |
+| `HttpUri`     | REST 连接 URI，格式为 `http://{HttpHost}:{HttpPort}` |
+
+**示例连接字符串：**
+
+```
+Uri: http://localhost:6334
+HttpUri: http://localhost:6333
+```
+
+## 从应用进行连接
+
+选择你的使用方应用所用的语言。每个示例都假设你的 AppHost 添加了名为 `qdrant` 的 Qdrant 资源，并从使用方应用引用了该资源。
+
+<Tabs syncKey="qdrant-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，推荐的方法是 Aspire Qdrant 客户端集成。它通过依赖注入注册 [`QdrantClient`](https://github.com/qdrant/qdrant-dotnet/)，并自动添加运行状况检查和遥测。如果你更愿意直接读取环境变量，请参阅此选项卡末尾的[在 C# 中读取环境变量](#在-c-中读取环境变量)部分。
+
+### 安装客户端集成
+
+在使用客户端的项目中安装 [📦 Aspire.Qdrant.Client](https://www.nuget.org/packages/Aspire.Qdrant.Client) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Qdrant.Client" />
+
+### 添加 Qdrant 客户端
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddQdrantClient`，以注册 `QdrantClient`：
+
+```csharp title="Program.cs"
+builder.AddQdrantClient(connectionName: "qdrant");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 Qdrant 资源名称匹配。有关详细信息，请参阅[添加 Qdrant 资源](../qdrant-host/#add-qdrant-resource)。
+</Aside>
+
+通过依赖注入解析客户端：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(QdrantClient client)
+{
+    // Use client...
+}
+```
+
+### 添加键控 Qdrant 客户端
+
+若要使用不同的连接名称注册多个 `QdrantClient` 实例，请使用 `AddKeyedQdrantClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedQdrantClient(name: "mainQdrant");
+builder.AddKeyedQdrantClient(name: "loggingQdrant");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("mainQdrant")] QdrantClient mainClient,
+    [FromKeyedServices("loggingQdrant")] QdrantClient loggingClient)
+{
+    // Use clients...
+}
+```
+
+有关键控服务的详细信息，请参阅 [.NET 依赖注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+### 配置
+
+Aspire Qdrant 客户端集成提供多种配置方式。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddQdrantClient`：
+
+```csharp title="Program.cs"
+builder.AddQdrantClient("qdrant");
+```
+
+连接字符串从 `ConnectionStrings` 节解析。默认情况下，`QdrantClient` 使用 gRPC 终结点：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "qdrant": "Endpoint=http://localhost:6334;Key=your-api-key"
+  }
+}
+```
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:Qdrant:Client` 键从 _appsettings.json_（或任何其他配置源）加载 `QdrantSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Qdrant": {
+      "Client": {
+        "Endpoint": "http://localhost:6334/",
+        "Key": "your-api-key",
+        "DisableHealthChecks": false,
+        "DisableTracing": false
+      }
+    }
+  }
+}
+```
+
+**内联委托。** 传递 `Action<QdrantSettings>` 以内联方式配置设置，例如设置 API 密钥：
+
+```csharp title="Program.cs"
+builder.AddQdrantClient(
+    "qdrant",
+    settings => settings.Key = "your-api-key");
+```
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。Qdrant 客户端集成会添加一个运行状况检查，用于验证 Qdrant 服务器是否可访问。该运行状况检查已连接到 `/health` HTTP 终结点——必须先通过所有已注册的运行状况检查，应用才会被视为已准备好接受流量。
+
+### 可观测性和遥测
+
+Aspire Qdrant 客户端集成通过 OpenTelemetry 自动配置日志记录。
+
+**日志记录**类别：
+
+- `Qdrant.Client`
+
+Qdrant 集成目前不发出跟踪活动或指标，因为 `Qdrant.Client` 库不支持它们。
+
+### 在 C\# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境中读取 Aspire 注入的连接 URI 和 API 密钥，并使用 [📦 Qdrant.Client](https://www.nuget.org/packages/Qdrant.Client/) NuGet 包直接创建 `QdrantClient`：
+
+```csharp title="Program.cs"
+using Qdrant.Client;
+
+var endpoint = Environment.GetEnvironmentVariable("QDRANT_URI");
+var apiKey = Environment.GetEnvironmentVariable("QDRANT_APIKEY");
+
+var client = new QdrantClient(new Uri(endpoint!), apiKey: apiKey);
+// Use client to interact with Qdrant...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+安装适用于 Qdrant 的官方 Go 客户端：
+
+```bash title="Terminal"
+go get github.com/qdrant/go-client
+```
+
+读取注入的环境变量并使用 gRPC 连接：
+
+```go title="main.go"
+package main
+
+import (
+    "context"
+    "os"
+    "strconv"
+
+    "github.com/qdrant/go-client/qdrant"
+)
+
+func main() {
+    // Read Aspire-injected connection properties
+    grpcHost := os.Getenv("QDRANT_GRPCHOST")
+    grpcPort, _ := strconv.Atoi(os.Getenv("QDRANT_GRPCPORT"))
+    apiKey := os.Getenv("QDRANT_APIKEY")
+
+    client, err := qdrant.NewClient(&qdrant.Config{
+        Host:   grpcHost,
+        Port:   grpcPort,
+        APIKey: apiKey,
+    })
+    if err != nil {
+        panic(err)
+    }
+    defer client.Close()
+
+    // Use client to interact with Qdrant...
+    _ = context.Background()
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装适用于 Qdrant 的官方 Python 客户端：
+
+```bash title="Terminal"
+pip install qdrant-client
+```
+
+读取注入的环境变量并使用 gRPC 连接（建议用于提升性能）：
+
+```python title="app.py"
+import os
+from qdrant_client import QdrantClient
+
+# Read Aspire-injected connection properties
+grpc_host = os.getenv("QDRANT_GRPCHOST")
+grpc_port = int(os.getenv("QDRANT_GRPCPORT"))
+api_key = os.getenv("QDRANT_APIKEY")
+
+client = QdrantClient(
+    host=grpc_host,
+    port=grpc_port,
+    api_key=api_key,
+    prefer_grpc=True,
+)
+
+# Use client to interact with Qdrant...
+```
+
+或者使用 REST 终结点连接：
+
+```python title="Connect via REST"
+import os
+from qdrant_client import QdrantClient
+
+http_uri = os.getenv("QDRANT_HTTPURI")
+api_key = os.getenv("QDRANT_APIKEY")
+
+client = QdrantClient(url=http_uri, api_key=api_key)
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装适用于 Qdrant 的官方 TypeScript/JavaScript REST 客户端：
+
+```bash title="Terminal"
+npm install @qdrant/js-client-rest
+```
+
+读取注入的环境变量并连接：
+
+```typescript title="index.ts"
+import { QdrantClient } from '@qdrant/js-client-rest';
+
+// Read Aspire-injected connection properties
+const client = new QdrantClient({
+    url: process.env.QDRANT_HTTPURI,
+    apiKey: process.env.QDRANT_APIKEY,
+});
+
+// Use client to interact with Qdrant...
+```
+
+或者使用单独的主机和端口属性连接：
+
+```typescript title="Connect with host and port"
+import { QdrantClient } from '@qdrant/js-client-rest';
+
+const client = new QdrantClient({
+    host: process.env.QDRANT_HTTPHOST,
+    port: Number(process.env.QDRANT_HTTPPORT),
+    apiKey: process.env.QDRANT_APIKEY,
+});
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    如果你的应用需要与 Aspire 默认名称不同的特定环境变量名称，可以从 AppHost 传递各个连接属性。请参阅 [Qdrant 托管集成](../qdrant-host/) 以获取参考。
+</Aside>

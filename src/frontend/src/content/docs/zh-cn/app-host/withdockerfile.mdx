@@ -1,0 +1,447 @@
+---
+title: 向应用模型添加 Dockerfile
+seoTitle: 向 Aspire AppHost 项目的应用模型添加 Dockerfile
+description: 使用 WithDockerfile 向 Aspire 应用模型添加 Dockerfile——构建本地容器映像、层参数，并为项目和可执行文件资源固定上下文路径。
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+使用 Aspire，可以在启动 [AppHost](/zh-cn/get-started/app-host/) 时通过 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.AddDockerfile" /> 或 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithDockerfile" /> 扩展方法指定要构建的 _Dockerfile_。
+
+这两个方法用途不同：
+
+- **`AddDockerfile`**：从现有 Dockerfile 创建新的容器资源。当你想要向应用模型添加自定义容器化服务时使用。
+- **`WithDockerfile`**：自定义现有容器资源（例如数据库或缓存），使其使用不同的 Dockerfile。当你想要修改 Aspire 组件的默认容器映像时使用。
+
+两个方法都要求指定上下文路径中存在现成的 Dockerfile——它们都不会为你创建 Dockerfile。若要从 AppHost 代码生成 Dockerfile，请改用 [Dockerfile 生成器 API](#以编程方式生成-dockerfile) 或 [Dockerfile 工厂 API](#使用工厂函数生成-dockerfile)。
+
+## 何时使用 AddDockerfile 与 WithDockerfile
+
+根据你的场景选择合适的方法：
+
+**在以下情况使用 `AddDockerfile`：**
+
+- 你想要向应用模型添加自定义容器化服务。
+- 你已为自定义应用或服务准备好 Dockerfile。
+- 你需要创建 Aspire 组件未提供的新容器资源。
+
+**在以下情况使用 `WithDockerfile`：**
+
+- 你想要自定义现有的 Aspire 组件（例如 PostgreSQL、Redis 等）。
+- 你需要用自定义映像替换默认容器映像。
+- 你想要保留强类型资源生成器及其扩展方法。
+- 你有默认容器映像无法满足的特定需求。
+
+## 向应用模型添加 Dockerfile
+
+在下面的示例中，使用 `AddDockerfile` 扩展方法通过引用容器构建的上下文路径来指定容器。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var container = builder.AddDockerfile(
+    "mycontainer", "relative/context/path");
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const container = await builder.addDockerfile(
+    "mycontainer", "relative/context/path");
+```
+</TabItem>
+</Tabs>
+
+除非上下文路径参数是根路径，否则该上下文路径会被解释为相对于 AppHost 项目目录的路径。
+
+默认使用的 _Dockerfile_ 名称为 `Dockerfile`，并且应位于上下文路径目录中。你可以用绝对路径或相对于上下文路径的路径显式指定 _Dockerfile_ 名称。
+
+当你希望在本地运行或 AppHost 部署时修改所使用的特定 _Dockerfile_ 时，这很有用。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var container = builder.ExecutionContext.IsRunMode
+    ? builder.AddDockerfile(
+          "mycontainer", "relative/context/path", "Dockerfile.debug")
+    : builder.AddDockerfile(
+          "mycontainer", "relative/context/path", "Dockerfile.release");
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const container = (await builder.executionContext.isRunMode())
+    ? await builder.addDockerfile(
+          "mycontainer", "relative/context/path", "Dockerfile.debug")
+    : await builder.addDockerfile(
+          "mycontainer", "relative/context/path", "Dockerfile.release");
+```
+</TabItem>
+</Tabs>
+
+## 自定义现有容器资源
+
+使用 `AddDockerfile` 时，返回值是 `IResourceBuilder<ContainerResource>`。Aspire 包含许多派生自 `ContainerResource` 的自定义资源类型。
+
+使用 `WithDockerfile` 扩展方法，可以把现有 Aspire 组件（例如 PostgreSQL、Redis 或 SQL Server）的默认容器映像替换为用你自己的 Dockerfile 构建的自定义映像。这样你可以在自定义底层容器的同时继续使用强类型资源类型及其特定扩展方法。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// This replaces the default PostgreSQL container image with a custom one
+// built from your Dockerfile, while keeping PostgreSQL-specific functionality
+var pgsql = builder.AddPostgres("pgsql")
+    .WithDockerfile("path/to/context")
+    .WithPgAdmin(); // Still works because it's still a PostgreSQL resource
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const pgsql = await builder.addPostgres("pgsql");
+
+// This replaces the default PostgreSQL container image with a custom one
+// built from your Dockerfile, while keeping PostgreSQL-specific functionality.
+await pgsql.withDockerfile("path/to/context");
+await pgsql.withPgAdmin(); // Still works because it's still a PostgreSQL resource.
+```
+</TabItem>
+</Tabs>
+
+## 以编程方式生成 Dockerfile
+
+当你需要 Aspire 从 AppHost 代码生成 Dockerfile 时，请使用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.AddDockerfileBuilder" /> 或 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithDockerfileBuilder" />。当 Dockerfile 依赖 AppHost 配置、需要组合 Dockerfile 片段，或希望把多阶段映像构建逻辑保存在资源定义附近时，这些 API 很有用。
+
+`AddDockerfileBuilder` 会创建新的容器资源，并一步配置生成的 Dockerfile：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+using Aspire.Hosting.ApplicationModel.Docker;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDockerfileBuilder("frontend", "../frontend", context =>
+{
+    var build = context.Builder.From("node:22-alpine", "build");
+    build.WorkDir("/app")
+        .Copy("package*.json", "./")
+        .Run("npm ci")
+        .Copy(".", ".")
+        .Run("npm run build");
+
+    var runtime = context.Builder.From("nginx:alpine", "runtime");
+    runtime.CopyFrom("build", "/app/dist", "/usr/share/nginx/html")
+        .Expose(80);
+
+    return Task.CompletedTask;
+}, stage: "runtime");
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+import type { DockerfileBuilderCallbackContext } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const configureDockerfile = async (context: DockerfileBuilderCallbackContext) => {
+  const dockerfile = await context.builder();
+
+  await dockerfile
+    .from("node:22-alpine", { stageName: "build" })
+    .workDir("/app")
+    .copy("package*.json", "./")
+    .run("npm ci")
+    .copy(".", ".")
+    .run("npm run build");
+
+  await dockerfile
+    .from("nginx:alpine", { stageName: "runtime" })
+    .copyFrom("build", "/app/dist", "/usr/share/nginx/html")
+    .expose(80);
+};
+
+await builder.addDockerfileBuilder("frontend", "../frontend", configureDockerfile, {
+  stage: "runtime",
+});
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+`WithDockerfileBuilder` 会把生成的 Dockerfile 应用于现有容器资源。创建资源时提供的映像名称会在发布期间被生成的 Dockerfile 构建所替换：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+using Aspire.Hosting.ApplicationModel.Docker;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddContainer("frontend", "nginx:alpine")
+    .WithDockerfileBuilder("../frontend", context =>
+    {
+        var stage = context.Builder.From("nginx:alpine", "runtime");
+        stage.Copy(".", "/usr/share/nginx/html")
+            .Expose(80);
+
+        return Task.CompletedTask;
+    }, stage: "runtime");
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+import type { DockerfileBuilderCallbackContext } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const configureDockerfile = async (context: DockerfileBuilderCallbackContext) => {
+  const dockerfile = await context.builder();
+  await dockerfile
+    .from("nginx:alpine", { stageName: "runtime" })
+    .copy(".", "/usr/share/nginx/html")
+    .expose(80);
+};
+
+await builder
+  .addContainer("frontend", "nginx:alpine")
+  .withDockerfileBuilder("../frontend", configureDockerfile, {
+    stage: "runtime",
+  });
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+## 使用工厂函数生成 Dockerfile
+
+当你需要从 AppHost 代码以字符串形式生成 Dockerfile 时，请使用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.AddDockerfileFactory" /> 或 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithDockerfileFactory" />。与使用流畅 API 组合 Dockerfile 指令的 [Dockerfile 生成器 API](#以编程方式生成-dockerfile) 不同，工厂 API 允许你直接以字符串返回 Dockerfile 内容——当你已有基于字符串的 Dockerfile 生成逻辑，或希望有条件地构造内容时，这很有用。
+
+工厂回调接收 `DockerfileFactoryContext` 参数，它提供对资源及所需依赖项注入服务的访问。
+
+`AddDockerfileFactory` 会创建新的容器资源，并一步配置生成的 Dockerfile：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var container = builder.AddDockerfileFactory("myapp", "../myapp", async context =>
+{
+    // Return Dockerfile content as a string.
+    return """
+        FROM node:22-alpine
+        WORKDIR /app
+        COPY . .
+        RUN npm ci
+        EXPOSE 3000
+        CMD ["node", "server.js"]
+        """;
+});
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const container = await builder.addDockerfileFactory("myapp", "../myapp", async () => `
+FROM node:22-alpine
+WORKDIR /app
+COPY . .
+RUN npm ci
+EXPOSE 3000
+CMD ["node", "server.js"]
+`);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+`WithDockerfileFactory` 会把工厂生成的 Dockerfile 应用于现有容器资源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddContainer("myapp", "placeholder")
+    .WithDockerfileFactory("../myapp", async context =>
+    {
+        return """
+            FROM nginx:alpine
+            COPY dist/ /usr/share/nginx/html
+            EXPOSE 80
+            """;
+    });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addContainer("myapp", { image: "placeholder", tag: "latest" })
+  .withDockerfileFactory("../myapp", async () => `
+FROM nginx:alpine
+COPY dist/ /usr/share/nginx/html
+EXPOSE 80
+`);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+## 传递生成参数
+
+<ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithBuildArg" /> 方法可用于向容器映像生成传递参数。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var container = builder.AddDockerfile("mygoapp", "relative/context/path")
+    .WithBuildArg("GO_VERSION", "1.22");
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const container = await builder.addDockerfile("mygoapp", "relative/context/path");
+await container.withBuildArg("GO_VERSION", "1.22");
+```
+</TabItem>
+</Tabs>
+
+`WithBuildArg` 方法上的值参数可以是字面量值（`boolean`、`string`、`int`），也可以是[参数资源](/zh-cn/fundamentals/external-parameters/)的资源生成器。以下代码把 `GO_VERSION` 替换为可在部署时指定的参数值。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var goVersion = builder.AddParameter("goversion");
+
+var container = builder.AddDockerfile("mygoapp", "relative/context/path")
+    .WithBuildArg("GO_VERSION", goVersion);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const goVersion = await builder.addParameter("goversion");
+
+const container = await builder.addDockerfile("mygoapp", "relative/context/path");
+await container.withBuildArg("GO_VERSION", goVersion);
+```
+</TabItem>
+</Tabs>
+
+生成参数对应 _Dockerfile_ 中的 [`ARG` 命令](https://docs.docker.com/build/guide/build-args/)。扩展开头的示例，下面是一个多阶段 _Dockerfile_，它把具体的容器映像版本指定为参数。
+
+```dockerfile title="Dockerfile"
+# Stage 1: Build the Go program
+ARG GO_VERSION=1.22
+FROM golang:${GO_VERSION} AS builder
+WORKDIR /build
+COPY . .
+RUN go build mygoapp.go
+
+# Stage 2: Run the Go program
+FROM mcr.microsoft.com/cbl-mariner/base/core:2.0
+WORKDIR /app
+COPY --from=builder /build/mygoapp .
+CMD ["./mygoapp"]
+```
+
+<Aside type="note">
+  与其把值硬编码进容器映像，建议对频繁更改的值使用环境变量。这样在需要更改时就无需重新生成容器映像。
+</Aside>
+
+## 传递生成机密
+
+除生成参数之外，还可以使用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithBuildSecret" /> 指定生成机密，这些机密通过 `RUN` 命令上的 `--mount=type=secret` 语法有选择地提供给 _Dockerfile_ 中的各条命令。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var accessToken = builder.AddParameter("accesstoken", secret: true);
+
+var container = builder.AddDockerfile("myapp", "relative/context/path")
+    .WithBuildSecret("ACCESS_TOKEN", accessToken);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const accessToken = await builder.addParameter("accesstoken", { secret: true });
+
+const container = await builder.addDockerfile("myapp", "relative/context/path");
+await container.withBuildSecret("ACCESS_TOKEN", accessToken);
+```
+</TabItem>
+</Tabs>
+
+例如，请看 _Dockerfile_ 中的这样一条 `RUN` 命令，它把指定的机密仅暴露给该命令：
+
+```dockerfile title="Dockerfile"
+# The helloworld command can read the secret from /run/secrets/ACCESS_TOKEN
+RUN --mount=type=secret,id=ACCESS_TOKEN helloworld
+```
+
+<Aside type="caution">
+  在生成环境中传递机密时应格外小心。这通常出现在生成前使用令牌从私有存储库或源获取依赖项的场景中。务必确保注入的机密不会被复制到最终映像或中间映像中。
+</Aside>

@@ -1,0 +1,90 @@
+---
+title: OpenAI 集成入门
+seoTitle: Aspire OpenAI 集成入门（.NET）
+description: 了解 Aspire OpenAI 集成如何注册 OpenAI 资源、管理 API 密钥，并将 .NET 客户端接入你的 AppHost 项目。
+prev: false
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import openaiIcon from '@assets/icons/openai-icon.png';
+
+<Image
+  src={openaiIcon}
+  alt="OpenAI 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[OpenAI](https://platform.openai.com/) 通过 REST API 提供对聊天/补全、嵌入、图像和音频模型的访问。Aspire OpenAI 集成让你在 AppHost 中将 OpenAI 账户（终结点 + API 密钥）以及一个或多个模型资源建模为一等资源，然后把连接信息交给任何使用方应用——无论使用哪种语言。
+
+## 为什么将 OpenAI 与 Aspire 一起使用
+
+通过 Aspire 添加 OpenAI——而不是在每个服务中硬编码 API 密钥和终结点——可为你带来：
+
+- **集中式凭据管理。** API 密钥在 AppHost 中作为机密参数存储一次，并自动注入到每个使用方应用。
+- **具有类型化连接字符串的模型资源。** 每个模型资源都从父终结点、API 密钥和模型名称组合出连接字符串，为使用方应用提供单个命名连接。
+- **跨语言一致的连接信息。** 一旦你从使用方应用引用模型资源，Aspire 就会以可预测的格式将连接属性作为环境变量注入，这些属性可用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **为兼容网关提供终结点替代。** 将默认的 `https://api.openai.com/v1` 终结点替换为 Azure OpenAI 终结点或任何 OpenAI 兼容代理，而无需更改使用方应用。
+- **一流的 C# 客户端集成。** C# 应用可以使用 `Aspire.OpenAI` 包实现依赖注入、运行状况检查和 OpenTelemetry，所有这些都通过同一个资源名称连接。
+
+## 各部分如何协同工作
+
+OpenAI 集成有两个方面：你在 AppHost 中用来为 OpenAI 资源及其模型建模的**托管集成**，以及引用这些模型资源的使用方应用的**连接方案**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service openai(logos:openai-icon)[OpenAI API] in apphost
+  service model(iconoir:sparks)[chat model] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:openai
+  openai:R --> L:model
+  model:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，为 OpenAI 父资源和模型资源建模。**客户端集成**位于每个使用方应用中，使用 Aspire 注入的连接信息调用 OpenAI API。
+
+达成目标需要两个步骤：在 AppHost 中为 OpenAI 资源建模，然后从每个需要它的应用连接到 API。
+
+<Steps>
+
+1. ### 在 AppHost 中为 OpenAI 建模
+
+   将 OpenAI 托管集成添加到你的 AppHost，然后声明一个 OpenAI 父资源和一个或多个模型资源，并从需要调用 API 的应用中引用它们。[OpenAI 托管集成](/zh-cn/integrations/ai/openai/openai-host/)一文通过并排的 C# 和 TypeScript 示例介绍了每一项能力——添加模型、API 密钥参数、终结点替代和运行状况检查。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/ai/openai/openai-host/'>
+        在 AppHost 中设置 OpenAI
+    </LinkButton>
+
+2. ### 从使用方应用连接
+
+   当你从使用方应用引用 OpenAI 模型资源时，Aspire 会将其连接信息作为环境变量注入。请参阅[连接到 OpenAI](/zh-cn/integrations/ai/openai/openai-connect/)，了解连接属性参考以及 C#、Go、Python 和 TypeScript 的分语言示例——包括完整的 C# 客户端集成。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/ai/openai/openai-connect/'>
+        连接到 OpenAI
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [OpenAI API 文档](https://platform.openai.com/docs)

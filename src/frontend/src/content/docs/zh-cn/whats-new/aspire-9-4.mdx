@@ -1,0 +1,1900 @@
+---
+title: "Aspire 9.4 的新增功能"
+resourceImage: ~/assets/whats-new/aspire-9.4/dashboard-connection-strings.png
+description: "探索 Aspire 9.4：仪表板交互服务、隐藏资源、连接字符串显示、跟踪对等项、控制台日志换行以及参数创作更新。"
+tableOfContents:
+  maxHeadingLevel: 2
+publishDate: 2025-07-29
+---
+
+import { Image } from 'astro:assets';
+import { Aside } from '@astrojs/starlight/components';
+import ReleaseCommunity from '@components/ReleaseCommunity.astro';
+import dashboardInteractionService from '@assets/whats-new/aspire-9.4/dashboard-interaction-service.gif';
+import dashboardHiddenResources from '@assets/whats-new/aspire-9.4/dashboard-hidden-resources.png';
+import dashboardParameters from '@assets/whats-new/aspire-9.4/dashboard-parameters.png';
+import dashboardUpdateNotification from '@assets/whats-new/aspire-9.4/dashboard-update-notification.png';
+import dashboardConnectionStrings from '@assets/whats-new/aspire-9.4/dashboard-connection-strings.png';
+import dashboardTracingPeers from '@assets/whats-new/aspire-9.4/dashboard-tracing-peers.png';
+import dashboardConsoleLogsWrapping from '@assets/whats-new/aspire-9.4/dashboard-console-logs-wrapping.gif';
+import ApiReference from '@components/ApiReference.astro';
+
+📢 Aspire 9.4 是 Aspire 的下一个次要版本。它支持：
+
+- .NET 8.0 长期支持版 (LTS)
+- .NET 9.0 标准期限支持版 (STS)
+- .NET 10.0 预览版 6
+
+如果你有反馈、问题，或想为 Aspire 做出贡献，请在 [GitHub](https://github.com/microsoft/aspire) 上与我们协作，或加入我们新的 [Discord](https://aka.ms/aspire-discord)，与团队和其他社区成员交流。
+
+需要注意的是，Aspire 的发布独立于 .NET 发布。虽然 Aspire 的主版本与 .NET 主版本保持一致，但次要版本的发布频率更高。有关 .NET 和 Aspire 版本支持的详细信息，请参阅：
+
+- [.NET 支持策略](https://dotnet.microsoft.com/platform/support/policy)：LTS 和 STS 的定义。
+- [Aspire 支持策略](https://dotnet.microsoft.com/platform/support/policy/aspire)：重要的独特产品生命周期详细信息。
+
+## ⬆️ 升级到 Aspire 9.4
+
+<span id='-upgrade-to-aspire-94'></span>
+
+在 Aspire 的次要版本之间迁移非常简单：
+
+1. 在你的 AppHost 项目文件（即 _MyApp.AppHost.csproj_）中，将 [📦 Aspire.AppHost.Sdk](https://www.nuget.org/packages/Aspire.AppHost.Sdk) NuGet 包更新到版本 `9.4.0`：
+
+    ```xml
+    <Sdk Name="Aspire.AppHost.Sdk" Version="9.4.0" />
+    ```
+
+    有关详细信息，请参阅 [Aspire SDK](/zh-cn/get-started/aspire-sdk/)。
+
+1. 检查是否有 NuGet 包更新，可以使用 Visual Studio 中的 NuGet 包管理器，或 VS Code 中 C# Dev Kit 的**更新 NuGet 包**命令。
+1. 通过运行以下 .NET 命令行将 Aspire 模板更新到最新版本：
+
+    ```bash title='.NET CLI'
+    dotnet new install Aspire.ProjectTemplates
+    ```
+
+    > 如果已安装现有的 Aspire 模板，`dotnet new install` 命令会将它们更新到最新版本。
+
+## 🛠️ Aspire CLI 正式发布
+
+随着 Aspire 9.4 的发布，Aspire CLI 正式发布。要将 Aspire CLI 安装为 AOT 编译的二进制文件，请使用以下辅助脚本：
+
+```bash
+# Bash
+curl -sSL https://aspire.dev/install.sh | bash
+
+# PowerShell
+iex "& { $(irm https://aspire.dev/install.ps1) }"
+```
+
+这将安装 CLI 并将其添加到 PATH 中（二进制文件位于 `$HOME/.aspire/bin` 路径）。如果你愿意，也可以使用以下命令将 CLI 安装为非 AOT 的 .NET 全局工具：
+
+```bash title='.NET CLI'
+dotnet tool install -g Aspire.Cli
+```
+
+有关详细信息，请参阅[安装 Aspire CLI](https://aspire.dev/reference/cli/overview/) 和 [aspire-install 脚本参考](https://aspire.dev/reference/cli/overview/)。
+
+<Aside type="note">
+⚠️ **Aspire 9.4 CLI 与 Aspire 9.3 项目不兼容。**
+你必须将项目升级到 Aspire 9.4+ 才能使用最新的 CLI 功能。
+</Aside>
+
+### 🎯 CLI 命令
+
+Aspire CLI 包含以下[命令](/zh-cn/reference/cli/commands/aspire/)：
+
+- `aspire new`：从模板创建新的 Aspire 项目。
+- `aspire run`：从存储库中的任意位置查找并运行现有的 apphost。
+- `aspire add`：向 apphost 添加宿主集成包。
+- `aspire config [get|set|delete|list]`：配置 Aspire 设置和功能标志。
+- `aspire publish`（预览版）：基于 apphost 生成部署工件。
+
+除了这些核心命令外，我们还有两个处于 beta 阶段、受[功能标志](/zh-cn/reference/cli/commands/aspire-config/)控制的命令：
+
+- `aspire exec`：在 apphost 中定义的可执行资源上下文中调用任意命令（即继承其环境变量）。
+- `aspire deploy`：扩展 `aspire publish` 的功能，主动部署到目标环境。
+
+#### `aspire exec`
+
+新的 `exec` 命令允许你在 Aspire 应用程序环境的上下文中执行命令：
+
+```bash
+# Execute commands, like migrations, with environment variables from your app model
+aspire exec --resource my-api -- dotnet ef database update
+
+# Run scripts with access to application context
+aspire exec --start-resource my-worker -- npm run build
+
+# The exec command automatically provides environment variables
+# from your Aspire application resources to the executed command
+```
+
+**关键功能**：
+
+- 从应用模型资源中进行**环境变量注入**
+- 使用 `--resource` 或 `--start-resource` 选项进行**资源定位**
+- 在已 Aspirified 的应用程序上下文中进行**命令执行**
+
+🧪 **功能标志**：`aspire exec` 命令由功能标志控制，在本版本中**默认禁用**。必须通过 `aspire config set features.execCommandEnabled true` 显式启用。
+
+#### `aspire deploy`
+
+`aspire deploy` 命令引入了可扩展的部署工作流，支持在部署操作期间执行自定义逻辑并与外部系统进行更丰富的集成。
+
+**关键功能：**
+
+- 使用 <ApiReference name="Aspire.Hosting.Pipelines.PipelineStepFactoryExtensions.WithPipelineStepFactory" /> 在 `aspire deploy` 命令期间执行自定义逻辑的**自定义部署步骤**
+- 通过从 `PipelineStepContext.ReportingStep` 创建的任务进行**工作流活动报告**，提示由 `IInteractionService` 提供
+- 使用 `dependsOn`、`requiredBy` 和已知管道步骤进行**管道排序和依赖关系**
+
+下面的示例展示了当前用于自定义部署行为的管道步骤方法，并演示了[基于 CLI 的提示](#-增强的发布和部署输出)和进度通知。
+
+```csharp
+#pragma warning disable ASPIREPIPELINES001
+#pragma warning disable ASPIREINTERACTION001
+
+using Aspire.Hosting.Pipelines;
+using Microsoft.Extensions.DependencyInjection;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Custom deployment step defined below
+builder.AddDataSeedJob("SeedInitialData", seedDataPath: "data/seeds");
+
+builder.Build().Run();
+
+internal class DataSeedJobResource(string name, string seedDataPath)
+    : Resource(name)
+{
+    public string SeedDataPath { get; } = seedDataPath;
+}
+
+internal static class DataSeedJobBuilderExtensions
+{
+    public static IResourceBuilder<DataSeedJobResource> AddDataSeedJob(
+        this IDistributedApplicationBuilder builder,
+        string name,
+        string seedDataPath = "data/seeds")
+    {
+        var job = new DataSeedJobResource(name, seedDataPath);
+        var resourceBuilder = builder.AddResource(job);
+
+        resourceBuilder.WithPipelineStepFactory("seed-initial-data", async ctx =>
+        {
+            CancellationToken ct = ctx.CancellationToken;
+
+            // Prompt the user for deployment input using the interaction service
+            var interactionService = ctx.Services.GetRequiredService<IInteractionService>();
+
+            var envResult = await interactionService.PromptInputAsync(
+                "Environment Configuration",
+                "Please enter the target environment name:",
+                new InteractionInput
+                {
+                    Label = "Environment Name",
+                    InputType = InputType.Text,
+                    Required = true,
+                    Placeholder = "dev, staging, prod"
+                },
+                cancellationToken: ct);
+
+
+            // ReportingStep is the progress-reporting surface for this pipeline step.
+            var seedTask = await ctx.ReportingStep.CreateTaskAsync($"Loading seed data from {seedDataPath}", ct);
+
+            try
+            {
+                // Do some work here
+                await Task.Delay(3000);
+
+                await seedTask.SucceedAsync("Seed data loaded", ct);
+            }
+            catch (Exception ex)
+            {
+                await seedTask.FailAsync(ex.Message, ct);
+                throw;
+            }
+        }, requiredBy: [WellKnownPipelineSteps.Deploy]);
+
+        return resourceBuilder;
+    }
+}
+```
+
+此自定义部署逻辑在 `aspire deploy` 命令中按如下方式执行。
+
+![显示 aspire deploy 命令按顺序运行自定义部署步骤的终端输出](https://github.com/user-attachments/assets/15c6730d-8154-496a-be70-c67257ce5523)
+
+现在，集成所有者可以创建复杂的 `aspire deploy` 工作流。这项工作还为高级部署自动化场景奠定了基础。
+
+<Aside type="note">
+在 Aspire 9.4 中，此功能仅处于预览阶段，内置资源尚未原生支持部署回调。在当前版本中，请使用管道步骤实现自定义部署行为。
+</Aside>
+
+<Aside type="caution">
+🧪 **功能标志**：`aspire deploy` 命令由功能标志控制，在本版本中**默认禁用**。必须通过 `aspire config set features.deployCommandEnabled true` 显式启用。
+</Aside>
+
+### 📃 增强的发布和部署输出
+
+Aspire 9.4 显著改进了发布和部署操作期间的反馈和进度报告，让你可以更清晰地了解部署过程中发生的事情。
+
+**关键改进：**
+
+- 在发布期间提供详细的分步反馈的**增强进度报告**
+- **更简洁的输出格式**，更易于跟踪部署进度
+- **更好的错误消息**，在部署失败时提供更具描述性的信息
+- **改进的发布上下文**，可跟踪并报告资源部署状态
+- **容器生成日志**在容器操作期间提供清晰的状态更新
+
+这些改进让开发者更容易了解 `aspire deploy` 和 `aspire publish` 操作期间发生的情况，帮助他们更有效地调试问题，并增强对部署过程的信心。
+
+增强后的输出对以下场景尤其有价值：
+
+- **CI/CD 管道**，其中清晰的日志记录对于故障排除至关重要
+- 包含多个资源和依赖关系的**复杂部署**
+- **基于容器的部署**，其中生成和推送操作需要清晰的状态报告
+- **团队环境**，其中部署日志需要便于不同团队成员轻松解读
+
+有关发布和部署 Aspire 应用的详细信息，请参阅 [aspire deploy](/zh-cn/reference/cli/commands/aspire-deploy/)。
+
+## 🖥️ 应用模型增强
+
+### 🎛️ 交互服务
+
+<span id='-interaction-service'></span>
+
+Aspire 9.4 引入了[交互服务](https://aspire.dev/extensibility/interaction-service/)，这是一个通用服务，允许开发者在运行时通过扩展仪表板 UX 构建丰富的体验，并在发布和部署时使用 Aspire CLI。它允许你构建需要用户输入的复杂交互。
+
+<Aside type="caution">
+🧪 此功能为实验性功能，在未来的版本中可能会发生变化。
+</Aside>
+
+<Image src={dashboardInteractionService} alt="在仪表板中使用交互服务的录屏。" />
+
+交互系统支持：
+
+- 针对破坏性操作的确认提示
+- 带验证的输入收集
+- 多步骤工作流
+- 运行模式下的仪表板交互
+- 部署和发布操作期间的 CLI 交互
+
+```csharp
+// Example usage of IInteractionService APIs
+public class DeploymentService
+{
+    private readonly IInteractionService _interactionService;
+
+    public DeploymentService(IInteractionService interactionService)
+    {
+        _interactionService = interactionService;
+    }
+
+    public async Task DeployAsync()
+    {
+        // Prompt for confirmation before destructive operations
+        var confirmResult = await _interactionService.PromptConfirmationAsync(
+            "Confirm Deployment", 
+            "This will overwrite the existing deployment. Continue?");
+
+        if (confirmResult.Canceled || !confirmResult.Data)
+        {
+            return;
+        }
+
+        // Collect multiple inputs with validation
+        var regionInput = new InteractionInput { Label = "Region", InputType = InputType.Text, Required = true };
+        var instanceCountInput = new InteractionInput { Label = "Instance Count", InputType = InputType.Number, Required = true };
+        var enableMonitoringInput =  new InteractionInput { Label = "Enable Monitoring", InputType = InputType.Boolean };
+
+        var multiInputResult = await _interactionService.PromptInputsAsync(
+            "Advanced Configuration",
+            "Configure deployment settings:",
+            [regionInput, instanceCountInput, enableMonitoringInput],
+            new InputsDialogInteractionOptions
+            {
+                ValidationCallback = async context =>
+                {
+                    if (!IsValidRegion(regionInput.Value))
+                    {
+                        context.AddValidationError(regionInput, "Invalid region specified");
+                    }
+                }
+            });
+
+        if (multiInputResult.Canceled)
+        {
+            return;
+        }
+
+        await RunDeploymentAsync(
+            region: regionInput.Value,
+            instanceCount: instanceCountInput.Value,
+            enableMonitoring: enableMonitoringInput.Value);
+
+        // Show progress notifications
+        await _interactionService.PromptNotificationAsync(
+            "Deployment Status",
+            "Deployment completed successfully!",
+            new NotificationInteractionOptions
+            {
+                Intent = MessageIntent.Success,
+                LinkText = "View Dashboard",
+                LinkUrl = "https://portal.azure.com"
+            });
+    }
+
+    private bool IsValidRegion(string? region) 
+    {
+        // Validation logic here
+        return !string.IsNullOrEmpty(region);
+    }
+}
+```
+
+**支持的输入类型：**
+
+- `Text` - 标准文本输入
+- `SecretText` - 密码/机密输入（掩码）
+- `Choice` - 下拉选择
+- `Boolean` - 复选框输入
+- `Number` - 数字输入
+
+**高级功能：**
+
+- 用于复杂输入验证的**验证回调**
+- 富文本描述的 **Markdown 支持**
+- **自定义按钮文本**和对话框选项
+- 针对不同消息类型的**基于意图的样式**
+- 通知中的**链接支持**
+
+无论你是通过 [Aspire 仪表板](#-仪表板改进)运行应用程序，还是使用 `aspire deploy` 和 `aspire publish` 命令通过 CLI 进行部署，这些交互都能无缝工作。
+
+### 🔄 运行模式下的交互式参数提示
+
+Aspire 9.4 引入了交互式参数提示，可在应用程序启动期间通过新的[交互服务](#️-交互服务)在仪表板中自动收集缺失的参数值。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Parameters without default values will trigger prompts
+var apiKey = builder.AddParameter("api-key", secret: true);
+var dbPassword = builder.AddParameter("db-password", secret: true);
+
+// This also works for values that could be defined in appsettings.json
+var environment = builder.AddParameterFromConfiguration("environment", "ENVIRONMENT_VARIABLE");
+
+// Application will prompt for these values if not provided
+var database = builder.AddPostgres("postgres", password: dbPassword);
+var api = builder.AddProject<Projects.Api>("api")
+    .WithEnvironment("API_KEY", apiKey)
+    .WithEnvironment("ENVIRONMENT", environment)
+    .WithReference(database);
+
+builder.Build().Run();
+```
+
+**交互体验：**
+
+- **自动检测缺失的参数**，避免启动失败
+- **仪表板提示**，提供交互式表单和支持 Markdown 的参数描述
+- 用于强制执行规则（必填、长度、大小写等）的**验证支持**
+- **机密掩码**，在输入敏感内容时不会显示
+- **保存到用户机密**，以便在源代码管理之外持久存储每个项目的值
+
+此功能无需在运行已 Aspirified 的应用程序之前在 appsettings.json 或 .env 文件中预先配置所有参数，因此你可以直接克隆、运行，并在引导下提供运行完整技术栈所需的值。
+
+#### 📝 增强的参数描述和自定义输入呈现
+
+在交互式参数提示功能和新的[交互服务](#️-交互服务)的基础上，Aspire 9.4 引入了丰富的参数描述和自定义输入呈现，在收集参数期间提供更好的用户引导和专用输入控件。
+
+- **Aspire.Hosting.ParameterResourceBuilderExtensions.WithDescription** - 添加有用的描述，在参数输入期间引导用户
+- **Markdown 支持** - 使用 `enableMarkdown: true` 提供包含链接、格式和列表的富文本描述
+- **Aspire.Hosting.ParameterResourceBuilderExtensions.WithCustomInput** - 为特定参数类型创建专用输入控件
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Parameters with descriptions provide better user guidance
+var apiKey = builder.AddParameter("api-key", secret: true)
+    .WithDescription("API key for external service authentication");
+
+var environment = builder.AddParameter("environment")
+    .WithDescription("Target deployment environment (dev, staging, prod)");
+
+// Parameters with rich markdown descriptions
+var configValue = builder.AddParameter("config-value")
+    .WithDescription("""
+        Configuration value with detailed instructions:
+        
+        - Use **development** for local testing
+        - Use **staging** for pre-production validation  
+        - Use **production** for live deployments
+        
+        See [configuration guide](https://docs.company.com/config) for details.
+        """, enableMarkdown: true);
+
+// Custom input rendering for specialized scenarios
+var workerCount = builder.AddParameter("worker-count")
+    .WithDescription("Number of background worker processes")
+    .WithCustomInput(p => new InteractionInput
+    {
+        InputType = InputType.Number,
+        Label = "Worker Count",
+        Placeholder = "Enter number (1-10)",
+        Description = p.Description
+    });
+
+var deploymentRegion = builder.AddParameter("region")
+    .WithDescription("Azure region for deployment")
+    .WithCustomInput(p => new InteractionInput
+    {
+        InputType = InputType.Choice,
+        Label = "Deployment Region",
+        Description = p.Description,
+        Options = new[]
+        {
+            KeyValuePair.Create("eastus", "East US"),
+            KeyValuePair.Create("westus", "West US"),
+            KeyValuePair.Create("northeurope", "North Europe"),
+            KeyValuePair.Create("southeastasia", "Southeast Asia")
+        }
+    });
+
+var api = builder.AddProject<Projects.Api>("api")
+    .WithEnvironment("API_KEY", apiKey)
+    .WithEnvironment("ENVIRONMENT", environment)
+    .WithEnvironment("CONFIG_VALUE", configValue)
+    .WithEnvironment("WORKER_COUNT", workerCount)
+    .WithEnvironment("REGION", deploymentRegion);
+
+builder.Build().Run();
+```
+
+有关详细信息（包括支持的输入类型），请参阅下面的[交互服务部分](#️-交互服务)或完整的[交互服务文档](https://aspire.dev/extensibility/interaction-service/)。
+
+### 🌐 外部服务建模
+
+现代应用程序经常需要与外部 API、第三方服务或不由 Aspire 管理的现有基础设施集成。Aspire 9.4 引入了对将[外部服务建模](/zh-cn/reference/api/csharp/aspire.hosting/externalservicebuilderextensions/)为应用程序图中的资源的一流支持。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Reference an external service by URL
+var externalApi = builder.AddExternalService("external-api", "https://api.company.com");
+
+// Or use a parameter for dynamic configuration
+var apiUrl = builder.AddParameter("api-url");
+var externalDb = builder.AddExternalService("external-db", apiUrl)
+    .WithHttpHealthCheck("/health");
+
+var myService = builder.AddProject<Projects.MyService>("my-service")
+    .WithReference(externalApi)
+    .WithReference(externalDb);
+
+builder.Build().Run();
+```
+
+外部服务会显示在 Aspire 仪表板中并带有运行状况状态，可以像任何其他资源一样被引用，并支持与内部资源相同的配置模式。
+
+### 🔗 增强的终结点 URL 支持
+
+Aspire 9.4 引入了对[非 localhost URL](https://aspire.dev/fundamentals/networking-overview/) 的支持，使自定义域和网络配置的使用更加容易。这包括对 `*.localhost` 子域的支持，以及为侦听多个地址的终结点自动生成多个 URL 变体。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Endpoints targeting all addresses automatically get multiple URL variants
+var api = builder.AddProject<Projects.Api>("api")
+    .WithEndpoint("https", e => e.TargetHost = "0.0.0.0");
+
+// Machine name URLs for external access  
+var publicService = builder.AddProject<Projects.PublicService>("public")
+    .WithEndpoint("https", e => e.TargetHost = "0.0.0.0");
+
+builder.Build().Run();
+```
+
+**关键功能：**
+
+- 保持 localhost 行为的**自定义 `*.localhost` 子域支持**
+- 为侦听多个地址的终结点**自动生成终结点 URL**，同时提供 localhost 和计算机名 URL（例如 Codespaces）
+- **所有 URL 变体**都会显示在 Aspire 仪表板中，便于访问
+- 为需要特定网络配置的开发场景提供**网络灵活性**
+- **启动配置文件配置支持**，因此也可以通过 `launchSettings.json` 中的启动配置文件配置自定义 URL：
+
+```json
+{
+  "profiles": {
+    "https": {
+      "commandName": "Project",
+      "dotnetRunMessages": true,
+      "launchBrowser": true,
+      "applicationUrl": "https://*:7001;http://*:5001",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    }
+  }
+}
+```
+
+这简化了需要自定义域或外部网络访问的开发工作流，同时保持了熟悉的 localhost 开发体验。一个常见的示例是使用每租户自定义域的 SaaS 解决方案。
+
+### 🐳 增强的持久容器支持
+
+Aspire 9.4 增强了对[持久容器](https://aspire.dev/app-host/resource-lifetimes/)的支持，提供了更好的生命周期管理和网络功能，确保容器可以在应用程序重启后保持运行，同时维持适当的连接。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Persistent containers with improved lifecycle support
+var database = builder.AddPostgres("postgres")
+    .WithLifetime(ContainerLifetime.Persistent)
+    .WithExplicitStart(); // Better support for explicit start with persistent containers
+
+// Persistent containers automatically also get persistent networking
+var redis = builder.AddRedis("redis")
+    .WithLifetime(ContainerLifetime.Persistent);
+
+var api = builder.AddProject<Projects.Api>("api")
+    .WithReference(database)
+    .WithReference(redis);
+
+builder.Build().Run();
+```
+
+**增强的功能：**
+
+- 改进了 `Aspire.Hosting.ResourceBuilderExtensions.WithExplicitStart*` 和 `ContainerLifetime.Persistent` 之间的**生命周期协调**
+- 检测到持久容器时自动创建**自动持久网络**
+- **容器延迟启动**，以实现更可靠的启动顺序控制
+- 持久容器和会话范围容器之间的**网络隔离**，它们现在使用单独的网络以实现更好的资源管理
+
+这将极大地改善你在构建超出单次应用程序运行而持久保留的状态服务时的体验。
+
+### 🎛️ 资源命令服务
+
+Aspire 9.4 引入了 `Aspire.Hosting.ApplicationModel.ResourceCommandService`，这是一个用于对资源执行命令的 API。现在，你可以通过编程方式轻松执行仪表板中显示的命令。例如，在为命令编写单元测试时，或者让 Aspire 中的其他集成执行命令时。
+
+下面的示例使用 `ResourceCommandService` 让一个命令执行其他命令。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var database = builder.AddPostgres("postgres")
+    .WithHttpCommand("admin-restart", "Restart Database", 
+        commandName: "db-restart",
+        commandOptions: new HttpCommandOptions
+        {
+            Method = HttpMethod.Post,
+            Description = "Restart the PostgreSQL database"
+        });
+
+var cache = builder.AddRedis("cache")
+    .WithHttpCommand("admin-flush", "Flush Cache",
+        commandName: "cache-flush",
+        commandOptions: new HttpCommandOptions
+        {
+            Method = HttpMethod.Delete,
+            Description = "Clear all cached data"
+        });
+
+// Add a composite command that coordinates multiple operations
+var api = builder.AddProject<Projects.Api>("api")
+    .WithReference(database)
+    .WithReference(cache)
+    .WithCommand("reset-all", "Reset Everything", async (context, ct) =>
+    {
+        var logger = context.ServiceProvider.GetRequiredService<ILogger<Program>>();
+        var commandService = context.ServiceProvider.GetRequiredService<ResourceCommandService>();
+        
+        logger.LogInformation("Starting full system reset...");
+        
+        try
+        {
+            var flushResult = await commandService.ExecuteCommandAsync(cache.Resource, "cache-flush", ct);
+            var restartResult = await commandService.ExecuteCommandAsync(database.Resource, "db-restart", ct);
+            if (!restartResult.Success || !flushResult.Success)
+            {
+                return CommandResults.Failure($"System reset failed");
+            }
+            
+            logger.LogInformation("System reset completed successfully");
+            return CommandResults.Success();
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "System reset failed");
+            return CommandResults.Failure(ex);
+        }
+    },
+    displayDescription: "Reset cache and restart database in coordinated sequence",
+    iconName: "ArrowClockwise");
+
+builder.Build().Run();
+```
+
+`ResourceCommandService` 也可以用于单元测试：
+
+```csharp
+[Fact]
+public async Task Should_ResetCache_WhenTestStarts()
+{
+    var builder = DistributedApplication.CreateBuilder();
+    
+    // Add cache with reset command for testing
+    var cache = builder.AddRedis("test-cache")
+        .WithHttpCommand("reset", "Reset Cache",
+            commandName: "reset-cache",
+            commandOptions: new HttpCommandOptions
+            {
+                Method = HttpMethod.Delete,
+                Description = "Clear all cached test data"
+            });
+
+    var api = builder.AddProject<Projects.TestApi>("test-api")
+        .WithReference(cache);
+
+    await using var app = builder.Build();
+    await app.StartAsync();
+    
+    // Reset cache before running test
+    var result = await app.ResourceCommands.ExecuteCommandAsync(
+        cache.Resource, 
+        "reset-cache", 
+        CancellationToken.None);
+        
+    Assert.True(result.Success, $"Failed to reset cache: {result.ErrorMessage}");
+}
+```
+
+### 🔄 资源生命周期事件
+
+Aspire 9.4 在 `Aspire.Hosting.ApplicationModel.IResourceBuilder`1` 上引入了便捷的扩展方法，使你可以更轻松地直接在资源上订阅[生命周期事件](https://aspire.dev/app-host/eventing/#apphost-eventing)，从而提供更简洁、更直观的 API。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var database = builder.AddPostgres("postgres")
+                .AddDatabase("mydb")
+                .OnConnectionStringAvailable(async (resource, evt, cancellationToken) =>
+                {
+                    // Log when connection strings are resolved
+                    var logger = evt.Services.GetRequiredService<ILogger<Program>>();
+                    logger.LogInformation("Connection string available for {Name}", resource.Name);
+                });
+
+var api = builder.AddProject<Projects.Api>("api")
+                .WithReference(database)
+                .OnInitializeResource(async (resource, evt, cancellationToken) =>
+                {
+                    // Early resource initialization
+                    var logger = evt.Services.GetRequiredService<ILogger<Program>>();
+                    logger.LogInformation("Initializing resource {Name}", resource.Name);
+                })
+                .OnBeforeResourceStarted(async (resource, evt, cancellationToken) =>
+                {
+                    // Pre-startup validation or configuration
+                    var serviceProvider = evt.Services;
+                    // Additional validation logic here
+                })
+                .OnResourceEndpointsAllocated(async (resource, evt, cancellationToken) =>
+                {
+                    // React to endpoint allocation
+                    var logger = evt.Services.GetRequiredService<ILogger<Program>>();
+                    logger.LogInformation("Endpoints allocated for {Name}", resource.Name);
+                })
+                .OnResourceReady(async (resource, evt, cancellationToken) =>
+                {
+                    // Resource is fully ready
+                    var logger = evt.Services.GetRequiredService<ILogger<Program>>();
+                    logger.LogInformation("Resource {Name} is ready", resource.Name);
+                });
+
+// Example: Database seeding using OnResourceReady
+var db = builder.AddMongoDB("mongo")
+    .WithMongoExpress()
+    .AddDatabase("db")
+    .OnResourceReady(async (db, evt, ct) =>
+    {
+        // Seed the database with initial data
+        var connectionString = await db.ConnectionStringExpression.GetValueAsync(ct);
+        using var client = new MongoClient(connectionString);
+        
+        var myDb = client.GetDatabase("db");
+        await myDb.CreateCollectionAsync("entries", cancellationToken: ct);
+        
+        // Insert sample data
+        for (int i = 0; i < 10; i++)
+        {
+            await myDb.GetCollection<Entry>("entries").InsertOneAsync(new Entry(), cancellationToken: ct);
+        }
+    });
+
+builder.Build().Run();
+```
+
+**可用的生命周期事件：**
+
+- `Aspire.Hosting.DistributedApplicationEventingExtensions.OnInitializeResource*` - 在资源早期初始化期间调用
+- `Aspire.Hosting.DistributedApplicationEventingExtensions.OnBeforeResourceStarted*` - 在资源启动之前调用
+- `Aspire.Hosting.DistributedApplicationEventingExtensions.OnConnectionStringAvailable*` - 在解析连接字符串时调用（需要 `IResourceWithConnectionString`）
+- `Aspire.Hosting.DistributedApplicationEventingExtensions.OnResourceEndpointsAllocated*` - 在分配资源终结点时调用（需要 `IResourceWithEndpoints`）
+- `Aspire.Hosting.DistributedApplicationEventingExtensions.OnResourceReady*` - 在资源完全就绪时调用
+
+新的可链接流畅 API、强类型回调和简化语法，让你可以直观地接入资源生命周期，以实现交互、命令、自定义脚本等。
+
+**从手动事件订阅迁移：**
+
+```csharp
+// ❌ Before (manual eventing subscription):
+builder.Eventing.Subscribe<ResourceReadyEvent>(db.Resource, async (evt, ct) =>
+{
+    // Manual event handling with no type safety
+    var cs = await db.Resource.ConnectionStringExpression.GetValueAsync(ct);
+    // Process event...
+});
+
+// ✅ After (fluent extension methods):
+var db = builder.AddMongoDB("mongo")
+    .AddDatabase("db")
+    .OnResourceReady(async (db, evt, ct) =>
+    {
+        // Direct access to strongly-typed resource
+        var cs = await db.ConnectionStringExpression.GetValueAsync(ct);
+        // Process event...
+    });
+```
+
+新的扩展方法使实现常见模式（如数据库种子设定、配置验证和资源运行状况检查）变得更加容易。请注意，旧机制并未弃用，新方法只是在采用生成器模式时提供了更自然的编程模型。
+
+### 📁 增强的容器文件装载
+
+配置容器文件系统通常需要了解复杂的 Docker 卷语法并手动管理文件权限。Aspire 9.4 引入了增强的文件装载 API，可使用合理的默认值处理常见场景。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Simple file copying from local source to container
+var myContainer = builder.AddContainer("myapp", "myapp:latest")
+    .WithContainerFiles("/app/config", "./config-files")
+    .WithContainerFiles("/app/data", "./data", defaultOwner: 1000, defaultGroup: 1000)
+    .WithContainerFiles("/app/scripts", "./scripts", umask: UnixFileMode.UserRead | UnixFileMode.UserWrite);
+
+// You can also use the callback approach for dynamic file generation
+var dynamicContainer = builder.AddContainer("worker", "worker:latest")
+    .WithContainerFiles("/app/runtime-config", async (context, ct) =>
+    {
+        // Generate configuration files dynamically
+        var configFile = new ContainerFileSystemItem
+        {
+            Name = "app.json",
+            Contents = JsonSerializer.SerializeToUtf8Bytes(new { Environment = "Production" })
+        };
+        
+        return new[] { configFile };
+    });
+
+builder.Build().Run();
+```
+
+[增强的 API](https://aspire.dev/fundamentals/persist-data-volumes/) 可处理文件权限、所有权，并提供静态和动态文件装载功能，同时保持按需自定义的灵活性。
+
+### ✨ 使用转换 API 的高级 YARP 路由（预览版）
+
+<Aside type="note">
+[YARP 集成](https://aspire.dev/integrations/reverse-proxies/yarp/)目前处于预览阶段，API 可能会在未来的版本中更改。
+</Aside>
+
+构建复杂的反向代理配置传统上需要深入了解 YARP 的转换系统并手动编写 JSON 配置。Aspire 9.4 引入了一套全面的流畅 API，可通过强类型 C# 代码访问高级路由转换。
+
+**9.4 中的中断性变更：** <ApiReference name="Aspire.Hosting.FlociHostingExtension.WithConfigFile" /> 方法已移除，并替换为基于代码的配置模型。这种新方法可与部署场景无缝配合，因为强类型配置方法会直接转换为相应的环境变量。
+
+现在，你可以直接从应用模型中以编程方式配置请求/响应转换、标头操作、路径重写和查询字符串处理，无需再费力处理复杂的配置文件。
+
+**示例 1：移除路径前缀的简单基于路径的路由**
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var apiV1 = builder.AddProject<Projects.ApiV1>("api-v1");
+var apiV2 = builder.AddProject<Projects.ApiV2>("api-v2");
+
+var yarp = builder.AddYarp("gateway")
+    .WithConfiguration(yarpBuilder =>
+    {
+        // Route /v1/* requests to api-v1, removing the /v1 prefix
+        yarpBuilder.AddRoute("/v1/{**catch-all}", apiV1)
+            .WithTransformPathRemovePrefix("/v1");
+
+        // Route /v2/* requests to api-v2, removing the /v2 prefix  
+        yarpBuilder.AddRoute("/v2/{**catch-all}", apiV2)
+            .WithTransformPathRemovePrefix("/v2");
+    });
+
+builder.Build().Run();
+```
+
+**示例 2：基于主机的路由**
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var adminApi = builder.AddProject<Projects.AdminApi>("admin-api");
+var publicApi = builder.AddProject<Projects.PublicApi>("public-api");
+
+var yarp = builder.AddYarp("gateway")
+    .WithConfiguration(yarpBuilder =>
+    {
+        // Route admin.example.com to admin API
+        yarpBuilder.AddRoute(adminApi)
+            .WithMatchHosts("admin.example.com");
+
+        // Route api.example.com to public API  
+        yarpBuilder.AddRoute(publicApi)
+            .WithMatchHosts("api.example.com");
+
+        // Default route for any other host
+        yarpBuilder.AddRoute("/{**catch-all}", publicApi);
+    });
+
+builder.Build().Run();
+```
+
+**示例 3：使用综合转换的高级路由**
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var backendApi = builder.AddProject<Projects.BackendApi>("backend-api");
+var identityService = builder.AddProject<Projects.Identity>("identity-service");
+
+var yarp = builder.AddYarp("gateway")
+    .WithConfiguration(yarpBuilder =>
+    {
+        // Configure sophisticated routing with transforms
+        yarpBuilder.AddRoute("/api/v1/{**catch-all}", backendApi)
+            .WithTransformPathPrefix("/v2")  // Rewrite /api/v1/* to /v2/*
+            .WithTransformRequestHeader("X-API-Version", "2.0")
+            .WithTransformForwarded(useHost: true, useProto: true)
+            .WithTransformResponseHeader("X-Powered-By", "Aspire Gateway");
+
+        // Advanced header and query manipulation
+        yarpBuilder.AddRoute("/auth/{**catch-all}", identityService)
+            .WithTransformClientCertHeader("X-Client-Cert")
+            .WithTransformQueryValue("client_id", "aspire-app")
+            .WithTransformRequestHeadersAllowed("Authorization", "Content-Type")
+            .WithTransformUseOriginalHostHeader(false);
+    });
+
+builder.Build().Run();
+```
+
+#### 从 YARP 9.3 迁移到 9.4
+
+如果你在 Aspire 9.3 中使用了 `WithConfigFile()`，则需要迁移到上面展示的基于代码的新配置模型。强类型 API 提供更好的 IntelliSense 支持，并可与部署场景无缝配合。
+
+<Aside type="note">
+我们正在开发一种更通用的部署期间基于文件的配置解决方案。基于文件的配置支持将在 Aspire 的未来版本中恢复。
+</Aside>
+
+这无需复杂的 YARP 配置文件，同时通过流畅 API 提供对 YARP 强大转换管道的完整访问。
+
+### 🔒 增强的 Docker Compose 部署安全性
+
+Aspire 9.4 通过智能端口映射提高了 [Docker Compose 发布](https://aspire.dev/deployment/deploy-with-aspire/)的安全性：仅外部终结点会暴露给主机，而内部服务使用 Docker 的内部网络。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var compose = builder.AddDockerComposeEnvironment("production");
+
+// Add a service with both internal and external endpoints
+var webService = builder.AddContainer("webservice", "nginx")
+    .WithEndpoint(scheme: "http", port: 8080, name: "internal")       // Internal endpoint
+    .WithEndpoint(scheme: "http", port: 8081, name: "api", isExternal: true); // External endpoint
+
+builder.Build().Run();
+```
+
+**生成的 Docker Compose 输出：**
+
+```yaml
+services:
+  webservice:
+    image: "nginx:latest"
+    ports:
+      - "8081:8001"    # Only external endpoints get port mappings (host:container)
+    expose:
+      - "8000"         # Internal endpoints use expose (container port only)
+    networks:
+      - "aspire"
+```
+
+现在，只有 `isExternal: true` 的终结点会暴露给主机，内部终结点使用 Docker 的 `expose` 进行容器间通信。
+
+## 🎨 仪表板改进
+
+<Aside type="tip">
+要快速了解 9.4 仪表板的许多变更，James Newton-King 延续了他的传统，在 Aspire 发布前每天在他的 [BlueSky](https://bsky.app/profile/james.newtonking.com) 上发布一项新的仪表板功能！
+</Aside>
+
+### 🔔 自动升级检查通知
+
+Aspire 9.4 包含更新通知系统，可自动检查较新的版本，并在有更新可用时通知开发者，确保你及时了解最新的改进和安全更新。
+
+检测到较新版本时，Aspire 仪表板中会显示友好的通知：
+
+<Image src={dashboardUpdateNotification} alt="显示更新通知的仪表板屏幕截图。" />
+
+Aspire 仅在较新版本可用时显示通知，检查在后台进行，不会影响应用程序启动或性能。可以通过将 `ASPIRE_VERSION_CHECK_DISABLED` 环境变量设置为 `true` 来禁用升级检查系统。有关详细信息，请参阅 [Aspire 版本更新通知](https://aspire.dev/app-host/configuration/#version-update-notifications)。
+
+### 📋 在仪表板中可见的参数和连接字符串
+
+Aspire 9.4 使参数和连接字符串在 Aspire 仪表板中可见，从而在开发期间更好地了解应用程序的配置和连接状态。
+
+连接字符串：
+
+- 对于实现 `Aspire.Hosting.ApplicationModel.IResourceWithConnectionString` 的任何资源，都显示在**资源详细信息**面板中
+- 值标记为**敏感**，可以在仪表板中切换可见性
+- 支持所有资源类型，包括数据库、消息代理和自定义资源
+
+<Image src={dashboardConnectionStrings} alt="显示连接字符串的仪表板屏幕截图。" />
+
+外部参数不再隐藏。参数状态和值在仪表板中可见。
+
+<Image src={dashboardParameters} alt="显示参数的仪表板屏幕截图。" />
+
+有关详细信息，请参阅[外部参数](/zh-cn/fundamentals/external-parameters/)。
+
+### 🔗 未插桩资源的增强仪表板对等可视化
+
+Aspire 9.4 让你可以观察资源之间的连接，即使这些资源未通过遥测进行插桩。
+
+例如，下面的屏幕截图显示了对 GitHub 模型的调用解析到 Aspire 中的模型资源：
+
+<Image src={dashboardTracingPeers} alt="链接到 Aspire 中定义的 GitHub 模型资源的跨度屏幕截图。" />
+
+OpenTelemetry 跨度现在可以解析到由参数、连接字符串、GitHub Models 和外部服务定义的对等项：
+
+- **连接字符串分析**支持 SQL Server、PostgreSQL、MySQL、MongoDB、Redis 以及许多其他连接字符串格式
+- **可视化参数**（通过 URL 或连接字符串）及其与服务连接的方式
+- 针对 GitHub 托管的 AI 模型的 **GitHub Models 集成**，具备适当的状态管理
+- 服务与外部依赖项之间的**外部服务映射**
+
+### 📋 控制台日志文本换行控制
+
+Aspire 9.4 在仪表板控制台日志中引入了新的切换选项，用于控制文本换行行为，让你可以更好地控制长日志行的显示方式。
+
+<Image src={dashboardConsoleLogsWrapping} alt="在控制台日志页面上切换换行的录屏。" />
+
+一些 Aspire 用户在查看大型控制台日志时遇到了问题，该问题记录在此 GitHub 问题中：[控制台日志不显示，以及浏览器窗口大小影响显示的日志 #7969](https://github.com/microsoft/aspire/issues/7969)。如果你在日志方面遇到问题，请尝试禁用换行，看看是否能改善用户体验。对此问题的反馈将非常有帮助。
+
+### 👁️ 在仪表板中显示/隐藏隐藏的资源
+
+Aspire 9.4 引入了在仪表板中显示或隐藏隐藏资源的功能，让你可以全面了解应用程序的基础结构组件以及通常对视图隐藏的内部资源。
+
+<Image src={dashboardHiddenResources} alt="仪表板资源页面，其中显示/隐藏隐藏资源的 UI 可见。" />
+
+如果 Aspire 应用中没有隐藏的资源，则显示/隐藏 UI 处于禁用状态。
+
+### 🏗️ 使用代理终结点的增强仪表板基础结构
+
+Aspire 9.4 对仪表板系统进行了重大的基础结构改进，实现了代理终结点，使仪表板启动更可靠并避免端口重用问题。此体系结构增强解决了应用程序启动和关闭场景中仪表板连接的问题。仪表板尝试重新连接时的 UI 也已更新，更加可靠，并具有新的协调外观和动画。
+
+### 🐳 集成 Aspire 仪表板的 Docker Compose
+
+在 Docker Compose 环境中管理可观测性通常需要运行单独的监视工具，或者会失去 Aspire 在开发期间提供的丰富见解。Aspire 9.4 为 Docker Compose 环境引入了原生 Aspire 仪表板集成。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var compose = builder.AddDockerComposeEnvironment("production")
+                    .WithDashboard(dashboard => dashboard.WithHostPort(8080)); // Configure dashboard with specific port
+
+// Add services that will automatically report to the dashboard
+builder.AddProject<Projects.Frontend>("frontend");
+builder.AddProject<Projects.Api>("api");
+
+builder.Build().Run();
+```
+
+## 🔗 更新的集成
+
+### 🐙 GitHub Models 集成
+
+Aspire 9.4 引入了对 [GitHub Models](https://docs.github.com/en/github-models) 的支持，可以轻松与 GitHub 平台上托管的 AI 模型集成。这提供了一种使用 GitHub 的模型托管服务将 AI 功能纳入应用程序的简单方法。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add GitHub Model - API key parameter is automatically created
+var model = builder.AddGitHubModel("chat-model", "gpt-4o-mini");
+
+// You can also specify an API key explicitly if needed
+var apiKey = builder.AddParameter("github-api-key", secret: true);
+var explicitModel = builder.AddGitHubModel("explicit-chat", "gpt-4o-mini")
+    .WithApiKey(apiKey);
+
+// Use the model in your services
+var chatService = builder.AddProject<Projects.ChatService>("chat")
+    .WithReference(model);
+
+builder.Build().Run();
+```
+
+GitHub Models 集成提供：
+
+- 与 GitHub 托管的 AI 模型的**简单模型集成**
+- 使用 `{name}-gh-apikey` 模式的**自动 API 密钥参数创建**
+- 使用 `WithApiKey()` 为自定义场景提供的**显式 API 密钥支持**
+- 未提供显式 API 密钥时的 **GITHUB_TOKEN 回退**
+- 用于模型可用性的**内置运行状况检查**
+
+### 🤖 Azure AI Foundry 集成
+
+Aspire 9.4 引入了全面的 [Azure AI Foundry](https://ai.azure.com/) 支持，将企业 AI 功能直接引入分布式应用程序。此集成简化了通过 Azure AI 平台使用 AI 模型和部署的过程，同时支持 Azure 托管部署和使用 [Foundry Local](https://github.com/microsoft/Foundry-Local) 的本地开发。
+
+#### 宿主配置
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add Azure AI Foundry project
+var foundry = builder.AddAzureAIFoundry("foundry");
+
+// Add specific model deployments
+var chat = foundry.AddDeployment("chat", "qwen2.5-0.5b", "1", "Microsoft");
+var embedding = foundry.AddDeployment("embedding", "text-embedding-ada-002", "2", "OpenAI");
+
+// Connect your services to AI capabilities
+var webService = builder.AddProject<Projects.WebService>("webservice")
+    .WithReference(chat)
+    .WaitFor(chat);
+
+builder.Build().Run();
+```
+
+##### Azure AI Foundry Local 支持
+
+[Azure AI Foundry Local](https://learn.microsoft.com/azure/ai-foundry/foundry-local/) 是一种设备上的 AI 推理解决方案，可在本地硬件上运行模型，无需 Azure 订阅即可提供性能、隐私和成本优势。它非常适合需要数据隐私、离线运行、降低成本或低延迟响应的场景。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// For local development, run with Foundry Local
+var localFoundry = builder.AddAzureAIFoundry("foundry")
+    .RunAsFoundryLocal()
+    .AddDeployment("chat", "phi-3.5-mini", "1", "Microsoft");
+
+var webService = builder.AddProject<Projects.WebService>("webservice")
+    .WithReference(localFoundry)
+    .WaitFor(localFoundry);
+
+builder.Build().Run();
+```
+
+<Aside type="note">
+  这些 Aspire 9.4 示例特意使用该版本中可用的
+  `AddAzureAIFoundry` 宿主 API。Aspire 13.2 将其重命名为 <ApiReference name="Aspire.Hosting.FoundryExtensions.AddFoundry" />；请参阅
+  [Foundry 包和命名空间
+  转换](/zh-cn/whats-new/aspire-13-2/#foundry-包和命名空间过渡)。
+</Aside>
+
+#### 客户端集成
+
+在 AppHost 中配置了 [Azure AI Foundry 资源](https://aspire.dev/integrations/ai/foundry/foundry-get-started/)后，请在服务中使用 [Azure AI Inference SDK](https://aspire.dev/integrations/cloud/azure/azure-ai-inference/azure-ai-inference-get-started/) 或 [OpenAI SDK](https://aspire.dev/integrations/cloud/azure/azure-openai/azure-openai-get-started/) 来使用兼容的模型：
+
+**使用 Azure AI Inference SDK：**
+
+```csharp
+// In Program.cs
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddAzureChatCompletionsClient("chat")
+       .AddChatClient();
+
+var app = builder.Build();
+
+// Minimal API endpoint for chat completion
+app.MapPost("/generate", async (IChatClient chatClient, ChatRequest request) =>
+{
+    var messages = new List<ChatMessage>
+    {
+        new(ChatRole.System, "You are a helpful assistant."),
+        new(ChatRole.User, request.Prompt)
+    };
+
+    var response = await chatClient.GetResponseAsync(messages);
+    return Results.Ok(new { Response = response.Text });
+});
+
+app.Run();
+
+public record ChatRequest(string Prompt);
+```
+
+**使用 OpenAI SDK（适用于兼容的模型）：**
+
+```csharp
+// In Program.cs
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddOpenAIClient("chat")
+       .AddChatClient();
+
+// Usage is identical to the Azure AI Inference SDK example above
+```
+
+**Azure AI Foundry 与 Foundry Local 的主要区别：**
+
+- **Azure AI Foundry** - 具有企业级缩放的云托管模型，支持所有 Azure AI 模型部署
+- **Foundry Local** - 设备上的推理，提供针对本地硬件优化的不同模型选择，无需 Azure 订阅
+
+<ApiReference name="Aspire.Hosting.FoundryExtensions.RunAsFoundryLocal" /> 方法使用 [Azure AI Foundry Local](https://learn.microsoft.com/azure/ai-foundry/foundry-local/) 支持本地开发场景，允许你在开发期间无需云资源即可测试 AI 功能。它通过集成的 Foundry Local 运行时支持自动下载、加载和管理模型。
+
+### 🗄️ 数据库宿主改进
+
+多个数据库集成已更新，采用**改进的初始化模式**：
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// MongoDB - new WithInitFiles method (replaces WithInitBindMount)
+var mongo = builder.AddMongoDB("mongo")
+    .WithInitFiles("./mongo-init");  // Initialize with scripts
+
+// MySQL - improved initialization with better file handling
+var mysql = builder.AddMySql("mysql", password: builder.AddParameter("mysql-password"))
+    .WithInitFiles("./mysql-init");  // Initialize with SQL scripts
+
+// Oracle - enhanced setup capabilities with consistent API
+var oracle = builder.AddOracle("oracle")
+    .WithInitFiles("./oracle-init");  // Initialize with Oracle scripts
+
+builder.Build().Run();
+```
+
+现在，所有数据库提供程序都支持 `WithInitFiles()` 方法，它取代了更复杂的 `WithInitBindMount()` 方法，并支持更好的错误处理。
+
+## ☁️ Azure 精选功能
+
+### 🏷️ 一致的资源名称公开
+
+Aspire 9.4 现在通过 `NameOutputReference` 属性一致地公开所有 Azure 资源的实际名称。这使应用程序可以访问部署期间生成的真实 Azure 资源名称，这对于需要直接协调 Azure 资源的场景至关重要。这对于通过实际名称引用资源的外部自动化脚本以及监视和警报系统尤其有价值。
+
+### 🗄️ Azure Cosmos DB
+
+#### 层次结构分区键
+
+Aspire 9.4 在 Azure Cosmos DB 中引入了对**层次结构分区键**（子分区）的支持，可实现多级分区，从而改善数据分布和查询性能。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cosmos = builder.AddAzureCosmosDB("cosmos");
+var database = cosmos.AddCosmosDatabase("ecommerce");
+
+// Traditional single partition key
+var ordersContainer = database.AddContainer("orders", "/customerId");
+
+// New hierarchical partition keys (up to 3 levels)
+var productsContainer = database.AddContainer("products", 
+    ["/category", "/subcategory", "/brand"]);
+
+// Multi-tenant scenario
+var eventsContainer = database.AddContainer("events",
+    ["/tenantId", "/userId", "/sessionId"]);
+
+builder.Build().Run();
+```
+
+**主要优势：**
+
+- 通过多级分布**将每个逻辑分区的规模扩展到 20GB 以上**
+- **改进的查询性能**，可高效路由到相关分区
+- 针对多维数据集的**更好的数据分布**
+- **增强的可伸缩性**，每个逻辑分区前缀最高可达 10,000+ RU/s
+
+有关设计模式和最佳实践的详细指南，请参阅 [Azure Cosmos DB 层次结构分区键文档](https://learn.microsoft.com/azure/cosmos-db/hierarchical-partition-keys)。
+
+#### 无服务器支持
+
+Azure Cosmos DB 帐户现在默认使用无服务器模式，以便通过基于消耗量的计费优化成本。
+
+```csharp
+// Default behavior: Creates serverless account (new in 9.4)
+var cosmos = builder.AddAzureCosmosDB("cosmos");
+
+// Explicitly enable provisioned throughput mode
+var provisionedCosmos = builder.AddAzureCosmosDB("cosmos")
+    .WithDefaultAzureSku(); // Uses provisioned throughput instead of serverless
+```
+
+**无服务器优势：**
+
+- **按使用量付费** - 仅对消耗的请求单位和存储收费
+- **无最低成本** - 非常适合间歇性或不可预测的工作负载
+- **自动缩放** - 无需容量规划
+- **非常适合开发/测试**环境
+
+**使用无服务器的情况：** 可变工作负载、开发/测试、平均流量与峰值流量比率低的应用程序。
+**使用预配吞吐量的情况：** 需要可预测性能保证的持续流量。
+
+有关详细比较和限制，请参阅 [Azure Cosmos DB 无服务器文档](https://learn.microsoft.com/azure/cosmos-db/serverless)。
+
+### 🆔 一致的用户分配托管标识支持
+
+Aspire 9.4 引入了对 Azure 用户分配托管标识的全面支持，在 Azure 基础结构中提供增强的安全性和一致的标识管理：
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Create a user-assigned managed identity
+var appIdentity = builder.AddAzureUserAssignedIdentity("app-identity");
+
+// Create the container app environment
+var containerEnv = builder.AddAzureContainerAppEnvironment("container-env");
+
+// Apply the identity to compute resources
+var functionApp = builder.AddAzureFunctionsProject<Projects.Functions>("functions")
+    .WithAzureUserAssignedIdentity(appIdentity);
+
+// The identity can be shared across multiple resources
+var webApp = builder.AddProject<Projects.WebApp>("webapp")
+    .WithAzureUserAssignedIdentity(appIdentity);
+
+// Use the same identity for accessing Azure services
+var keyVault = builder.AddAzureKeyVault("secrets");
+var storage = builder.AddAzureStorage("storage");
+
+// Services using the shared identity can access resources securely
+var processor = builder.AddProject<Projects.DataProcessor>("processor")
+    .WithAzureUserAssignedIdentity(appIdentity)
+    .WithReference(keyVault)
+    .WithReference(storage);
+
+builder.Build().Run();
+```
+
+此方法提供：
+
+- **灵活的标识控制** - 在需要特定标识配置时替代 Aspire 的安全默认值
+- 跨所有计算资源的**一致标识管理**
+
+#### 🔐 禁用本地身份验证以强制执行托管标识
+
+Aspire 9.4 自动禁用 [Azure EventHubs](https://aspire.dev/integrations/cloud/azure/azure-event-hubs/azure-event-hubs-get-started/) 和 [Azure Web PubSub](https://aspire.dev/integrations/cloud/azure/azure-web-pubsub/azure-web-pubsub-get-started/) 资源的本地身份验证，默认强制执行托管标识身份验证。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Azure EventHubs with automatic local auth disabled
+var eventHubs = builder.AddAzureEventHubs("eventhubs");
+var hub = eventHubs.AddEventHub("orders");
+
+// Azure Web PubSub with automatic local auth disabled  
+var webPubSub = builder.AddAzureWebPubSub("webpubsub");
+
+// Services connect using managed identity automatically
+var processor = builder.AddProject<Projects.EventProcessor>("processor")
+    .WithReference(hub)
+    .WithReference(webPubSub);
+
+builder.Build().Run();
+```
+
+此更改自动应用于所有 Azure EventHubs 和 Web PubSub 资源，确保默认安全行为。
+
+### 🔐 Azure Key Vault 增强功能
+
+Aspire 9.4 对 [Azure Key Vault 集成](https://aspire.dev/integrations/cloud/azure/azure-key-vault/azure-key-vault-get-started/)进行了重大改进，提供了新的机密管理 API，可对机密进行强类型访问：
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var secrets = builder.AddAzureKeyVault("secrets");
+
+// Add a secret from a parameter
+var connectionStringParam = builder.AddParameter("connectionString", secret: true);
+var connectionString = secrets.AddSecret("connection-string", connectionStringParam);
+
+// Add a secret with custom secret name in Key Vault
+var apiKeyParam = builder.AddParameter("api-key", secret: true);
+var apiKey = secrets.AddSecret("api-key", "ApiKey", apiKeyParam);
+
+// Get a secret reference for consumption (for existing secrets)
+var existingSecret = secrets.GetSecret("ExistingSecret");
+
+// Use in your services
+var webApi = builder.AddProject<Projects.WebAPI>("webapi")
+    .WithEnvironment("CONNECTION_STRING", connectionString)
+    .WithEnvironment("API_KEY", apiKey)
+    .WithEnvironment("EXISTING_SECRET", existingSecret);
+```
+
+**主要功能**：
+
+- `Aspire.Hosting.AzureKeyVaultResourceExtensions.AddSecret*` 方法，用于从参数或表达式向 Key Vault 添加新机密
+- `Aspire.Hosting.Azure.AzureKeyVaultResource.GetSecret*` 方法，用于引用 Key Vault 中的现有机密
+- **强类型机密引用**，可与 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 一起用于环境变量
+- 通过可选的 `secretName` 参数支持**自定义机密命名**
+
+#### 📥Azure 存储队列的资源深度链接
+
+Aspire 9.4 将资源深度链接扩展到 Azure 队列存储队列，它基于已用于 Azure Blob 存储、Cosmos DB 等的模型构建。
+
+现在可以直接在 AppHost 中为各个存储队列建模，然后将限定了作用域的 QueueClient 实例注入到服务中，从而无需手动配置连接字符串或访问权限即可轻松地与队列交互。
+
+**AppHost：**
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.AddAzureStorage("storage");
+
+// Model individual queues as first-class resources
+var orderQueue = storage.AddQueue("orders", "order-processing");
+var notificationQueue = storage.AddQueue("notifications", "user-notifications");
+
+// Services get scoped access to specific queues
+builder.AddProject<Projects.OrderProcessor>("order-processor")
+       .WithReference(orderQueue);  // Only has access to order-processing queue
+
+builder.AddProject<Projects.NotificationService>("notifications")
+       .WithReference(notificationQueue);  // Only has access to user-notifications queue
+
+builder.Build().Run();
+```
+
+**在 OrderProcessor 项目中：**
+
+```csharp
+using Azure.Storage.Queues;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Register the queue client
+builder.AddAzureQueue("orders");
+
+var app = builder.Build();
+
+// Minimal POST endpoint for image upload
+app.MapPost("/process-order", async (QueueClient ordersQueue) =>
+{
+    // read a message for the queue
+    var message = await ordersQueue.ReceiveMessageAsync();
+    ProcessMessage(message);
+
+    return Results.Ok();
+});
+
+app.Run();
+```
+
+此方法提供了清晰的关注点分离、安全的容器作用域和最小的额外开销，非常适合与特定存储队列交互的微服务。
+
+### 📡 Azure App Configuration 的 OpenTelemetry 跟踪支持
+
+Aspire 9.4 为 [Azure App Configuration](https://aspire.dev/integrations/cloud/azure/azure-app-configuration/azure-app-configuration-get-started/) 引入了 **OpenTelemetry 跟踪支持**，完善了此集成的可观测性。Azure App Configuration 集成现在会自动使用分布式跟踪对配置检索操作和刷新操作进行检测。
+
+```csharp
+var builder = WebApplication.CreateBuilder(args);
+
+// Azure App Configuration now includes automatic tracing
+builder.AddAzureAppConfiguration("config", settings =>
+{
+    settings.Endpoint = new Uri("https://myconfig.azconfig.io");
+    // Tracing is enabled by default - traces configuration operations
+});
+
+// Optionally disable tracing for specific scenarios
+builder.AddAzureAppConfiguration("sensitive-config", settings =>
+{
+    settings.DisableTracing = true; // Disable OpenTelemetry tracing
+});
+
+var app = builder.Build();
+```
+
+**跟踪内容：**
+
+- **配置检索操作** - 从 Azure App Configuration 加载配置值时
+- **配置刷新操作** - 在后台刷新配置时
+- **活动源**：`Microsoft.Extensions.Configuration.AzureAppConfiguration` - 用于筛选和关联
+
+对于敏感场景，可以使用 `DisableTracing = true` 禁用跟踪。
+
+此增强功能使 Azure App Configuration 与其他支持全面可观测性的 Azure 组件保持一致，为开发者提供对配置相关性能和行为的更深入洞察。
+
+### ⚙️ 增强的 Azure 预配交互
+
+Aspire 9.4 通过利用交互服务显著改善了 Azure 预配体验，在部署工作流中简化 Azure 订阅和资源组配置。
+
+增强的 Azure 预配系统：
+
+- 在部署操作期间**自动提示缺失的 Azure 配置**
+- **将配置保存到用户机密**以供将来部署使用
+- **提供智能默认值**，例如自动生成的资源组名称
+- **包含验证回调**，用于订阅 ID 和位置等 Azure 特定的输入
+- **支持丰富的 HTML 提示**，其中包含创建免费 Azure 帐户的链接
+
+此增强功能使 Azure 部署对用户更加友好，尤其是对于刚接触 Azure 或首次设置项目的开发者。交互系统确保以交互方式收集所有必要的 Azure 配置，并安全存储以供后续部署使用。
+
+### 🐳 Azure App Service 容器支持
+
+Aspire 9.4 引入了将带有 Dockerfile 的容器化应用程序部署到 Azure App Service 环境的支持。这实现了从本地容器开发到 Azure App Service 部署的无缝过渡。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Create an Azure App Service environment
+builder.AddAzureAppServiceEnvironment("app-service-env");
+
+// Add a containerized project with Dockerfile
+var containerApp = builder.AddContainer("my-app", "my-app:latest")
+    .WithDockerfile("./Dockerfile");
+
+// Or add a project that builds to a container
+var webApp = builder.AddProject<Projects.WebApp>("webapp");
+
+builder.Build().Run();
+```
+
+此功能弥合了容器开发与 Azure App Service 部署之间的差距，使开发者可以在生产 Azure 环境中使用与本地相同的基于容器的工作流。
+
+### 🏗️ Azure Container Apps 集成的改进
+
+管理复杂的 Azure Container Apps 环境通常需要与现有 Azure 资源（如 Log Analytics 工作区）集成。Aspire 9.4 增强了 [Container Apps 集成](https://aspire.dev/integrations/cloud/azure/configure-container-apps/)，支持现有 Azure 资源和改进的配置。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Reference existing Log Analytics workspace
+var workspaceName = builder.AddParameter("workspace-name");
+var workspaceRg = builder.AddParameter("workspace-rg");
+
+var logWorkspace = builder.AddAzureLogAnalyticsWorkspace("workspace")
+                          .AsExisting(workspaceName, workspaceRg);
+
+var containerEnv = builder.AddAzureContainerAppEnvironment("production")
+                          .WithAzureLogAnalyticsWorkspace(logWorkspace);
+
+builder.AddProject<Projects.Api>("api")
+       .WithComputeEnvironment(containerEnv);
+
+builder.Build().Run();
+```
+
+这还有助于通过重用 Log Analytics 等现有资源来控制成本。
+
+#### 🛡️ 在 ACA 上为 .NET 自动配置 DataProtection
+
+Aspire 9.4 自动为部署到 Azure Container Apps 的 .NET 项目配置 DataProtection，确保应用程序在扩展到多个实例时正常工作。
+
+当 ASP.NET Core 应用程序扩展到多个实例时，它们需要共享的 DataProtection 密钥来在所有实例间解密 Cookie、身份验证令牌和其他受保护的数据。如果没有正确的配置，当负载均衡器将请求路由到不同的容器实例时，用户会遇到身份验证问题和数据损坏。
+
+Aspire 现在会自动为部署到 Azure Container Apps 的所有 .NET 项目启用 `autoConfigureDataProtection`：
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureContainerAppEnvironment("production");
+
+// DataProtection is automatically configured for scaling
+var api = builder.AddProject<Projects.WebApi>("api");
+
+var frontend = builder.AddProject<Projects.BlazorApp>("frontend");
+
+builder.Build().Run();
+```
+
+此增强功能使 Aspire 生成的部署与 Azure Developer CLI (`azd`) 的行为保持一致，并解决了常见的生产缩放问题，而无需手动配置 DataProtection。
+
+### ⚡ Azure Functions 与 Container Apps 集成
+
+Aspire 9.4 通过自动设置正确的函数应用类型改进了 Azure Functions 到 Azure Container Apps 的部署。这确保 Azure Functions 在 Azure Container Apps 环境中被正确识别和管理。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureContainerAppEnvironment("functions-env");
+
+// Azure Functions project deployed to Container Apps
+var functionsApp = builder.AddAzureFunctionsProject<Projects.MyFunctions>("functions");
+
+builder.Build().Run();
+```
+
+此更改解决了部署到 Container Apps 的 Azure Functions 未被 Azure 工具和监视系统正确识别的问题，提供了更无缝的无服务器体验。
+
+## 📋 项目模板改进
+
+Aspire 9.4 为项目模板引入了增强功能，包括 .NET 10 支持和改进的文件命名约定。
+
+### 🚀 .NET 10 框架支持
+
+所有 Aspire 项目模板现在都支持通过框架选择使用 .NET 10。.NET 9.0 仍是默认目标框架。
+
+```bash
+# Create a new Aspire project targeting .NET 10
+dotnet new aspire --framework net10.0
+
+# Create an AppHost project targeting .NET 10  
+dotnet new aspire-apphost --framework net10.0
+```
+
+### 📝 改进的文件命名约定
+
+`aspire-apphost` 模板现在使用更具描述性的文件命名约定，使得在多项目解决方案中更容易区分 AppHost 文件。主程序文件现在命名为 `AppHost.cs`，而不是 `Program.cs`。
+
+内容和功能保持不变，仅更新了文件名以使其更具描述性。
+
+## 💔 中断性变更
+
+### 🔑 Azure Key Vault 机密引用变更
+
+Azure Key Vault 的机密处理已更新，提供了改进的 API，可实现更好的类型安全和一致性：
+
+```csharp
+// ❌ Before (obsolete):
+var keyVault = builder.AddAzureKeyVault("secrets");
+var secretOutput = keyVault.GetSecretOutput("ApiKey");           // Obsolete
+var secretRef = new BicepSecretOutputReference(secretOutput);    // Obsolete - class removed
+
+// ✅ After (recommended):
+var keyVault = builder.AddAzureKeyVault("secrets");
+var secretRef = keyVault.GetSecret("ApiKey");                    // New strongly-typed API
+
+// For environment variables:
+// ❌ Before (obsolete):
+builder.AddProject<Projects.Api>("api")
+       .WithEnvironment("API_KEY", secretRef);  // Using BicepSecretOutputReference
+
+// ✅ After (recommended):
+builder.AddProject<Projects.Api>("api")
+       .WithEnvironment("API_KEY", secretRef);  // Using IAzureKeyVaultSecretReference
+```
+
+**迁移影响**：将 `GetSecretOutput()` 和 `BicepSecretOutputReference` 的用法替换为新的 <ApiReference name="Aspire.Hosting.AzureKeyVaultResourceExtensions.GetSecret" /> 方法，该方法返回 `IAzureKeyVaultSecretReference`。
+
+### 📦 Azure 存储 Blob 容器创建变更
+
+Azure 存储 Blob 容器创建已从专用 Blob 存储资源移到主存储资源，以获得更好的一致性：
+
+```csharp
+// ❌ Before (obsolete):
+var storage = builder.AddAzureStorage("storage");
+var blobs = storage.AddBlobs("blobs");
+var container = blobs.AddBlobContainer("images");     // Obsolete
+
+// ✅ After (recommended):
+var storage = builder.AddAzureStorage("storage");
+var container = storage.AddBlobContainer("images");   // Direct on storage resource
+```
+
+**迁移影响**：直接在 `AzureStorageResource` 上使用 <ApiReference name="Aspire.Hosting.AzureStorageExtensions.AddBlobContainer" />，而不是在专用 Blob 存储资源上使用。
+
+### 🔐 Keycloak 领域导入简化
+
+<ApiReference name="Aspire.Hosting.KeycloakResourceBuilderExtensions.WithRealmImport" /> 方法签名已**简化，移除了令人困惑的 `isReadOnly` 参数**：
+
+```csharp
+// ❌ Before (deprecated):
+var keycloak = builder.AddKeycloak("keycloak")
+    .WithRealmImport("./realm.json", isReadOnly: false);  // Confusing parameter
+
+// ✅ After (recommended):
+var keycloak = builder.AddKeycloak("keycloak")
+    .WithRealmImport("./realm.json");  // Clean, simple API
+
+// If you need explicit read-only control:
+var keycloak = builder.AddKeycloak("keycloak")
+    .WithRealmImport("./realm.json", isReadOnly: true);  // Still available as overload
+```
+
+**迁移影响**：从单参数 `WithRealmImport()` 调用中移除 `isReadOnly` 参数，该方法现在默认采用适当的行为。如果需要显式控制，请使用双参数重载。
+
+### 🔧 Milvus 配置方法更新
+
+Milvus 配置已更新，使用更具描述性的方法名称：
+
+```csharp
+// ❌ Before (deprecated):
+var milvus = builder.AddMilvus("milvus")
+    .WithConfigurationBindMount("./milvus.yaml");  // Old method name
+
+// ✅ After (recommended):
+var milvus = builder.AddMilvus("milvus")
+    .WithConfigurationFile("./milvus.yaml");  // Method renamed for clarity
+```
+
+**迁移影响**：将方法调用更新为使用 <ApiReference name="Aspire.Hosting.MilvusBuilderExtensions.WithConfigurationFile" />，而不是 `WithConfigurationBindMount` 来配置 Milvus。
+
+### 🔄 Azure 存储客户端注册更新
+
+Azure 存储的客户端注册方法已使用新的命名约定进行标准化：
+
+```csharp
+// ❌ Before (obsolete):
+builder.AddAzureTableClient("tables");         // Obsolete
+builder.AddKeyedAzureTableClient("tables");    // Obsolete
+builder.AddAzureBlobClient("blobs");            // Obsolete
+builder.AddKeyedAzureBlobClient("blobs");       // Obsolete
+builder.AddAzureQueueClient("queues");          // Obsolete
+builder.AddKeyedAzureQueueClient("queues");     // Obsolete
+
+// ✅ After (recommended):
+builder.AddAzureTableServiceClient("tables");         // Standardized naming
+builder.AddKeyedAzureTableServiceClient("tables");    // Standardized naming
+builder.AddAzureBlobServiceClient("blobs");           // Standardized naming
+builder.AddKeyedAzureBlobServiceClient("blobs");      // Standardized naming
+builder.AddAzureQueueServiceClient("queues");         // Standardized naming
+builder.AddKeyedAzureQueueServiceClient("queues");    // Standardized naming
+```
+
+**迁移影响**：将所有客户端注册调用更新为使用新的 `*ServiceClient` 命名约定。
+
+### 🗄️ 数据库初始化方法变更
+
+多个数据库资源已**弃用 `WithInitBindMount`，转而使用更一致的 `WithInitFiles`**：
+
+```csharp
+// ❌ Before (deprecated):
+var mongo = builder.AddMongoDB("mongo")
+    .WithInitBindMount("./init", isReadOnly: true);  // Complex parameters
+
+var mysql = builder.AddMySql("mysql")  
+    .WithInitBindMount("./mysql-scripts", isReadOnly: false);
+
+var oracle = builder.AddOracle("oracle")
+    .WithInitBindMount("./oracle-init", isReadOnly: true);
+
+var postgres = builder.AddPostgres("postgres")
+    .WithInitBindMount("./postgres-init", isReadOnly: true);
+
+// ✅ After (recommended):
+var mongo = builder.AddMongoDB("mongo")
+    .WithInitFiles("./init");  // Simplified, consistent API
+
+var mysql = builder.AddMySql("mysql")
+    .WithInitFiles("./mysql-scripts");  // Same pattern across all providers
+
+var oracle = builder.AddOracle("oracle")
+    .WithInitFiles("./oracle-init");  // Unified approach
+
+var postgres = builder.AddPostgres("postgres")
+    .WithInitFiles("./postgres-init");  // Consistent across all databases
+```
+
+**受影响的数据库提供程序**：MongoDB、MySQL、Oracle 和 PostgreSQL
+
+**迁移影响**：将 `WithInitBindMount()` 调用替换为 `WithInitFiles()`，新方法会自动处理只读装载并提供更好的错误处理。
+
+### 资源生命周期事件更新
+
+通用的 `AfterEndpointsAllocatedEvent` 已弃用，取而代之的是更具体、类型安全的事件：
+
+```csharp
+// ❌ Before (deprecated):
+builder.Services.AddSingleton<IDistributedApplicationLifecycleHook, MyLifecycleHook>();
+
+public class MyLifecycleHook : IDistributedApplicationLifecycleHook
+{
+    public Task AfterEndpointsAllocatedAsync(DistributedApplicationModel appModel, CancellationToken cancellationToken)
+    {
+        // Generic event handling - deprecated
+        return Task.CompletedTask;
+    }
+}
+
+// ✅ After (recommended):
+var api = builder.AddProject<Projects.Api>("api")
+    .OnBeforeResourceStarted(async (resource, evt, cancellationToken) =>
+    {
+        // Resource-specific event handling
+    })
+    .OnResourceEndpointsAllocated(async (resource, evt, cancellationToken) =>
+    {
+        // Endpoint-specific event handling
+    });
+```
+
+**迁移影响**：将 `AfterEndpointsAllocatedEvent` 的用法替换为特定于资源的生命周期事件，例如 <ApiReference name="Aspire.Hosting.DistributedApplicationEventingExtensions.OnBeforeResourceStarted" /> 或 <ApiReference name="Aspire.Hosting.DistributedApplicationEventingExtensions.OnResourceEndpointsAllocated" />，以获得更好的类型安全性和清晰度。
+
+### 🧊 Azure Container Apps 混合模式移除
+
+为了简化部署模型并提高一致性，Azure Container Apps 混合模式支持已被**移除**。以前，`PublishAsAzureContainerApp` 会自动创建 Azure 基础结构，但此行为已被精简。
+
+```csharp
+// ❌ Before (hybrid mode - no longer supported):
+// In hybrid mode, this would automatically add Azure Container Apps infrastructure
+var api = builder.AddProject<Projects.Api>("api")
+    .PublishAsAzureContainerApp((infrastructure, containerApp) =>
+    {
+        app.Template.Scale.MinReplicas = 0;
+    });
+
+// The hybrid approach mixed azd-generated environments with Aspire-managed infrastructure
+// This caused confusion and maintenance complexity
+
+// ✅ After (required approach):
+// Explicitly add Azure Container App Environment first
+var containerAppEnvironment = builder.AddAzureContainerAppEnvironment("cae");
+
+// When coming from hybrid mode, the names of the resources will change
+// WithAzdResourceNaming will keep the older naming convention that azd uses
+// while making this transition to aspire owned infrastructure.
+containerAppEnvironment.WithAzdResourceNaming();
+
+// Then use PublishAsAzureContainerApp for customization only (same API)
+var api = builder.AddProject<Projects.Api>("api")
+    .PublishAsAzureContainerApp((infrastructure, containerApp) =>
+    {
+        app.Template.Scale.MinReplicas = 0;
+    });
+```
+
+**主要更改：**
+
+- `PublishAsAzureContainerApp()` **不再自动创建基础结构** - 它只添加自定义注释
+- **BicepSecretOutput API 已从 Azure Container Apps 逻辑中移除**，以简化机密处理
+
+**迁移影响：**
+
+1. **添加显式的 Azure Container App 环境**：在调用 `PublishAsAzureContainerApp()` 之前使用 `builder.AddAzureContainerAppEnvironment("name")`
+2. **更新机密引用**：将任何 `BicepSecretOutputReference` 的用法替换为使用 `IAzureKeyVaultSecretReference` 的适当 Azure Key Vault 资源
+3. **检查基础结构设置**：确保你的 Bicep 模板或基础结构设置正确创建应用程序将要部署到的 Container App 环境
+
+此更改在基础结构预配（由显式资源创建处理）和应用程序部署配置（由 `PublishAsAzureContainerApp` 处理）之间提供了**更清晰的分离**，使部署过程更可预测且更易于理解。
+
+### ⚠️ 已知参数弃用
+
+若干自动注入的已知参数已被弃用并从 Azure 资源中移除，转而采用显式资源建模：
+
+**已弃用的参数：**
+
+- `AzureBicepResource.KnownParameters.KeyVaultName`
+- `AzureBicepResource.KnownParameters.LogAnalyticsWorkspaceId`
+
+#### KeyVaultName 参数弃用
+
+`AzureBicepResource.KnownParameters.KeyVaultName` 参数现已过时。以前，此参数会自动注入到 Azure 资源中，以引用用于存储机密的 Key Vault 实例。
+
+```csharp
+// ❌ Before (deprecated):
+var customResource = builder.AddAzureInfrastructure("custom", infra =>
+{
+    // Custom Bicep template that expected keyVaultName parameter to be auto-filled
+    var kvNameParam = new ProvisioningParameter(AzureBicepResource.KnownParameters.KeyVaultName, typeof(string));
+    infra.Add(kvNameParam);
+    
+    var keyVault = KeyVaultService.FromExisting("keyVault");
+    keyVault.Name = kvNameParam;  // This was auto-populated by Aspire
+    infra.Add(keyVault);
+    
+    // Store secrets in the auto-injected Key Vault
+    var secret = new KeyVaultSecret("mySecret", keyVault)
+    {
+        Properties = { Value = "sensitive-value" }
+    };
+    infra.Add(secret);
+});
+
+// ✅ After (recommended):
+var keyVault = builder.AddAzureKeyVault("secrets");
+var customResource = builder.AddAzureInfrastructure("custom", infra =>
+{
+    // Use explicit Key Vault resource reference
+    var existingKeyVault = (KeyVaultService)keyVault.Resource.AddAsExistingResource(infra);
+    
+    var secret = new KeyVaultSecret("mySecret", existingKeyVault)
+    {
+        Properties = { Value = "sensitive-value" }
+    };
+    infra.Add(secret);
+});
+```
+
+#### LogAnalyticsWorkspaceId 参数弃用
+
+`AzureBicepResource.KnownParameters.LogAnalyticsWorkspaceId` 参数现已过时。Application Insights 资源现在会自动创建自己的 Log Analytics 工作区，或使用显式提供的工作区。
+
+```csharp
+// ❌ Before (deprecated):
+var appInsights = builder.AddAzureApplicationInsights("ai")
+    .WithParameter(AzureBicepResource.KnownParameters.LogAnalyticsWorkspaceId, workspaceId);
+
+// ✅ After (recommended):
+// Option 1: Auto-generated workspace (default behavior)
+var appInsights = builder.AddAzureApplicationInsights("ai");
+
+// Option 2: Explicit workspace resource
+var workspace = builder.AddAzureLogAnalyticsWorkspace("workspace");
+var appInsights = builder.AddAzureApplicationInsights("ai")
+    .WithLogAnalyticsWorkspace(workspace);
+
+// Option 3: Reference existing workspace from another resource
+var env = builder.AddAzureContainerAppEnvironment("env");
+var appInsights = builder.AddAzureApplicationInsights("ai")
+    .WithLogAnalyticsWorkspace(env.GetOutput("AZURE_LOG_ANALYTICS_WORKSPACE_ID"));
+```
+
+#### Container App 环境参数更改
+
+以前，容器应用环境属性（托管标识、工作区 ID）会自动注入到其他 Azure 资源中。由于 Aspire 现在支持多个计算环境，这些属性不再自动注入。
+
+```csharp
+// ❌ Before (auto-injection):
+// These properties were automatically available in other resources:
+// - MANAGED_IDENTITY_NAME
+// - MANAGED_IDENTITY_PRINCIPAL_ID
+// - logAnalyticsWorkspaceId
+
+// ✅ After (explicit references):
+var env = builder.AddAzureContainerAppEnvironment("env");
+var resource = builder.AddAzureInfrastructure("custom", infra =>
+{
+    // Use explicit references when needed
+    var managedEnv = (ContainerAppManagedEnvironment)env.Resource.AddAsExistingResource(infra);
+    // Access properties through the bicep resource directly
+});
+```
+
+**迁移影响**：将自动注入的参数替换为显式资源建模，以获得更好的资源图表示和对多个 Azure 计算环境的支持。有关更多详细信息，请参阅 [Azure 资源自定义文档](/zh-cn/integrations/cloud/azure/customize-resources/)。
+
+### 🔧 ParameterResource.Value 同步行为变更
+
+`ParameterResource.Value` 属性现在在等待参数值解析时会同步阻塞，这可能会在异步上下文中导致死锁。应改用新的 `GetValueAsync()` 方法来进行正确的异步处理。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Parameters that need resolution
+var apiKey = builder.AddParameter("api-key", secret: true);
+var connectionString = builder.AddParameter("connection-string", secret: true);
+
+// ❌ Before (can cause deadlocks in async contexts):
+builder.AddProject<Projects.Api>("api")
+    .WithEnvironment("API_KEY", apiKey.Resource.Value)  // Blocks synchronously - can deadlock
+    .WithEnvironment("CONNECTION_STRING", connectionString.Resource.Value);
+
+// ✅ After (recommended for async contexts):
+// Use the parameter resources directly with WithEnvironment - they handle async resolution internally
+builder.AddProject<Projects.Api>("api")
+    .WithEnvironment("API_KEY", apiKey)  // Let Aspire handle async resolution
+    .WithEnvironment("CONNECTION_STRING", connectionString);
+
+// Or if you need the actual value in custom code with WithEnvironment callback:
+builder.AddProject<Projects.Api>("api")
+    .WithEnvironment("API_KEY", async (context, cancellationToken) =>
+    {
+        return await apiKey.Resource.GetValueAsync(cancellationToken);  // Proper async handling
+    })
+    .WithEnvironment("CONNECTION_STRING", async (context, cancellationToken) =>
+    {
+        return await connectionString.Resource.GetValueAsync(cancellationToken);
+    });
+
+// For non-async contexts where blocking is acceptable:
+var syncValue = apiKey.Resource.Value;  // Still works but may block
+```
+
+**迁移影响**：在异步上下文中处理 `ParameterResource` 值时，请使用新的 `GetValueAsync()` 方法而不是 `Value` 属性，以避免潜在的死锁。对于 `WithEnvironment()` 调用，最好直接传递参数资源，而不是同步访问 `.Value`。
+
+每次发布，我们都努力使 Aspire 变得更好。但是，某些更改可能会破坏现有功能。
+
+## 🎯 立即升级
+
+按照 [升级到 Aspire 9.4](#️-升级到-aspire-94) 部分中所述的说明切换到 9.4，立即享受所有这些新功能！一如既往，我们期待你在 [GitHub](https://github.com/microsoft/aspire/issues) 上提供反馈，并关注你希望在 9.5 中看到的内容 ☺️。
+
+有关此版本中已解决问题的完整列表，请参阅 [Aspire GitHub 存储库 — 9.4 里程碑](https://github.com/microsoft/aspire/issues?q=is%3Aissue%20state%3Aclosed%20milestone%3A9.4%20)。
+
+## 🙏 社区
+
+Aspire 以开放方式构建，没有你们，此版本不会是现在的样子。衷心感谢所有帮助实现 Aspire 9.4 的人。
+
+<ReleaseCommunity version="9.4" />

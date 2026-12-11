@@ -1,0 +1,206 @@
+---
+title: CI/CD 概述
+seoTitle: Aspire CI/CD 概述、部署与发布模式
+description: 在 CI/CD 中把 Aspire CLI 作为唯一事实来源，并围绕环境、参数、机密信息、容器注册表和可重现的部署来设计工作流。
+---
+
+import { CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+
+<abbr
+  title="持续集成与持续交付"
+  data-tooltip-placement="top"
+>
+  CI/CD
+</abbr>
+与 Aspire 结合时有两个相辅相成的层面：
+
+- 你的 **CI/CD 管道**决定作业何时运行、需要哪些审批、产物如何在阶段之间流转，以及有哪些凭据可用。
+- Aspire 的**管道系统**决定如何求值你的 AppHost、运行哪些特定于应用的步骤，以及构建、发布、推送和部署工作如何排序。
+
+无论是本地开发、自动化还是生产目标，你的 AppHost 始终是应用模型的唯一事实来源。在 CI/CD 中，Aspire CLI 会在运行器上把 AppHost 作为部署管道的一部分来运行，以产出产物、运行具名步骤或应用部署变更。本页帮助你判断这两个层面如何配合、环境与参数如何流入 AppHost，以及在什么时候使用 `aspire do`、`aspire publish` 或 `aspire deploy`。
+
+## 两条管道，职责不同
+
+| 层面            | 它负责的内容                                                                                       | 示例                                          |
+| --------------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| CI/CD 管道      | 源代码检出、测试、审批、标识、产物保留、提升、作业边界                                             | GitHub Actions、Azure DevOps、GitLab CI       |
+| Aspire 管道     | AppHost 求值、环境选择、参数解析、构建/推送/发布/部署步骤、资源排序                               | `aspire do`、`aspire publish`、`aspire deploy` |
+
+这两条管道有重叠，但并不是重复的。你的 CI/CD 系统决定一个阶段**何时**运行，以及它使用**哪些凭据或审批**。Aspire 决定**应用的含义是什么**，以及该阶段需要**哪些部署步骤和依赖关系**。
+
+## 为你的工作流选择合适的 Aspire 命令
+
+把部署行为保留在 AppHost 中，并通过 Aspire CLI 从自动化中调用它。这样可以让 CI/CD YAML 专注于编排，而不是在每个工作流中重新编码资源拓扑、目标行为或参数接线。
+
+| 命令               | 何时使用                                                                                     | 典型的工作流角色    |
+| ------------------ | -------------------------------------------------------------------------------------------- | ------------------- |
+| `aspire deploy`    | 管道可以认证到目标，并让 Aspire 直接生成、解析并应用变更                                     | 从某个阶段直接部署  |
+| `aspire publish`   | 你希望以一次性交接的方式产出产物，供后续的手动或外部部署步骤使用                             | 产物优先的工作流    |
+| `aspire do <step>` | 你希望 CI/CD 调用由 AppHost 定义的特定步骤                                                   | 拆分或交错的工作流  |
+
+```bash title="Aspire CLI"
+aspire do push
+aspire publish --output-path ./aspire-output
+aspire deploy --environment production
+```
+
+用 CI/CD 系统决定哪个阶段运行哪个命令。`aspire publish` 以一次性交接的方式产出产物，供另一个工具或手动步骤稍后应用。`aspire deploy` 则把完整流程保留在 Aspire 内部：它会求值 AppHost、生成特定于目标的输出、解析参数，并在一次操作中应用部署。
+
+## 在本地和 CI/CD 中运行同一套管道
+
+由于 Aspire 管道在本地也会运行，你可以在 AppHost 中一次性定义可复用的步骤，并在 CI/CD 调用它之前先在自己的机器上演练同一套工作流。这让部署自动化更容易测试，因为你可以在本地调试真实的 `aspire do`、`aspire publish` 或 `aspire deploy` 行为，而不必等推送到 CI 系统后才验证。
+
+当你需要验证生产形态、排查某个步骤，或者在把自定义管道接入自动化之前做细化时，可以在本地运行部署工作流。
+
+## 把环境传入 AppHost
+
+在 CI/CD 中，请显式传入环境名称。`--environment` 标志的作用不止是给阶段贴标签：
+
+- 选择 AppHost 看到的环境
+- 划定部署状态缓存的范围
+- 让 AppHost 可以按环境特定行为进行分支
+- 把 Aspire 环境与暂存、生产等 CI 环境对齐
+
+```bash title="Aspire CLI"
+aspire deploy --environment staging
+```
+
+<LearnMore>
+  有关环境映射和 CI 示例的详细信息，请参阅
+  [环境](/zh-cn/deployment/environments/)。
+</LearnMore>
+
+## 把参数传入 AppHost
+
+<Steps>
+
+1. 把机密信息和环境特定的值存储在 CI 系统或外部机密存储中。
+
+2. 通过环境变量把这些值暴露给工作流。
+
+3. 让 AppHost 通过标准配置读取它们，通常使用 `Parameters__*` 约定，并配合 `--environment` 标志。
+
+4. 把解析后的值传入资源，或把它们作为已发布产物中的占位符保留下来，供后续阶段提供。
+
+</Steps>
+
+环境与参数是互补的：`--environment` 选择部署上下文，而 `Parameters__*` 提供流入 AppHost 的外部值。
+
+```yaml title=".github/workflows/deploy.yml"
+- name: Push images with Aspire
+  env:
+    Parameters__registry_endpoint: ghcr.io
+    Parameters__registry_repository: your-org/your-repo
+  run: aspire do push --environment staging
+```
+
+<LearnMore>
+  有关参数解析和配置来源的详细信息，请参阅
+  [外部参数](/zh-cn/fundamentals/external-parameters/)。
+</LearnMore>
+
+## 组织工作流结构
+
+你可以把发布自动化放在一个工作流中，也可以把它拆分成多个工作流或阶段。
+
+| 形态                    | 适用场景                                                                        | 典型的 Aspire 命令                                              |
+| ----------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| 单一工作流              | 一个系统可以直接构建并部署，交接环节更少                                        | `aspire deploy --environment production`                        |
+| 拆分的工作流或阶段      | 构建与发布之间隔着审批、产物提升，或使用不同的运行器和标识                      | `aspire do push`、`aspire publish --output-path ./aspire-output` |
+| 交错的特定于应用的步骤  | 你希望围绕特定的 AppHost 步骤组织 CI/CD 阶段，而不是一次性的全包部署            | `aspire do build`、`aspire do push`、`aspire do deploy-api`     |
+
+当你希望在更大的 CI/CD 管道中暴露 Aspire 特定于应用的步骤时，请使用 `aspire do`。CI/CD 系统负责外层的工作流边界，Aspire 负责内层特定于应用的顺序和依赖关系。
+
+<LearnMore>
+  有关 Aspire 管道概念以及用自己的步骤扩展管道的详细信息，请参阅[管道与应用拓扑](/zh-cn/deployment/pipelines/)
+  和[构建自定义部署管道](/zh-cn/deployment/custom-deployments/)。
+</LearnMore>
+
+## 检查生成的产物是否漂移
+
+如果你提交了生成的部署文件，请在拉取请求工作流中运行比较步骤。该检查会重新生成文件，并在它们与 AppHost 不再一致时让作业失败。AppHost 通过调用 `WithOutputDiffing` 来选择启用。
+
+```yaml title=".github/workflows/check-deployment-files.yml"
+- name: Check generated files
+  run: aspire do publish-and-diff --non-interactive
+```
+
+<LearnMore>
+  有关设置、配置和完整工作流，请参阅[检测生成的管道输出中的
+  漂移](/zh-cn/deployment/output-diffing/)。
+</LearnMore>
+
+## 遵循特定于目标的部署指引
+
+CI/CD 页面应聚焦于跨平台保持不变的关注点：
+
+- 在自动化中运行哪个 Aspire 命令
+- 如何把参数和机密信息传入管道
+- 如何用 `--environment` 把 CI 环境映射到 Aspire 环境
+- 如何发布、存储、下载和提升产物
+- 如何调试管道运行
+
+特定于平台的页面应聚焦于取决于部署目标的关注点：
+
+- Docker Compose 或自托管主机的设置与运行时操作
+- Kubernetes 图表生成、应用步骤和集群特定的故障排查
+- Azure 身份验证、RBAC、预配行为和 Azure 特定的故障排查
+
+:::note
+让 CI/CD 页面保持以工作流为导向。对于平台特定的身份验证、预配和故障排查，
+请链接到特定于目标的页面，而不是在每个管道示例中重复这些细节。
+:::
+
+<CardGrid>
+  <LinkCard
+    title="部署到 Docker Compose"
+    description="把已发布的产物与 Docker Compose 一起用于自托管和本地环境。"
+    href="/zh-cn/deployment/docker-compose/"
+  />
+  <LinkCard
+    title="部署到 Kubernetes"
+    description="生成 Kubernetes 产物，并用你现有的集群工作流应用它们。"
+    href="/zh-cn/deployment/kubernetes/"
+  />
+  <LinkCard
+    title="部署到 Azure"
+    description="使用 Aspire 进行身份验证、预配并部署到 Azure 目标。"
+    href="/zh-cn/deployment/azure/"
+  />
+</CardGrid>
+
+当你需要进一步了解某种工作流模式、示例或管道行为时，请使用这些指南：
+
+<CardGrid>
+  <LinkCard
+    title="管道概述"
+    description="了解 Aspire 管道本身，以及具名步骤如何融入更大的 CI/CD 工作流。"
+    href="/zh-cn/deployment/pipelines/"
+  />
+  <LinkCard
+    title="自定义部署管道"
+    description="使用自定义步骤、回调和报告 API 扩展 Aspire 管道。"
+    href="/zh-cn/deployment/custom-deployments/"
+  />
+  <LinkCard
+    title="示例应用生命周期工作流"
+    description="跟随一个使用 GitHub Actions、GHCR 和 Docker Compose 的端到端示例。"
+    href="/zh-cn/deployment/app-lifecycle/"
+  />
+  <LinkCard
+    title="环境"
+    description="把 CI 环境映射到 Aspire 环境，并正确划定配置范围。"
+    href="/zh-cn/deployment/environments/"
+  />
+  <LinkCard
+    title="部署状态缓存"
+    description="了解重复部署如何安全地复用缓存状态。"
+    href="/zh-cn/deployment/deployment-state-caching/"
+  />
+  <LinkCard
+    title="检测输出漂移"
+    description="当已提交的生成文件过期时让 CI 失败。"
+    href="/zh-cn/deployment/output-diffing/"
+  />
+</CardGrid>

@@ -1,0 +1,78 @@
+---
+title: 编译器警告 ASPIREPROCESSCOMMAND001
+seoTitle: "ASPIREPROCESSCOMMAND001：进程命令类型和成员"
+description: 了解 Aspire 编译器警告 ASPIREPROCESSCOMMAND001 的成因，以及如何修复它，使 AppHost 能够顺利生成。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge
+  text="Version introduced: 13.4"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> Process command types and members are for evaluation purposes only and are subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+使用实验性的 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithProcessCommand" /> 扩展方法及相关进程命令 API 时，会报告此诊断警告。这些 API 使 AppHost 作者能够公开由本地进程（AppHost 计算机上的二进制文件、shell 脚本和其他可执行文件）支持的自定义资源命令。
+
+此诊断保护以下 API：
+
+- `IResourceBuilder<T>` 上的 `WithProcessCommand`——注册一个在调用时启动本地进程的命令
+- `ProcessCommandSpec`——描述要启动的进程，包括可执行文件路径、参数、环境变量、工作目录和标准输入内容
+- `ProcessCommandOptions`——控制命令行为，例如捕获输出的最大行数、成功退出代码以及结果的显示方式
+
+## 示例
+
+以下代码会生成 `ASPIREPROCESSCOMMAND001`：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddRedis("cache")
+    .WithProcessCommand(
+        commandName: "dotnet-version",
+        displayName: "Show .NET version",
+        executablePath: "dotnet",
+        arguments: ["--version"]);
+
+builder.Build().Run();
+```
+
+之所以触发此诊断，是因为 `WithProcessCommand`、`ProcessCommandSpec` 和 `ProcessCommandOptions` 都标记了 `[Experimental("ASPIREPROCESSCOMMAND001")]` 特性。
+
+## 更正此警告
+
+可通过以下方法之一抑制此警告：
+
+- 在 _.editorconfig_ 文件中设置规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREPROCESSCOMMAND001.severity = none
+  ```
+
+  有关编辑器配置文件的详细信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREPROCESSCOMMAND001</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 使用 `#pragma warning disable ASPIREPROCESSCOMMAND001` 指令在代码中抑制：
+
+  ```csharp title="Suppressing the warning"
+  #pragma warning disable ASPIREPROCESSCOMMAND001
+  builder.AddRedis("cache")
+      .WithProcessCommand("dotnet-version", "Show .NET version", "dotnet", ["--version"]);
+  #pragma warning restore ASPIREPROCESSCOMMAND001
+  ```
+
+## 另请参阅
+
+- [由进程支持的资源命令](/zh-cn/fundamentals/custom-resource-commands/#由进程支持的资源命令) ——了解如何使用 `WithProcessCommand`

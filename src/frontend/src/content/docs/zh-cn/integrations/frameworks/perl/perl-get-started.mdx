@@ -1,0 +1,121 @@
+---
+title: Perl 托管集成入门
+category: quickstart
+description: 在 Aspire 中运行 Perl 脚本、API、模块和可执行文件，支持本地依赖项、仪表板可见性和容器发布。
+---
+
+import {
+  Badge,
+  LinkButton,
+  TabItem,
+  Tabs,
+} from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+import { Image } from 'astro:assets';
+import perlIcon from '@assets/icons/perl-096-1500.svg';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<Image
+  src={perlIcon}
+  alt="Perl 骆驼徽标"
+  width={75}
+  height={75}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+Aspire Community Toolkit Perl 托管集成会像 AppHost 中的其他资源一样运行 Perl 应用程序。它将 Perl 进程建模为一等资源，管理其工作目录和依赖项安装程序，并支持本地开发和基于 Dockerfile 的发布。
+
+## 该集成如何协同工作
+
+托管包位于 AppHost 中。它为你的 Perl 应用程序创建可执行资源，而你的项目保留其脚本、模块和依赖项文件。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group perl(logos:perl)[Perl project]
+
+  service hosting(iconoir:puzzle)[Perl hosting integration] in apphost
+  service resource(logos:perl)[Perl app resource] in apphost
+  service runtime(logos:perl)[Perl runtime] in perl
+  service app(logos:perl)[Perl application] in perl
+
+  hosting:R --> L:resource
+  resource:R --> L:runtime
+  runtime:R --> L:app
+```
+
+## 先决条件
+
+- 安装 [Perl](https://www.perl.org/get.html)，并确保 `perl` 和 `cpan` 在 `PATH` 上。
+- 当你使用 <ApiReference name="Aspire.Hosting.PerlAppResourceBuilderExtensions.WithCpanMinus" />、<ApiReference name="Aspire.Hosting.PerlAppResourceBuilderExtensions.WithLocalLib" /> 或不使用 Carton 的项目依赖项安装时，请安装 `cpanm`。使用 Carton 时请安装 `carton`。
+- 安装 [Aspire CLI](/zh-cn/get-started/install-cli/) 并创建一个 AppHost。
+
+:::note
+Perlbrew 支持仅限 Linux。在 Windows 上，请使用受支持的 Perl 发行版；配置 perlbrew 会导致资源在启动前失败。
+:::
+
+## 设置
+
+### 添加托管包
+
+将 `CommunityToolkit.Aspire.Hosting.Perl` 添加到 AppHost。[Perl 托管参考](/zh-cn/integrations/frameworks/perl/perl-host/#安装)包含包安装选项。
+
+### 添加 Perl 资源
+
+添加一个脚本资源并使用项目本地模块目录：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddPerlScript("worker", "../perl-worker", "worker.pl")
+    .WithLocalLib("local");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const worker = await builder.addPerlScript(
+  'worker',
+  '../perl-worker',
+  'worker.pl'
+);
+await worker.withLocalLib('local');
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+### 配置依赖项和终结点
+
+资源的应用程序目录即其工作目录。当你希望 Aspire 安装项目依赖项时，请在其中放置 `cpanfile`；对于侦听端口的 Web API，请添加 HTTP 终结点。
+
+<LinkButton
+  variant="secondary"
+  iconPlacement="end"
+  icon="right-arrow"
+  href="/zh-cn/integrations/frameworks/perl/perl-host/"
+>
+  在 AppHost 中设置 Perl
+</LinkButton>
+
+## 另请参阅
+
+- [Perl 文档](https://perldoc.perl.org/)
+- [Perl 托管参考](/zh-cn/integrations/frameworks/perl/perl-host/)
+- [Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire)

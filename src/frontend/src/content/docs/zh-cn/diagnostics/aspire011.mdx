@@ -1,0 +1,58 @@
+---
+title: 编译器错误 ASPIRE011
+seoTitle: 'ASPIRE011：在 PATH 上找不到 DNX 命令 · Aspire'
+description: 了解当 Dnx 或 DnxPinned 模式找不到 dnx 命令时，Aspire 编译器错误 ASPIRE011 的成因，以及如何更正。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 13.5"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> '[ProjectName]' is configured to invoke the Aspire CLI through DNX, but the dnx command could not be found on PATH.
+
+当 AppHost 项目将 `AspireCliInvocationMode` 设置为 `Dnx` 或 `DnxPinned`，但无法在 `PATH` 上解析到可用的 `dnx` 命令时，会在运行预检期间报告此诊断错误。发出的错误会指明所配置的模式。常规生成不会发出 `ASPIRE011`，因为 SDK 只在准备运行命令时检查强制 DNX 的可用性。
+
+## 示例
+
+当未安装 `dnx` 或 `dnx` 不在 `PATH` 上时，以下配置会产生 `ASPIRE011`。改用 `DnxPinned` 会产生相同的诊断：
+
+```xml title="MyApp.AppHost.csproj"
+<PropertyGroup>
+  <AspireUseCliBundle>true</AspireUseCliBundle>
+  <AspireCliInvocationMode>Dnx</AspireCliInvocationMode>
+</PropertyGroup>
+```
+
+## 更正此错误
+
+使用以下任一补救措施：
+
+1. 安装或使用 .NET SDK 10.0 或更高版本，它提供 `dnx`。
+2. 将 `AspireCliInvocationMode` 设置为 `Path` 以使用全局 `aspire` 命令：
+
+   ```xml title="MyApp.AppHost.csproj"
+   <PropertyGroup>
+     <AspireUseCliBundle>true</AspireUseCliBundle>
+     <AspireCliInvocationMode>Path</AspireCliInvocationMode>
+   </PropertyGroup>
+   ```
+
+3. 将 `AspireCliPath` 设置为显式的 Aspire CLI 可执行文件：
+
+   ```xml title="MyApp.AppHost.csproj"
+   <PropertyGroup>
+     <AspireUseCliBundle>true</AspireUseCliBundle>
+     <AspireCliPath>/usr/local/bin/aspire</AspireCliPath>
+   </PropertyGroup>
+   ```
+
+移除 `AspireCliInvocationMode` 等同于默认的 `Path` 行为。即使将 `AspireCliInvocationMode` 设置为 `Dnx` 或 `DnxPinned`，显式的 `AspireCliPath` 仍然具有权威性。
+
+两种模式都会以非交互方式调用 DNX。`Dnx` 使用 `dnx --yes aspire.cli -- ...`，允许作用域内的工具清单选择包；如果没有适用的清单，DNX 会使用最新的包。`DnxPinned` 使用 `dnx --yes aspire.cli@$(AspireHostingSDKVersion) -- ...` 选择与 AppHost SDK 配对的版本。如果找到了 DNX 但无法还原、探测或运行所选的包，启动会以单独的错失败；`ASPIRE011` 仅表示强制 DNX 模式找不到可用的 `dnx` 命令。
+
+有关详细信息，请参阅[使用 Aspire CLI 捆绑包获取编排依赖项](/zh-cn/get-started/aspire-sdk/#使用-aspire-cli-捆绑包提供协调依赖项)。

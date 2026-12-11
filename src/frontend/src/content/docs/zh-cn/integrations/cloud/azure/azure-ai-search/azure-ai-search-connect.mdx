@@ -1,0 +1,392 @@
+---
+title: 连接到 Azure AI 搜索
+seoTitle: 使用 Aspire 从 .NET 应用连接到 Azure AI 搜索
+description: 了解如何在 Aspire 解决方案中从 C#、Go、Python 和 TypeScript 使用方应用连接到 Azure AI 搜索。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import searchIcon from '@assets/icons/azure-search-icon.png';
+
+<Image
+  src={searchIcon}
+  alt="Azure AI 搜索徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接到已在 AppHost 中建模的 Azure AI 搜索资源。有关 AppHost API 表面（添加搜索资源、连接到现有服务、自定义预配等）的信息，请参阅 [Azure AI 搜索托管集成](../azure-ai-search-host/)。
+
+当从 AppHost 引用 Azure AI 搜索资源时，Aspire 会以环境变量的形式将连接信息注入到使用方应用。你的应用可以直接读取这些环境变量（该模式在任何语言中的工作方式都相同），或者在 C# 中使用 Aspire Azure AI 搜索客户端集成，以自动获得依赖项注入、运行状况检查和遥测。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `search` 的资源的 `Endpoint` 属性会变成 `SEARCH_ENDPOINT`。
+
+Azure AI 搜索资源公开以下连接属性：
+
+| 属性名称 | 描述                                                                                   |
+| ------------- | --------------------------------------------------------------------------------------------- |
+| `Endpoint`    | Azure AI 搜索服务的 HTTPS 终结点：`https://{name}.search.windows.net`       |
+| `ApiKey`      | 管理员 API 密钥（仅在使用基于密钥的连接字符串时可用，基于角色的身份验证中不可用） |
+
+**示例连接字符串（基于角色的访问，默认）：**
+
+```
+Endpoint=https://mysearch.search.windows.net
+```
+
+**示例连接字符串（基于密钥的访问）：**
+
+```
+Endpoint=https://mysearch.search.windows.net;Key={account_key}
+```
+
+<Aside type="note">
+    默认情况下，Azure AI 搜索资源预配时使用 `disableLocalAuth: true`，即通过托管标识使用基于角色的访问，而不是使用 API 密钥。只有在提供基于密钥的连接字符串时，`ApiKey` 属性才可用。
+</Aside>
+
+## 从应用进行连接
+
+请选择使用方应用所使用的语言。每个示例都假设你的 AppHost 添加了名为 `search` 的 Azure AI 搜索资源，并从使用方应用引用了它。
+
+<Tabs syncKey="azure-ai-search-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，建议使用 Aspire Azure AI 搜索客户端集成。它通过依赖项注入注册 [`SearchIndexClient`](https://learn.microsoft.com/dotnet/api/azure.search.documents.indexes.searchindexclient)，并自动添加运行状况检查和遥测。如果你更愿意直接读取环境变量，请参阅此选项卡末尾的[在 C# 中读取环境变量](#在-c-中读取环境变量)部分。
+
+### 安装客户端集成
+
+在客户端使用方项目中安装 [📦 Aspire.Azure.Search.Documents](https://www.nuget.org/packages/Aspire.Azure.Search.Documents) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Azure.Search.Documents" />
+
+### 添加 Azure 搜索索引客户端
+
+在 _Program.cs_ 中，在 `IHostApplicationBuilder` 上调用 `AddAzureSearchClient` 以注册 `SearchIndexClient`：
+
+```csharp title="Program.cs"
+builder.AddAzureSearchClient(connectionName: "search");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 Azure AI 搜索资源名称匹配。有关详细信息，请参阅[添加 Azure AI 搜索资源](../azure-ai-search-host/#add-azure-ai-search-resource)。
+</Aside>
+
+通过依赖项注入解析客户端：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(SearchIndexClient indexClient)
+{
+    // Use indexClient...
+}
+```
+
+你还可以通过在注入的 `SearchIndexClient` 上调用 `GetSearchClient` 来检索用于查询的 `SearchClient`：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(SearchIndexClient indexClient)
+{
+    public async Task<long> GetDocumentCountAsync(
+        string indexName,
+        CancellationToken cancellationToken)
+    {
+        var searchClient = indexClient.GetSearchClient(indexName);
+
+        var documentCountResponse = await searchClient.GetDocumentCountAsync(
+            cancellationToken);
+
+        return documentCountResponse.Value;
+    }
+}
+```
+
+### 添加键控 Azure 搜索索引客户端
+
+若要使用不同的连接名称注册多个 `SearchIndexClient` 实例，请使用 `AddKeyedAzureSearchClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedAzureSearchClient(name: "catalog");
+builder.AddKeyedAzureSearchClient(name: "documents");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("catalog")] SearchIndexClient catalogClient,
+    [FromKeyedServices("documents")] SearchIndexClient documentsClient)
+{
+    // Use clients...
+}
+```
+
+有关详细信息，请参阅 [.NET 依赖项注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+### 配置
+
+Aspire Azure AI 搜索客户端集成提供多种配置方式。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddAzureSearchClient`。
+
+对于基于角色的访问（推荐），只需提供终结点 URL：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "search": "https://mysearch.search.windows.net/"
+  }
+}
+```
+
+对于基于密钥的访问，请提供完整的连接字符串：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "search": "Endpoint=https://mysearch.search.windows.net/;Key={account_key};"
+  }
+}
+```
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:Azure:Search:Documents` 键从 _appsettings.json_（或任何其他配置源）加载 `AzureSearchSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Azure": {
+      "Search": {
+        "Documents": {
+          "DisableTracing": false
+        }
+      }
+    }
+  }
+}
+```
+
+有关 Azure AI 搜索 Documents 客户端集成的完整 JSON 架构，请参阅 [Aspire.Azure.Search.Documents/ConfigurationSchema.json](https://github.com/microsoft/aspire/blob/main/src/Components/Aspire.Azure.Search.Documents/ConfigurationSchema.json)。
+
+**命名配置。** 若要配置多个实例，请使用连接名称作为键：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Azure": {
+      "Search": {
+        "Documents": {
+          "search1": {
+            "Endpoint": "https://mysearch1.search.windows.net/",
+            "DisableTracing": false
+          },
+          "search2": {
+            "Endpoint": "https://mysearch2.search.windows.net/",
+            "DisableTracing": true
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+如果同时提供命名配置和顶级配置，则命名配置优先。
+
+**内联委托。** 传递 `Action<AzureSearchSettings>` 以以内联方式配置设置：
+
+```csharp title="Program.cs"
+builder.AddAzureSearchClient(
+    "search",
+    static settings => settings.DisableTracing = true);
+```
+
+你还可以使用 `configureClientBuilder` 参数配置 `SearchClientOptions`：
+
+```csharp title="Program.cs"
+builder.AddAzureSearchClient(
+    "search",
+    configureClientBuilder: builder => builder.ConfigureOptions(
+        static options => options.Diagnostics.ApplicationId = "CLIENT_ID"));
+```
+
+### 客户端集成运行状况检查
+
+Azure AI 搜索客户端集成会添加一项运行状况检查，它在 `SearchIndexClient` 上调用 `GetServiceStatisticsAsync` 以验证服务是否可用。该运行状况检查会接入 `/health` HTTP 终结点：所有已注册的运行状况检查都必须通过，应用才会被视为已准备好接受流量。
+
+### 可观测性和遥测
+
+Aspire Azure AI 搜索客户端集成通过 OpenTelemetry 自动配置日志记录、跟踪和指标。
+
+**日志记录**类别：
+
+- `Azure`
+- `Azure.Core`
+- `Azure.Identity`
+
+**跟踪**活动：
+
+- 该集成在与搜索服务交互时使用 OpenTelemetry 发出跟踪活动。
+
+这些遥测功能中的任何一项都可以通过上述配置选项禁用。
+
+### 在 C\# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境读取 Aspire 注入的终结点，并将 [📦 Azure.Search.Documents](https://www.nuget.org/packages/Azure.Search.Documents/) 包与 `DefaultAzureCredential` 直接配合使用：
+
+```csharp title="Program.cs"
+using Azure;
+using Azure.Identity;
+using Azure.Search.Documents.Indexes;
+
+var endpoint = new Uri(Environment.GetEnvironmentVariable("SEARCH_ENDPOINT")!);
+
+// Use DefaultAzureCredential for role-based access (recommended)
+var indexClient = new SearchIndexClient(endpoint, new DefaultAzureCredential());
+
+// Use AzureKeyCredential for key-based access
+// var apiKey = Environment.GetEnvironmentVariable("SEARCH_APIKEY");
+// var indexClient = new SearchIndexClient(endpoint, new AzureKeyCredential(apiKey!));
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用 [`azure-sdk-for-go`](https://github.com/Azure/azure-sdk-for-go) 包进行 Azure AI 搜索操作：
+
+```bash title="Terminal"
+go get github.com/Azure/azure-sdk-for-go/sdk/search/azsearch
+go get github.com/Azure/azure-sdk-for-go/sdk/azidentity
+```
+
+读取注入的环境变量并进行连接：
+
+```go title="main.go"
+package main
+
+import (
+    "os"
+    "github.com/Azure/azure-sdk-for-go/sdk/azidentity"
+    "github.com/Azure/azure-sdk-for-go/sdk/search/azsearch"
+)
+
+func main() {
+    // Read the Aspire-injected endpoint
+    endpoint := os.Getenv("SEARCH_ENDPOINT")
+
+    // Use DefaultAzureCredential for role-based access (recommended)
+    cred, err := azidentity.NewDefaultAzureCredential(nil)
+    if err != nil {
+        panic(err)
+    }
+
+    client, err := azsearch.NewIndexesClient(endpoint, cred, nil)
+    if err != nil {
+        panic(err)
+    }
+
+    _ = client
+}
+```
+
+对于基于密钥的访问，请使用 `azsearch.NewIndexesClientWithKey`：
+
+```go title="main.go (key-based)"
+package main
+
+import (
+    "os"
+    "github.com/Azure/azure-sdk-for-go/sdk/search/azsearch"
+)
+
+func main() {
+    endpoint := os.Getenv("SEARCH_ENDPOINT")
+    apiKey := os.Getenv("SEARCH_APIKEY")
+
+    client, err := azsearch.NewIndexesClientWithKey(endpoint, apiKey, nil)
+    if err != nil {
+        panic(err)
+    }
+
+    _ = client
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装 [azure-search-documents](https://pypi.org/project/azure-search-documents/) 包：
+
+```bash title="Terminal"
+pip install azure-search-documents azure-identity
+```
+
+读取注入的环境变量并进行连接：
+
+```python title="app.py"
+import os
+from azure.identity import DefaultAzureCredential
+from azure.search.documents.indexes import SearchIndexClient
+
+# Read the Aspire-injected endpoint
+endpoint = os.getenv("SEARCH_ENDPOINT")
+
+# Use DefaultAzureCredential for role-based access (recommended)
+credential = DefaultAzureCredential()
+client = SearchIndexClient(endpoint=endpoint, credential=credential)
+```
+
+对于基于密钥的访问，请使用 `AzureKeyCredential`：
+
+```python title="app.py (key-based)"
+import os
+from azure.core.credentials import AzureKeyCredential
+from azure.search.documents.indexes import SearchIndexClient
+
+endpoint = os.getenv("SEARCH_ENDPOINT")
+api_key = os.getenv("SEARCH_APIKEY")
+
+client = SearchIndexClient(endpoint=endpoint, credential=AzureKeyCredential(api_key))
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 [`@azure/search-documents`](https://www.npmjs.com/package/@azure/search-documents) 包：
+
+```bash title="Terminal"
+npm install @azure/search-documents @azure/identity
+```
+
+读取注入的环境变量并进行连接：
+
+```typescript title="index.ts"
+import { SearchIndexClient } from '@azure/search-documents';
+import { DefaultAzureCredential } from '@azure/identity';
+
+// Read Aspire-injected connection properties
+const endpoint = process.env.SEARCH_ENDPOINT!;
+
+// Use DefaultAzureCredential for role-based access (recommended)
+const client = new SearchIndexClient(endpoint, new DefaultAzureCredential());
+```
+
+对于基于密钥的访问，请使用 `AzureKeyCredential`：
+
+```typescript title="index.ts (key-based)"
+import { SearchIndexClient, AzureKeyCredential } from '@azure/search-documents';
+
+const endpoint = process.env.SEARCH_ENDPOINT!;
+const apiKey = process.env.SEARCH_APIKEY!;
+
+const client = new SearchIndexClient(endpoint, new AzureKeyCredential(apiKey));
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    若要在本地开发中使用基于角色的访问，请确保你的本地 Azure 标识（即通过 Azure CLI 或 Azure Developer CLI 登录的帐户）已在 Azure AI 搜索服务上分配所需角色。有关详细信息，请参阅[本地预配：配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)。
+</Aside>

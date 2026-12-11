@@ -1,0 +1,47 @@
+---
+title: 编译器错误 ASPIREEXPORT004
+seoTitle: "ASPIREEXPORT004：[AspireExport] 中的参数类型"
+description: 了解导致 Aspire 编译器错误 ASPIREEXPORT004 的原因——[AspireExport] 方法中的参数类型与 ATS 不兼容。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 13.2"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> Parameter '{0}' of type '{1}' in method '{2}' is not ATS-compatible. Use primitive types, enums, or supported Aspire types.
+
+当使用 `[AspireExport]` 修饰的方法具有无法通过 Aspire 类型规范（ATS）跨语言边界表示的参数类型时，会报告此诊断错误。ATS 兼容的参数类型包括基元类型（如 `string`、`int`、`bool`、`double`）、枚举，以及 `IResourceBuilder<T>` 等受支持的 Aspire 类型。与 ATS 不兼容的类型包括 `out` 参数、开放泛型类型参数、`params` 数组、原始 `IResource` 实例以及任意委托类型。
+
+## 示例
+
+以下代码会生成 `ASPIREEXPORT004`：
+
+```csharp title="Integration.cs"
+[AspireExport("addRedis")]
+public static IResourceBuilder<RedisResource> AddRedis(
+    IResourceBuilder<IResourceWithEnvironment> builder,
+    out string connectionString)  // 'out' parameters are not ATS-compatible
+{
+    connectionString = "...";
+    return builder.WithReference(...);
+}
+```
+
+## 更正此错误
+
+移除不兼容的参数类型，或将其替换为 ATS 兼容的类型。请使用基元类型、枚举或受支持的 Aspire 类型：
+
+```csharp title="Integration.cs"
+[AspireExport("addRedis")]
+public static IResourceBuilder<RedisResource> AddRedis(
+    IResourceBuilder<IResourceWithEnvironment> builder,
+    int port = 6379)
+{
+    return builder.WithReference(...);
+}
+```

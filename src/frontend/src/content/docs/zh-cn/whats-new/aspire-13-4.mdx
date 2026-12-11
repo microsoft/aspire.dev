@@ -1,0 +1,870 @@
+---
+title: "Aspire 13.4 中的新增功能"
+description: "了解 Aspire 13.4 的新增功能：TypeScript AppHost 正式发布（GA），新增 Go、Blazor WebAssembly 和 Bun 托管集成，更丰富的 Kubernetes 和 AKS 部署 API，AI 代理就绪能力，进程资源命令，CLI 集成发现，以及仪表板更新。"
+sidebar:
+  label: Aspire 13.4
+  order: 0
+tableOfContents:
+  minHeadingLevel: 2
+  maxHeadingLevel: 2
+publishDate: 2026-06-01
+---
+
+import {
+  Steps,
+  Aside,
+  Icon,
+  Tabs,
+  TabItem,
+} from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+import FileTree from 'starlight-plugin-icons/components/FileTree.astro';
+import LearnMore from '@components/LearnMore.astro';
+import OsAwareTabs from '@components/OsAwareTabs.astro';
+import ReleaseCommunity from '@components/ReleaseCommunity.astro';
+
+Aspire 13.4 拓宽了应用模型并简化了日常操作。TypeScript AppHost 与 C# 并列达到**正式发布（GA）**，并附带新的 Go、Blazor WebAssembly 和 Bun 托管集成。此版本还扩展了 Kubernetes 和 AKS 部署 API、AI 代理支持、资源命令、CLI 发现与诊断、仪表板以及 Visual Studio Code 工具。
+
+我们很想听听你的想法。欢迎到 [<Icon name="discord" class='d-inline' /> Discord](https://aka.ms/aspire-discord) 与团队和社区交流，或在 [<Icon name="github" class='d-inline' /> GitHub](https://github.com/microsoft/aspire/issues) 上提交反馈和问题。
+
+本版本引入：
+
+- C# 和 TypeScript AppHost 都作为一等选项受到支持，并增强了 TypeScript 启动验证、更完整的 SDK 生成、新的 TypeScript 示例，以及与 C# AppHost 示例对等的文档。
+- 新的托管集成为 [Go](/zh-cn/integrations/frameworks/go/go-get-started/)（<ApiReference name="Aspire.Hosting.GoHostingExtensions.AddGoApp" />）提供 AppHost API，并在 `Aspire.Hosting.JavaScript` 中为 [Bun](/zh-cn/integrations/frameworks/bun-apps/) 提供一方 Bun 支持（<ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddBunApp" />）。
+- Kubernetes 和 AKS 部署改进包括 [cert-manager 集成、Gateway API 与 Azure Application Gateway for Containers (AGC) 支持](/zh-cn/deployment/kubernetes/aks/#将应用暴露到-internet)、Kubernetes 清单资源、外部 Helm chart，以及统一的 Helm chart 配置。
+- Aspire 工作流技能迁入新的 [`microsoft/aspire-skills`](https://github.com/microsoft/aspire-skills) 捆绑包，更清晰地区分首次运行设置、生命周期编排、监控、AppHost 接线和部署指引，并以评估驱动的迭代改进代理路由。
+- 资源命令获得类型化参数、可见性控制、结果即时显示、具名 CLI 选项、资源范围帮助、内置参数命令选项，以及实验性的 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithProcessCommand" /> API。
+- CLI 发现与诊断新增 `aspire integration list`、`aspire integration search`、用于日志和遥测的 `--search`、`aspire doctor` 中的版本检查、更好的日志输出，以及更一致的命令错误处理。
+- 仪表板和编辑器更新包括 AI Agents 对话框、资源状态修复、无需打开 Aspire 面板即可显示的 CodeLens 操作，以及改进的 VS Code 终端和调试输出集成。
+- NATS、Azure Front Door、Foundry 托管代理以及其他集成均已更新。
+- ……以及更多内容。
+
+## 🆙 升级到 Aspire 13.4
+
+<span id="upgrade-to-aspire-13-4"></span>
+<br />
+
+<Aside type="caution">
+Aspire 13.4 包含重大变更。升级前请先查看[重大变更](#breaking-changes)部分。
+</Aside>
+
+如果你的 Aspire CLI 版本低于 13，请先[安装最新的稳定版本](/zh-cn/get-started/install-cli/)。
+
+<Aside type="caution" title="TypeScript AppHost 用户：请先运行 aspire update --self">
+  如果你在 Aspire 13.3.x 上使用 TypeScript AppHost，必须**先**更新
+  Aspire CLI 本身，然后才能在项目上运行 `aspire update`。如果先运行
+  `aspire update`，更新会在中途失败，并显示类似下面的错误：
+
+```text
+❌ An unexpected error occurred: No code generator found for language: TypeScript
+```
+
+13.3.x 的 CLI 捆绑的 AppHost 服务器无法加载 13.4 的 TypeScript
+代码生成器，因此包还原会成功，但 TypeScript SDK 重新生成会
+崩溃。失败后，`aspire.config.json` 仍指向 13.4 的包，
+而 CLI 仍是 13.3.x，这也会导致 `aspire run` 和
+`aspire restore` 无法使用，直到你通过 `aspire update --self` 完成升级。
+
+请按下面的顺序操作——先运行 `aspire update --self`，再运行
+`aspire update`。背景信息请参阅
+[microsoft/aspire#17077](https://github.com/microsoft/aspire/issues/17077)。
+
+</Aside>
+
+如需通用的升级指导，请参阅[升级 Aspire](/zh-cn/whats-new/upgrade-aspire/)。
+
+升级到 Aspire 13.4 最简单的方法是使用 [`aspire update` 命令](/zh-cn/reference/cli/commands/aspire-update/)：
+
+<Steps>
+
+1. 更新 Aspire CLI 本身：
+
+   ```bash title="Aspire CLI — Update the CLI"
+   aspire update --self
+   ```
+
+1. 更新你的项目（在仓库根目录运行）：
+
+   ```bash title="Aspire CLI — Update all Aspire packages"
+   aspire update
+   ```
+
+</Steps>
+
+或者从头安装 CLI：
+
+<OsAwareTabs syncKey="terminal">
+  <Fragment slot="unix">
+
+    ```bash title="Aspire CLI — Install Aspire CLI"
+    curl -sSL https://aspire.dev/install.sh | bash
+    ```
+
+  </Fragment>
+  <Fragment slot="windows">
+
+    ```powershell title="Aspire CLI — Install Aspire CLI"
+    irm https://aspire.dev/install.ps1 | iex
+    ```
+
+  </Fragment>
+</OsAwareTabs>
+
+<LearnMore>
+  有关安装 Aspire CLI 的更多详细信息，请参阅[安装 CLI](/zh-cn/get-started/install-cli/)。
+</LearnMore>
+
+## 🌐 TypeScript AppHost 正式发布
+
+TypeScript AppHost 现在与 C# 一样获得完整支持，因此两者都是为 Aspire 应用建模的一等方式。TypeScript AppHost 使用 `apphost.mts`，与 C# 相同的代码优先编排模型，以及为 Aspire 资源和集成生成的 SDK 模块。
+
+```typescript title="apphost.mts"
+import { createBuilder } from "./.aspire/modules/aspire.mjs";
+
+const builder = await createBuilder();
+
+const cache = await builder.addRedis("cache");
+
+const api = await builder
+    .addNodeApp("api", "./api", "src/index.ts")
+    .withHttpEndpoint({ env: "PORT" })
+    .withReference(cache);
+
+await builder.build().run();
+```
+
+Aspire 13.4 会在启动前验证 TypeScript AppHost，因此类型检查和编译错误会尽早失败。新的 TypeScript 项目使用 `.aspire/modules/` 存放生成的 SDK 文件，而在现有 JavaScript 或 TypeScript 应用中运行时，`aspire init --language typescript` 会创建一个嵌套的 `aspire-apphost/` 文件夹和包。
+
+文档现在会在 API 可用处同时提供 TypeScript 示例与 C# 示例，此版本还新增了可以直接从之开始的 TypeScript 示例。
+
+为非 C# AppHost 创作提供支持的 [Aspire 类型系统 (ATS)](/zh-cn/extensibility/multi-language-integration-authoring/) API 现已正式发布，因此项目可以移除 `ASPIREATS001` 抑制。生成的 TypeScript SDK 还新增了将 C# XML 文档注释转换为 JSDoc、流畅的异步方法链、`ExternalServiceResource` 中对 `withEnvironment` 的支持，以及针对生成名称和导出的修复。
+
+由早期 CLI 版本搭建的现有 TypeScript AppHost 在 13.4 上无需更改即可继续工作。如果你的项目使用 `apphost.ts` 和 `./.modules/aspire.js`，请参阅[旧版 `apphost.ts` 项目（13.4 之前）](#旧版-apphostts-项目134-之前)，了解兼容性详情以及选择加入新 `apphost.mts` 布局的迁移方法。
+
+<LearnMore>
+  有关通过功能开关预览非 C# AppHost 的内容，请参阅 [`aspire config set`](/zh-cn/reference/cli/commands/aspire-config-set/)。
+  有关设置详细信息，请参阅 [TypeScript AppHost](/zh-cn/app-host/typescript-apphost/)。
+  要浏览可用的工作示例，请查看 [Aspire 示例](/zh-cn/reference/samples/)。
+</LearnMore>
+
+## 🧱 Go 和 Bun 托管集成
+
+除 TypeScript 之外，Aspire 13.4 还为 Go 和 Bun 新增了一等的托管集成，因此你可以直接从 AppHost 编排这些应用。
+
+<span id="go-hosting-integration"></span>
+
+### 🦫 Go 托管集成
+
+Go 应用程序托管已作为 `Aspire.Hosting.Go` 包升级进入 Aspire 核心。使用 `AddGoApp` / `addGoApp` 从 AppHost 运行 Go 应用程序——在本地开发期间，Aspire 会从应用程序目录运行 `go run .`；在发布时，Aspire 会生成一个执行 `go build` 的 Dockerfile。构建时选项（例如构建标记、`ldflags` 和 `gcflags`）直接在资源上配置，并且当你以调试模式启动 AppHost 时，[Aspire VS Code 扩展](/zh-cn/get-started/aspire-vscode-extension/)可以启动 Go 调试器（`dlv-dap`）。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddGoApp("api", "./api")
+  .WithHttpEndpoint(port: 8080, env: "PORT")
+  .WithExternalHttpEndpoints();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addGoApp('api', './api');
+await api.withHttpEndpoint({ port: 8080, env: 'PORT' });
+await api.withExternalHttpEndpoints();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const blazorApp = await builder.addBlazorWasmProject("app", "../MyBlazorApp/MyBlazorApp.csproj");
+
+const gateway = await builder.addBlazorGateway("gateway");
+await gateway.withExternalHttpEndpoints();
+await gateway.withBlazorClientApp(blazorApp);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+  之前的 `CommunityToolkit.Aspire.Hosting.Golang` 包现已弃用，
+  因为 Go 支持已并入 Aspire 核心。对于新的 Aspire 13.4+ 应用程序，
+  请使用 `Aspire.Hosting.Go` 和 `AddGoApp`。
+</Aside>
+
+<LearnMore>
+  有关设置详细信息，请参阅 [Go 集成入门](/zh-cn/integrations/frameworks/go/go-get-started/)和 [在 AppHost 中设置 Go 应用](/zh-cn/integrations/frameworks/go/go-host/)。
+</LearnMore>
+
+### 🥟 Bun 应用
+
+Aspire 13.4 新增了 `AddBunApp` / `addBunApp`，用于将 [Bun](https://bun.sh/) 应用程序与其他资源一起编排。Bun 支持现在是 `Aspire.Hosting.JavaScript` 的一部分。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var bunApi = builder.AddBunApp("bun-api", "../bun-app", "server.ts")
+  .WithHttpEndpoint(port: 3000, env: "PORT");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from "./.aspire/modules/aspire.mjs";
+
+const builder = await createBuilder();
+
+const bunApi = await builder.addBunApp("bun-api", "../bun-app", "server.ts");
+await bunApi.withHttpEndpoint({ port: 3000, env: "PORT" });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  有关设置详细信息，请参阅 [Bun 集成](/zh-cn/integrations/frameworks/bun-apps/)。
+</LearnMore>
+
+## 🌐 Blazor WebAssembly 托管预览
+
+新的预览版 `Aspire.Hosting.Blazor` 集成可在你的 AppHost 中为独立的 Blazor WebAssembly 项目建模。使用 <ApiReference name="Aspire.Hosting.BlazorGatewayExtensions.AddBlazorWasmProject" /> 添加 Blazor WebAssembly 项目，使用 <ApiReference name="Aspire.Hosting.BlazorGatewayExtensions.AddBlazorGateway" /> 添加面向浏览器的网关，然后通过 `WithBlazorClientApp` / `withBlazorClientApp` 将托管的客户端与网关关联。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var blazorApp = builder.AddBlazorWasmProject("app", "../MyBlazorApp/MyBlazorApp.csproj");
+
+var gateway = builder.AddBlazorGateway("gateway")
+  .WithExternalHttpEndpoints()
+  .WithBlazorClientApp(blazorApp);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  有关设置详细信息，请参阅[在 AppHost 中设置 Blazor 托管](/zh-cn/integrations/dotnet/blazor-hosting/)。
+</LearnMore>
+
+## 🛠️ CLI 增强
+
+### 搜索日志和遥测
+
+`aspire logs` 和 `aspire otel` 命令现在支持 `--search`，因此你可以直接从 CLI 按关键字筛选日志和遥测。
+
+- 对于控制台日志，Aspire 会搜索日志消息文本和资源前缀。
+- 对于结构化日志，Aspire 会搜索消息、属性、作用域名称、事件名称、跟踪和跨度 ID、严重性以及资源名称。
+- 对于跨度和跟踪，Aspire 会搜索跨度名称、跟踪和跨度 ID、属性、状态、种类、作用域、事件、资源名称以及跟踪名称。
+
+搜索、跟踪（tail）和资源筛选器会在数据流式返回 CLI 之前应用，从而保持大型日志流的响应性。这也意味着你的编码代理不再需要将所有输出加载到上下文中并 `grep`，从而在使用更少令牌的同时加快诊断过程。
+
+```bash title="Aspire CLI — Search logs"
+aspire logs --search "failed"
+aspire otel logs --search "checkout"
+aspire otel traces --search "POST /orders"
+aspire otel traces --search "@http.status_code:500"
+```
+
+搜索现在还支持字段筛选，因此你可以通过匹配属性、名称、来源、ID 和其他遥测字段来缩小遥测结果范围。
+
+<LearnMore>
+  有关遥测 CLI 用法，请参阅 [`aspire logs`](/zh-cn/reference/cli/commands/aspire-logs/)和 [`aspire otel logs`](/zh-cn/reference/cli/commands/aspire-otel-logs/)。
+</LearnMore>
+
+### 更好的环境诊断
+
+[`aspire doctor`](/zh-cn/reference/cli/commands/aspire-doctor/)现在会报告当前的 Aspire CLI 版本，在有更新版本可用时显示更新通知，并在检测到 AppHost 时报告 AppHost SDK 版本。这使得 CLI/SDK 版本不匹配更容易在它们变成还原或运行时问题之前被发现。
+
+它还会列出机器上发现的每个 Aspire CLI 安装——活动二进制文件、同级安装、被遮蔽的二进制文件以及 `dotnet tool` 存储安装——因此很容易找出冲突的安装。
+
+```text title="Aspire CLI — Environment diagnostics"
+Aspire Environment Check
+Aspire
+  ✅ Aspire CLI version 13.4.0 (channel: stable)
+AppHost
+  ✅ AppHost version 13.4.0 (src\apphost\MyApp.AppHost\MyApp.AppHost.csproj)
+.NET SDK
+  ✅ .NET 10.0.300 installed (x64)
+Container Runtime
+  ✅ Docker v29.5.2: running (auto-detected (default)) ← active
+Environment
+  ✅ HTTPS development certificate is trusted
+Summary: 5 passed, 0 warnings, 0 failed
+
+Aspire CLI Installations
+Path                                      Version  Channel  Route      PATH status
+C:\Users\you\.aspire\bin\aspire.exe       13.4.0   stable   installer  active
+C:\Users\you\.dotnet\tools\aspire.exe     13.3.0   stable   dotnet     shadowed
+```
+
+### 资源命令 CLI 改进
+
+资源命令输入现在作为命名 CLI 选项传递，而不是位置参数。这使得可选输入更容易跳过，并允许用户以任意顺序提供值。运行 `aspire resource <resource> --help` 还会显示该特定资源可用的命令。
+
+内置的 `set-parameter` 和 `delete-parameter` 命令现在也使用命名选项，因此脚本可以在无需交互提示的情况下管理参数资源。以下示例假设存在名为 `mydb-password` 的 AppHost 参数资源；有关定义参数资源的详细信息，请参阅[外部参数](/zh-cn/fundamentals/external-parameters/)。
+
+```bash title="Aspire CLI — Resource command arguments"
+aspire resource cache seed-data --dataset small --force
+aspire resource mydb-password set-parameter --value "MyStr0ngP@ssword"
+aspire resource mydb-password delete-parameter --delete-from-user-secrets true
+aspire resource cache --help
+aspire resource mydb-password set-parameter --help
+```
+
+布尔资源命令选项要求显式的 `true` 或 `false` 值。例如，`--delete-from-user-secrets true` 请求从用户机密中删除。
+
+<LearnMore>
+  有关详细信息，请参阅 [`aspire resource`](/zh-cn/reference/cli/commands/aspire-resource/#内置参数命令)。
+</LearnMore>
+
+### 借助 Aspire 技能实现 AI 代理就绪
+
+由 `aspire agent init` 安装的 Aspire 工作流技能现在打包为来自 [`microsoft/aspire-skills`](https://github.com/microsoft/aspire-skills) 的 Aspire 技能包。该包包含六个工作流技能：`aspire`、`aspire-init`、`aspire-orchestration`、`aspire-monitoring`、`aspire-deployment`、`aspireify`。Aspire 13.4 为默认安装包含了内嵌快照，可选的远程获取路径可以下载匹配的 GitHub 发布资产，而不是仅依赖直接烘焙到 CLI 二进制文件中的技能内容。CLI 在安装选定文件之前会验证包的完整性。安装流程保持不变。
+
+这种拆分让代理针对首次运行设置、本地生命周期管理、遥测调查、部署和 AppHost 接线获得聚焦的指令，而不是为每个 Aspire 任务加载一份宽泛的剧本。专用技能仓库还为 Aspire 团队提供了一个地方，随着代理工作流的演进，迭代路由描述、触发短语、场景评估和交接规则。
+
+```bash title="Aspire CLI — Install Aspire workflow skills"
+aspire agent init --skill-locations standard --skills aspire,aspire-init,aspire-orchestration,aspire-monitoring,aspire-deployment,aspireify
+```
+
+<LearnMore>
+  有关 `aspire agent init` 的完整用法和选项，请参阅 [aspire agent init 命令](/zh-cn/reference/cli/commands/aspire-agent-init/)。有关技能设置的演练，请参阅[使用 AI 编码代理](/zh-cn/get-started/ai-coding-agents/)。要关注包开发，请参阅 [`microsoft/aspire-skills` 仓库](https://github.com/microsoft/aspire-skills)。
+</LearnMore>
+
+### 部署命令正式发布
+
+Aspire CLI 部署命令——[`aspire publish`](/zh-cn/reference/cli/commands/aspire-publish/)和 [`aspire deploy`](/zh-cn/reference/cli/commands/aspire-deploy/)——现已正式发布，因此你可以生成部署产物并从 CLI 部署应用，作为受支持的工作流。
+
+### 从 CLI 发现集成
+
+新的 `aspire integration` 命令组可帮助你（和你的编码代理）快速搜索可用的 Aspire 托管集成，而无需修改 AppHost 项目。使用 `aspire integration list` 浏览所有集成，或使用 `aspire integration search` 按关键字搜索。
+
+```bash title="Aspire CLI — Search integrations"
+aspire integration list
+aspire integration search redis
+```
+
+找到所需的集成后，使用 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)将其添加到 AppHost。
+
+### CLI 体验优化
+
+Aspire 13.4 包含一组较小的 CLI 改进和修复：
+
+- AppHost 启动更快，这要归功于直接启动和 AppHost 元数据缓存，因此 `aspire run` 及相关命令花费更少时间准备就绪。
+- 新增的 `aspire ls` 命令会列出当前目录中的候选 AppHost 项目而不启动它们，同时提供交互式表格和用于脚本的 JSON 输出。
+- CLI 会自动将旧版 `.aspire/settings.json` 文件迁移到 `aspire.config.json`，因此较旧的项目无需手动编辑即可采用当前配置布局。
+- CLI 命令现在使用集中式错误处理和取消处理，因此取消和帮助输出更安静、更一致。
+- `aspire logs` 会调暗时间戳以提高可读性，并在没有条目时显示 `No logs found.`，同时为自动化保留 JSON 输出。
+- 当终端支持超链接时，CLI 输出中的日志文件路径是可点击的终端链接，否则会优雅降级为纯文本。
+- WinGet、Homebrew 和 `dotnet tool` 等包管理器安装会将 CLI 包保留在 CLI 二进制文件旁边，因此卸载和升级流程可以正确清理该包。
+- Aspire CLI 现在可以从 npm 安装（`npm install -g @microsoft/aspire-cli`）。以这种方式安装时，`aspire update --self` 和更新通知会打印匹配的 `npm install -g @microsoft/aspire-cli@latest` 命令，而不是覆盖由 npm 管理的二进制文件。请参阅[使用包管理器安装](/zh-cn/get-started/install-cli/#使用包管理器安装)。
+- `aspire update` 现在在非交互模式下需要 `--yes`，与 `aspire destroy` 一致。
+- `aspire stop --all` 输出包含 AppHost 名称，并在需要时包含 PID，以便更清晰地输出多实例关闭信息。
+- `aspire new`、`aspire init`、`aspire run` 和 `aspire update` 包含针对 NuGet 源错误、输出路径、生成文件、禁用的仪表板、分离式关闭以及 AppHost 包引用清理的修复。
+- C# 空 AppHost 模板（`aspire new aspire-empty`）不再在 `profiles` 中生成重复的 `aspire.config.json` 块。该模板现在仅将启动配置文件写入 `apphost.run.json`，因此新搭建的项目拥有一个仅标识 AppHost 入口点的最小 `aspire.config.json`。这是 13.4 中当 `apphost.run.json` 与 `aspire.config.json` 一同添加时引入的回归；现已修正。
+- `aspire run` 现在更优雅地处理 AppHost 关闭：当关闭已在进行时，backchannel 日志、资源状态和发布活动流会立即完成，如果日志捕获被中断则会显示警告，而不是暴露未处理的错误。
+
+## 🧩 应用模型和 AppHost
+
+### 资源命令参数、可见性和结果
+
+自定义资源命令现在可以声明具有标签、描述、默认值、必需状态元数据、允许值和自定义验证的类型化输入参数。命令还可以通过 `ResourceCommandVisibility` 控制其显示位置，因此你可以将命令公开给仪表板 UI、自动化 API 和 MCP 工具、两者，或都不公开。
+
+命令结果可以配置为立即在仪表板中显示，这使得交互式命令在返回结构化输出或捕获的文本时更易于使用。
+
+<LearnMore>
+  有关完整 API 表面，请参阅[自定义资源命令](/zh-cn/fundamentals/custom-resource-commands/)。
+</LearnMore>
+
+### 隐藏实现细节资源
+
+AppHost 作者可以使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHidden" /> 和 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHiddenOnCompletion" /> 让资源视图保持聚焦。隐藏的资源保留在应用模型中并仍可按名称寻址，但会从仪表板和 CLI 资源列表中排除——这对于设置辅助程序、一次性迁移服务或证书收集资源等实现细节（而不是你直接与之交互的东西）很有用。
+
+### ⚙️ 由进程支持的资源命令
+
+Aspire 13.4 新增了实验性的 `WithProcessCommand` API，用于将本地工具、脚本和 CLI 公开为资源命令。该辅助程序在 AppHost 机器上启动进程，在不经过 shell 的情况下传递参数，将 stdout 和 stderr 流式传输到命令日志记录器，捕获有界输出，并将进程退出代码映射到资源命令结果。
+
+<Aside type="caution">
+  `WithProcessCommand`、`ProcessCommandSpec` 和 `ProcessCommandOptions` 是实验性 API。C# 调用方必须抑制 [`ASPIREPROCESSCOMMAND001`](/zh-cn/diagnostics/aspireprocesscommand001/) 才能使用它们。
+</Aside>
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREPROCESSCOMMAND001
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddRedis("cache")
+    .WithProcessCommand(
+        commandName: "dotnet-version",
+        displayName: "Show .NET version",
+        executablePath: "dotnet",
+        arguments: ["--version"]);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addRedis('cache');
+
+await cache.withProcessCommand('node-version', 'Show Node.js version', {
+  executablePath: 'node',
+  arguments: ['--version'],
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  有关静态命令、动态进程规范、stdin、环境变量和结果选项，请参阅[由进程支持的资源命令](/zh-cn/fundamentals/custom-resource-commands/#由进程支持的资源命令)。
+</LearnMore>
+
+### 🔄 持久可执行文件与项目生存期
+
+持久生存期现在从容器扩展到可执行文件和项目。调用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithPersistentLifetime" /> 可在 AppHost 退出时让资源保持运行，并在下次运行时复用同一实例；调用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithSessionLifetime" /> 可将资源恢复为默认行为。这对于初始化成本高昂、需要稳定的本地终结点，或应在你重启或重新生成 AppHost 期间保持可用的资源很有用。
+
+<Aside type="caution">
+  共享的持久和会话生存期 API 是实验性的，并会发出 [`ASPIREPERSISTENCE001`](/zh-cn/diagnostics/aspirepersistence001/) 诊断，C# 调用方必须抑制该诊断才能使用它们。持久可执行文件和项目默认使用无代理终结点，可执行文件必须使用具体端口，不支持副本，并且与 Aspire IDE 调试会话不兼容。持久容器默认使用代理终结点，与会话容器相同。现有的容器专属 `WithLifetime(ContainerLifetime.Persistent)` API 保持不变。
+</Aside>
+
+<LearnMore>
+  有关完整的生存期模型，请参阅[配置资源生存期](/zh-cn/app-host/resource-lifetimes/)。
+</LearnMore>
+
+### AppHost 和运行时可靠性
+
+Aspire 13.4 还改进了 AppHost 运行时：
+
+- 活动容器运行时（Docker 或 Podman）通过 `PublishContainer` 传播到项目映像生成，使项目生成与容器资源所使用的运行时保持一致。
+- 仪表板 OTLP 和资源服务终结点端口现在动态分配，不再需要在 `launchSettings.json` 中设置，这简化了 AppHost 设置，并使在测试中启用仪表板更容易。
+- 在 macOS 和 Linux 上，DCP 现在使用 Aspire 开发人员证书进行 TLS，带来了以前仅在 Windows 上可用的 HTTPS 开发人员体验（通过 `ASPIRE_DCP_USE_DEVELOPER_CERTIFICATE=false` 退出）。
+- YARP 终结点解析推迟到环境配置生成时，因此延迟的终结点方案更改会反映在生成的代理配置中。
+- 容器资源不能再使用保留名称 `aspire`，从而避免与容器隧道冲突。
+- 容器隧道错误包含更多诊断详细信息，并且隧道相关容器的启动死锁已修复。
+- Foundry 托管代理会预先验证环境变量名称，避免因不支持的字符导致部署时失败。
+- `AzureRoleAssignmentResource` 现在是公开的，因此部署管道代码可以检查 Azure 角色分配。
+
+### C# AppHost 选择使用 Aspire CLI 捆绑包
+
+C# AppHost 项目可以通过设置 `<AspireUseCliBundle>true</AspireUseCliBundle>` 来选择使用已安装的 Aspire CLI 捆绑包作为 DCP 和仪表板编排依赖项的来源。这是一条预览过渡路径，用于即将到来的转变：AppHost 编排依赖项默认来自 CLI 捆绑包，而不是每个 AppHost 项目从平台特定的 NuGet 包还原。
+
+<LearnMore>
+  有关设置详细信息，请参阅 Aspire SDK 文档中的[使用 Aspire CLI 捆绑包获取编排依赖项](/zh-cn/get-started/aspire-sdk/#使用-aspire-cli-捆绑包提供协调依赖项)。
+</LearnMore>
+
+## 🚢 Kubernetes、AKS 和 Azure 部署
+
+### Cert-manager、Gateway API 和 AGC 支持
+
+Kubernetes 和 Azure Kubernetes 服务 (AKS) 部署在 13.4 中继续扩展。Kubernetes 环境现在可以通过类型化 API 对 cert-manager 资源进行建模，包括 cert-manager 安装、由 Let's Encrypt 或自定义 ACME 服务器支持的 ClusterIssuers，以及网关的 TLS 接线。
+
+对于 AKS，<ApiReference name="Aspire.Hosting.AzureKubernetesEnvironmentExtensions.AddAzureKubernetesEnvironment" /> 现在将 Azure Application Gateway for Containers (AGC) 接入部署流程。使用 <ApiReference name="Aspire.Hosting.AzureKubernetesEnvironmentExtensions.AddLoadBalancer" /> 时，Aspire 会在 AKS 上预配 AGC 入口配置文件，为控制器标识分配所需的 Network Contributor 角色，并为应用程序公开 Gateway API 路由。
+
+<LearnMore>
+  有关包含自定义域的完整演练，请参阅[部署到 AKS — 将应用公开到 Internet](/zh-cn/deployment/kubernetes/aks/#将应用暴露到-internet)。
+</LearnMore>
+
+### Kubernetes 清单和外部 Helm 图表
+
+Aspire 13.4 新增了一个用于任意清单的 Kubernetes 清单资源 API，以及一个用于将外部 Helm 图表作为部署管道步骤安装的 <ApiReference name="Aspire.Hosting.KubernetesHelmChartExtensions.AddHelmChart" /> API。这些 API 使得可以将 Kubernetes 原生资源、入口控制器、监控堆栈和其他第三方图表，与由 Aspire 应用模型生成的资源一起包含在内。
+
+### 统一的 Helm 图表配置
+
+Helm 图表名称、版本、描述、发行版名称和命名空间现在通过 <ApiReference name="Aspire.Hosting.KubernetesEnvironmentExtensions.WithHelm" /> 扩展方法进行配置。这用单个流畅入口点取代了 `KubernetesEnvironmentResource` 上以前并行的、基于属性的配置表面。
+
+<LearnMore>
+  有关 `WithHelm(...)` 的示例，请参阅 [Kubernetes 集成](/zh-cn/integrations/compute/kubernetes/#配置-helm-图表选项)。
+</LearnMore>
+
+### 重用现有的 ACR 拉取标识
+
+部署到 Azure 容器应用时，Aspire 通常会发出新的用户分配的托管标识和 `AcrPull` 角色分配，以便容器应用可以拉取它们的映像。如果你的部署主体无法创建标识或角色分配，或者你想重用现有的标识，请使用 <ApiReference name="Aspire.Hosting.AzureContainerAppExtensions.WithAcrPullIdentity" /> 提供一个。同一 API 可用于 Azure 容器应用环境和 Azure 应用服务环境。
+
+<LearnMore>
+  有关详细信息，请参阅[配置 Azure 容器应用](/zh-cn/integrations/cloud/azure/configure-container-apps/)。
+</LearnMore>
+
+### Azure 容器应用作业已稳定
+
+Azure 容器应用作业 API——<ApiReference name="Aspire.Hosting.ContainerAppExtensions.PublishAsAzureContainerAppJob" /> 和 <ApiReference name="Aspire.Hosting.ContainerAppExtensions.PublishAsScheduledAzureContainerAppJob" />——已升级为稳定版。你可以直接从 AppHost 将任何项目、容器或可执行文件资源声明为有限时长的作业，用于批处理、计划任务和事件驱动的工作负载，而无需抑制实验性诊断。
+
+<LearnMore>
+  有关触发器类型和计划，请参阅 [Azure 容器应用作业](/zh-cn/integrations/cloud/azure/container-app-jobs/)。
+</LearnMore>
+
+## 📊 仪表板改进
+
+### 🤖 AI 代理对话框
+
+仪表板标题栏现在包含一个 AI 代理对话框，其中提供了将 AI 编码代理连接到你的 Aspire 应用的指南。这建立在 Aspire CLI 和 MCP 服务器工作流之上：代理在你的代码库中工作时，可以查询资源状态、结构化日志、控制台日志、跟踪和其他仪表板数据。
+
+管理员可以使用 `Dashboard:UI:DisableAgentHelp` 设置隐藏该标题栏按钮。
+
+MCP AI 工具在此版本中还会返回更多遥测上下文——跟踪和结构化日志限制从 200 个条目增加到 800 个，控制台日志从 500 个增加到 2000 个——因此代理在查询你的应用时会获得更全面的信息。
+
+<LearnMore>
+  有关代理工作流，请参阅[仪表板和 AI 编码代理](/zh-cn/dashboard/ai-coding-agents/)。有关仪表板设置，请参阅[仪表板配置](/zh-cn/dashboard/configuration/)。
+</LearnMore>
+
+### 结构化搜索和跟踪筛选
+
+13.4 中的仪表板搜索体验更加强大。文本筛选器现在支持结构化字段限定符——例如 `status:error`、`@attr:value`、否定和数值比较——因此你可以在不离开搜索框的情况下缩小日志和遥测范围。跟踪页面新增了时长筛选器，跟踪详细信息视图支持结构化筛选对话框和最小跨度时长筛选，从而更容易专注于请求中最慢的操作。
+
+### 更清晰的资源依赖关系
+
+当资源正在等待某个依赖项时，仪表板现在会显示等待中的依赖项详细信息以及可点击的链接，因此你可以直接跳转到导致启动停滞的资源。
+
+### 仪表板修复
+
+此版本中的仪表板修复包括：
+
+- 跟踪页面上的 `!=` 和 `not contains` 筛选器现在返回预期结果。
+- 在 `Development` 环境之外从源运行仪表板时，静态 Web 资产可以正确提供。
+- 当资源没有状态时，资源详细信息面板现在会一致地显示 `Unknown` 状态。
+- 处于 `FailedToStart` 状态的容器现在会显示更准确的状态详细信息，而不是暗示该容器以前运行过。
+- 当资源尚未发出任何输出时，控制台日志视图会在短暂延迟后显示空状态消息，而不是看起来像挂起。
+
+## 🧰 VS Code 扩展
+
+Aspire 的 Visual Studio Code 扩展现在可以直接在编辑器中显示 AppHost CodeLens 操作，而无需打开 Aspire 面板。运行、停止、重启、打开仪表板和查看日志操作使常见的 AppHost 操作在编辑代码的位置可用。
+
+该扩展还在将 Aspire CLI 命令发送到 Aspire 终端时使用 VS Code 终端 shell 集成，将调试适配器输出转发到仪表板日志，在调试控制台中显示 AppHost 错误，减少 TypeScript 和 C# AppHost 调试控制台噪音，默认禁用启动时自动 `dotnet restore`，并修复了粘滞的“正在查找 apphost”通知。
+
+[Go 托管集成](#go-hosting-integration)部分介绍了新的 Go 调试流程。此版本还扩展了该扩展跨工作区的功能：它为包含多个 AppHost 的工作区增加了实时支持、AppHost 日志查看器、通过 QuickInput 收集的资源命令参数输入，以及更快的、由解析器支持的 AppHost 和资源检测。
+
+<LearnMore>
+  详细了解 [Aspire Visual Studio Code 扩展](/zh-cn/get-started/aspire-vscode-extension/)。
+</LearnMore>
+
+## 📦 集成更新
+
+### Azure Front Door 命名
+
+Azure Front Door CDN 资源现在使用 Azure.Provisioning 的内置名称生成算法，而不是 Aspire 的自定义逻辑。这移除了 Aspire 手动名称长度上限，并使生成的资源名称与 Azure.Provisioning 的行为保持一致。
+
+<Aside type="caution">
+  从 Aspire 13.3 升级可能会在现有部署中产生重复的 Front Door 终结点、源组或路由名称。请删除并重新添加受影响的资源，或使用 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> 显式设置资源 `Name`，以避免冲突。
+</Aside>
+
+<LearnMore>
+  有关 Front Door 设置，请参阅 [Azure Front Door 集成](/zh-cn/integrations/cloud/azure/azure-front-door/)。
+</LearnMore>
+
+### NATS 客户端更新
+
+`AddNatsClient` 现在还会注册 `INatsClient`，并将序列化程序注册表默认设置为 `NatsClientDefaultSerializerRegistry`。这使得类型化发布/订阅场景无需显式序列化程序配置。用户提供的序列化程序注册表仍然优先，基元/原始字节场景不受影响。
+
+<LearnMore>
+  有关客户端设置，请参阅[连接到 NATS](/zh-cn/integrations/messaging/nats/nats-connect/)。
+</LearnMore>
+
+### Foundry 托管代理命令和修复
+
+你现在可以将任何项目或应用资源转换为 Microsoft Foundry 托管代理，通过 Aspire 仪表板直接与之交互，并使用 Aspire 部署它。
+
+[Foundry 托管代理服务](https://learn.microsoft.com/azure/foundry/agents/concepts/hosted-agents)是一种将代码编写为可运行、可调试、容器化的 AI 代理的方式，并作为应用的一部分提供简化的部署和管理。如果你的代码实现了 Foundry 托管代理的 responses 或 invocations 协议，请告诉 Aspire 在 apphost 中将其视为托管代理：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+builder.AddPythonApp("hostedagent", "./agent-code", "main.py")
+  .WithUv()
+  .AsHostedAgent();
+```
+
+</TabItem>
+<TabItem id='typescript' label="TypeScript">
+
+```typescript title="apphost.mts"
+builder.addPythonApp("hostedagent", "./agent-code", "main.py")
+  .withUv()
+  .asHostedAgent();
+```
+
+</TabItem>
+</Tabs>
+
+Microsoft Foundry 托管代理还包括部署修复：项目终结点现在使用正确的 `customSubDomainName` 格式，Foundry 创建的代理标识会自动获得 Cognitive Services User 角色，并且应用标识不再被错误地注入到托管代理的环境中。Foundry 引用还公开更多环境变量，包括用于 AI 推理终结点的专用 `ENDPOINT_AI_INFERENCE` 值。
+
+### RabbitMQ 默认映像
+
+默认 RabbitMQ 容器映像已从 4.2 升级到 4.3。现有 AppHost 会在下次运行时自动获取新映像；如果你需要保持特定版本，请使用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithImageTag" /> 固定特定标记。
+
+<LearnMore>
+  有关 RabbitMQ 托管设置，请参阅 [RabbitMQ 集成](/zh-cn/integrations/messaging/rabbitmq/rabbitmq-host/)。
+</LearnMore>
+
+### PostgreSQL 默认映像
+
+默认 PostgreSQL 容器映像已从 17.6 升级到 18.3。PostgreSQL 18 更改了磁盘数据布局，因此在 PostgreSQL 17（Aspire 13.3 或更早版本）上创建的现有 `WithDataVolume()` 数据卷在升级后不兼容，容器将无法启动。在 `17.6` 之前使用 `WithImageTag("17.6")` 将映像固定回 `WithDataVolume()`，以便在不进行迁移的情况下继续使用现有数据卷。有关恢复选项，请参阅[重大更改](#breaking-changes)。
+
+<LearnMore>
+  有关 PostgreSQL 托管设置和数据卷指南，请参阅 [PostgreSQL 集成](/zh-cn/integrations/databases/postgres/postgres-host/#postgresql-18-数据目录变更)。
+</LearnMore>
+
+## 🙏 社区
+
+Aspire 是公开构建的，没有你，这个版本就不会是现在的样子。衷心感谢所有帮助实现 Aspire 13.4 的社区贡献者——包括 [@edmondshtogu](https://github.com/edmondshtogu) 为 Go 托管集成所做的工作，[@javiercn](https://github.com/javiercn) 为 Blazor WebAssembly 托管所做的工作，[@afscrome](https://github.com/afscrome) 为 `WithHidden()`、动态分配的仪表板终结点端口以及 `aspire ps` 挂起修复所做的工作，[@mtmk](https://github.com/mtmk) 为 NATS 客户端更新所做的工作，[@ellahathaway](https://github.com/ellahathaway) 为更友好的 `aspire new` NuGet 源错误所做的工作，[@nightt5879](https://github.com/nightt5879) 为控制台日志空状态所做的工作，[@vsantele](https://github.com/vsantele) 为 pnpm 工作区 Dockerfile 支持所做的工作，[@sliekens](https://github.com/sliekens) 为 Docker Compose `.env` 改进所做的工作，[@Bertolossi](https://github.com/Bertolossi) 为修复 `aspire run` 监视模式挂起所做的工作，以及 [@arpitjain099](https://github.com/arpitjain099) 为 CI 权限强化所做的工作。
+
+<ReleaseCommunity version="13.4" />
+
+## 旧版 `apphost.ts` 项目（13.4 之前）
+
+由 Aspire CLI 13.4 之前的版本搭建的 TypeScript AppHost 使用略有不同的布局：入口点是 `apphost.ts`（而不是 `apphost.mts`），生成的 TypeScript SDK 位于 `./.modules/`（而不是 `./.aspire/modules/`）：
+
+<FileTree>
+
+- my-apphost/
+  - .modules/  生成的 TypeScript SDK（请勿编辑）
+    - aspire.ts
+    - base.ts
+    - transport.ts
+  - apphost.ts  你的 AppHost 入口点
+  - aspire.config.json  Aspire 配置
+  - package.json
+  - tsconfig.apphost.json
+
+</FileTree>
+
+13.4 之前的入口点使用 `.js` 扩展名导入 SDK：
+
+```typescript title="apphost.ts (pre-13.4)"
+import { createBuilder } from './.modules/aspire.js';
+```
+
+### 13.4 中的兼容性
+
+13.4 的 Aspire CLI 让这些项目在无需任何更改的情况下继续工作：
+
+- 当 CLI 看到一个 `apphost.ts` 文件且其旁边没有同级 `apphost.mts` 时——无论是因为 `aspire.config.json` 将 `appHost.path` 设置为 `apphost.ts`，还是因为磁盘扫描找到 `apphost.ts` 而没有找到 `apphost.mts`——它会将该项目的输出布局切换为旧版布局。
+- 生成的 SDK 文件会写入 `./.modules/` 而不是 `./.aspire/modules/`。
+- 生成的文件会从 `.mts`/`.mjs` 重写为 `.ts`/`.js`，包括 SDK 内部的模块间导入说明符，因此现有的 `./.modules/aspire.js` 导入（位于你的 `apphost.ts` 中）会继续解析成功。
+
+`aspire add`、`aspire restore`、`aspire run` 和 `aspire start` 都继续针对现有 `apphost.ts` 项目工作，无需任何编辑。
+
+<Aside type="tip">
+你无需迁移即可让现有 TypeScript AppHost 继续在 Aspire 13.4 上运行。兼容路径是自动的。只有当你想要新的默认布局时才需要迁移——例如，为了与较新的文档和示例中显示的文件树保持一致。
+</Aside>
+
+### 迁移到新的 `apphost.mts` 布局
+
+如果你想把现有项目移动到新的默认布局，迁移是机械化的。以下步骤假设 AppHost 根目录包含 `apphost.ts`、`./.modules/` 和旧的 `appHost.path` 值：
+
+<Steps>
+
+1. 重命名入口点文件。
+
+   ```bash title="Rename the AppHost entry point"
+   git mv apphost.ts apphost.mts
+   ```
+
+2. 将 `apphost.mts` 中的 SDK 导入更新为使用新文件夹和 `.mjs` 扩展名：
+
+   ```typescript title="apphost.mts" del={1} ins={2}
+   import { createBuilder } from './.modules/aspire.js';
+   import { createBuilder } from './.aspire/modules/aspire.mjs';
+   ```
+
+3. 更新 `appHost.path` 中的 `aspire.config.json`：
+
+   ```json title="aspire.config.json" del={3} ins={4}
+   {
+     "appHost": {
+       "path": "apphost.ts",
+       "path": "apphost.mts",
+       "language": "typescript/nodejs"
+     }
+   }
+   ```
+
+4. 更新 `tsconfig.apphost.json`，使其 `include`（以及任何相关 glob）条目指向新文件和文件夹。将 `apphost.ts` 的引用替换为 `apphost.mts`，将 `.modules/` 的引用替换为 `.aspire/modules/`。例如：
+
+   ```json title="tsconfig.apphost.json" del={4,5} ins={6,7}
+   {
+     "compilerOptions": { /* ... */ },
+     "include": [
+       "apphost.ts",
+       ".modules/**/*.ts",
+       "apphost.mts",
+       ".aspire/modules/**/*.mts"
+     ]
+   }
+   ```
+
+5. 删除旧的生成 SDK 文件夹并重新生成。CLI 现在将 SDK 写入 `./.aspire/modules/` 下，因此不再使用旧文件夹：
+
+   ```bash title="Regenerate the TypeScript SDK"
+   rm -rf .modules
+   aspire restore
+   ```
+
+   如果你的 `.gitignore` 忽略 `.modules/`，请将该条目替换为 `.aspire/` 或 `.aspire/modules/`，以匹配新位置。
+
+</Steps>
+
+迁移后，`aspire run` 的行为与之前完全相同——由于存在 `apphost.mts`，CLI 现在使用新式输出路径。
+
+## ⚠️ 重大更改
+
+<span id="breaking-changes"></span>
+
+Aspire 13.4 包含若干重大更改。大多数是小的重命名或配置迁移，但少数会影响部署和非 C# AppHost 的 SDK 布局。升级前请查看适用于你的应用的子部分。
+
+### 已删除 `aspire exec` 命令
+
+实验性的 `aspire exec` 命令——连同其 AppHost 反向通道和功能标志——已被删除。
+
+删除调用 `aspire exec` 的脚本或工作流。对于资源特定的操作，当资源公开命令时，请使用 [`aspire resource`](/zh-cn/reference/cli/commands/aspire-resource/)。
+
+### 生成的 TypeScript 模块合并到 `.aspire/modules/` 下
+
+生成的非 C# SDK 模块现在位于单个 `.aspire/modules/` 目录下，而不是分散在 `.modules/` 和 `.aspire/` 中。生成的语言引用——TypeScript 导入、Go replace 指令、Python 可编辑路径、Java 源列表和 Rust 模块路径——会自动更新为指向新位置。
+
+重新运行 `aspire run`（或你的代码生成步骤）以重新生成引用，并更新任何 `.gitignore` 条目或引用了旧 `.modules/` 路径的自定义工具。
+
+<Aside type="note">
+  现有 `apphost.ts` 项目继续使用旧版 `./.modules/` 布局以保持兼容性；新项目使用 `.aspire/modules/`。
+</Aside>
+
+### 持久可执行文件和项目生存期
+
+对可执行文件和项目的持久生存期支持会更新底层 DCP 可执行文件模型（新增 `persistent`、`start` 和 `stop` 字段）。持久可执行文件和项目默认使用无代理终结点，可执行文件需要具体端口，不支持副本，并且与 Aspire IDE 调试会话不兼容。持久容器默认使用代理终结点，与会话容器的行为一致，因此依赖启动前终结点分配的集成无需更改即可正常工作。
+
+如果你采用 `WithPersistentLifetime()`，请审查终结点和端口配置。固定到之前 DCP 可执行文件架构的工具可能需要更新。请参阅[配置资源生存期](/zh-cn/app-host/resource-lifetimes/)。
+
+### Kubernetes `Ingress` 的 `WithRoute(...)` 重命名为 `WithPath(...)`
+
+Kubernetes `Ingress` 路由 API 已从 `WithRoute(...)` 重命名为 `WithPath(...)`，以匹配 Kubernetes Ingress 路径规则术语，并与 Gateway API 区分开来。共享的 `IngressPathType` 枚举也拆分为 `KubernetesIngressPathType`（Ingress）和 `KubernetesGatewayPathType`（Gateway API）。
+
+将 `ingress.WithRoute(...)` 调用更新为 `ingress.WithPath(...)`，并将任何 `IngressPathType` 引用切换为相应的拆分枚举。Gateway API 的 `gateway.WithRoute(...)` 保持不变。
+
+### Kubernetes 入口和网关路由要求外部终结点
+
+通过 Kubernetes 入口或网关路由非外部终结点现在会在发布时引发 `InvalidOperationException`，而不是生成无法解析的路由。
+
+在任何其终结点要通过入口或网关路由的资源上，调用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithExternalHttpEndpoints" />（或以其他方式将该终结点标记为外部）。
+
+### Kubernetes Helm 配置统一到 `WithHelm(...)`
+
+Helm 图表名称、版本、描述、发行版名称和命名空间现在通过 `WithHelm(...)` 扩展方法配置，取代了 `KubernetesEnvironmentResource` 上并行的、基于属性的配置表面。
+
+将属性赋值移入 `WithHelm(...)` 构建器。请参阅 [Kubernetes 集成](/zh-cn/integrations/compute/kubernetes/#配置-helm-图表选项)。
+
+### Azure Front Door 使用 Azure.Provisioning 名称生成
+
+Azure Front Door CDN 资源现在使用 Azure.Provisioning 的内置名称生成算法，而不是 Aspire 的自定义逻辑。升级现有部署可能会产生重复的终结点、源组或路由名称。
+
+删除并重新添加受影响的资源，或显式设置其 `Name`（使用 `ConfigureInfrastructure`），以避免冲突。
+
+### Foundry 托管代理：`WithComputeEnvironment` 和 `AddPromptAgent`
+
+Azure AI Foundry 托管代理 API 已与应用模型的其余部分对齐：`PublishAsHostedAgent` 重命名为 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithComputeEnvironment" />，<ApiReference name="Aspire.Hosting.PromptAgentBuilderExtensions.AddPromptAgent" /> 现在以资源名称作为第一个参数（在模型之前），并且仅预览版的 <ApiReference name="Aspire.Hosting.HostedAgentResourceBuilderExtensions.AsHostedAgent" /> / `RunAsHostedAgent` 方法已被移除。
+
+将托管代理注册更新为调用 `WithComputeEnvironment`，并将资源名称作为第一个参数传递给 `AddPromptAgent`。
+
+### `PublishAsNpmPackageScript` 重命名为 `PublishAsPackageScript`
+
+特定于 npm 的发布辅助程序已泛化，以支持 npm、pnpm、Yarn 和 Bun。`PublishAsNpmPackageScript` 重命名为 <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.PublishAsPackageScript" />，其 `startScriptName` 参数重命名为 `scriptName`。
+
+将调用点从 `PublishAsNpmPackageScript(...)` 重命名为 `PublishAsPackageScript(...)`，并更新参数名。
+
+### Keycloak 公开 HTTPS 主终结点
+
+启用开发人员证书后，Keycloak 的主终结点现在为 HTTPS，这修复了重启时的令牌失效问题。
+
+将假定为 HTTP 主终结点的引用更新为使用 HTTPS 终结点。
+
+### PostgreSQL 默认映像升级到 18.3，破坏现有数据卷
+
+<ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.AddPostgres" /> 使用的默认 PostgreSQL 容器映像已从 17.6 移至 18.3。PostgreSQL 18 更改了磁盘数据布局：官方 `postgres` 映像现在将集群文件存储在 `/var/lib/postgresql` 的特定主版本子目录下（例如 `/var/lib/postgresql/18/docker`），而 PostgreSQL 17 及更早版本将数据直接存储在 `/var/lib/postgresql/data` 中。
+
+因此，在 PostgreSQL 17（Aspire 13.3 或更早版本）上使用 `WithDataVolume()`（Docker 卷）或 `WithDataBindMount()`（主机绑定装载）持久化的现有 PostgreSQL 数据，在升级到 13.4 后与 PostgreSQL 18 不兼容。容器启动失败，并显示类似如下的错误：
+
+```text
+Error: in 18+, these Docker images are configured to store database data in a format which is compatible with "pg_ctlcluster" ... Counter to that, there appears to be PostgreSQL data in: /var/lib/postgresql
+```
+
+你有两种恢复方式：
+
+- **继续使用 PostgreSQL 17（推荐，无需迁移）。** 先使用 `WithImageTag("17.6")` 将映像固定回 17 标记，**然后**再调用 `WithDataVolume()`。数据目录是在 `WithDataVolume()` 运行时从配置的标记中选择的，因此必须先设置标记。然后 Aspire 会选择旧版 `/var/lib/postgresql/data` 路径，你现有的卷将继续工作：
+
+  ```csharp
+  var db = builder.AddPostgres("pgsql").WithImageTag("17.6").WithDataVolume();
+  ```
+
+- **将持久化数据升级到 PostgreSQL 18。** 按照官方 [PostgreSQL 升级文档](https://www.postgresql.org/docs/current/upgrading.html)使用 `pg_dumpall` / 还原或 `pg_upgrade`，并始终先备份数据。如果数据可丢弃，请停止应用，删除任何仍引用该数据的容器，然后删除卷或绑定装载数据，以便 Aspire 在下次运行时创建全新的 PostgreSQL 18 数据。
+
+有关完整指南和容器路径映射，请参阅 [PostgreSQL 18 数据目录更改](/zh-cn/integrations/databases/postgres/postgres-host/#postgresql-18-数据目录变更)。
+
+### 需要审查的行为更改
+
+- `aspire update` 现在在非交互模式下需要 `--yes`，与 `aspire destroy` 一致。
+- 资源命令参数在 CLI 中现在是命名选项而不是位置值。
+- TypeScript AppHost 会在启动前进行验证，因此无效的 TypeScript 会更早失败。
+- `CreateHttpClient` 和 `GetEndpointUriString`（位于 `Aspire.Hosting.Testing` 中）现在在未给定终结点名称时优先使用 `https` 终结点；如果你的测试依赖以前 `http` 优先的行为，请传递显式终结点名称。
+- 默认 RabbitMQ 容器映像从 4.2 移到 4.3，默认拒绝瞬态非独占队列声明。
+- 默认 PostgreSQL 容器映像从 17.6 移到 18.3，这会更改磁盘数据布局，并破坏使用 `WithDataVolume()` 或 `WithDataBindMount()` 持久化的 PostgreSQL 17 数据。
+- `AddNatsClient` 现在还会注册 `INatsClient` 和默认序列化程序注册表；用户提供的注册表仍然优先。
+
+### 从 Aspire 13.3 迁移到 13.4
+
+<Steps>
+
+1. 通过运行 `aspire update --self` 更新 CLI。对于 TypeScript AppHost 来说，此步骤是**必需的**；在更新 CLI 之前针对 13.3.x TypeScript 项目运行 `aspire update` 会失败并显示 `No code generator found for language: TypeScript`，并使项目处于部分升级、无法运行的状态（请参阅 [microsoft/aspire#17077](https://github.com/microsoft/aspire/issues/17077)）。
+2. 通过从仓库根目录运行 `aspire update` 来更新你的项目。对于非 C# AppHost，这会重新生成 `.aspire/modules/` 下的 SDK 模块。
+3. 运行 `aspire doctor` 以检查你的环境设置并发现冲突的 CLI 安装。
+4. 审查脚本和 CI 中已删除或更改的命令，包括 `aspire exec` 和非交互式 `aspire update` 调用。
+5. 通过将 Helm 图表属性移入 `WithHelm(...)`、将 `ingress.WithRoute(...)` 重命名为 `ingress.WithPath(...)`，以及使用 `WithExternalHttpEndpoints()` 将路由的终结点标记为外部，来更新 Kubernetes 部署代码。
+6. 更新重命名的 API：`PublishAsNpmPackageScript` 变为 `PublishAsPackageScript`，Foundry 托管代理使用 `WithComputeEnvironment` 而不是 `PublishAsHostedAgent`，并采用新的 `AddPromptAgent` 参数顺序。
+7. 审查 Keycloak 引用以了解 HTTPS 主终结点，并审查 Azure Front Door 部署以了解与 Azure.Provisioning 的命名冲突。如有需要，可设置显式名称。
+8. 如果你的应用创建瞬态、非独占队列，请审查 RabbitMQ 队列声明。默认 RabbitMQ 映像现在是 4.3，它默认拒绝该已弃用的队列模式。有关迁移指导，请参阅 [RabbitMQ 4.3 队列声明要求](/zh-cn/integrations/messaging/rabbitmq/rabbitmq-host/#rabbitmq-43-队列声明要求)。
+9. 如果你的应用使用 `WithDataVolume()` 或 `WithDataBindMount()`，请审查 PostgreSQL 数据持久性。默认 PostgreSQL 映像现在是 18.3，这会更改磁盘数据布局，并破坏由任一 API 持久化的 PostgreSQL 17 数据。在 `WithImageTag("17.6")` 之前固定 `WithDataVolume()` 以继续使用现有卷，或迁移数据。请参阅 [PostgreSQL 18 数据目录更改](/zh-cn/integrations/databases/postgres/postgres-host/#postgresql-18-数据目录变更)。
+
+</Steps>
+
+我们很想听听你对 Aspire 13.4 的体验。在 [GitHub](https://github.com/microsoft/aspire/issues) 上分享你正在构建的内容，或在 [Discord](https://aka.ms/aspire-discord) 上加入我们。

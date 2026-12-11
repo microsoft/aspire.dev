@@ -1,0 +1,741 @@
+---
+title: Azure Front Door
+seoTitle: 适用于 Aspire 应用的 Azure Front Door 集成
+description: 了解如何使用 Aspire Azure Front Door 托管集成，将全球边缘网络置于后端之前，包括通过专用链接提供的专用源。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+import azureIcon from '@assets/icons/azure-front-door-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={azureIcon}
+  alt="Azure Front Door 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Azure Front Door](https://learn.microsoft.com/azure/frontdoor/) 是一个全局性的可缩放入口点，它使用 Microsoft 的边缘网络来交付快速、安全且高度可用的 Web 应用程序。Aspire Azure Front Door 托管集成会预配 Front Door 配置文件，并将流量路由到你的后端。
+
+## 托管集成
+
+Aspire Azure Front Door 托管集成将资源建模为以下类型：
+
+- `AzureFrontDoorResource`：表示 Azure Front Door 配置文件，包括其终结点、源组、源和路由。
+
+若要访问此类型和 API，请将 [📦 Aspire.Hosting.Azure.FrontDoor](https://www.nuget.org/packages/Aspire.Hosting.Azure.FrontDoor) NuGet 包添加到 AppHost 项目。
+
+<InstallPackage packageName="Aspire.Hosting.Azure.FrontDoor" />
+
+### 添加 Azure Front Door 资源
+
+在 AppHost 中，调用 <ApiReference name="Aspire.Hosting.AzureFrontDoorExtensions.AddAzureFrontDoor" /> 添加 Front Door 配置文件，然后调用 <ApiReference name="Aspire.Hosting.AzureFrontDoorExtensions.WithOrigin" /> 将后端资源附加为源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureAppServiceEnvironment("production");
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithExternalHttpEndpoints();
+
+builder.AddAzureFrontDoor("frontdoor")
+    .WithOrigin(api);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addAzureAppServiceEnvironment("production");
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withExternalHttpEndpoints();
+
+const frontdoor = await builder.addAzureFrontDoor("frontdoor");
+await frontdoor.withOrigin(api);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddAzureAppServiceEnvironment("production")
+
+	api := builder.AddDotnetProject("api", "../Api/Api.csproj").
+		WithExternalHttpEndpoints()
+
+	frontdoor := builder.AddAzureFrontDoor("frontdoor").
+		WithOrigin(api)
+
+	// After adding all resources, run the app...
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+前面的代码：
+
+- 添加 Azure App Service 环境（需要计算环境，以便 Front Door 能够解析源的主机名）。
+- 添加 `api` 项目，并使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithExternalHttpEndpoints" /> 将其对外公开。Front Door 要求源公开外部 HTTP 或 HTTPS 终结点。
+- 添加名为 `frontdoor` 的 Front Door 配置文件，并将 `api` 项目配置为源。
+
+每次调用 `withOrigin` 都会创建单独的 Front Door 终结点、源组、源和路由，因此每个后端都可以通过自己的 `*.azurefd.net` 主机名独立路由。
+
+<Aside type="caution">
+  调用 `addAzureFrontDoor` 时，它会隐式调用
+  <ApiReference name="Aspire.Hosting.AzureProvisionerExtensions.AddAzureProvisioning" />，从而添加在应用启动期间
+  动态生成 Azure 资源的支持。应用必须配置适当的
+  订阅和位置。有关详细信息，请参阅[本地预配：
+  配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)。
+</Aside>
+
+### 添加多个源
+
+可以将多个后端添加到同一个 Front Door 配置文件。每个源都会获得自己的 Front Door 终结点和路由：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureAppServiceEnvironment("production");
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithExternalHttpEndpoints();
+
+var web = builder.AddDotnetProject("web", "../Web/Web.csproj")
+    .WithExternalHttpEndpoints();
+
+builder.AddAzureFrontDoor("frontdoor")
+    .WithOrigin(api)
+    .WithOrigin(web);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addAzureAppServiceEnvironment("production");
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withExternalHttpEndpoints();
+
+const web = await builder.addDotnetProject("web", "../Web/Web.csproj");
+await web.withExternalHttpEndpoints();
+
+const frontdoor = await builder.addAzureFrontDoor("frontdoor");
+await frontdoor.withOrigin(api);
+await frontdoor.withOrigin(web);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddAzureAppServiceEnvironment("production")
+
+	api := builder.AddDotnetProject("api", "../Api/Api.csproj").
+		WithExternalHttpEndpoints()
+
+	web := builder.AddDotnetProject("web", "../Web/Web.csproj").
+		WithExternalHttpEndpoints()
+
+	frontdoor := builder.AddAzureFrontDoor("frontdoor").
+		WithOrigin(api).
+		WithOrigin(web)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+每个源在每个 Front Door 资源中最多只能添加一次，同一资源添加两次会引发 `InvalidOperationException`。
+
+### 运行状况探测
+
+Front Door 使用运行状况探测来确定哪些源处于健康状态。默认情况下，Aspire 集成会通过 HTTPS 在路径 `/` 上探测源的外部终结点。如果已在源上配置 HTTP 探测（例如使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpProbe" />），Front Door 会改用资源存活探测中的路径和协议。
+
+### 预配生成的 Bicep
+
+发布应用时，Aspire 会在清单旁边生成 Bicep。具有单个源的 Front Door 资源生成的 Bicep 类似于以下内容：
+
+<Aside type="caution">
+  **从 Aspire 13.3.0-preview 升级：** 为 Front Door 配置文件、终结点、源组、源和路由生成的资源名称在 Aspire 13.4 中发生了更改。这可能导致升级期间出现重复的 Azure 资源（配置文件、终结点、源组、路由和源）。若要避免重复，请在重新部署之前删除现有 Azure 资源，或使用 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> 显式设置资源名称。
+</Aside>
+
+<Aside type="caution">
+  **从 Aspire 13.5 或更早版本升级：** 源名称在 Aspire 13.6 中发生了更改，除资源组 ID 之外还包含源的后端主机名，因此切换源的后端会生成新的源名称，而不是重用之前源的身份。即使后端主机名并未更改，这也会更改生成的源名称，并且可能导致升级后新旧源共存于同一个源组中（增量 ARM 部署不会删除新模板中省略的资源）。建议的方法是采用新的命名策略，并在部署并确认新源健康且为预期后端提供服务后手动删除旧源。如果这不可行，请在升级后首次部署之前使用 `ConfigureInfrastructure` 保留之前的默认源名称。有关详细信息，请参阅 [Aspire 13.6 中的重大更改](/zh-cn/whats-new/aspire-13-6/#front-door-源名称现在包含后端主机名)。
+</Aside>
+
+```bicep title="Generated Bicep — frontdoor.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+param my_api_host string
+
+resource frontdoor 'Microsoft.Cdn/profiles@2025-06-01' = {
+  name: take('frontdoor-${uniqueString(resourceGroup().id)}', 260)
+  location: 'Global'
+  sku: {
+    name: 'Standard_AzureFrontDoor'
+  }
+  tags: {
+    'aspire-resource-name': 'frontdoor'
+  }
+}
+
+resource my_apiEndpoint 'Microsoft.Cdn/profiles/afdEndpoints@2025-06-01' = {
+  name: take('myapiEndpoint-${uniqueString(resourceGroup().id)}', 46)
+  location: 'Global'
+  parent: frontdoor
+}
+
+resource my_apiOriginGroup 'Microsoft.Cdn/profiles/originGroups@2025-06-01' = {
+  name: take('myapiOriginGroup-${uniqueString(resourceGroup().id)}', 90)
+  properties: {
+    healthProbeSettings: {
+      probePath: '/'
+      probeProtocol: 'Https'
+    }
+    loadBalancingSettings: {
+      sampleSize: 4
+      successfulSamplesRequired: 3
+      additionalLatencyInMilliseconds: 50
+    }
+  }
+  parent: frontdoor
+}
+
+resource my_apiOrigin 'Microsoft.Cdn/profiles/originGroups/origins@2025-06-01' = {
+  name: take('myapiOrigin-${uniqueString(resourceGroup().id, my_api_host)}', 90)
+  properties: {
+    hostName: my_api_host
+    originHostHeader: my_api_host
+  }
+  parent: my_apiOriginGroup
+}
+
+resource my_apiRoute 'Microsoft.Cdn/profiles/afdEndpoints/routes@2025-06-01' = {
+  name: take('myapiRoute-${uniqueString(resourceGroup().id)}', 90)
+  properties: {
+    forwardingProtocol: 'HttpsOnly'
+    httpsRedirect: 'Enabled'
+    linkToDefaultDomain: 'Enabled'
+    originGroup: {
+      id: my_apiOriginGroup.id
+    }
+    patternsToMatch: [
+      '/*'
+    ]
+  }
+  parent: my_apiEndpoint
+  dependsOn: [
+    my_apiOrigin
+  ]
+}
+
+output my_api_endpointUrl string = 'https://${my_apiEndpoint.properties.hostName}'
+
+output my_api_endpointId string = my_apiEndpoint.id
+```
+
+Aspire 会将源的主机名（从计算环境解析，而不是完整 URL）传入 `my_api_host` 参数，以便 Front Door 源指向已部署的后端。
+
+生成的 Bicep 只是一个起点，并会受到 C# 中预配基础结构更改的影响。直接对 Bicep 文件所做的自定义内容会被覆盖，因此请通过预配 API 进行更改，以确保这些更改反映在生成的文件中。
+
+#### 引用终结点输出
+
+每个源会生成两个以源资源命名的输出（规范化为 Bicep 标识符，例如 `my_api`）：`{originName}_endpointUrl` 包含 Front Door 终结点 URL，`{originName}_endpointId` 包含终结点的 Azure 资源 ID。在 C# 中，通过将源资源名称传递给 Front Door 资源上的 `GetEndpointUrl` 和 `GetEndpointId` 来获取对它们的引用。对于需要终结点 ID 的资源（例如顶点域的 Azure DNS 别名记录），请使用该终结点 ID：
+
+```csharp title="AppHost.cs"
+var frontdoor = builder.AddAzureFrontDoor("frontdoor")
+    .WithOrigin(api);
+
+var endpointUrl = frontdoor.Resource.GetEndpointUrl("api");
+var endpointId = frontdoor.Resource.GetEndpointId("api");
+```
+
+#### 自定义预配基础结构
+
+对于升级到高级 SKU、附加 Web 应用程序防火墙 (WAF) 策略、配置缓存或调整路由等高级方案，请使用 `ConfigureInfrastructure`（在 TypeScript 中为 `configureInfrastructure`）直接修改生成的 Bicep 模型：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+using Azure.Provisioning.Cdn;
+
+var frontDoor = builder.AddAzureFrontDoor("frontdoor")
+    .WithOrigin(api)
+    .ConfigureInfrastructure(infra =>
+    {
+        var resources = infra.GetProvisionableResources();
+
+        // Upgrade to Premium SKU (required for WAF).
+        var profile = resources.OfType<CdnProfile>().Single();
+        profile.SkuName = CdnSkuName.PremiumAzureFrontDoor;
+
+        // Enable caching on the route.
+        var route = resources.OfType<FrontDoorRoute>().Single();
+        route.CacheConfiguration = new FrontDoorRouteCacheConfiguration
+        {
+            QueryStringCachingBehavior = FrontDoorQueryStringCachingBehavior.IgnoreQueryString
+        };
+    });
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addAzureAppServiceEnvironment("production");
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withExternalHttpEndpoints();
+
+const frontdoor = await builder.addAzureFrontDoor("frontdoor");
+await frontdoor.withOrigin(api);
+await frontdoor.configureInfrastructure(async (infra) => {
+    // Use the AzureResourceInfrastructure API to customize Bicep
+    // parameters or resources directly.
+    await infra.addParameter("skuName", "Premium_AzureFrontDoor");
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+当源使用[专用链接](#专用链接源)时，Aspire 会自动选择高级 SKU。
+
+有关详细信息，请参阅[自定义 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)。有关可配置属性的完整列表，请参阅 [Azure.Provisioning.Cdn](https://learn.microsoft.com/dotnet/api/azure.provisioning.cdn) 和 [Azure.Provisioning.FrontDoor](https://learn.microsoft.com/dotnet/api/azure.provisioning.frontdoor) API 文档。
+
+## 专用链接源
+
+默认情况下，Front Door 通过公共 Internet 访问每个源。使用 Azure 专用链接时，Front Door 通过专用终结点连接到 Azure 容器应用或 Azure 应用服务源。Aspire 还会禁用这些应用的公共网络访问，因此只能通过 Front Door 访问它们。
+
+在计算环境上调用 `WithAzureFrontDoorPrivateLink`（在 TypeScript 中为 `withAzureFrontDoorPrivateLink`），并传入 Front Door。可以在此调用之前或之后使用 `WithOrigin` 添加应用。只有连接的环境中的源才使用专用链接，因此一个 Front Door 可以同时为专用源和公共源提供服务。在本地运行 AppHost 时，该调用不起作用。
+
+:::caution[实验性]
+`WithAzureFrontDoorPrivateLink` 是实验性的，可能会在未来的版本中更改。在 C# 中，它会将 `ASPIREAZURE003` 诊断报告为错误，直到你将其抑制为止，例如使用 `#pragma warning disable ASPIREAZURE003`。有关详细信息，请参阅 [ASPIREAZURE003](/zh-cn/diagnostics/aspireazure003/)。
+:::
+
+### 要求
+
+- AppHost 引用 [📦 Aspire.Hosting.Azure.FrontDoor](https://www.nuget.org/packages/Aspire.Hosting.Azure.FrontDoor)，以及 [📦 Aspire.Hosting.Azure.AppContainers](https://www.nuget.org/packages/Aspire.Hosting.Azure.AppContainers) 或 [📦 Aspire.Hosting.Azure.AppService](https://www.nuget.org/packages/Aspire.Hosting.Azure.AppService)。这些示例还使用了来自 [📦 Aspire.Hosting.Dotnet](https://www.nuget.org/packages/Aspire.Hosting.Dotnet) 的 `AddDotnetProject`。
+- Front Door 使用高级层，Aspire 会自动选择该层。有关定价，请参阅 [Front Door 层比较](https://learn.microsoft.com/azure/frontdoor/standard-premium/tier-comparison)。
+- 容器应用环境必须是由 Aspire 预配的环境，这也是默认情况。不支持现有环境和 Express 环境。
+- 应用服务计划使用的层支持[专用终结点](https://learn.microsoft.com/azure/app-service/overview-private-endpoint)，例如“基本”、“标准”或“高级”。默认计划 `P0V3` 符合要求。
+
+### Azure 容器应用
+
+以下 AppHost 将两个应用都设为专用源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const environment = await builder.addAzureContainerAppEnvironment("env");
+const frontDoor = await builder.addAzureFrontDoor("frontdoor");
+await environment.withAzureFrontDoorPrivateLink(frontDoor);
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj")
+    .withExternalHttpEndpoints();
+const web = await builder.addDotnetProject("web", "../Web/Web.csproj")
+    .withExternalHttpEndpoints()
+    .withReference(api);
+
+await frontDoor.withOrigin(api).withOrigin(web);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREAZURE003 // WithAzureFrontDoorPrivateLink is experimental.
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var environment = builder.AddAzureContainerAppEnvironment("env");
+var frontDoor = builder.AddAzureFrontDoor("frontdoor");
+environment.WithAzureFrontDoorPrivateLink(frontDoor);
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithExternalHttpEndpoints();
+var web = builder.AddDotnetProject("web", "../Web/Web.csproj")
+    .WithExternalHttpEndpoints()
+    .WithReference(api);
+
+frontDoor.WithOrigin(api).WithOrigin(web);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	environment := builder.AddAzureContainerAppEnvironment("env")
+	frontDoor := builder.AddAzureFrontDoor("frontdoor")
+	environment.WithAzureFrontDoorPrivateLink(frontDoor)
+
+	api := builder.AddDotnetProject("api", "../Api/Api.csproj").
+		WithExternalHttpEndpoints()
+	web := builder.AddDotnetProject("web", "../Web/Web.csproj").
+		WithExternalHttpEndpoints().
+		WithReference(api)
+
+	frontDoor.WithOrigin(api).WithOrigin(web)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+Aspire 会禁用容器应用环境的公共网络访问。环境中的应用仍可直接相互访问，因为[环境中的应用间调用](https://learn.microsoft.com/azure/container-apps/connect-apps)保留在环境内部。环境外部的调用方必须使用 Front Door 终结点。
+
+### Azure 应用服务
+
+以下 AppHost 将两个网站都设为专用源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const environment = await builder.addAzureAppServiceEnvironment("env");
+const frontDoor = await builder.addAzureFrontDoor("frontdoor");
+await environment.withAzureFrontDoorPrivateLink(frontDoor);
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj")
+    .withExternalHttpEndpoints();
+const web = await builder.addDotnetProject("web", "../Web/Web.csproj")
+    .withExternalHttpEndpoints();
+
+await frontDoor.withOrigin(api).withOrigin(web);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREAZURE003 // WithAzureFrontDoorPrivateLink is experimental.
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var environment = builder.AddAzureAppServiceEnvironment("env");
+var frontDoor = builder.AddAzureFrontDoor("frontdoor");
+environment.WithAzureFrontDoorPrivateLink(frontDoor);
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithExternalHttpEndpoints();
+var web = builder.AddDotnetProject("web", "../Web/Web.csproj")
+    .WithExternalHttpEndpoints();
+
+frontDoor.WithOrigin(api).WithOrigin(web);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	environment := builder.AddAzureAppServiceEnvironment("env")
+	frontDoor := builder.AddAzureFrontDoor("frontdoor")
+	environment.WithAzureFrontDoorPrivateLink(frontDoor)
+
+	api := builder.AddDotnetProject("api", "../Api/Api.csproj").
+		WithExternalHttpEndpoints()
+	web := builder.AddDotnetProject("web", "../Web/Web.csproj").
+		WithExternalHttpEndpoints()
+
+	frontDoor.WithOrigin(api).WithOrigin(web)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+对于应用服务：
+
+- 每个网站都有自己的专用终结点连接。
+- 环境中每个应用网站的公共网络访问均被禁用，包括不属于 Front Door 源的网站。
+- Aspire 仪表板是一个单独的网站，始终保持公开。如果不需要它，请使用 `WithDashboard(false)`（在 TypeScript 中为 `withDashboard({ enable: false })`）将其关闭。
+- 支持[现有的应用服务计划](/zh-cn/integrations/cloud/azure/azure-app-service/azure-app-service-host/#连接到现有的-app-service-计划)。
+
+如果自行部署 `aspire publish` 输出，请先部署环境和网站模块，再部署 Front Door 模块，并将每个网站的资源 ID 和位置传递给 _main.bicep_。
+
+#### 部署槽位
+
+Front Door 专用链接无法以[部署槽位](/zh-cn/integrations/cloud/azure/azure-app-service/azure-app-service-host/#部署槽位)为目标，因此使用 `WithDeploymentSlot` 时，每个源都指向生产站点。该槽位的公共网络访问被禁用，无法通过 Front Door 访问，因此请部署到该槽位并将其交换到生产环境。
+
+使用部署槽位时，Aspire 不会更新已存在的生产站点。如果该站点是公开的，请自行禁用其公共网络访问。
+
+#### 应用间的调用
+
+应用服务在应用之间没有内部路由。`WithReference` 仍会解析为每个网站的主机名，而该主机名无法通过公共网络访问。调用方必须使用 Front Door 终结点 URL 或你设置的专用网络和 DNS。不要将 Front Door 输出传递给其自身的某个源，因为这会创建部署依赖关系循环。请改为在部署后配置这些 URL。
+
+### 批准连接请求
+
+Front Door 会将每个连接请求创建为 `Pending` 状态。在你批准请求之前，不会有任何流量到达应用，而且 Aspire 不会替你批准它们。每个请求的说明为 `Azure Front Door <front-door> requests access to <environment>.` Front Door 可能会创建多个请求，因此请逐一批准。
+
+可以在 Azure 门户中，在容器应用环境或每个应用服务网站的 **网络** 下批准请求，也可以使用 Azure CLI 批准：
+
+<Tabs syncKey='afd-private-link-target'>
+<TabItem label='Container Apps'>
+
+```bash title="Azure CLI"
+az containerapp env list --resource-group <resource-group> --query "[].name" --output tsv
+az network private-endpoint-connection list --type Microsoft.App/managedEnvironments --name <environment-name> --resource-group <resource-group> --query "[?properties.privateLinkServiceConnectionState.status=='Pending'].id" --output tsv
+az network private-endpoint-connection approve --id <connection-id>
+```
+
+</TabItem>
+<TabItem label='App Service'>
+
+```bash title="Azure CLI"
+az webapp list --resource-group <resource-group> --query "[].name" --output tsv
+az network private-endpoint-connection list --type Microsoft.Web/sites --name <website-name> --resource-group <resource-group> --query "[?properties.privateLinkServiceConnectionState.status=='Pending'].id" --output tsv
+az network private-endpoint-connection approve --id <connection-id>
+```
+
+</TabItem>
+</Tabs>
+
+对每个网站重复执行最后两条命令。
+
+批准后，流量会在几分钟内开始流动。通过 Front Door 终结点主机名访问每个应用，该主机名列在 Azure 门户中 Front Door 配置文件的 **概述** 页上。对应用自身 URL 的请求会被拒绝。
+
+### 专用终结点区域
+
+Front Door 专用链接仅在[某些区域](https://learn.microsoft.com/azure/frontdoor/private-link#region-availability)可用。当支持该区域时，Aspire 会在容器应用环境或应用服务网站所在的区域中创建专用终结点。否则，它会使用同一 Azure 地理区域中受支持的区域，例如为 `westus` 使用 `westus2`，这会增加一个网络跃点，但会将数据保留在同一地理区域内。如果该地理区域没有受支持的区域（例如瑞士），则部署失败。
+
+若要自行选择区域，请使用 `ConfigureInfrastructure`（在 TypeScript 中为 `configureInfrastructure`）在每个专用链接源上设置区域。以下示例适用于容器应用和应用服务：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id='typescript' label='TypeScript'>
+
+在 TypeScript AppHost 中，首先为 Front Door 添加实验性的[类型化预配代理](/zh-cn/integrations/cloud/azure/customize-resources/#启用类型化预配代理)：
+
+```bash title="Aspire CLI"
+aspire add Aspire.Hosting.Azure.Provisioning.Cdn
+```
+
+```typescript title="apphost.mts"
+import { createBuilder, BicepValueKind } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const environment = await builder.addAzureContainerAppEnvironment("env");
+const frontDoor = await builder.addAzureFrontDoor("frontdoor");
+await frontDoor.configureInfrastructure(async (infrastructure) => {
+    for (const origin of await infrastructure.getFrontDoorOrigins()) {
+        const privateLink = await origin.sharedPrivateLinkResource.get();
+        const privateLinkId = await privateLink.privateLinkId.get();
+        // Skip origins that don't use Private Link.
+        if (await privateLinkId.kind() !== BicepValueKind.Unset) {
+            await privateLink.privateLinkLocation.set("westus2");
+        }
+    }
+});
+await environment.withAzureFrontDoorPrivateLink(frontDoor);
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj")
+    .withExternalHttpEndpoints();
+
+await frontDoor.withOrigin(api);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREAZURE003 // WithAzureFrontDoorPrivateLink is experimental.
+
+using Azure.Provisioning.Cdn;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var environment = builder.AddAzureContainerAppEnvironment("env");
+var frontDoor = builder.AddAzureFrontDoor("frontdoor")
+    .ConfigureInfrastructure(infrastructure =>
+    {
+        foreach (var origin in infrastructure.GetProvisionableResources().OfType<FrontDoorOrigin>())
+        {
+            // Skip origins that don't use Private Link.
+            if (!origin.SharedPrivateLinkResource.PrivateLinkId.IsEmpty)
+            {
+                origin.SharedPrivateLinkResource.PrivateLinkLocation = "westus2";
+            }
+        }
+    });
+environment.WithAzureFrontDoorPrivateLink(frontDoor);
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithExternalHttpEndpoints();
+
+frontDoor.WithOrigin(api);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+更改现有部署的区域会创建新的连接请求，你必须批准该请求。
+
+### 故障排除
+
+| 症状 | 解决方法 |
+| ------- | ---------- |
+| 对现有或 Express 容器应用环境进行发布失败。 | 使用由 Aspire 预配的环境。 |
+| 发布失败，因为 Front Door 的源都不在连接的环境中运行。 | 使用 `WithOrigin` 添加该环境中的应用，或删除 `WithAzureFrontDoorPrivateLink` 调用。 |
+| 发布失败，因为某个源运行在连接到其他 Front Door 的环境中。 | 也在该环境中使用此 Front Door 调用 `WithAzureFrontDoorPrivateLink`。 |
+| 部署后通过 Front Door 的请求失败。 | 批准所有待处理的连接请求，然后等待几分钟。 |
+| 使用部署槽位时，现有生产站点仍可通过公共网络访问。 | 自行禁用该站点的公共网络访问。 |
+
+## 另请参阅
+
+- [Azure Front Door 文档](https://learn.microsoft.com/azure/frontdoor/)
+- [Azure Front Door 层比较](https://learn.microsoft.com/azure/frontdoor/standard-premium/tier-comparison)
+- [在 Azure Front Door Premium 中使用专用链接保护源](https://learn.microsoft.com/azure/frontdoor/private-link)
+- [使用带专用链接的 Azure Front Door 访问容器应用](https://learn.microsoft.com/azure/container-apps/how-to-integrate-with-azure-front-door)
+- [使用专用链接将 Azure Front Door 连接到应用服务源](https://learn.microsoft.com/azure/frontdoor/standard-premium/how-to-enable-private-link-web-app)
+- [配置 Azure 容器应用环境](/zh-cn/integrations/cloud/azure/configure-container-apps/)
+- [Azure 应用服务集成](/zh-cn/integrations/cloud/azure/azure-app-service/azure-app-service-host/)
+- [ASPIREAZURE003](/zh-cn/diagnostics/aspireazure003/)
+- [Azure 集成概述](/zh-cn/integrations/cloud/azure/overview/)

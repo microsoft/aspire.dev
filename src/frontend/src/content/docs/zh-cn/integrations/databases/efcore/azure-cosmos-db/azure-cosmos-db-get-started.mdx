@@ -1,0 +1,91 @@
+---
+title: EF Core Azure Cosmos DB 集成概述
+description: "使用 Aspire Entity Framework Core Azure Cosmos DB 集成来为 DbContext 建模、预配 Cosmos DB 帐户，并借助运行状况检查从 C# 应用进行连接。"
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import cosmosDbIcon from '@assets/icons/azure-cosmosdb-icon.png';
+
+<Image
+  src={cosmosDbIcon}
+  alt="Azure Cosmos DB 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Azure Cosmos DB](https://learn.microsoft.com/azure/cosmos-db/) 是一种完全托管、全球分布的 NoSQL 数据库，专为现代应用开发而构建。使用 Aspire EF Core Azure Cosmos DB 集成，你可以在 AppHost 中将 Cosmos DB 帐户、其数据库和容器建模为一等资源，然后使用 Entity Framework Core 从 C# 消费应用与 Cosmos DB 交互。
+
+## 为什么将 EF Core Azure Cosmos DB 与 Aspire 一起使用
+
+通过 Aspire 添加 Azure Cosmos DB——而不是手动配置终结点和连接字符串——并通过 Entity Framework Core 访问它，可为你带来以下好处：
+
+- **零配置本地开发。** Aspire 使用 `mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator` 容器映像运行 [Azure Cosmos DB 模拟器](https://learn.microsoft.com/azure/cosmos-db/local-emulator)，无需任何配置。
+- **熟悉的 EF Core 模式。** 针对 Cosmos DB 使用 `DbContext` 和 LINQ 查询，就像使用关系数据库提供程序一样。
+- **自动依赖注入。** `AddCosmosDbContext` 在 DI 容器中注册你的 `DbContext`，并根据 Aspire 资源名称接入连接。
+- **内置运行状况检查。** 托管集成会自动注册运行状况检查，以便仪表板和你的编排器能够判断帐户何时就绪。
+- **仪表板可观测性。** Cosmos DB 资源会与其他服务一起显示在 Aspire 仪表板中，并包含日志、状态和遥测。
+- **升级到托管 Azure 的路径。** 同一 AppHost 模型会自动生成 Bicep，并在部署时预配真实的 Azure Cosmos DB 帐户。
+
+## 各部分如何协同工作
+
+EF Core Azure Cosmos DB 集成包含两个方面：一个在 AppHost 中为 Cosmos DB 资源建模的**托管集成**（与标准 Azure Cosmos DB 集成共享），以及一个面向 C# 消费应用的 **EF Core 客户端集成**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service cosmos(aspire:azure-cosmos-db)[Cosmos DB account] in apphost
+  service db(database)[cosmosdb] in apphost
+
+  service client(iconoir:server-connection)[EF Core client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:cosmos
+  cosmos:R --> L:db
+  db:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，将 Cosmos DB 帐户、数据库和容器建模为资源。**EF Core 客户端集成**位于每个 C# 消费应用中，使用 Aspire 注入的连接信息注册 `DbContext`。
+
+实现这一目标需要两步：在 AppHost 中为 Cosmos DB 资源建模，然后在每个需要它的应用中注册 EF Core `DbContext`。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Azure Cosmos DB 建模
+
+    将 Azure Cosmos DB 托管集成添加到 AppHost，然后声明一个 Cosmos DB 帐户、添加数据库和容器，并从需要它们的应用引用这些资源。[EF Core Azure Cosmos DB 托管集成](/zh-cn/integrations/databases/efcore/azure-cosmos-db/azure-cosmos-db-host/)一文介绍了每项功能——运行模拟器、添加数据库和容器、分区键以及基础结构自定义。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/databases/efcore/azure-cosmos-db/azure-cosmos-db-host/'>
+        在 AppHost 中设置 Azure Cosmos DB
+    </LinkButton>
+
+2. ### 从 C# 消费应用进行连接
+
+    当你从 C# 消费应用引用 Cosmos DB 资源时，Aspire 会将其连接信息作为环境变量注入。调用 `AddCosmosDbContext` 时，EF Core 客户端集成会自动读取这些变量。有关完整的客户端集成参考（`DbContext` 注册、配置选项、键控上下文、运行状况检查和遥测），请参阅[使用 EF Core 连接到 Azure Cosmos DB](/zh-cn/integrations/databases/efcore/azure-cosmos-db/azure-cosmos-db-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/databases/efcore/azure-cosmos-db/azure-cosmos-db-connect/'>
+        使用 EF Core 连接到 Azure Cosmos DB
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Azure Cosmos DB 集成（直接使用 CosmosClient）](/zh-cn/integrations/cloud/azure/azure-cosmos-db/azure-cosmos-db-get-started/)
+- [Azure Cosmos DB for NoSQL 文档](https://learn.microsoft.com/azure/cosmos-db/nosql/)
+- [Entity Framework Core Cosmos DB 提供程序](https://learn.microsoft.com/ef/core/providers/cosmos/)

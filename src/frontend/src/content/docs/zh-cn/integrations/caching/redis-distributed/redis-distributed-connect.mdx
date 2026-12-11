@@ -1,0 +1,233 @@
+---
+title: 连接到 Redis 分布式缓存
+description: 了解如何使用 Aspire.StackExchange.Redis.DistributedCaching 客户端集成在使用方 C# 应用中注册由 Redis 支持的 IDistributedCache。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import redisIcon from '@assets/icons/redis-icon.png';
+
+<Image
+  src={redisIcon}
+  alt="Redis 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方 C# 应用如何连接到已在 AppHost 中建模的 Redis 资源，并使用 `Aspire.StackExchange.Redis.DistributedCaching` 客户端集成注册 `IDistributedCache`。有关 AppHost API（添加 Redis 资源、数据卷、持久化等）的信息，请参阅[在 AppHost 中设置 Redis 分布式缓存](../redis-distributed-host/)。
+
+`IDistributedCache` 是 C# / ASP.NET Core 抽象。TypeScript、Go 和 Python 使用方没有等效项；它们应改用 [Redis 客户端集成](/zh-cn/integrations/caching/redis/redis-connect/) 直接连接到 Redis。
+
+## 连接属性
+
+当你从 AppHost 引用 Redis 资源时，Aspire 会将连接信息以名为 `[RESOURCE]_[PROPERTY]` 的环境变量注入使用方应用。对于名为 `cache` 的资源，可以使用以下属性：
+
+| 属性名称 | 环境变量 | 说明 |
+| ------------- | -------------------- | ----------- |
+| `Host`        | `CACHE_HOST`         | Redis 服务器的主机名或 IP 地址 |
+| `Port`        | `CACHE_PORT`         | Redis 服务器正在侦听的端口号 |
+| `Password`    | `CACHE_PASSWORD`     | 用于身份验证的密码 |
+| `Uri`         | `CACHE_URI`          | 完整的连接 URI：`redis://:{Password}@{Host}:{Port}` |
+
+**连接字符串示例：**
+
+```
+CACHE_URI=redis://:p%40ssw0rd1@localhost:6379
+```
+
+`Aspire.StackExchange.Redis.DistributedCaching` 客户端集成会自动读取这些值，你无需直接读取环境变量。
+
+## 从应用进行连接
+
+`IDistributedCache` 是 C# / ASP.NET Core 抽象——此处仅展示 C# 客户端集成。TypeScript、Go 和 Python 应用应改用 [Redis 客户端集成](/zh-cn/integrations/caching/redis/redis-connect/) 直接连接到同一个 Redis 资源。
+
+<Tabs syncKey="redis-consuming-lang">
+<TabItem label="C#">
+
+### 安装客户端集成
+
+在客户端使用方项目中安装 [📦 Aspire.StackExchange.Redis.DistributedCaching](https://www.nuget.org/packages/Aspire.StackExchange.Redis.DistributedCaching) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.StackExchange.Redis.DistributedCaching" />
+
+### 添加 Redis 分布式缓存
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddRedisDistributedCache`，以注册由 Redis 支持的 `IDistributedCache`：
+
+```csharp title="Program.cs"
+builder.AddRedisDistributedCache(connectionName: "cache");
+```
+
+<Aside type="tip">
+  `connectionName` 必须与 AppHost 中的 Redis 资源名称匹配。有关详细信息，请参阅[添加 Redis 资源](../redis-distributed-host/#add-redis-resource)。
+</Aside>
+
+通过依赖注入解析 `IDistributedCache`：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(IDistributedCache cache)
+{
+    // Use cache...
+}
+```
+
+### 添加键控 Redis 分布式缓存
+
+`IDistributedCache` 注册为单一实例，因此在常规 DI 容器中只能注册一个实例。如果你需要在 `IConnectionMultiplexer` 之外使用多个由 Redis 支持的 `IDistributedCache` 实例，请使用 `AddKeyedRedisDistributedCache`：
+
+```csharp title="Program.cs"
+builder.AddKeyedRedisClient(name: "chat");
+builder.AddKeyedRedisDistributedCache(name: "product");
+```
+
+分别解析这些实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("chat")] IConnectionMultiplexer chatConnectionMux,
+    IDistributedCache productCache)
+{
+    // chatConnectionMux — direct multiplexer for the "chat" Redis instance
+    // productCache — IDistributedCache backed by the "product" Redis instance
+}
+```
+
+### 配置
+
+客户端集成支持三种可组合的配置方法。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddRedisDistributedCache`：
+
+```csharp title="Program.cs"
+builder.AddRedisDistributedCache("cache");
+```
+
+连接字符串从 `ConnectionStrings` 节解析：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "cache": "localhost:6379"
+  }
+}
+```
+
+有关详细信息，请参阅 [Stack Exchange Redis 配置](https://stackexchange.github.io/StackExchange.Redis/Configuration.html#basic-configuration-strings)。
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:StackExchange:Redis:DistributedCaching` 键从 _appsettings.json_（或任何其他配置源）加载 `StackExchangeRedisSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "StackExchange": {
+      "Redis": {
+        "DistributedCaching": {
+          "ConnectionString": "localhost:6379",
+          "DisableHealthChecks": false,
+          "DisableTracing": false
+        }
+      }
+    }
+  }
+}
+```
+
+**内联委托。** 传递 `Action<StackExchangeRedisSettings>` 以内联方式配置设置，例如禁用跟踪：
+
+```csharp title="Program.cs"
+builder.AddRedisDistributedCache(
+    "cache",
+    static settings => settings.DisableTracing = true);
+```
+
+若要配置底层的 [ConfigurationOptions](https://stackexchange.github.io/StackExchange.Redis/Configuration.html#configuration-options)，请传递第二个委托：
+
+```csharp title="Program.cs"
+builder.AddRedisDistributedCache(
+    "cache",
+    null,
+    static options => options.ConnectTimeout = 3_000);
+```
+
+### 客户端集成运行状况检查
+
+Aspire 客户端集成默认启用运行状况检查。Redis 分布式缓存客户端集成会添加一个运行状况检查，用于验证 Redis 实例是否可访问以及能否执行命令。该运行状况检查已连接到 `/health` HTTP 终结点——必须先通过所有已注册的检查，应用才会被视为已准备好接受流量。
+
+通过配置禁用运行状况检查：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "StackExchange": {
+      "Redis": {
+        "DistributedCaching": {
+          "DisableHealthChecks": true
+        }
+      }
+    }
+  }
+}
+```
+
+### 可观测性和遥测
+
+该客户端集成通过 OpenTelemetry 自动配置日志记录、跟踪和指标。
+
+**日志记录**类别：
+
+- `Aspire.StackExchange.Redis`
+
+**跟踪**活动：
+
+- `OpenTelemetry.Instrumentation.StackExchangeRedis`
+
+**指标**通过 OpenTelemetry 发出。任何遥测功能都可以通过上述配置选项禁用。
+
+### 使用客户端
+
+在需要的位置注入 `IDistributedCache`，并使用标准的 ASP.NET Core 缓存 API：
+
+```csharp title="ExampleService.cs"
+using Microsoft.Extensions.Caching.Distributed;
+using System.Text;
+
+public class ExampleService(IDistributedCache cache)
+{
+    public async Task SetAsync(string key, string value, CancellationToken ct = default)
+    {
+        var bytes = Encoding.UTF8.GetBytes(value);
+        await cache.SetAsync(key, bytes, new DistributedCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5)
+        }, ct);
+    }
+
+    public async Task<string?> GetAsync(string key, CancellationToken ct = default)
+    {
+        var bytes = await cache.GetAsync(key, ct);
+        return bytes is null ? null : Encoding.UTF8.GetString(bytes);
+    }
+}
+```
+
+`IDistributedCache` 还可与 ASP.NET Core [会话状态](https://learn.microsoft.com/aspnet/core/fundamentals/app-state)、[输出缓存](https://learn.microsoft.com/aspnet/core/performance/caching/output) 和 [数据保护](https://learn.microsoft.com/aspnet/core/security/data-protection/introduction) 无缝集成。
+
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+  此集成仅适用于 C#。TypeScript、Go 和 Python 应用没有 `IDistributedCache` 等效项——请改用 [Redis 客户端集成](/zh-cn/integrations/caching/redis/redis-connect/) 直接连接到同一个 Redis 资源。
+</Aside>
+
+:::tip[注册商标]{icon="information"}
+
+<span id="registered-trademark"></span>
+Redis 是 Redis Ltd. 的注册商标。其中所有权利均保留在
+Redis Ltd. 手中。Microsoft 的任何使用仅用于参考目的，
+并不表示 Redis 与 Microsoft 之间存在任何赞助、认可
+或关联关系。
+
+:::

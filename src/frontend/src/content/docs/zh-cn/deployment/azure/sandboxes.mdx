@@ -1,0 +1,430 @@
+---
+title: 部署到 Azure Container Apps 沙盒
+seoTitle: 将 Aspire 应用部署到 Azure Container Apps 沙盒
+description: "使用 `aspire deploy` 把 Aspire 计算资源部署到 Azure Container Apps 沙盒——沙盒组、层级、自动挂起、终结点访问和标识。"
+---
+
+import { Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="预览" variant="caution" size="large" class="mb-1" />
+
+使用 `aspire deploy` 把 Aspire 应用部署到 [Azure Container Apps 沙盒](https://sandboxes.azure.com/docs/sandboxes/quickstart/setup-portal)。Aspire 会预配沙盒组、Azure 容器注册表，以及该组所需的托管标识和角色分配。然后它为每个计算资源构建或解析容器映像，并按照你在 AppHost 中配置的生命周期和终结点设置把它作为沙盒运行。
+
+:::caution[预览服务与预发行包]
+Azure Container Apps 沙盒是预览版 Azure 服务，`Aspire.Hosting.Azure.Sandboxes` 库是预发行版。该 Azure 服务尚未普遍可用，API 表面和部署行为可能发生变化。
+:::
+
+<LearnMore>
+  请先阅读[部署到 Azure](/zh-cn/deployment/azure/)，了解共有的 Azure
+  部署模型、身份验证和目标选择。
+</LearnMore>
+
+## 先决条件
+
+- [Aspire 先决条件](/zh-cn/get-started/prerequisites/)
+- 已安装 [Aspire CLI](/zh-cn/get-started/install-cli/)
+- 使用默认凭据源进行本地部署时，需安装 [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) 并使其位于 `PATH` 中
+- 一个具有 Azure Container Apps 沙盒预览访问权限的 Azure 订阅和区域
+- 在目标订阅中创建沙盒组、Azure 容器注册表资源、托管标识和限定范围的角色分配的权限
+- Docker 或 Podman，Aspire 用它来构建映像并检查其 Linux/amd64 清单
+
+默认情况下，本地部署使用 Azure CLI 凭据。部署前请先通过 Azure CLI 进行身份验证：
+
+```bash title="使用 Azure CLI 进行身份验证"
+az login
+```
+
+## 为 Azure Container Apps 沙盒配置 AppHost
+
+向你的 AppHost 添加 Azure Container Apps 沙盒支持：
+
+```bash title="Aspire CLI — 添加 Azure Container Apps 沙盒"
+aspire add Aspire.Hosting.Azure.Sandboxes
+```
+
+Aspire CLI 会把 [📦 Aspire.Hosting.Azure.Sandboxes](https://www.nuget.org/packages/Aspire.Hosting.Azure.Sandboxes) 集成添加到你的 AppHost。在该 Azure 服务处于预览期间，此包仅以预发行版提供。
+
+然后在 AppHost 中添加一个沙盒组。当沙盒组是 AppHost 中唯一的计算环境时，Aspire 会自动把由容器支持的计算资源——项目、容器和基于 Dockerfile 的资源——部署到其中：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addAzureSandboxGroup("sandboxes");
+
+await builder
+    .addDockerfile("web", "./web")
+    .withHttpEndpoint({ port: 8080, targetPort: 8080, name: "http" })
+    .withExternalHttpEndpoints();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureSandboxGroup("sandboxes");
+
+builder.AddDockerfile("web", "./web")
+    .WithHttpEndpoint(port: 8080, targetPort: 8080, name: "http")
+    .WithExternalHttpEndpoints();
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+沙盒组只影响发布和部署。当你用 `aspire run` 在本地运行 AppHost 时，Aspire 会把沙盒组添加到应用模型，但不会预配 Azure 沙盒资源，因此你的资源会照常本地运行。
+
+对于标准部署，你只需要沙盒组和你的计算资源。只有在你想要自定义资源的沙盒运行时选项时，才需要使用 <ApiReference name="Aspire.Hosting.AzureSandboxesExtensions.PublishAsAzureSandbox" />。
+
+## 自定义沙盒运行时选项
+
+在计算资源上调用 `PublishAsAzureSandbox`，以选择其资源层级、配置自动挂起和自动删除，或更改终结点访问：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import {
+    AzureSandboxAutoSuspendMode,
+    AzureSandboxTier,
+    createBuilder
+} from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addAzureSandboxGroup("sandboxes");
+
+await builder
+    .addDockerfile("web", "./web")
+    .withHttpEndpoint({ port: 8080, targetPort: 8080, name: "http" })
+    .withExternalHttpEndpoints()
+    .publishAsAzureSandbox({
+        tier: AzureSandboxTier.Large,
+        autoSuspendEnabled: true,
+        autoSuspendInterval: 900_000, // 15 minutes, in milliseconds
+        autoSuspendMode: AzureSandboxAutoSuspendMode.Disk,
+        endpoints: [{ name: "http", anonymous: true }]
+    });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureSandboxGroup("sandboxes");
+
+builder.AddDockerfile("web", "./web")
+    .WithHttpEndpoint(port: 8080, targetPort: 8080, name: "http")
+    .WithExternalHttpEndpoints()
+    .PublishAsAzureSandbox(new AzureSandboxOptions
+    {
+        Tier = AzureSandboxTier.Large,
+        AutoSuspendEnabled = true,
+        AutoSuspendInterval = TimeSpan.FromMinutes(15),
+        AutoSuspendMode = AzureSandboxAutoSuspendMode.Disk,
+        Endpoints =
+        [
+            new AzureSandboxEndpointOptions { Name = "http", Anonymous = true }
+        ]
+    });
+
+builder.Build().Run();
+```
+
+在 C# 中，你还可以传入一个用于配置选项的回调：`PublishAsAzureSandbox(options => options.Tier = AzureSandboxTier.Small)`。
+
+</TabItem>
+</Tabs>
+
+`PublishAsAzureSandbox` 在 `aspire run` 期间不起作用。
+
+### 资源层级
+
+`Tier` 选项设置每个沙盒的 CPU、内存和磁盘。默认层级是 `Medium`。
+
+| 层级         | vCPU | 内存    | 磁盘   |
+| ------------ | ---- | ------- | ------ |
+| `ExtraSmall` | 0.25 | 0.5 GiB | 5 GiB  |
+| `Small`      | 0.5  | 1 GiB   | 10 GiB |
+| `Medium`     | 1    | 2 GiB   | 20 GiB |
+| `Large`      | 2    | 4 GiB   | 40 GiB |
+| `ExtraLarge` | 4    | 8 GiB   | 80 GiB |
+
+### 生命周期选项
+
+使用生命周期选项可以在沙盒空闲时挂起它，或在一段时间后删除它。当你未设置 `AutoSuspendEnabled` 或 `AutoDeleteEnabled` 时，Aspire 不会为该设置发送生命周期策略，此时会应用服务的默认值。
+
+| 选项                  | 说明                                                                                                                                                  |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AutoSuspendEnabled`  | 启用或禁用自动挂起。设置 `AutoSuspendInterval` 或 `AutoSuspendMode` 时必须提供。                                                                       |
+| `AutoSuspendInterval` | 沙盒在被挂起前可以空闲多长时间。                                                                                                                       |
+| `AutoSuspendMode`     | 沙盒挂起时保留什么：`Memory` 保留内存和磁盘状态，`Disk` 仅保留磁盘状态，而 `None` 禁用快照保留。                                                       |
+| `AutoDeleteEnabled`   | 启用或禁用自动删除。设置 `AutoDeleteInterval` 或 `AutoDeleteTrigger` 时必须提供。                                                                      |
+| `AutoDeleteInterval`  | 删除沙盒前等待多长时间。                                                                                                                               |
+| `AutoDeleteTrigger`   | 启动自动删除计时的触发事件：`AfterSuspend` 或 `AfterCreation`。                                                                                        |
+
+持续时间必须使用整秒精度。C# AppHost 使用 `TimeSpan` 值，TypeScript AppHost 使用毫秒数，其中一秒为 `1_000`。
+
+## 终结点与访问
+
+Aspire 仅为标记为外部的终结点（例如通过 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithExternalHttpEndpoints" />）创建沙盒端口。每个公开的端口在沙盒代理上获得一个公共 HTTPS URL，该代理会终止 TLS 并把流量转发到容器的目标端口。
+
+- **默认需要身份验证。** 外部终结点默认需要 Microsoft Entra ID 身份验证。沙盒端口不使用允许列表，因此任何已通过 Entra ID 身份验证的用户都可以访问它。
+- **匿名访问需主动启用。** 要允许匿名访问，请在前面的示例中为 `AzureSandboxOptions.Endpoints` 中的该终结点把 `Anonymous` 设为 `true`。
+- **仅支持 HTTP。** 沙盒端口支持 HTTP 和 HTTP/2 终结点。不支持 TCP 终结点。
+- **必须提供目标端口。** 每个外部终结点都需要一个目标端口。共用同一目标端口的终结点会共用一个沙盒端口，因此它们必须使用相同的协议和匿名访问策略。
+- **.NET 项目。** 当外部项目资源在同一个目标端口上具有通常成对的 HTTP 和 HTTPS 终结点时，Aspire 会公开一个沙盒端口，把 HTTP 转发到该共享目标端口上的容器（未配置目标端口时为 8080）。对这两个终结点中任意一个的引用都会解析为同一个 HTTPS URL。若外部 HTTPS 终结点在同一目标端口上没有匹配的 HTTP 终结点，则不受支持。
+
+每个已公开终结点的公共 URL，以及每个沙盒组仪表板的链接，都会在 `aspire deploy` 完成后的部署摘要中显示。
+
+### 引用其他资源
+
+当两个资源都部署到同一个沙盒组、且被引用的终结点是外部终结点时，一个沙盒可以引用另一个沙盒的终结点。该引用会解析为被引用沙盒的公共 HTTPS URL，因此 Aspire 会先部署被引用的沙盒。不支持私有服务发现，也不支持跨沙盒组的引用。
+
+### 出站网络访问
+
+沙盒出站访问采用完全流量检查，并执行默认拒绝策略。Aspire 只允许出站流量发往它在每个沙盒已解析的环境变量和参数中找到的主机，例如终结点 URL 以及被引用资源连接字符串中的地址字段。
+
+## 部署到多个计算环境
+
+当一个 AppHost 包含多个计算环境时，请使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithComputeEnvironment" /> 显式分配每个计算资源。`PublishAsAzureSandbox` 会使用该分配，而不会自行选择环境：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { AzureSandboxTier, createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const aca = await builder.addAzureContainerAppEnvironment("aca");
+const sandboxes = await builder.addAzureSandboxGroup("sandboxes");
+
+await builder
+    .addDotnetProject("api", "../Api/Api.csproj")
+    .withComputeEnvironment(aca);
+
+await builder
+    .addDockerfile("worker", "./worker")
+    .withComputeEnvironment(sandboxes)
+    .publishAsAzureSandbox({ tier: AzureSandboxTier.Small });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var aca = builder.AddAzureContainerAppEnvironment("aca");
+var sandboxes = builder.AddAzureSandboxGroup("sandboxes");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithComputeEnvironment(aca);
+
+builder.AddDockerfile("worker", "./worker")
+    .WithComputeEnvironment(sandboxes)
+    .PublishAsAzureSandbox(new AzureSandboxOptions { Tier = AzureSandboxTier.Small });
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+## 标识与权限
+
+沙盒组对部署、映像拉取和工作负载使用各自独立的标识。
+
+### 部署标识
+
+在 Azure 预配沙盒组之后，Aspire 通过 Azure Container Apps 沙盒数据平面 API 创建磁盘映像、沙盒、生命周期设置和端口。这些调用以运行 `aspire deploy` 的标识执行，因此 Aspire 会把内置的 **Container Apps SandboxGroup Data Owner** 角色授予该标识，并限定为它预配的沙盒组。
+
+当你直接运行 `aspire deploy` 时，Aspire 会把角色分配绑定到已通过身份验证的 Azure 凭据的对象 ID 和主体类型。当你自行部署由 `aspire publish` 生成的 Bicep 时，请为执行部署的标识提供 `userPrincipalId` 和 `principalType` 参数。
+
+### 映像拉取标识
+
+对于新的沙盒组，Aspire 会创建一个专用的用户分配托管标识，将其挂接到沙盒组，并仅授予它该组 Azure 容器注册表上的 `AcrPull` 角色。该服务使用此标识从注册表导入私有映像。公共注册表映像无需它即可导入，并且注册表凭据不会发送给该服务，也不会存储在部署状态中。
+
+使用 <ApiReference name="Aspire.Hosting.AzureSandboxesExtensions.WithAcrPullIdentity" /> 提供另一个用户分配的标识。对于 Aspire 创建的沙盒组，该标识会被自动挂接，但你需要负责在注册表上授予它 `AcrPull`。
+
+### 工作负载标识
+
+映像拉取标识不会公开给沙盒工作负载。要为工作负载提供托管标识，请在沙盒组上进行配置：
+
+- <ApiReference name="Aspire.Hosting.AzureSandboxesExtensions.WithSystemAssignedIdentity" /> 为沙盒工作负载添加系统分配的托管标识。
+- <ApiReference name="Aspire.Hosting.AzureSandboxesExtensions.WithUserAssignedIdentity" /> 为沙盒工作负载添加用户分配的托管标识。
+- <ApiReference name="Aspire.Hosting.AzureSandboxesExtensions.WithNoManagedIdentity" /> 清除沙盒组上已配置的工作负载标识。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const workloadIdentity = await builder.addAzureUserAssignedIdentity("sandbox-identity");
+
+const sandboxes = await builder.addAzureSandboxGroup("sandboxes");
+await sandboxes.withUserAssignedIdentity(workloadIdentity);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var workloadIdentity = builder.AddAzureUserAssignedIdentity("sandbox-identity");
+
+builder.AddAzureSandboxGroup("sandboxes")
+    .WithUserAssignedIdentity(workloadIdentity);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+各个计算资源请求的工作负载标识也会在部署期间添加到沙盒组。
+
+<LearnMore>
+  有关 Aspire 中托管标识的更多信息，请参阅 [Azure
+  用户分配的托管标识](/zh-cn/integrations/cloud/azure/user-assigned-identity/)。
+</LearnMore>
+
+## 使用现有沙盒组
+
+要部署到已经存在的沙盒组，请将其标记为现有资源。Aspire 不会为现有沙盒组创建角色分配或映像拉取标识，因此在部署之前：
+
+- 在沙盒组上为部署标识授予 **Container Apps SandboxGroup Data Owner** 角色。
+- 向沙盒组挂接一个用户分配托管标识，在其使用的注册表上授予该标识 `AcrPull`，然后把它传给 `WithAcrPullIdentity`。该标识也必须标记为现有资源；否则发布和部署都会失败。
+
+下面的示例引用了现有的沙盒组、容器注册表和映像拉取标识：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const resourceGroup = await builder.addParameter("sandboxResourceGroup");
+const groupName = await builder.addParameter("sandboxGroupName");
+const registryName = await builder.addParameter("sandboxRegistryName");
+const pullIdentityName = await builder.addParameter("sandboxPullIdentityName");
+
+const registry = await builder.addAzureContainerRegistry("registry");
+await registry.asExisting(registryName, resourceGroup);
+
+const pullIdentity = await builder.addAzureUserAssignedIdentity("sandbox-pull");
+await pullIdentity.asExisting(pullIdentityName, resourceGroup);
+
+const sandboxes = await builder.addAzureSandboxGroup("sandboxes");
+await sandboxes.asExisting(groupName, resourceGroup);
+await sandboxes.withAzureContainerRegistry(registry);
+await sandboxes.withAcrPullIdentity(pullIdentity);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var resourceGroup = builder.AddParameter("sandboxResourceGroup");
+var groupName = builder.AddParameter("sandboxGroupName");
+var registryName = builder.AddParameter("sandboxRegistryName");
+var pullIdentityName = builder.AddParameter("sandboxPullIdentityName");
+
+var registry = builder.AddAzureContainerRegistry("registry")
+    .AsExisting(registryName, resourceGroup);
+
+var pullIdentity = builder.AddAzureUserAssignedIdentity("sandbox-pull")
+    .AsExisting(pullIdentityName, resourceGroup);
+
+builder.AddAzureSandboxGroup("sandboxes")
+    .AsExisting(groupName, resourceGroup)
+    .WithAzureContainerRegistry(registry)
+    .WithAcrPullIdentity(pullIdentity);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+Aspire 会使用现有沙盒组 Azure 输出中的订阅、资源组、位置和名称，而不是当前部署的资源组。
+
+<LearnMore>
+  有关引用现有 Azure 资源的更多信息，请参阅[使用
+  现有的 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/#使用现有-azure-资源)。
+</LearnMore>
+
+## 发布、部署和销毁
+
+沙盒组是 Azure Resource Manager 资源，但沙盒、磁盘映像、端口和生命周期设置只能通过区域数据平面 API 使用。因此 Aspire 用 Bicep 预配沙盒组，并自行执行沙盒部署。
+
+- **`aspire publish`** 为沙盒组、容器注册表、托管标识和角色分配生成 Bicep。沙盒、磁盘映像、端口及其 URL 在部署时才创建，因此不属于发布输出的一部分。
+- **`aspire deploy`** 预配 Azure 资源，把每个工作负载映像构建或解析为不可变的 Linux/amd64 摘要，创建磁盘映像和沙盒，配置生命周期设置和端口，并把结果记录到部署状态中。
+- **`aspire destroy`** 在 Azure 资源清理之前移除当前的和保留的沙盒及磁盘映像。
+
+Aspire 会用 AppHost 和 Azure 部署作用域为它创建的沙盒和磁盘映像添加标签。这些标签让后续的部署或销毁即便在你用 `--clear-cache` 清除了部署状态之后也能找到这些资源，同时不影响属于其他应用的资源。
+
+### 重新部署
+
+为了在对同一映像和终结点策略进行普通重新部署期间保持终结点引用有效，Aspire 可以保留紧邻的上一个沙盒，直到下一次成功部署。当映像摘要、终结点公开、协议或匿名访问设置发生变化时，Aspire 会立即移除上一个沙盒，以免旧的工作负载或安全配置仍可访问。如果 Aspire 在这样变更后无法移除它，部署会报告失败，但会保留新的部署及其状态。
+
+<LearnMore>
+  有关部署命令的更多信息，请参阅 [`aspire
+  publish`](/zh-cn/reference/cli/commands/aspire-publish/)、[`aspire
+  deploy`](/zh-cn/reference/cli/commands/aspire-deploy/)、[`aspire
+  destroy`](/zh-cn/reference/cli/commands/aspire-destroy/)和[部署状态
+  缓存](/zh-cn/deployment/deployment-state-caching/)。
+</LearnMore>
+
+## 限制
+
+Azure Container Apps 沙盒集成是实验性的，并且有意保持较小的范围。它目前不支持：
+
+- 卷或容器挂载、快照、shell 和文件 API，或交互式生命周期命令
+- TCP 端口、私有服务发现，或跨沙盒组的终结点引用
+- Windows 或 ARM64 映像；映像必须提供 Linux/amd64 清单
+- 任意注册表凭据
+- 将沙盒 URL 作为首轮 Azure 预配的输入，因为它们在沙盒部署之前并不存在
+
+## 另请参阅
+
+- [部署到 Azure](/zh-cn/deployment/azure/)
+- [Azure Container Apps 沙盒快速入门](https://sandboxes.azure.com/docs/sandboxes/quickstart/setup-portal)
+- [Azure 安全最佳做法](/zh-cn/deployment/azure/azure-security-best-practices/)
+- [📦 Aspire.Hosting.Azure.Sandboxes](https://www.nuget.org/packages/Aspire.Hosting.Azure.Sandboxes)
+- [GitHub 上的 Aspire.Hosting.Azure.Sandboxes 源代码](https://github.com/microsoft/aspire/tree/release/13.6/src/Aspire.Hosting.Azure.Sandboxes)

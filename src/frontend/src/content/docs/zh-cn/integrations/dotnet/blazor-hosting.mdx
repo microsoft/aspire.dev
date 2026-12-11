@@ -1,0 +1,222 @@
+---
+title: 在 AppHost 中设置 Blazor 托管
+seoTitle: '在 Aspire AppHost 中设置 Blazor 托管'
+description: 了解如何使用 Aspire Blazor 托管集成 API 在 AppHost 中为 Blazor WebAssembly 项目和 Blazor 网关建模。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+import LearnMore from '@components/LearnMore.astro';
+import blazorIcon from '@assets/icons/blazor-icon.svg';
+
+<Image
+  src={blazorIcon}
+  alt="Blazor 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Blazor 托管集成的参考。它列出了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Blazor WebAssembly 项目和 Blazor 网关建模的 AppHost API，并提供了 `AppHost.cs` 和 `apphost.mts` 两种示例。
+
+如果你不熟悉此集成，请从 [Blazor 托管入门](/zh-cn/integrations/dotnet/blazor-get-started/)开始。有关应用如何通过网关连接以及服务发现属性的信息，请参阅[连接 Blazor 应用与 API](../blazor-connect/)。
+
+## 安装
+
+要开始构建使用 Blazor 托管的 Aspire 应用，请安装 [📦 Aspire.Hosting.Blazor](https://www.nuget.org/packages/Aspire.Hosting.Blazor) NuGet 包：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```bash title="Terminal"
+aspire add Aspire.Hosting.Blazor
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的更多信息。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Blazor@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Blazor" Version="*" />
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```bash title="Terminal"
+aspire add Aspire.Hosting.Blazor
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的更多信息。
+</LearnMore>
+
+这会在 `aspire.config.json` 中更新 Blazor 托管包：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Blazor": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Blazor WebAssembly 应用
+
+使用 <ApiReference name="Aspire.Hosting.BlazorGatewayExtensions.AddBlazorWasmApp" /> 将 Blazor WebAssembly 项目添加到 AppHost 模型。在 TypeScript AppHost 中，此 API 名为 `addBlazorWasmProject`。Aspire 不会将 WebAssembly 应用作为独立进程启动；而是由 [Blazor 网关](#添加-blazor-网关)将其提供给浏览器。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addDotnetProject('api', '../MyApi/MyApi.csproj');
+
+const blazorApp = await builder
+  .addBlazorWasmProject('app', '../MyBlazorApp/MyBlazorApp.csproj')
+  .withReference(api);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREBLAZOR001
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddDotnetProject("api", "../MyApi/MyApi.csproj");
+
+var blazorApp = builder.AddBlazorWasmApp("app", "../MyBlazorApp/MyBlazorApp.csproj")
+    .WithReference(api);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Blazor 网关
+
+使用 <ApiReference name="Aspire.Hosting.BlazorGatewayExtensions.AddDotnetProjectBlazorGateway" /> 添加 Blazor 网关资源。网关是你的 Blazor 应用面向浏览器的终结点：它为 WebAssembly 客户端提供服务，并转发客户端的 API 和遥测流量。网关由 Aspire 提供，因此无需创建网关项目。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const gateway = await builder
+  .addDotnetProjectBlazorGateway('gateway')
+  .withExternalHttpEndpoints();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var gateway = builder.AddDotnetProjectBlazorGateway("gateway")
+    .WithExternalHttpEndpoints();
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithExternalHttpEndpoints" /> 将网关终结点标记为可从外部访问，以便浏览器流量可以到达你的应用。
+
+:::note[升级到 Aspire 17？]
+`AddBlazorGateway` 创建基于旧版 `ProjectResource` 类型的网关。请将其替换为 `AddDotnetProjectBlazorGateway`；`WithBlazorClientApp` 调用保持不变。如果你自定义了网关的发布行为，请在切换后查看该配置。有关从 `ProjectResource` 全面迁移的更多信息，请参阅[迁移到新的 DotnetProjectResource](/zh-cn/integrations/dotnet/migrate-dotnet-project-resource/)。
+:::
+
+## 将客户端应用与网关关联
+
+使用 <ApiReference name="Aspire.Hosting.BlazorGatewayExtensions.WithBlazorClientApp" parameterTypes={['Aspire.Hosting.ApplicationModel.IResourceBuilder<Aspire.Hosting.Dotnet.DotnetProjectResource>', 'Aspire.Hosting.ApplicationModel.IResourceBuilder<Aspire.Hosting.BlazorWasmAppResource>', 'string', 'string', 'bool']} /> 将 WebAssembly 应用资源绑定到 Blazor 网关：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const weatherApi = await builder.addDotnetProject(
+  'weatherapi',
+  '../WeatherApi/WeatherApi.csproj'
+);
+
+const blazorApp = await builder
+  .addBlazorWasmProject('app', '../MyBlazorApp/MyBlazorApp.csproj')
+  .withReference(weatherApi);
+
+await builder
+  .addDotnetProjectBlazorGateway('gateway')
+  .withExternalHttpEndpoints()
+  .withBlazorClientApp(blazorApp);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREBLAZOR001
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var weatherApi = builder.AddDotnetProject("weatherapi", "../WeatherApi/WeatherApi.csproj");
+
+var blazorApp = builder.AddBlazorWasmApp("app", "../MyBlazorApp/MyBlazorApp.csproj")
+    .WithReference(weatherApi);
+
+builder.AddDotnetProjectBlazorGateway("gateway")
+    .WithExternalHttpEndpoints()
+    .WithBlazorClientApp(blazorApp);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+网关会将客户端的服务引用转发到浏览器应用，并在发布 AppHost 时一并包含。浏览器调试器资源仅在本地运行时创建。
+
+<Aside type="note">
+  当你从 Blazor 应用资源引用 API 终结点时，Aspire 会将服务发现连接属性发布到使用方应用。有关详细信息和示例，请参阅[连接 Blazor 应用与 API](../blazor-connect/)。
+</Aside>
+
+:::note
+`Aspire.Hosting.Blazor` 是预发行包，其 API 在将来的版本中可能会更改。实验性的 Blazor 托管类型（如 `BlazorWasmAppResource`）会报告 [`ASPIREBLAZOR001`](/zh-cn/diagnostics/aspireblazor001/) 诊断，因此 C# 示例会抑制该诊断。
+:::
+## 另请参阅
+
+- [Blazor 托管入门](/zh-cn/integrations/dotnet/blazor-get-started/)
+- [连接 Blazor 应用与 API](/zh-cn/integrations/dotnet/blazor-connect/)
+- [在 AppHost 中设置 .NET / C# 应用](/zh-cn/integrations/frameworks/dotnet/dotnet-host/)
+- [迁移到新的 DotnetProjectResource](/zh-cn/integrations/dotnet/migrate-dotnet-project-resource/)
+- [Aspire 集成概述](/zh-cn/integrations/overview/)

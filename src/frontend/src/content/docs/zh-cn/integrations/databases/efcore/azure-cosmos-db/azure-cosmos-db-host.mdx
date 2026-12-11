@@ -1,0 +1,319 @@
+---
+title: 在 AppHost 中设置 Azure Cosmos DB（EF Core）
+description: 了解如何使用 Aspire Azure Cosmos DB 托管集成，在 Aspire 解决方案中为使用 EF Core 的使用方应用协调和配置 Cosmos DB 账户。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import InstallPackage from '@components/InstallPackage.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+import cosmosDbIcon from '@assets/icons/azure-cosmosdb-icon.png';
+import cosmosResourceRelationships from '@assets/integrations/cloud/azure/cosmos-db/cosmos-resource-relationships.svg';
+import cosmosResourceRelationshipsLight from '@assets/integrations/cloud/azure/cosmos-db/cosmos-resource-relationships-light.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={cosmosDbIcon}
+  alt="Azure Cosmos DB 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Azure Cosmos DB 托管集成的 AppHost 参考，介绍其与 EF Core 客户端集成配合使用的方式。文中列出了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Cosmos DB 账户、数据库和容器资源建模的 AppHost API。
+
+如果你是第一次接触 EF Core Azure Cosmos DB 集成，请从 [EF Core Azure Cosmos DB 集成入门](/zh-cn/integrations/databases/efcore/azure-cosmos-db/azure-cosmos-db-get-started/)指南开始。有关 C# 使用方应用如何根据本页公开的资源注册 `DbContext`，请参阅[使用 EF Core 连接到 Azure Cosmos DB](../azure-cosmos-db-connect/)。
+
+<Aside type="note">
+  AppHost 托管集成由直接使用 `CosmosClient` 的集成和此 EF Core 集成**共享**——两者使用相同的 `Aspire.Hosting.Azure.CosmosDB` 包和相同的 <ApiReference name="Aspire.Hosting.AzureCosmosExtensions.AddAzureCosmosDB" /> API。区别在于客户端包：EF Core 应用安装 `Aspire.Microsoft.EntityFrameworkCore.Cosmos` 并调用 `AddCosmosDbContext`，而直接使用 SDK 的应用安装 `Aspire.Microsoft.Azure.Cosmos` 并调用 `AddAzureCosmosClient`。有关包含 TypeScript 和 Go 示例的完整 AppHost 参考，请参阅 [Azure Cosmos DB 托管集成](/zh-cn/integrations/cloud/azure/azure-cosmos-db/azure-cosmos-db-host/)。
+</Aside>
+
+## 安装
+
+要开始构建使用 Azure Cosmos DB 的 Aspire 应用，请在 AppHost 项目中安装 [📦 Aspire.Hosting.Azure.CosmosDB](https://www.nuget.org/packages/Aspire.Hosting.Azure.CosmosDB) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add cosmosdb
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Azure.CosmosDB@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Azure.CosmosDB" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add cosmosdb
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会使用 Azure Cosmos DB 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.CosmosDB": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add cosmosdb
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会使用 Azure Cosmos DB 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.CosmosDB": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Azure Cosmos DB 资源
+
+在 AppHost 项目中，调用 `AddAzureCosmosDB` 以添加并返回 Azure Cosmos DB 资源构建器：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cosmos = builder.AddAzureCosmosDB("cosmos-db");
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cosmos = await builder.addAzureCosmosDB("cosmos-db");
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddAzureCosmosDB("cosmos-db")
+
+	// After adding all resources, run the app...
+}
+```
+</TabItem>
+</Tabs>
+
+<Aside type="caution">
+  调用 `AddAzureCosmosDB` 时，它会隐式调用 <ApiReference name="Aspire.Hosting.AzureProvisionerExtensions.AddAzureProvisioning" />——这会在应用启动期间添加动态生成 Azure 资源的支持。应用必须配置相应的订阅和位置。有关详细信息，请参阅[本地预配：配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)。
+</Aside>
+
+## 添加 Azure Cosmos DB 数据库和容器资源
+
+Aspire 会为 Azure Cosmos DB 资源之间的父子关系建模。例如，一个 Cosmos DB 账户可以有多个数据库，而每个数据库又可以有多个容器。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cosmos = builder.AddAzureCosmosDB("cosmos-db");
+var db = cosmos.AddCosmosDatabase("db");
+var container = db.AddContainer("entries", "/id");
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WaitFor(container)
+    .WithReference(container);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cosmos = await builder.addAzureCosmosDB("cosmos-db");
+const db = await cosmos.addCosmosDatabase("db");
+const container = await db.addContainer("entries", "/id");
+
+await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .waitFor(container)
+    .withReference(container);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	cosmos := builder.AddAzureCosmosDB("cosmos-db")
+	db := cosmos.AddCosmosDatabase("db")
+	container := db.AddContainer("entries", "/id")
+
+	apiservice := builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+	apiservice.WaitFor(container)
+	apiservice.WithReference(container)
+
+	// After adding all resources, run the app...
+}
+```
+</TabItem>
+</Tabs>
+
+下图展示了 Azure Cosmos DB 资源之间的父子关系：
+
+<ThemeImage
+  dark={cosmosResourceRelationships}
+  light={cosmosResourceRelationshipsLight}
+  label="Azure Cosmos DB 资源关系"
+  alt="描绘 Azure Cosmos DB 资源父子关系的示意图。"
+/>
+
+有关详细信息，请参阅 [Azure Cosmos DB 中的数据库、容器和项](https://learn.microsoft.com/azure/cosmos-db/resource-model)。
+
+## 添加 Azure Cosmos DB 模拟器资源
+
+若要在没有 Azure 订阅的情况下在本地运行，请在 Cosmos DB 资源构建器上链式调用 <ApiReference name="Aspire.Hosting.AzureCosmosExtensions.RunAsEmulator" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cosmos = builder.AddAzureCosmosDB("cosmos-db")
+    .RunAsEmulator();
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cosmos = await builder.addAzureCosmosDB("cosmos-db");
+await cosmos.runAsEmulator();
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	cosmos := builder.AddAzureCosmosDB("cosmos-db")
+	cosmos.RunAsEmulator()
+
+	// After adding all resources, run the app...
+}
+```
+</TabItem>
+</Tabs>
+
+调用 `RunAsEmulator` 时，它会将你的 Cosmos DB 资源配置为使用 [Azure Cosmos DB 模拟器](https://learn.microsoft.com/azure/cosmos-db/local-emulator)容器（`mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator`）在本地运行。
+
+有关完整的模拟器配置参考（网关端口、数据卷、分区数以及基于 Linux 的预览版模拟器），请参阅 [Azure Cosmos DB 托管集成](/zh-cn/integrations/cloud/azure/azure-cosmos-db/azure-cosmos-db-host/#以模拟器方式运行)。
+
+## 连接到现有 Azure Cosmos DB 账户
+
+你可能已有想要连接的 Azure Cosmos DB 账户。请链式调用 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.AsExisting" />，以标注你的资源是现有资源：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var existingCosmosName = builder.AddParameter("existingCosmosName");
+var existingCosmosResourceGroup = builder.AddParameter("existingCosmosResourceGroup");
+
+var cosmosdb = builder.AddAzureCosmosDB("cosmos-db")
+    .AsExisting(existingCosmosName, existingCosmosResourceGroup);
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(cosmosdb);
+
+// After adding all resources, run the app...
+```
+
+有关将 Azure Cosmos DB 资源视为现有资源的详细信息，请参阅[使用现有 Azure 资源](/zh-cn/integrations/cloud/azure/overview/#使用现有-azure-资源)。
+
+## 预配生成的 Bicep
+
+发布应用时，Aspire 会随清单文件一起为 Cosmos DB 账户生成 Bicep。有关完整的生成 Bicep 和基础结构自定义参考（包括 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" />），请参阅 [Azure Cosmos DB 托管集成](/zh-cn/integrations/cloud/azure/azure-cosmos-db/azure-cosmos-db-host/#预配生成的-bicep)。
+
+## 托管集成运行状况检查
+
+Azure Cosmos DB 托管集成会自动为 Cosmos DB 资源添加运行状况检查。该运行状况检查会验证 Cosmos DB 是否正在运行，以及能否与其建立连接。
+
+该托管集成依赖于 [📦 AspNetCore.HealthChecks.CosmosDb](https://www.nuget.org/packages/AspNetCore.HealthChecks.CosmosDb) NuGet 包。

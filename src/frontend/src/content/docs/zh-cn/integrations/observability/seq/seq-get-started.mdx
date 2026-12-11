@@ -1,0 +1,88 @@
+---
+title: Seq 集成入门
+seoTitle: 在 .NET 中开始使用 Aspire Seq 集成
+description: "使用 Aspire Seq 托管集成和客户端集成在本地运行 Seq、从 C# 和 TypeScript 应用发送日志，并利用内置仪表板浏览结构化事件。"
+prev: false
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import seqIcon from '@assets/icons/seq-icon.png';
+
+<Image
+  src={seqIcon}
+  alt="Seq 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Seq](https://datalust.co/seq) 是为结构化日志数据构建的智能搜索、分析和警报服务器。Aspire Seq 集成让你将 Seq 服务器建模为 AppHost 中的一等资源，然后把连接信息交给任何消费应用——无论使用哪种语言。
+
+## 为什么将 Seq 与 Aspire 一起使用
+
+通过 Aspire 添加 Seq——而不是手动配置容器和连接字符串——为你带来以下好处：
+
+- **零配置本地开发。** Aspire 使用 [`docker.io/datalust/seq`](https://hub.docker.com/r/datalust/seq) 容器映像运行 Seq，并采用持久生存期，以便你的日志历史在重启后仍然保留。
+- **跨语言一致的连接信息。** 一旦从消费应用中引用 Seq 资源，Aspire 就会以可预测的格式将连接属性作为环境变量注入，这些属性适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **仪表板可观测性。** Seq 资源会与其他服务一起显示在 Aspire 仪表板中，并包含日志和状态。
+- **一流的 C# 客户端集成。** C# 应用可以使用 `Aspire.Seq` 包自动将 OpenTelemetry 日志和跟踪导出到 Seq，所有这些都从同一资源名称配置。
+
+## 各部分如何协同工作
+
+Seq 集成包含两个方面：一个**托管集成**，用于在 AppHost 中为 Seq 服务器资源建模；以及一个供引用该资源的消费应用使用的**连接方案**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service seq(aspire:seq)[Seq server] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:seq
+  seq:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，将 Seq 服务器建模为资源。**客户端集成**位于每个消费应用中，使用 Aspire 注入的连接信息将日志和跟踪发送到 Seq。
+
+实现这一目标需要两步：在 AppHost 中为 Seq 资源建模，然后从每个需要它的应用连接到它。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Seq 建模
+
+    将 Seq 托管集成添加到 AppHost，然后声明一个 Seq 资源，并从需要发送遥测的应用中引用它。[Seq 托管集成](/zh-cn/integrations/observability/seq/seq-host/)一文介绍了每项功能——数据卷、数据绑定装载、接受 EULA 和终结点——并提供了 C# 与 TypeScript 的并排示例。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/observability/seq/seq-host/'>
+        在 AppHost 中设置 Seq
+    </LinkButton>
+
+2. ### 从消费应用进行连接
+
+    当你从消费应用引用 Seq 资源时，Aspire 会以环境变量的形式注入其连接信息。有关连接属性参考以及 C#、Go、Python 和 TypeScript 的分语言示例（包括配置 OpenTelemetry 导出的完整 C# 客户端集成），请参阅[连接到 Seq](/zh-cn/integrations/observability/seq/seq-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/observability/seq/seq-connect/'>
+        连接到 Seq
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Seq 文档](https://docs.datalust.co/)
+- [Seq EULA](https://datalust.co/doc/eula-current.pdf)
