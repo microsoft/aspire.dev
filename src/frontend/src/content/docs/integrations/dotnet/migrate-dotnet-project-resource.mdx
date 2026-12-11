@@ -215,6 +215,7 @@ Replace the SDK in the AppHost project file and add the packages:
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <IsAspireHost>true</IsAspireHost>
     <!-- Keep your existing properties, such as UserSecretsId -->
   </PropertyGroup>
 
@@ -225,6 +226,8 @@ Replace the SDK in the AppHost project file and add the packages:
 
 </Project>
 ```
+
+Declare `IsAspireHost` explicitly. Tools such as `azd` query it before package restore to detect the AppHost, and with `Microsoft.NET.Sdk` the default from `Aspire.Hosting.AppHost` isn't available until restore has run. Without it, on a clean agent `azd provision` can treat the project as an ordinary .NET service and look for a checked-in `infra/main.bicep` instead of generating infrastructure. Restoring the AppHost before starting `azd` is a workaround.
 
 If the project uses a nested `<Sdk Name="Aspire.AppHost.Sdk" ... />` element instead, remove that element. If you use Central Package Management, omit the `Version` attributes and add matching `PackageVersion` items to `Directory.Packages.props`; otherwise restore reports `NU1008`.
 
@@ -243,6 +246,8 @@ Replace the SDK directive with package directives:
 ```
 
 Keep your other directives, run configuration, and user secrets.
+
+`azd` doesn't evaluate MSBuild properties for file-based AppHosts. It recognizes `apphost.cs` only when it contains the `#:sdk Aspire.AppHost.Sdk` directive. If you deploy a file-based AppHost with `azd`, keep the directive for now and set `#:property SuppressAspireAppHostSdkObsoleteWarning=true`, or convert the AppHost to a project file that declares `IsAspireHost`.
 
 </TabItem>
 </Tabs>
