@@ -1,7 +1,7 @@
 ---
-title: Compiler Error ASPIRE009
+title: Compiler Warning ASPIRE009
 seoTitle: 'ASPIRE009: The Aspire CLI bundle could not be resolved · Aspire'
-description: Learn what causes Aspire compiler error ASPIRE009 — the AppHost is configured to use the Aspire CLI bundle, but the bundle could not be resolved — and how to fix it.
+description: Learn what causes Aspire compiler warning ASPIRE009 — the AppHost is configured to use the Aspire CLI bundle, but the bundle could not be resolved — and how to fix it.
 ---
 
 import { Badge } from '@astrojs/starlight/components';
@@ -15,9 +15,11 @@ import { Badge } from '@astrojs/starlight/components';
 
 > '[ProjectName]' is configured to use the Aspire CLI bundle, but the bundle could not be resolved.
 
-This diagnostic error is reported when an AppHost project opts in to the Aspire CLI bundle (`AspireUseCliBundle=true`) but the AppHost build can't resolve a usable bundle layout for the developer control plane (DCP) and the Aspire Dashboard.
+This diagnostic warning is reported when an AppHost project opts in to the Aspire CLI bundle (`AspireUseCliBundle=true`) but the AppHost build can't resolve a usable bundle layout for the developer control plane (DCP) and the Aspire Dashboard.
 
 When neither `AspireCliPath` nor `AspireCliBundlePath` is set, a usable `dnx` host can resolve or prepare the required bundle layout through the selected Aspire CLI package. Therefore, a missing `aspire` command alone doesn't cause `ASPIRE009`. Explicit paths are authoritative: an invalid `AspireCliPath` or `AspireCliBundlePath` causes `ASPIRE009` even when `dnx` is available.
+
+ `ASPIRE009` is a warning, so builds that only compile the AppHost (for example, CI jobs without an Aspire CLI installation) still succeed. The warning means the AppHost will try to locate the bundle again when it starts. At run time, if the DCP or dashboard path is still missing after configuration, the `ASPIRE_*` environment variables, and build metadata, then the AppHost falls back to resolving a bundle by using the project's bundle settings, and then logs a warning that names the bundle it used. In the default `Path` mode it uses the first `aspire` CLI on `PATH` and then `ASPIRE_HOME`; `Dnx` mode skips `PATH`. Explicit `AspireCliPath`, `AspireCliBundlePath`, and `DnxPinned` layouts stay authoritative: when they don't resolve, no other location is tried. Builds using MSBuild's `-warnaserror` switch still fail on `ASPIRE009` unless it is suppressed, for example through `NoWarn`. The `TreatWarningsAsErrors` property alone applies to compiler warnings and doesn't promote this MSBuild warning.
 
 When automatic CLI bundle setup fails, `ASPIRE009` includes the setup command's captured standard output and standard error, including DNX package acquisition errors such as feed or authentication failures. If a PATH CLI setup attempt falls back to DNX and neither produces a usable bundle, output from both attempts is included alongside the corresponding command. Successful or recovered setup attempts keep their output at diagnostic verbosity only, even when warnings are treated as errors.
 
@@ -32,7 +34,7 @@ The following configuration produces `ASPIRE009` when the specified directory is
 </PropertyGroup>
 ```
 
-## To correct this error
+## To correct this warning
 
 If you set `AspireCliPath` or `AspireCliBundlePath`, correct or remove the invalid property:
 
