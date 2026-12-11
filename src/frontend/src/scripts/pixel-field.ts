@@ -1,14 +1,11 @@
-// Shared WebGL "pixel field": domain-warped noise drawn on a low-resolution canvas, upscaled
+// WebGL "pixel field": domain-warped noise drawn on a low-resolution canvas, upscaled
 // with `image-rendering: pixelated`, and quantised with an ordered (Bayer) dither into four
-// Aspire purples. Used by the homepage footer banner and, more quietly, behind the hero.
+// Aspire purples. Used by the homepage footer banner.
 
 import { MEDIA, matchesMedia } from '@utils/breakpoints';
 
-export type PixelFieldPlacement = 'footer' | 'hero';
-
 export interface PixelFieldOptions {
-  placement: PixelFieldPlacement;
-  /** Element whose text the shader redraws so the cursor's ripples can light it (footer only). */
+  /** Element whose text the shader redraws so the cursor's ripples can light it. */
   wordmark?: HTMLElement;
   /** Called after each frame is drawn. */
   onDraw?: () => void;
@@ -25,9 +22,7 @@ const FRAGMENT = `
   uniform float u_cell;
   uniform float u_time;
   uniform float u_strength;
-  uniform float u_placement;
   uniform float u_hasText;
-  uniform float u_heroCap;
   uniform vec3 u_tone[4];
   uniform vec3 u_ink[3];
   uniform vec2 u_mouse;
@@ -94,16 +89,6 @@ const FRAGMENT = `
     return -length(p) * sign(p.y);
   }
 
-  // Hero: hangs from the top edge, heavier toward the sides so the headline stays calm.
-  vec4 hero(vec2 cell, vec2 px, vec2 size, float t) {
-    float fromTop = (size.y - px.y) / size.y;
-    float reach = 0.42 + 0.12 * noise(vec2(px.x / 180.0 + t * 0.04, 5.1));
-    float sides = mix(0.12, 1.0, smoothstep(0.15, 0.7, abs(px.x / size.x * 2.0 - 1.0)));
-    float v = cloud(px, t) * (1.0 - smoothstep(0.0, reach, fromTop)) * sides;
-    // Capped to the faintest tone(s) (see u_heroCap) so the hero's own glow stays the focus.
-    return shade(min(v * u_strength, u_heroCap), cell);
-  }
-
   // Footer: rises from the bottom edge, heavier at both ends, and dithers out over its upper
   // half. The letters are drawn here too (from the text mask) so the cursor's ripples light them.
   vec4 footer(vec2 cell, vec2 px, vec2 size, float t) {
@@ -129,7 +114,7 @@ const FRAGMENT = `
     vec2 cell = gl_FragCoord.xy;
     vec2 px = cell * u_cell;
     vec2 size = u_res * u_cell;
-    gl_FragColor = u_placement > 0.5 ? hero(cell, px, size, u_time) : footer(cell, px, size, u_time);
+    gl_FragColor = footer(cell, px, size, u_time);
   }
 `;
 
@@ -167,7 +152,7 @@ function compile(gl: WebGLRenderingContext, type: number, source: string) {
  */
 export function mountPixelField(
   root: HTMLElement,
-  { placement, wordmark, onDraw }: PixelFieldOptions
+  { wordmark, onDraw }: PixelFieldOptions
 ): (() => void) | undefined {
   const canvas = root.querySelector('canvas');
   const gl = canvas?.getContext('webgl', { alpha: true, antialias: false });
@@ -211,7 +196,6 @@ export function mountPixelField(
   const uHasText = uniform('u_hasText');
   const uCell = uniform('u_cell');
   let cell = cellSize();
-  gl.uniform1f(uniform('u_placement'), placement === 'hero' ? 1 : 0);
   gl.uniform1i(uniform('u_text'), 0);
 
   const applyTheme = () => {
@@ -225,8 +209,6 @@ export function mountPixelField(
           '--aspire-purple-300',
           '--aspire-purple-500',
         ];
-    // The hero only ever uses the faintest tone; in dark mode even 900 reads too strongly.
-    if (placement === 'hero' && dark) tones[0] = '--aspire-purple-950';
     gl.uniform3fv(
       uniform('u_tone'),
       tones.flatMap((name) => toRgb(probe, styles.getPropertyValue(name)))
@@ -239,10 +221,7 @@ export function mountPixelField(
         toRgb(probe, styles.getPropertyValue(name))
       )
     );
-    const base = dark ? 0.95 : 0.85;
-    gl.uniform1f(uStrength, placement === 'hero' ? base * (dark ? 0.45 : 0.55) : base);
-    // Shade levels are quarters: dark mode's second tone is already saturated, so it keeps one.
-    gl.uniform1f(uniform('u_heroCap'), dark ? 0.24 : 0.49);
+    gl.uniform1f(uStrength, dark ? 0.95 : 0.85);
   };
 
   // Rasterises the wordmark at cell resolution so the shader can draw (and ripple) the letters.
@@ -376,9 +355,7 @@ export function mountPixelField(
     attributes: true,
     attributeFilter: ['data-theme'],
   });
-  if (placement === 'footer') {
-    window.addEventListener('pointermove', onPointerMove, { passive: true });
-  }
+  window.addEventListener('pointermove', onPointerMove, { passive: true });
   document.addEventListener('visibilitychange', update);
   reduceMotion.addEventListener('change', update);
 
