@@ -2,8 +2,9 @@
 // generates (`llms-full.txt` is indexed by `aspire docs` in the Aspire CLI):
 //   - a hidden `Source: <url>` paragraph at the end of each page, so pages in
 //     llms*.txt can be keyed and cited by URL instead of by title;
-//   - page-relative links (`../x/`) rewritten to site paths, which resolve to
-//     the same targets on the site but stay valid once pages are concatenated.
+//   - page-relative links (`../x/`, `#x`) rewritten to site paths, which
+//     resolve to the same targets on the site but stay valid once pages are
+//     concatenated.
 
 const SITE = 'https://aspire.dev';
 const DOCS_DIR = '/src/content/docs/';
@@ -26,7 +27,7 @@ export function docsPagePathname(filePath) {
   return slug ? `/${slug}/` : '/';
 }
 
-const isRelative = (url) => !/^(?:[a-z][a-z\d+.-]*:|\/|#|\?)/i.test(url);
+const isRelative = (url) => !/^(?:[a-z][a-z\d+.-]*:|\/|\?)/i.test(url);
 
 /** @param {any} node @param {(node: any) => void} fn */
 function visit(node, fn) {

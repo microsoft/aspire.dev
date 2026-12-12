@@ -27,6 +27,6 @@ test('appends a hidden Source line and resolves page-relative links', async () =
   );
   expect(code).toContain('href="/integrations/caching/redis/redis-connect/"');
   expect(code).toContain('href="/docs/"');
-  expect(code).toContain('href="#x"');
+  expect(code).toContain('href="/integrations/caching/redis/redis-host/#x"');
   expect(code).toContain('href="https://redis.io"');
 });
