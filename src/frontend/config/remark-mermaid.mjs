@@ -5,23 +5,51 @@ import { renderMermaid } from '../src/utils/mermaid.mjs';
 export function remarkMermaid() {
   return (tree) => {
     function visit(parent) {
-      for (const [index, node] of parent.children.entries()) {
+      parent.children = parent.children.flatMap((node) => {
         if (node.type === 'code' && node.lang === 'mermaid') {
-          parent.children[index] = {
-            type: 'paragraph',
-            children: [],
-            data: {
-              hName: 'pre',
-              hProperties: { className: ['mermaid'], 'data-processed': 'true' },
-              hChildren: fromHtml(renderMermaid(node.value), { fragment: true }).children,
+          return [
+            {
+              type: 'paragraph',
+              children: [],
+              data: {
+                hName: 'pre',
+                hProperties: { className: ['mermaid'], 'data-processed': 'true' },
+                hChildren: fromHtml(renderMermaid(node.value), { fragment: true }).children,
+              },
+              position: node.position,
             },
-            position: node.position,
-          };
-        } else if (Array.isArray(node.children)) {
-          visit(node);
+            hiddenMermaidSource(node.value),
+          ];
         }
-      }
+        if (Array.isArray(node.children)) visit(node);
+        return [node];
+      });
     }
     visit(tree);
+  };
+}
+
+/**
+ * The diagram source, hidden on the site but kept in llms*.txt (the rendered
+ * SVG is stripped there via `customSelectors`). The trailing empty `<span>`
+ * keeps Expressive Code from treating this as a code block to render.
+ */
+function hiddenMermaidSource(value) {
+  return {
+    type: 'paragraph',
+    children: [],
+    data: {
+      hName: 'pre',
+      hProperties: { hidden: true, style: 'display:none', 'data-pagefind-ignore': '' },
+      hChildren: [
+        {
+          type: 'element',
+          tagName: 'code',
+          properties: { className: ['language-mermaid'] },
+          children: [{ type: 'text', value }],
+        },
+        { type: 'element', tagName: 'span', properties: {}, children: [] },
+      ],
+    },
   };
 }
