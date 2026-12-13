@@ -90,6 +90,43 @@ test.describe('sidebar controls', () => {
     await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
     await expect.poll(() => bottom('#sidebar-toggle')).toBe(before);
     expect(before).toBeGreaterThan(900 - 80);  });
+
+  for (const [name, path] of [
+    ['topic', '/get-started/first-app/'],
+    ['API', '/reference/api/csharp/aspire.hosting.kubernetes/'],
+  ] as const) {
+    test(`${name} sidebar scrolls its menu and then the page`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(testInfo.project.name !== 'desktop-chromium', 'Persistent sidebar is desktop-only');
+      const sidebar = await openSidebar(page, path);
+      const scroller = await treeScroller(page);
+      if (name === 'API') {
+        await expect(sidebar.locator('[data-api-sidebar-tree-state="loaded"]')).toBeAttached();
+      }
+      await sidebar.locator('.sidebar-toggle-all').click();
+      await expect
+        .poll(() => scroller.evaluate((el) => el.scrollHeight - el.clientHeight))
+        .toBeGreaterThan(300);
+      await scroller.evaluate((el) => (el.scrollTop = 0));
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await scroller.hover();
+      await page.mouse.wheel(0, 300);
+      await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+      await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight));
+      await page.mouse.wheel(0, 600);
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+
+      await sidebar.locator('#sidebar-toggle').click();
+      await expect(sidebar.locator('#sidebar-toggle')).toHaveAttribute('aria-expanded', 'false');
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await sidebar.locator('.starlight-sidebar-topics').hover();
+      await page.mouse.wheel(0, 600);
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    });
+  }
 });
 
 test.describe('tooltips', () => {
