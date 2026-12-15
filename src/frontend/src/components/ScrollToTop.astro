@@ -79,6 +79,38 @@ const label = labels[language] ?? labels[language.split('-')[0]] ?? labels.en;
           button.style.setProperty('--scroll-to-top-lift', `${next}px`);
         }
       };
+      let dock = -1;
+      let dockRight = -1;
+      // When the page footer's metadata stacks (narrow, no sidebar), align the
+      // button with the footer content's right edge and dock it beside the
+      // build row, so it rides up with that row instead of covering what follows.
+      const updateDock = () => {
+        const footer = root.hasAttribute('data-has-sidebar')
+          ? null
+          : document.querySelector<HTMLElement>('.footer-bottom');
+        const row = footer?.querySelector<HTMLElement>('.footer-build');
+        let next = 0;
+        let nextRight = -1;
+        if (footer && row && getComputedStyle(footer).flexDirection === 'column') {
+          const rowBox = row.getBoundingClientRect();
+          const rest = parseFloat(getComputedStyle(button).bottom) + button.offsetHeight / 2;
+          const target = window.innerHeight - (rowBox.top + rowBox.height / 2);
+          next = Math.max(0, Math.round(target - rest));
+          nextRight = Math.round(root.clientWidth - footer.getBoundingClientRect().right);
+        }
+        if (next !== dock) {
+          dock = next;
+          button.style.setProperty('--scroll-to-top-dock', `${next}px`);
+        }
+        if (nextRight !== dockRight) {
+          dockRight = nextRight;
+          if (nextRight >= 0) {
+            button.style.setProperty('--scroll-to-top-dock-right', `${nextRight}px`);
+          } else {
+            button.style.removeProperty('--scroll-to-top-dock-right');
+          }
+        }
+      };
       const update = () => {
         this.frame = undefined;
         button.classList.toggle(
@@ -86,6 +118,7 @@ const label = labels[language] ?? labels[language.split('-')[0]] ?? labels.en;
           window.scrollY > 10 && window.outerWidth / window.innerWidth <= 3
         );
         updateLift();
+        updateDock();
       };
       const schedule = () => {
         this.frame ??= window.requestAnimationFrame(update);
