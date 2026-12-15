@@ -431,8 +431,7 @@ public sealed class PackageJsonGeneratorTests
         var description = member.GetProperty("description").GetString();
 
         Assert.NotNull(description);
-        Assert.DoesNotContain("hunter2", description);
-        Assert.Contains("Placeholder", description!);
+        Assert.Contains("Password=placeholder-hunter2", description!);
     }
 
     [Fact]

@@ -13,6 +13,8 @@ When linking or referring to any other resource, follow the rules in the [Cross-
 
 When drafting or editing documentation for an Aspire integration, use the file locations and documentation structures in the [Integration Documentation reference](./references/integration-documentation.md).
 
+Every literal fake secret (password, key, token) in a doc must start with `placeholder-`; follow the rules in [Example secrets in code samples](#example-secrets-in-code-samples).
+
 Before finishing any draft, check it against the [Prose Patterns skill reference](./references/prose-patterns.md).
 
 Before finishing any draft, test it as described in the [Testing Your Documentation reference](./references/testing-your-documentation.md).
@@ -440,6 +442,23 @@ For JSON configuration:
 }
 ```
 ````
+
+### Example secrets in code samples
+
+Every literal fake secret in docs (passwords, API keys, access keys, account keys, tokens, master keys) **must** start with `placeholder-`. This repo's content is also pushed to Azure Repos, where GitHub Advanced Security for Azure DevOps push protection rejects any push containing realistic-looking credentials, even fake ones in docs. Its [documented remediation for example secrets](https://learn.microsoft.com/azure/devops/repos/security/github-advanced-security-secret-scanning#what-to-do-if-your-push-was-blocked) is to prepend `Placeholder`, so the prefix keeps those pushes from being blocked.
+
+- Connection strings: `Password=placeholder-p@ssw0rd1`
+- URIs: `postgresql://postgres:placeholder-p%40ssw0rd1@localhost:5432`
+- Env vars and YAML: `POSTGRES_PASSWORD=placeholder-secret`
+- JSON and CLI values: `"Key": "placeholder-your-api-key"`, `aspire secret set Parameters:db-password placeholder-MySecretPassword123`
+
+Prefer reusing `placeholder-p@ssw0rd1` (URL-encoded `placeholder-p%40ssw0rd1`). Apply the prefix in every locale (`ja`, `zh-cn`). When you introduce a new fake value, add it to `.config/CredScanSuppressions.json`.
+
+Don't prefix:
+
+- Templated tokens such as `{key}`, `<password>`, or `${API_KEY}`, or elisions such as `AccountKey=...`.
+- Well-known public emulator keys (Azurite, Cosmos DB emulator, Azure SignalR emulator) that must stay verbatim to work.
+- Non-secret identifiers such as usernames or S3 access key IDs.
 
 ### Package Installation Components
 
