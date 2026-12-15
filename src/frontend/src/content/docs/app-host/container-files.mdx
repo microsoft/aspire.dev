@@ -104,20 +104,20 @@ if err != nil {
 
 builder.AddContainer("myapp", "myapp:latest").
 	WithContainerFilesCallback("/app/config", func(context aspire.ContainerFileSystemCallbackContext, _ *aspire.CancellationToken) []aspire.ContainerFileSystemItem {
-		appSettings := context.CreateFile("appsettings.json", &aspire.CreateFileOptions{
-			Contents: aspire.StringPtr(`{
+		appSettings := context.CreateFile("appsettings.json",
+			aspire.CreateFileContents(`{
     "Logging": {
         "LogLevel": {
             "Default": "Information"
         }
     }
 }`),
-		})
+		)
 
-		initScript := context.CreateFile("init.sh", &aspire.CreateFileOptions{
-			Contents: aspire.StringPtr("#!/bin/bash\necho 'Initializing...'"),
-			Mode:     aspire.IntPtr(0o700), // Owner: read, write, execute
-		})
+		initScript := context.CreateFile("init.sh",
+			aspire.CreateFileContents("#!/bin/bash\necho 'Initializing...'"),
+			aspire.CreateFileMode(0o700), // Owner: read, write, execute
+		)
 		scripts := context.CreateDirectory("scripts", []aspire.ContainerFileSystemItem{initScript})
 
 		return []aspire.ContainerFileSystemItem{appSettings, scripts}
@@ -272,9 +272,9 @@ builder.AddContainer("worker", "worker:latest").
 		}
 
 		return []aspire.ContainerFileSystemItem{
-			context.CreateFile("runtime-config.json", &aspire.CreateFileOptions{
-				Contents: aspire.StringPtr(string(config)),
-			}),
+			context.CreateFile("runtime-config.json",
+				aspire.CreateFileContents(string(config)),
+			),
 		}
 	})
 
@@ -350,14 +350,14 @@ builder.AddContainer("myapp", "myapp:latest").
 	WithContainerFilesCallback("/app/config", func(context aspire.ContainerFileSystemCallbackContext, _ *aspire.CancellationToken) []aspire.ContainerFileSystemItem {
 		return []aspire.ContainerFileSystemItem{
 			// File with inline contents
-			context.CreateFile("config.yaml", &aspire.CreateFileOptions{
-				Contents: aspire.StringPtr("key: value"),
-			}),
+			context.CreateFile("config.yaml",
+				aspire.CreateFileContents("key: value"),
+			),
 
 			// File sourced from the host file system
-			context.CreateFile("data.csv", &aspire.CreateFileOptions{
-				SourcePath: aspire.StringPtr("/path/to/data.csv"),
-			}),
+			context.CreateFile("data.csv",
+				aspire.CreateFileSourcePath("/path/to/data.csv"),
+			),
 		}
 	})
 
@@ -412,10 +412,10 @@ if err != nil {
 builder.AddContainer("myapp", "myapp:latest").
 	WithContainerFilesCallback("/app/config", func(context aspire.ContainerFileSystemCallbackContext, _ *aspire.CancellationToken) []aspire.ContainerFileSystemItem {
 		return []aspire.ContainerFileSystemItem{
-			context.CreateFile("optional-config.json", &aspire.CreateFileOptions{
-				Contents:        aspire.StringPtr("{}"),
-				ContinueOnError: aspire.BoolPtr(true),
-			}),
+			context.CreateFile("optional-config.json",
+				aspire.CreateFileContents("{}"),
+				aspire.CreateFileContinueOnError(true),
+			),
 		}
 	})
 
@@ -494,13 +494,13 @@ if err != nil {
 
 builder.AddContainer("myapp", "myapp:latest").
 	WithContainerFilesCallback("/app", func(context aspire.ContainerFileSystemCallbackContext, _ *aspire.CancellationToken) []aspire.ContainerFileSystemItem {
-		caCert := context.CreateFile("ca.pem", &aspire.CreateFileOptions{
-			SourcePath: aspire.StringPtr("/path/to/ca.pem"),
-		})
-		serverKey := context.CreateFile("server.key", &aspire.CreateFileOptions{
-			SourcePath: aspire.StringPtr("/path/to/server.key"),
-			Mode:       aspire.IntPtr(0o400), // Owner: read
-		})
+		caCert := context.CreateFile("ca.pem",
+			aspire.CreateFileSourcePath("/path/to/ca.pem"),
+		)
+		serverKey := context.CreateFile("server.key",
+			aspire.CreateFileSourcePath("/path/to/server.key"),
+			aspire.CreateFileMode(0o400), // Owner: read
+		)
 		privateDir := context.CreateDirectory("private", []aspire.ContainerFileSystemItem{serverKey})
 
 		return []aspire.ContainerFileSystemItem{
@@ -596,9 +596,9 @@ if err != nil {
 builder.AddContainer("myapp", "myapp:latest").
 	WithContainerFilesCallback("/certs", func(context aspire.ContainerFileSystemCallbackContext, _ *aspire.CancellationToken) []aspire.ContainerFileSystemItem {
 		return []aspire.ContainerFileSystemItem{
-			context.CreateCertificateFile("ca-cert.pem", &aspire.CreateCertificateFileOptions{
-				Contents: aspire.StringPtr(string(pemCertificate)),
-			}),
+			context.CreateCertificateFile("ca-cert.pem",
+				aspire.CreateCertificateFileContents(string(pemCertificate)),
+			),
 		}
 	})
 
@@ -682,14 +682,14 @@ if err != nil {
 builder.AddContainer("myapp", "myapp:latest").
 	WithContainerFilesCallback("/app/data", func(context aspire.ContainerFileSystemCallbackContext, _ *aspire.CancellationToken) []aspire.ContainerFileSystemItem {
 		return []aspire.ContainerFileSystemItem{
-			context.CreateFile("shared.txt", &aspire.CreateFileOptions{
-				Contents: aspire.StringPtr("shared data"),
-			}),
-			context.CreateFile("user-only.txt", &aspire.CreateFileOptions{
-				Contents: aspire.StringPtr("private data"),
-				Owner:    aspire.IntPtr(1000),
-				Group:    aspire.IntPtr(1000),
-			}),
+			context.CreateFile("shared.txt",
+				aspire.CreateFileContents("shared data"),
+			),
+			context.CreateFile("user-only.txt",
+				aspire.CreateFileContents("private data"),
+				aspire.CreateFileOwner(1000),
+				aspire.CreateFileGroup(1000),
+			),
 		}
 	}, aspire.ContainerFilesCallbackOptions(&aspire.ContainerFilesOptions{
 		DefaultOwner: aspire.Float64Ptr(33), // www-data
@@ -774,10 +774,10 @@ if err != nil {
 builder.AddContainer("myapp", "myapp:latest").
 	WithContainerFilesCallback("/app/scripts", func(context aspire.ContainerFileSystemCallbackContext, _ *aspire.CancellationToken) []aspire.ContainerFileSystemItem {
 		return []aspire.ContainerFileSystemItem{
-			context.CreateFile("run.sh", &aspire.CreateFileOptions{
-				Contents: aspire.StringPtr("#!/bin/bash\necho 'Running'"),
-				Mode:     aspire.IntPtr(0o700), // Owner: read, write, execute
-			}),
+			context.CreateFile("run.sh",
+				aspire.CreateFileContents("#!/bin/bash\necho 'Running'"),
+				aspire.CreateFileMode(0o700), // Owner: read, write, execute
+			),
 		}
 	}, aspire.ContainerFilesCallbackOptions(&aspire.ContainerFilesOptions{
 		Umask: aspire.Float64Ptr(0o007), // Remove all permissions for others
