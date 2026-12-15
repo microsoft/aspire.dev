@@ -1,0 +1,157 @@
+---
+title: 多语言架构
+seoTitle: 'Aspire 多语言架构：C#、TypeScript 和 Go'
+description: 了解 Aspire 如何使用客户机/主机架构、ATS、SDK 生成和基于本地令牌的身份验证来支持 TypeScript 和 Go AppHost。
+---
+
+import LearnMore from '@components/LearnMore.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+Aspire 支持用多种语言编写 AppHost。虽然编排引擎基于 .NET 构建，但客户机/主机架构允许以 TypeScript 和 Go（以及将来的其他语言）编写的 AppHost 访问 Aspire 集成、服务发现和仪表板。
+
+## 为什么使用共享后端
+
+Aspire 的托管集成和部署发布器用 .NET 编写，并已积累本地编排、诊断和发布所需的运行时行为。为每种客户机语言重写这些集成会重复大量行为，并显著增加维护成本。
+
+相反，客户机语言只声明资源，例如 <ApiReference name="Aspire.Hosting.RedisBuilderExtensions.AddRedis" />、<ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.AddPostgres" /> 和 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" />，而 .NET 主机负责启动容器、连接服务发现、运行健康检查和生成部署产物等编排事项。代价是需要一次本地 IPC 跳转，这比在多种语言中各自维护同样的集成面要便宜得多。
+
+## 客户机/主机模型
+
+运行 TypeScript AppHost 时，Aspire CLI 会编排两个进程：
+
+- **客户机**：你的 `apphost.mts` 进程，运行在 Node.js 中
+- **主机**：Aspire 编排服务器，运行在 .NET 上
+
+客户机通过本地传输上的 JSON-RPC 与主机通信：macOS 和 Linux 上使用 Unix 套接字，Windows 上使用命名管道。你的代码调用 `addRedis()` 或 `withReference()` 等方法，生成的 SDK 会将这些调用转换为 RPC 请求。
+
+Go AppHost 的工作方式相同。客户机是你的 `apphost.go` 程序，CLI 使用 `go run .` 启动它，它调用生成的 `aspire` 包中的 `AddRedis()` 和 `WithReference()` 等方法。
+
+```mermaid
+flowchart TB
+    subgraph Guest["Guest Process (Node.js)"]
+        TS["apphost.mts"]
+        SDK["Generated SDK (.aspire/modules/)"]
+        Client["JSON-RPC Client"]
+        TS --> SDK --> Client
+    end
+
+    subgraph Host["Host Process (Aspire Server)"]
+        RPC["JSON-RPC Server"]
+        Dispatcher["Capability Dispatcher"]
+        Integrations["Hosting Integrations"]
+        RPC --> Dispatcher --> Integrations
+    end
+
+    subgraph Managed["Managed Resources"]
+        Dashboard["Dashboard"]
+        Containers["Containers"]
+        Discovery["Service Discovery"]
+    end
+
+    Client <-->|"Local transport"| RPC
+    Integrations --> Dashboard & Containers & Discovery
+```
+
+## 启动顺序
+
+1. CLI 使用所需的托管包准备主机进程。
+2. ATS 扫描器检查程序集的导出内容，并将用于 AppHost 语言的 SDK 生成到 `.aspire/modules/`。
+3. CLI 启动主机进程并创建本地套接字或管道终结点。
+4. CLI 启动客户机进程，并通过环境变量传递连接详细信息。
+5. 客户机连接并调用 <ApiReference name="Aspire.Hosting.DistributedApplication.CreateBuilder" />、`addRedis`、`build` 和 <ApiReference name="Aspire.Hosting.DistributedApplication.RunAsync" /> 等功能。
+6. 主机编排资源、启动仪表板并管理应用程序生命周期。
+
+## 基于令牌的身份验证
+
+客户机进程使用为该会话生成的一次性令牌向主机进行身份验证，该令牌在启动时通过环境变量传递。本地传输还受操作系统文件权限保护，因此只有以同一用户身份运行的进程才能连接。客户机到主机的通信不涉及任何公共网络端口。
+
+## Aspire 类型系统
+
+Aspire 类型系统（ATS）是连接 .NET 和客户机语言的契约。每个跨越边界的导出类型都会获得一个可移植的类型标识，该标识由其程序集和类型名称派生。
+
+### 类型类别
+
+| 类别 | 说明 | 序列化 |
+|----------|-------------|---------------|
+| **Primitive** | `string`、`int`、`bool`、`double` 及类似标量类型 | JSON 原生值 |
+| **Enum** | .NET 枚举类型 | 字符串成员名称 |
+| **Handle** | 对主机端对象的不透明引用 | JSON 句柄封装 |
+| **DTO** | 标记为导出的数据传输对象 | JSON 对象 |
+| **Callback** | 客户机提供的委托函数 | 回调标识符 |
+| **Array** | 不可变集合 | JSON 数组 |
+| **List / dictionary** | 可变集合 | 属性用句柄，参数用 JSON |
+
+### ATS 如何映射到 TypeScript
+
+| .NET 类型 | TypeScript 表示形式 |
+|----------|---------------------------|
+| 基元类型 | 原生 TypeScript 基元类型 |
+| 枚举 | 字符串字面量联合类型 |
+| 资源类型 | 带流式方法的类型化句柄对象 |
+| DTO | 序列化为 JSON 的接口 |
+| 集合 | 数组和 `Record<string, T>` |
+| 委托 | 异步回调函数 |
+
+资源类型通过句柄传递。实际实例保留在主机进程中，而 TypeScript SDK 保留引用并将方法调用作为 JSON-RPC 请求分发。
+
+### ATS 如何映射到 Go
+
+| .NET 类型 | Go 表示形式 |
+|----------|-------------------|
+| 基元类型 | `string`、`bool`，数字使用 `float64` |
+| 枚举 | 带类型化常量的字符串类型，例如 `aspire.ContainerLifetimePersistent` |
+| 资源类型 | 带可链式方法且返回同一句柄类型的接口 |
+| DTO | 序列化为 JSON 的结构体 |
+| 集合 | 切片（如 `[]string`）和映射（如 `map[string]string`） |
+| 委托 | Go 函数 |
+
+Go SDK 以同样的方式通过句柄传递资源类型。每个资源接口都封装一个指向主机端对象的句柄，调用方法即发送 JSON-RPC 请求。
+
+## 多态扁平化
+
+.NET API 依赖继承、接口和泛型。客户机 SDK 无需直接公开这种完整形态。在扫描期间，ATS 会扁平化导出的类型系统，使生成的客户机 API 更易于使用：
+
+- 具体类型获得全部适用的能力。
+- 接口关系会展开为可直接调用的成员。
+- 泛型约束会解析为可导出的具体表面。
+
+这种扁平化意味着，像 `RedisResource` 这样的资源可以同时公开来自共享接口的流式方法和 Redis 特有的 API，而无需客户机语言对原始继承树建模。
+
+## SDK 生成
+
+TypeScript SDK 由托管集成程序集生成。当你使用 `aspire add` 添加集成时，CLI 会：
+
+1. 加载集成程序集。
+2. 扫描导出的方法和类型。
+3. 应用 ATS 规则，包括多态扁平化。
+4. 将类型化的 TypeScript 包装器输出到 `.aspire/modules/`。
+
+这使 SDK 与 .NET 实现保持同步。集成作者无需手写 TypeScript 绑定；他们导出 .NET API，CLI 会自动生成客户机表面。
+
+对于 Go AppHost，CLI 会将 Go 包输出到 `.aspire/modules/`。请参阅[生成的 SDK](/zh-cn/app-host/go-apphost/#生成的-sdk)。
+
+<LearnMore>
+  如果你正在构建托管集成并希望它与 TypeScript
+  AppHost 配合工作，请参阅[多语言集成](/zh-cn/extensibility/multi-language-integration-authoring/)。
+</LearnMore>
+
+## 相同的模型，不同的语法
+
+AppHost 模型与语言无关。TypeScript 或 Go AppHost 定义的资源、引用和依赖关系图与 C# AppHost 完全相同，区别仅在于编写语法。
+
+| 概念 | C# | TypeScript | Go |
+|---------|----|------------|----|
+| 创建生成器 | `DistributedApplication.CreateBuilder(args)` | `await createBuilder()` | `aspire.CreateBuilder()` |
+| 添加资源 | `builder.AddRedis("cache")` | `await builder.addRedis("cache")` | `builder.AddRedis("cache")` |
+| 引用 | `.WithReference(db)` | `.withReference(db)` | `.WithReference(db)` |
+| 等待 | `.WaitFor(api)` | `.waitFor(api)` | `.WaitFor(api)` |
+| 生成并运行 | `builder.Build().Run()` | `await builder.build().run()` | `builder.Build()` 然后 `app.Run()` |
+
+由此产生的仪表板、服务发现行为、健康检查和部署产物都来自同一个主机端编排引擎。
+
+## 另请参阅
+
+- [构建你的第一个应用](/zh-cn/get-started/first-app/?lang=typescript) — 从 TypeScript AppHost 开始
+- [Go AppHost 入门](/zh-cn/app-host/go-apphost/)
+- [资源模型](/zh-cn/architecture/resource-model/) — 了解 Aspire 如何对资源和关系建模
+- [多语言集成](/zh-cn/extensibility/multi-language-integration-authoring/) — 让你的集成与 TypeScript AppHost 配合工作

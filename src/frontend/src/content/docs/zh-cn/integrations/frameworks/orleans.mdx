@@ -1,0 +1,572 @@
+---
+title: Orleans 集成
+seoTitle: 适用于 Aspire AppHost 的 Microsoft Orleans 集成
+description: 了解如何使用 Aspire Orleans 托管集成在 Aspire 解决方案中协调和配置 Orleans 群集。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import InstallPackage from '@components/InstallPackage.astro';
+import orleansIcon from '@assets/icons/microsoft-orleans.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={orleansIcon}
+  alt="Orleans logo"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Orleans 托管集成的参考文档。文中列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Orleans 群集建模的 AppHost API，并给出了 `AppHost.cs` 和 `apphost.mts` 两种形式的示例。
+
+[Orleans](https://github.com/dotnet/orleans) 是一个跨平台框架，用于构建可弹性缩放且容错的分布式应用程序。与其他 Aspire 集成不同，Orleans 集成不会创建容器。相反，Orleans 服务作为 AppHost 中的资源进行建模，其配置会传播到任何引用它的项目。
+
+:::note
+此集成需要 Orleans 8.1.0 或更高版本。
+:::
+
+## 托管集成
+
+若要开始使用 Orleans 构建 Aspire 应用，请在 AppHost 项目中安装 [📦 Aspire.Hosting.Orleans](https://www.nuget.org/packages/Aspire.Hosting.Orleans) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add Aspire.Hosting.Orleans
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Orleans@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Orleans" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add Aspire.Hosting.Orleans
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息。
+</LearnMore>
+
+这会在你的 `aspire.config.json` 中加入 Orleans 托管集成包：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Orleans": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add Aspire.Hosting.Orleans
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息。
+</LearnMore>
+
+这会在你的 `aspire.config.json` 中加入 Orleans 托管集成包：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Orleans": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+### 添加 Orleans 资源
+
+调用 <ApiReference name="Aspire.Hosting.OrleansServiceExtensions.AddOrleans" /> 以添加并返回 Orleans 服务资源构建器。为 Orleans 资源提供的名称用于诊断目的。对于大多数应用程序，`"default"` 值即可：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var orleans = builder.AddOrleans("default");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from "./.aspire/modules/aspire.mjs";
+
+const builder = await createBuilder();
+
+const orleans = await builder.addOrleans("default");
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddOrleans("default")
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+### 将 Azure 存储用于群集和 grain 存储
+
+在 Orleans 应用中，基本构建基块是 **grain**。Grain 可以具有持久状态，这些状态必须持久化到某处。**Azure Blob 存储**是受支持的位置之一。
+
+Orleans 主机还会在成员资格表中注册自身，以便 silo 能够相互发现并组成群集。**Azure 表存储**是这种成员资格表的常用选择。
+
+若要为 Orleans 配置 Azure 存储群集和 grain 存储，请先在 AppHost 项目中安装 [📦 Aspire.Hosting.Azure.Storage](https://www.nuget.org/packages/Aspire.Hosting.Azure.Storage) NuGet 包：
+
+<InstallPackage packageName="Aspire.Hosting.Azure.Storage" />
+
+然后使用 <ApiReference name="Aspire.Hosting.OrleansServiceExtensions.WithClustering" /> 和 <ApiReference name="Aspire.Hosting.OrleansServiceExtensions.WithGrainStorage" /> 为 Orleans 资源配置群集和 grain 存储：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.AddAzureStorage("storage");
+var clusteringTable = storage.AddTables("clustering");
+var grainStorage = storage.AddBlobs("grainstate");
+
+var orleans = builder.AddOrleans("default")
+    .WithClustering(clusteringTable)
+    .WithGrainStorage("Default", grainStorage);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from "./.aspire/modules/aspire.mjs";
+
+const builder = await createBuilder();
+
+const storage = await builder.addAzureStorage("storage");
+const clusteringTable = await storage.addTables("clustering");
+const grainStorage = await storage.addBlobs("grainstate");
+
+const orleans = await builder.addOrleans("default")
+    .withClustering(clusteringTable)
+    .withGrainStorage("Default", grainStorage);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+storage := builder.AddAzureStorage("storage")
+clusteringTable := storage.AddTables("clustering")
+grainStorage := storage.AddBlobs("grainstate")
+
+builder.AddOrleans("default").
+	WithClustering(clusteringTable).
+	WithGrainStorage("Default", grainStorage)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+任何引用 Orleans 资源的项目也会自动继承对 `clusteringTable` 资源的引用。
+
+### 添加 Orleans 服务器项目
+
+将项目作为 Orleans 服务器（silo）添加到解决方案中。从服务器项目引用 Orleans 资源，以便它接收群集和存储配置。在 TypeScript AppHost 中，使用 `withOrleansReference` 将项目配置为 silo：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.AddAzureStorage("storage");
+var clusteringTable = storage.AddTables("clustering");
+var grainStorage = storage.AddBlobs("grainstate");
+
+var orleans = builder.AddOrleans("default")
+    .WithClustering(clusteringTable)
+    .WithGrainStorage("Default", grainStorage);
+
+var server = builder.AddDotnetProject("orleans-server", "../OrleansServer/OrleansServer.csproj")
+    .WithReference(orleans);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from "./.aspire/modules/aspire.mjs";
+
+const builder = await createBuilder();
+
+const storage = await builder.addAzureStorage("storage");
+const clusteringTable = await storage.addTables("clustering");
+const grainStorage = await storage.addBlobs("grainstate");
+
+const orleans = await builder.addOrleans("default")
+    .withClustering(clusteringTable)
+    .withGrainStorage("Default", grainStorage);
+
+const server = await builder.addDotnetProject("orleans-server", "../OrleansServer/OrleansServer.csproj")
+    .withOrleansReference(orleans);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+storage := builder.AddAzureStorage("storage")
+clusteringTable := storage.AddTables("clustering")
+grainStorage := storage.AddBlobs("grainstate")
+
+orleans := builder.AddOrleans("default").
+	WithClustering(clusteringTable).
+	WithGrainStorage("Default", grainStorage)
+
+server := builder.AddDotnetProject("orleans-server", "../OrleansServer/OrleansServer.csproj").
+	WithOrleansReference(orleans)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+当从项目引用 Orleans 资源时，依赖的存储资源也会被间接引用。
+
+### 添加 Orleans 客户端项目
+
+Orleans 客户端与 Orleans 群集中承载的 grain 通信。例如，前端 Web 应用调用在 Orleans 服务器上运行的 grain。使用 `asClient()`（或 `AsClient()`）引用 Orleans 资源，以便将项目配置为客户端而不是 silo。在 TypeScript AppHost 中，使用 `withOrleansClientReference` 进行 Orleans 客户端引用：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.AddAzureStorage("storage");
+var clusteringTable = storage.AddTables("clustering");
+var grainStorage = storage.AddBlobs("grainstate");
+
+var orleans = builder.AddOrleans("default")
+    .WithClustering(clusteringTable)
+    .WithGrainStorage("Default", grainStorage);
+
+var client = builder.AddDotnetProject("orleans-client", "../OrleansClient/OrleansClient.csproj")
+    .WithReference(orleans.AsClient());
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from "./.aspire/modules/aspire.mjs";
+
+const builder = await createBuilder();
+
+const storage = await builder.addAzureStorage("storage");
+const clusteringTable = await storage.addTables("clustering");
+const grainStorage = await storage.addBlobs("grainstate");
+
+const orleans = await builder.addOrleans("default")
+    .withClustering(clusteringTable)
+    .withGrainStorage("Default", grainStorage);
+
+const client = await builder.addDotnetProject("orleans-client", "../OrleansClient/OrleansClient.csproj")
+    .withOrleansClientReference(orleans.asClient());
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+storage := builder.AddAzureStorage("storage")
+clusteringTable := storage.AddTables("clustering")
+grainStorage := storage.AddBlobs("grainstate")
+
+orleans := builder.AddOrleans("default").
+	WithClustering(clusteringTable).
+	WithGrainStorage("Default", grainStorage)
+
+client := builder.AddDotnetProject("orleans-client", "../OrleansClient/OrleansClient.csproj").
+	WithOrleansClientReference(orleans.AsClient())
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 创建 Orleans 服务器项目
+
+AppHost 项目配置完成后，接下来实现 Orleans 服务器项目。添加所需的 NuGet 包：
+
+```bash title="Terminal"
+dotnet add package Aspire.Azure.Data.Tables
+dotnet add package Aspire.Azure.Storage.Blobs
+dotnet add package Microsoft.Orleans.Server
+dotnet add package Microsoft.Orleans.Persistence.AzureStorage
+dotnet add package Microsoft.Orleans.Clustering.AzureStorage
+```
+
+在 Orleans 服务器项目的 `Program.cs` 文件中，添加 Azure 存储 blob 和表客户端，然后调用 `UseOrleans`：
+
+```csharp title="Program.cs"
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddKeyedAzureTableServiceClient("clustering");
+builder.AddKeyedAzureBlobServiceClient("grainstate");
+builder.UseOrleans();
+
+var app = builder.Build();
+
+app.Run();
+```
+
+### 示例：CounterGrain 实现
+
+下面是一个 Orleans 服务器项目的完整示例，其中包括名为 `CounterGrain` 的 grain：
+
+```csharp title="Program.cs"
+using Orleans;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddKeyedAzureTableServiceClient("clustering");
+builder.AddKeyedAzureBlobServiceClient("grainstate");
+builder.UseOrleans();
+
+var app = builder.Build();
+
+app.Run();
+
+public interface ICounterGrain : IGrainWithStringKey
+{
+    Task<int> GetCountAsync();
+    Task<int> IncrementAsync();
+}
+
+[GenerateSerializer]
+public class CounterState
+{
+    [Id(0)]
+    public int Count { get; set; }
+}
+
+public class CounterGrain : Grain, ICounterGrain
+{
+    private readonly IPersistentState<CounterState> _state;
+
+    public CounterGrain(
+        [PersistentState("count", "Default")] IPersistentState<CounterState> state)
+    {
+        _state = state;
+    }
+
+    public Task<int> GetCountAsync() => Task.FromResult(_state.State.Count);
+
+    public async Task<int> IncrementAsync()
+    {
+        _state.State.Count++;
+        await _state.WriteStateAsync();
+        return _state.State.Count;
+    }
+}
+```
+
+## 创建 Orleans 客户端项目
+
+在 Orleans 客户端项目中，添加所需的 NuGet 包：
+
+```bash title="Terminal"
+dotnet add package Aspire.Azure.Data.Tables
+dotnet add package Aspire.Azure.Storage.Blobs
+dotnet add package Microsoft.Orleans.Client
+dotnet add package Microsoft.Orleans.Persistence.AzureStorage
+dotnet add package Microsoft.Orleans.Clustering.AzureStorage
+```
+
+在 Orleans 客户端项目的 `Program.cs` 文件中，添加 Azure 表存储客户端，然后调用 `UseOrleansClient`：
+
+```csharp title="Program.cs"
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddKeyedAzureTableServiceClient("clustering");
+builder.UseOrleansClient();
+
+var app = builder.Build();
+
+app.MapGet("/", async (IGrainFactory grains) =>
+{
+    var grain = grains.GetGrain<ICounterGrain>("counter");
+    var count = await grain.IncrementAsync();
+    return Results.Ok(new { count });
+});
+
+app.Run();
+```
+
+前面的代码调用了上面 Orleans 服务器示例中定义的 `CounterGrain` grain。
+
+## 启用 OpenTelemetry
+
+按照约定，Aspire 解决方案包含一个 _服务默认值_ 项目，用于定义共享配置和行为。若要为 OpenTelemetry 配置 Orleans，请修改服务默认值项目中的 `ConfigureOpenTelemetry` 方法，以添加 Orleans 计量器和跟踪源：
+
+```csharp title="ServiceDefaults.cs"
+public static IHostApplicationBuilder ConfigureOpenTelemetry(this IHostApplicationBuilder builder)
+{
+    builder.Logging.AddOpenTelemetry(logging =>
+    {
+        logging.IncludeFormattedMessage = true;
+        logging.IncludeScopes = true;
+    });
+
+    builder.Services.AddOpenTelemetry()
+        .WithMetrics(metrics =>
+        {
+            metrics.AddAspNetCoreInstrumentation()
+                .AddHttpClientInstrumentation()
+                .AddRuntimeInstrumentation()
+                .AddMeter("Microsoft.Orleans");
+        })
+        .WithTracing(tracing =>
+        {
+            tracing.AddAspNetCoreInstrumentation()
+                .AddHttpClientInstrumentation()
+                .AddSource("Microsoft.Orleans.Runtime")
+                .AddSource("Microsoft.Orleans.Application");
+        });
+
+    builder.AddOpenTelemetryExporters();
+
+    return builder;
+}
+```
+
+## 受支持的提供程序
+
+Orleans Aspire 集成支持 Orleans 提供程序的一个有限子集：
+
+**群集：**
+
+- Redis
+- Azure 存储表
+
+**持久化：**
+
+- Redis
+- Azure 存储表
+- Azure 存储 Blob
+
+**提醒：**
+
+- Redis
+- Azure 存储表
+
+**Grain 目录：**
+
+- Redis
+- Azure 存储表
+
+自 Orleans 8.1.0 版起，不支持流式处理提供程序。
+
+## 另请参阅
+
+- [GitHub 上的 Orleans](https://github.com/dotnet/orleans)
+- [Orleans 文档](https://learn.microsoft.com/dotnet/orleans/)
+- [📦 Aspire.Hosting.Orleans](https://www.nuget.org/packages/Aspire.Hosting.Orleans)
+- [📦 Aspire.Hosting.Azure.Storage](https://www.nuget.org/packages/Aspire.Hosting.Azure.Storage)
+- [AppHost 概述](/zh-cn/get-started/app-host/)

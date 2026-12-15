@@ -1,0 +1,89 @@
+---
+title: Valkey 集成入门
+seoTitle: 在 .NET 中开始使用 Aspire Valkey 集成
+description: 了解 Aspire Valkey 集成如何托管 Valkey 缓存资源，并为你的 AppHost 配置兼容 StackExchange.Redis 的客户端。
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import valkeyIcon from '@assets/icons/valkey-icon.png';
+
+<Image
+  src={valkeyIcon}
+  alt="Valkey 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Valkey](https://valkey.io/) 是一种从 Redis 分叉而来的开源内存中键/值数据存储。它使用 Redis 序列化协议 (RESP)，因此可与 Redis 使用的相同客户端库配合工作，并可作为缓存、消息队列或主键/值存储的直接替代品。Aspire Valkey 集成让你将 Valkey 服务器建模为 AppHost 中的一等资源，然后把连接信息交给任何消费应用——无论使用哪种语言。
+
+## 为什么将 Valkey 与 Aspire 一起使用
+
+通过 Aspire 添加 Valkey——而不是手动配置容器和连接字符串——为你带来以下好处：
+
+- **零配置本地开发。** Aspire 使用 [`docker.io/valkey/valkey`](https://hub.docker.com/r/valkey/valkey) 容器映像运行 Valkey，并自动为你生成凭据。
+- **跨语言一致的连接信息。** 一旦从消费应用中引用 Valkey 资源，Aspire 就会以可预测的格式将连接属性作为环境变量注入，这些属性适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **内置运行状况检查。** 托管集成会自动注册运行状况检查，使仪表板和编排器能够判断 Valkey 何时准备就绪。
+- **仪表板可观测性。** Valkey 资源会与其他服务一起显示在 Aspire 仪表板中，并包含日志、状态和遥测。
+- **复用 C# Redis 客户端集成。** 由于 Valkey 兼容 RESP，C# 应用可以使用 `Aspire.StackExchange.Redis` 包实现依赖注入、运行状况检查和 OpenTelemetry——所有这些都从同一资源名称配置。
+
+## 各部分如何协同工作
+
+Valkey 集成包含两个方面：一个**托管集成**，用于在 AppHost 中为 Valkey 资源建模；以及一个供引用该资源的消费应用使用的**连接方案**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service valkey(logos:valkey-icon)[Valkey server] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:valkey
+  valkey:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，将 Valkey 服务器建模为资源。**客户端集成**位于每个消费应用中，使用 Aspire 注入的连接信息与 Valkey 通信。
+
+实现这一目标需要两步：在 AppHost 中为 Valkey 资源建模，然后从每个需要它的应用连接到它。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Valkey 建模
+
+    将 Valkey 托管集成添加到 AppHost，然后声明一个 Valkey 资源，并从需要与缓存通信的应用中引用它。[Valkey 托管集成](/zh-cn/integrations/caching/valkey/valkey-host/)一文介绍了每项功能——数据卷、数据绑定装载、持久性快照和自定义参数——并提供了 C# 与 TypeScript 的并排示例。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/caching/valkey/valkey-host/'>
+        在 AppHost 中设置 Valkey
+    </LinkButton>
+
+2. ### 从消费应用进行连接
+
+    当你从消费应用引用 Valkey 资源时，Aspire 会以环境变量的形式注入其连接信息。有关连接属性参考以及 C#、Go、Python 和 TypeScript 的分语言示例（包括与 Redis 共享的完整 C# 客户端集成），请参阅[连接到 Valkey](/zh-cn/integrations/caching/valkey/valkey-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/caching/valkey/valkey-connect/'>
+        连接到 Valkey
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Redis 集成](/zh-cn/integrations/caching/redis/redis-get-started/) — Valkey 与 Redis 共享相同的客户端集成。
+- [Redis 分布式缓存](/zh-cn/integrations/caching/redis-distributed/redis-distributed-get-started/)
+- [Redis 输出缓存](/zh-cn/integrations/caching/redis-output/redis-output-get-started/)

@@ -1,0 +1,61 @@
+---
+title: Azure App Service 运行时配置
+description: 了解通过 Aspire 部署到 Azure App Service 的应用如何在运行时使用注入的连接字符串和资源引用。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, LinkCard, CardGrid } from '@astrojs/starlight/components';
+import appServiceIcon from '@assets/icons/azure-app-services.svg';
+
+<Image
+  src={appServiceIcon}
+  alt="Azure App Service 徽标"
+  height={100}
+  width={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+Azure App Service 是**部署目标**，而不是数据服务。在 App Service 上运行的应用无需安装客户端库。相反，Aspire 在部署你的应用时会把连接字符串和资源引用作为**环境变量**注入——其值与应用在本地开发期间读取的完全相同。
+
+## 配置如何到达你的应用
+
+当你在 AppHost 中从某个项目引用资源（数据库、缓存、消息代理等），并且该项目部署到 App Service 环境时，Aspire 会：
+
+1. 解析所引用资源的连接信息。
+2. 将每个连接属性写为 App Service 应用程序设置，平台会将其以环境变量的形式呈现给你的应用。
+
+已部署的应用使用与本地相同的代码读取这些变量——C# 中的 `Environment.GetEnvironmentVariable(...)`、Node.js 中的 `process.env.*`、Python 中的 `os.getenv(...)`，等等。无需特殊的 App Service SDK。
+
+<Aside type="note">
+  Aspire 会为使用托管标识的已部署资源自动将 `AZURE_TOKEN_CREDENTIALS` 环境变量设置为 `ManagedIdentityCredential`。这可确保 `DefaultAzureCredential` 无歧义地选择正确的凭据。有关详细信息，请参阅 [Azure 部署中的 DefaultAzureCredential 行为](/zh-cn/whats-new/aspire-13/#azure-部署中的-defaultazurecredential-行为)。
+</Aside>
+
+## 连接字符串格式
+
+连接字符串环境变量遵循 Aspire 的标准约定：
+
+- 对于按名称引用的资源，Aspire 会注入 `ConnectionStrings__<resourcename>` 变量（非 .NET 应用使用双下划线，.NET `IConfiguration` 使用冒号分隔符）。
+- 在适用的情况下，单个连接属性也可通过 `<RESOURCENAME>_<PROPERTY>` 变量获取。
+
+有关各资源类型公开的确切变量名，请参阅该资源的连接文档——例如[连接到 PostgreSQL](/zh-cn/integrations/databases/postgres/postgres-connect/)或[连接到 Valkey](/zh-cn/integrations/caching/valkey/valkey-connect/)。
+
+## 另请参阅
+
+<CardGrid>
+  <LinkCard
+    title="Azure App Service 托管集成"
+    href="/zh-cn/integrations/cloud/azure/azure-app-service/azure-app-service-host/"
+    description="了解如何在 AppHost 中为 App Service 环境建模并自定义部署。"
+  />
+  <LinkCard
+    title="部署你的第一个 Aspire 应用"
+    href="/zh-cn/get-started/deploy-first-app/"
+    description="端到端演练如何部署 Aspire 应用。"
+  />
+  <LinkCard
+    title="本地 Azure 预配"
+    href="/zh-cn/integrations/cloud/azure/local-provisioning/"
+    description="为开发期间的预配配置 Azure 订阅和位置。"
+  />
+</CardGrid>

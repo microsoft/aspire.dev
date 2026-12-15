@@ -1,0 +1,248 @@
+---
+title: 使用 EF Core 连接到 MySQL
+seoTitle: 使用 Aspire 从 .NET 应用通过 EF Core 连接到 MySQL
+description: 了解如何从 Aspire 解决方案中的 C# 使用方应用为 MySQL 注册 EF Core DbContext，包括连接属性、配置、运行状况检查和遥测。
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import { Image } from 'astro:assets';
+import mysqlIcon from '@assets/icons/mysqlconnector-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={mysqlIcon}
+  alt="MySQL 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍 C# 使用方应用如何使用 Entity Framework Core (EF Core) 连接到已在 AppHost 中建模的 MySQL 资源。有关 AppHost API 表面（添加 MySQL 服务器、数据库、phpMyAdmin、卷等）的信息，请参阅 [MySQL 托管集成](/zh-cn/integrations/databases/mysql/mysql-host/)。
+
+Aspire MySQL Pomelo EF Core 客户端集成通过依赖项注入注册 `DbContext` 子类，并自动添加运行状况检查和遥测。
+
+## 从应用连接
+
+将 Aspire Pomelo MySQL EF Core 客户端集成添加到 C# 使用方应用，以便为 MySQL 注册具有自动运行状况检查和遥测的 `DbContext`。
+
+<Tabs syncKey="mysql-efcore-consuming-lang">
+<TabItem label="C#">
+
+### 安装客户端集成
+
+在客户端使用方项目中安装 [📦 Aspire.Pomelo.EntityFrameworkCore.MySql](https://www.nuget.org/packages/Aspire.Pomelo.EntityFrameworkCore.MySql) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Pomelo.EntityFrameworkCore.MySql" />
+
+有关 MySQL EF Core 集成的简介，请参阅 [MySQL EF Core 集成入门](/zh-cn/integrations/databases/efcore/mysql/mysql-get-started/)。
+
+### 添加 MySQL 数据库上下文
+
+在客户端使用方项目的 `Program.cs` 文件中，对任意 `IHostApplicationBuilder` 调用 `AddMySqlDbContext` 扩展方法，以注册 `DbContext` 供依赖项注入容器使用。该方法接受一个连接名称参数。
+
+```csharp title="Program.cs"
+builder.AddMySqlDbContext<MyDbContext>(connectionName: "mysqldb");
+```
+
+<Aside type="tip">
+`connectionName` 参数必须与在 AppHost 项目中添加 MySQL 数据库资源时使用的名称匹配。有关详细信息，请参阅[添加 MySQL 服务器和数据库资源](/zh-cn/integrations/databases/mysql/mysql-host/#添加-mysql-服务器资源)。
+</Aside>
+
+然后，你可以使用依赖项注入检索 `MyDbContext` 实例。例如，从示例服务中检索数据源：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(MyDbContext context)
+{
+    // Use the MySQL database context...
+}
+```
+
+有关依赖项注入的详细信息，请参阅 [.NET 依赖项注入](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection)。
+
+### 增强 MySQL 数据库上下文
+
+你可能更希望使用标准 Entity Framework 方法获取数据库上下文，并将其添加到依赖项注入容器：
+
+```csharp title="Program.cs"
+builder.Services.AddDbContext<ExampleDbContext>(options =>
+    options.UseMySql(builder.Configuration.GetConnectionString("mysqldb")
+        ?? throw new InvalidOperationException("Connection string 'mysqldb' not found."), ServerVersion.AutoDetect(builder.Configuration.GetConnectionString("mysqldb"))));
+```
+
+<Aside type="note">
+传递给 `GetConnectionString` 方法的连接字符串名称必须与在 AppHost 项目中添加 MySQL 资源时使用的名称匹配。有关详细信息，请参阅[添加 MySQL 服务器和数据库资源](/zh-cn/integrations/databases/mysql/mysql-host/#添加-mysql-服务器资源)。
+</Aside>
+
+以这种方式创建数据库上下文时，你有更大的灵活性，例如：
+
+- 你可以重用数据库上下文的现有配置代码，而无需为 Aspire 重写。
+- 你可以使用 Entity Framework Core 拦截器来修改数据库操作。
+- 你可以选择不使用 Entity Framework Core 上下文池，这在某些情况下可能性能更好。
+
+如果使用此方法，你可以通过调用 `EnrichMySqlDbContext` 方法，使用 Aspire 风格的重试、运行状况检查、日志记录和遥测功能来增强数据库上下文：
+
+```csharp title="Program.cs"
+builder.EnrichMySqlDbContext<ExampleDbContext>(
+    configureSettings: settings =>
+    {
+        settings.DisableRetry = false;
+        settings.CommandTimeout = 30; // seconds
+    });
+```
+
+`settings` 参数是 `MySqlEntityFrameworkCoreSettings` 类的实例。
+
+### 连接属性
+
+当你使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 方法将 MySQL 服务器或数据库资源从 AppHost 项目传递到使用方项目时，Aspire 会将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `mysqldb` 的资源的 `ConnectionString` 属性会变成 `MYSQLDB_CONNECTIONSTRING`。
+
+#### MySQL 服务器
+
+MySQL 服务器资源公开以下连接属性：
+
+| 属性名称 | 说明 |
+|----------|------|
+| `Host` | MySQL 服务器的主机名或 IP 地址 |
+| `Port` | MySQL 服务器正在侦听的端口号 |
+| `Username` | 用于身份验证的用户名（通常为 `root`） |
+| `Password` | 用于身份验证的密码 |
+
+**示例连接属性：**
+
+```
+Host: localhost
+Port: 3306
+Username: root
+Password: <generated-password>
+```
+
+#### MySQL 数据库
+
+MySQL 数据库资源继承其父级 `MySqlServerResource` 的所有属性，并添加：
+
+| 属性名称 | 说明 |
+|----------|------|
+| `DatabaseName` | MySQL 数据库名称 |
+| `ConnectionString` | 格式为 `Server={Host};Port={Port};User ID={Username};Password={Password};Database={DatabaseName}` 的完整连接字符串 |
+
+**示例连接字符串：**
+
+```
+Server=localhost;Port=3306;User ID=root;Password=<generated-password>;Database=mysqldb
+```
+
+### 配置
+
+Aspire MySQL Pomelo EF Core 集成提供多种配置方法和选项，以满足项目的需求和约定。
+
+#### 使用连接字符串
+
+使用 `ConnectionStrings` 配置节中的连接字符串时，请在调用 `builder.AddMySqlDbContext()` 时提供连接字符串的名称：
+
+```csharp title="Program.cs"
+builder.AddMySqlDbContext<ExampleDbContext>(connectionName: "mysqldb");
+```
+
+连接字符串从 `ConnectionStrings` 配置节中检索：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "mysql": "Server=mysql;Database=mysqldb"
+  }
+}
+```
+
+有关如何格式化此连接字符串的详细信息，请参阅 [MySqlConnector: ConnectionString 文档](https://mysqlconnector.net/connection-options/)。
+
+#### 使用配置提供程序
+
+Aspire MySQL EF Core 集成支持通过 `Aspire:Pomelo:EntityFrameworkCore:MySql` 键，从 `appsettings.json` 等配置文件使用 `Microsoft.Extensions.Configuration`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Pomelo": {
+      "EntityFrameworkCore": {
+        "MySql": {
+          "ConnectionString": "Server=myserver;Database=mysqldb",
+          "DisableHealthChecks": false,
+          "DisableTracing": false
+        }
+      }
+    }
+  }
+}
+```
+
+#### 使用内联委托
+
+你还可以传递 `Action<MySqlEntityFrameworkCoreSettings>` 委托，以内联方式设置部分或全部选项，例如通过代码禁用运行状况检查：
+
+```csharp title="Program.cs"
+builder.AddMySqlDbContext<ExampleDbContext>(
+    "mysqldb",
+    static settings => settings.DisableHealthChecks = true);
+```
+
+#### 配置选项
+
+以下是可配置选项及其对应的默认值：
+
+| 名称 | 说明 |
+|---|---|
+| `ConnectionString` | 要连接的 MySQL 数据库的连接字符串 |
+| `DisableHealthChecks` | 一个布尔值，指示是否禁用数据库运行状况检查 |
+| `DisableTracing` | 一个布尔值，指示是否禁用 OpenTelemetry 跟踪 |
+
+### 运行状况检查
+
+默认情况下，Aspire 集成会为所有服务启用[运行状况检查](/zh-cn/fundamentals/health-checks/)。有关详细信息，请参阅 [Aspire 集成概述](/zh-cn/integrations/overview/)。
+
+Aspire MySQL EF Core 集成会执行以下操作：
+
+- 当 `MySqlEntityFrameworkCoreSettings.DisableHealthChecks` 为 `false` 时添加运行状况检查，该检查验证是否可以建立连接并对 MySQL 数据库运行命令。
+- 与 `/health` HTTP 终结点集成，该终结点指定所有已注册的运行状况检查都必须通过，应用才会被视为已就绪可以接受流量。
+
+### 可观测性和遥测
+
+Aspire 集成会自动设置日志记录、跟踪和指标配置，这些配置有时被称为*可观测性的支柱*。可以使用[配置](#配置)部分中介绍的技术禁用遥测功能。
+
+#### 日志记录
+
+Aspire MySQL EF Core 客户端集成使用以下日志类别：
+
+- `Microsoft.EntityFrameworkCore.ChangeTracking`
+- `Microsoft.EntityFrameworkCore.Database.Command`
+- `Microsoft.EntityFrameworkCore.Database.Connection`
+- `Microsoft.EntityFrameworkCore.Database.Transaction`
+- `Microsoft.EntityFrameworkCore.Infrastructure`
+- `Microsoft.EntityFrameworkCore.Migrations`
+- `Microsoft.EntityFrameworkCore.Model`
+- `Microsoft.EntityFrameworkCore.Model.Validation`
+- `Microsoft.EntityFrameworkCore.Query`
+- `Microsoft.EntityFrameworkCore.Update`
+
+#### 跟踪
+
+Aspire MySQL EF Core 客户端集成使用 OpenTelemetry 发出以下跟踪活动：
+
+- `MySqlConnector`
+
+#### 指标
+
+Aspire MySQL EF Core 集成使用 OpenTelemetry 发出以下指标：
+
+- `OpenTelemetry.Instrumentation.EntityFrameworkCore`
+
+</TabItem>
+</Tabs>
+
+## 另请参阅
+
+- [MySQL 数据库](https://www.mysql.com/)
+- [MySqlConnector](https://mysqlconnector.net/)
+- [Aspire 集成概述](/zh-cn/integrations/overview/)
+- [Aspire GitHub 存储库](https://github.com/microsoft/aspire)

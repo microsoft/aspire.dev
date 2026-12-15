@@ -1,0 +1,258 @@
+---
+title: RustFS 客户端集成和配置
+description: 从 Aspire 配置读取 RustFS 连接详细信息，并为终结点和存储桶创建 S3 兼容客户端。
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+RustFS 集成提供 AppHost 托管 API，而不是专用的客户端包。使用 AppHost 引用注入的终结点和凭据，通过任何 S3 兼容 SDK 进行连接。本页使用适用于 .NET 的 AWS SDK。
+
+## 连接属性
+
+当使用方项目引用名为 `rustfs` 的 RustFS 资源时，Aspire 会提供 `ConnectionStrings:rustfs` 值：
+
+```text
+Endpoint=http://{host}:{port};AccessKey={key};SecretKey={secret}
+```
+
+当 AppHost 引用存储桶资源时，连接字符串还包含 `Bucket={bucketName}`。使用方应用中的连接名称必须与 AppHost 中 RustFS 资源或存储桶资源的名称匹配。
+
+存储桶资源名称包含父级名称。例如，`builder.AddRustFs("rustfs").AddBucket("images")` 会创建资源 `rustfs-images`；引用该存储桶时，在 .NET 中读取 `ConnectionStrings:rustfs-images`，在其他语言中读取 `ConnectionStrings__rustfs-images`。
+
+## 添加 S3 客户端
+
+在使用方 .NET 项目中安装 AWS SDK S3 包：
+
+<InstallDotNetPackage packageName="AWSSDK.S3" />
+
+读取 Aspire 注入的连接字符串，然后将服务 URL 和凭据传递给 `AmazonS3Client`。对于本地 S3 兼容终结点，请使用路径样式寻址：
+
+```csharp title="Program.cs"
+using System.Data.Common;
+using Amazon.Runtime;
+using Amazon.S3;
+
+var builder = WebApplication.CreateBuilder(args);
+
+var connectionString = builder.Configuration.GetConnectionString("rustfs")
+    ?? throw new InvalidOperationException("The rustfs connection string is missing.");
+var values = new DbConnectionStringBuilder { ConnectionString = connectionString };
+
+var s3Config = new AmazonS3Config
+{
+    ServiceURL = (string)values["Endpoint"],
+    AuthenticationRegion = "us-east-1",
+    ForcePathStyle = true
+};
+var credentials = new BasicAWSCredentials(
+    (string)values["AccessKey"],
+    (string)values["SecretKey"]);
+
+builder.Services.AddSingleton<IAmazonS3>(
+    new AmazonS3Client(credentials, s3Config));
+
+var app = builder.Build();
+app.Run();
+```
+
+如果连接字符串包含 `Bucket`，请从同一组解析值中读取它，并将其用作 S3 操作的存储桶名称。
+
+## 使用 appsettings.json 配置
+
+AppHost 引用会为本地开发生成连接字符串。对于在 Aspire 外部运行的应用，请通过 `appsettings.json` 或其他配置提供程序配置等效的连接字符串：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "rustfs": "Endpoint=http://localhost:9000;AccessKey=local-access-key;SecretKey=local-secret-key"
+  }
+}
+```
+
+请通过用户机密或环境变量提供开发凭据，而不是提交真实密钥。根据 `Endpoint` 设置 `ServiceURL`，并如前面的示例所示，将 SDK 配置为使用路径样式请求。
+
+<Aside type="caution">
+  该示例包含供本地使用的占位符凭据。不要在 `appsettings.json` 中存储
+  生产凭据。
+</Aside>
+
+## 内联配置客户端
+
+对于在代码中创建的客户端，请直接设置 S3 终结点、凭据和路径样式设置：
+
+```csharp title="Program.cs"
+using Amazon.Runtime;
+using Amazon.S3;
+
+var s3Config = new AmazonS3Config
+{
+    ServiceURL = "http://localhost:9000",
+    AuthenticationRegion = "us-east-1",
+    ForcePathStyle = true
+};
+
+var credentials = new BasicAWSCredentials("local-access-key", "local-secret-key");
+using var s3Client = new AmazonS3Client(credentials, s3Config);
+```
+
+将本地终结点替换为 Aspire 连接字符串中的 `Endpoint` 值。使用 AppHost 为 RustFS 配置的相同密钥和机密。
+
+将客户端的签名区域设置为与服务器匹配。连接字符串不包含由 `WithSigningRegion` 配置的区域；示例使用 `us-east-1`。
+
+## 使用其他 S3 客户端
+
+托管包公开标准的 S3 兼容终结点。以下示例使用适用于 JavaScript、Python 和 Go 的 AWS SDK。AppHost 引用会在 `ConnectionStrings__rustfs` 中提供连接字符串；每个示例都从该值中读取终结点和凭据。
+
+安装你所使用语言的 SDK：
+
+```bash title="Terminal"
+npm install @aws-sdk/client-s3
+python -m pip install boto3
+go get github.com/aws/aws-sdk-go-v2/config github.com/aws/aws-sdk-go-v2/credentials github.com/aws/aws-sdk-go-v2/service/s3
+```
+
+<Tabs syncKey="s3-client-language">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="src/storage.ts"
+import { ListBucketsCommand, S3Client } from '@aws-sdk/client-s3';
+
+const connectionString = process.env.ConnectionStrings__rustfs;
+if (!connectionString) {
+  throw new Error(
+    'The ConnectionStrings__rustfs environment variable is missing.'
+  );
+}
+
+const connection = Object.fromEntries(
+  connectionString
+    .split(';')
+    .filter((entry) => entry.includes('='))
+    .map((entry) => {
+      const separator = entry.indexOf('=');
+      return [entry.slice(0, separator), entry.slice(separator + 1)];
+    })
+) as Record<string, string>;
+
+const s3 = new S3Client({
+  endpoint: connection.Endpoint,
+  region: 'us-east-1',
+  forcePathStyle: true,
+  credentials: {
+    accessKeyId: connection.AccessKey,
+    secretAccessKey: connection.SecretKey,
+  },
+});
+
+const buckets = await s3.send(new ListBucketsCommand({}));
+console.log(buckets.Buckets);
+```
+
+</TabItem>
+<TabItem id="python" label="Python">
+
+```python title="storage.py"
+import os
+
+import boto3
+from botocore.config import Config
+
+connection = dict(
+    item.split("=", 1)
+    for item in os.environ["ConnectionStrings__rustfs"].split(";")
+    if "=" in item
+)
+
+s3 = boto3.client(
+    "s3",
+    endpoint_url=connection["Endpoint"],
+    region_name="us-east-1",
+    aws_access_key_id=connection["AccessKey"],
+    aws_secret_access_key=connection["SecretKey"],
+    config=Config(s3={"addressing_style": "path"}),
+)
+
+print(s3.list_buckets())
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="main.go"
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+	"strings"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+)
+
+func parseConnectionString(value string) map[string]string {
+	fields := make(map[string]string)
+	for _, item := range strings.Split(value, ";") {
+		if key, field, found := strings.Cut(item, "="); found {
+			fields[key] = field
+		}
+	}
+	return fields
+}
+
+func main() {
+	ctx := context.Background()
+	connectionString := os.Getenv("ConnectionStrings__rustfs")
+	if connectionString == "" {
+		log.Fatal("ConnectionStrings__rustfs environment variable is missing")
+	}
+	connection := parseConnectionString(connectionString)
+
+	cfg, err := config.LoadDefaultConfig(
+		ctx,
+		config.WithRegion("us-east-1"),
+		config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(
+			connection["AccessKey"],
+			connection["SecretKey"],
+			"",
+		)),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	client := s3.NewFromConfig(cfg, func(options *s3.Options) {
+		options.BaseEndpoint = aws.String(connection["Endpoint"])
+		options.UsePathStyle = true
+	})
+	_, err = client.ListBuckets(ctx, &s3.ListBucketsInput{})
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 运行状况检查和遥测
+
+RustFS 托管包配置服务器端的 `/health` 检查。它不会注册使用方应用的客户端运行状况检查、添加遥测检测或提供 Aspire 专用的 S3 SDK 生成器。请根据 S3 客户端 SDK 和你的应用程序配置运行状况检查和遥测。
+
+<Aside type="note">
+  Community Toolkit 包仅用于托管。`AWSSDK.S3` 是这些示例中使用的客户端库，
+  而不是 RustFS 专用的 Aspire 客户端集成。
+</Aside>
+
+## 另请参阅
+
+- [在 AppHost 中托管 RustFS](/zh-cn/integrations/databases/rustfs/rustfs-host/)
+- [RustFS 集成入门](/zh-cn/integrations/databases/rustfs/rustfs-get-started/)
+- [适用于 .NET 的 AWS SDK：Amazon S3](https://docs.aws.amazon.com/sdk-for-net/v3/developer-guide/net-dg-examples.html)
+- [📦 CommunityToolkit.Aspire.Hosting.RustFs](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.RustFs)

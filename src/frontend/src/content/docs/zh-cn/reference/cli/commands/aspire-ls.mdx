@@ -1,0 +1,144 @@
+---
+title: aspire ls 命令
+seoTitle: Aspire CLI 的 aspire ls 命令参考
+description: 了解 aspire ls 命令，该命令会发现并列出当前目录及其子目录中的 AppHost 项目候选项。
+---
+
+import Include from '@components/Include.astro';
+
+## 名称
+
+`aspire ls` - 列出 AppHost 项目候选项。
+
+## 语法
+
+```bash title="Aspire CLI"
+aspire ls [options]
+```
+
+## 描述
+
+`aspire ls` 命令会发现并列出当前工作目录及其子目录中的 [AppHost 项目](/zh-cn/get-started/app-host/) 候选项。它会执行并行发现，并报告结果以及每个候选项的编程语言和构建状态。
+
+默认输出是包含以下列的人类可读表格：
+
+| 列         | 描述                                                                    |
+| ---------- | ----------------------------------------------------------------------- |
+| `PATH`     | AppHost 项目的文件路径                                                  |
+| `LANGUAGE` | 原始 AppHost 语言 ID，例如 `csharp` 或 `typescript/nodejs`              |
+| `STATUS`   | AppHost 候选项的构建状态：`buildable` 或 `possibly-unbuildable`          |
+
+`STATUS` 值为 `buildable` 表示项目通过验证为 AppHost 候选项。如果项目看起来像 AppHost 但可能无法在当前环境中构建，则为 `possibly-unbuildable`。
+
+### 发现和配置
+
+如果配置文件——例如 `aspire.config.json` 中的 `appHost.path`，或旧版 `.aspire/settings.json` 中的 `appHostPath`——指向某个 AppHost 项目，则该路径会作为候选项包含在内。当配置的 AppHost 路径指向不存在的文件时，`aspire ls` 会显示警告。当配置文件是无效 JSON、形状无效，或配置的 AppHost 路径为空、包含无效字符或不是 JSON 字符串时，`aspire ls` 会显示错误。当不存在配置文件时，发现过程会静默继续。
+
+### 输出顺序
+
+**非流式模式**（`--format json` 且不带 `--stream`）：输出前会按路径对结果排序。
+
+**流式模式**（`--format json --stream`）：结果按并行发现的到达顺序输出，并且**不排序**。如果你需要流式输出的确定性顺序，请通过排序步骤进行管道处理。例如：
+
+```bash title="Aspire CLI"
+aspire ls --format json --stream | jq -s 'sort_by(.path)'
+```
+
+此示例使用 [jq](https://jqlang.org/)，一个第三方 JSON 处理器。
+
+## 选项
+
+以下选项可用：
+
+- **`--format <Json|Table>`**
+
+  输出结果格式。使用 `Json` 获得适合脚本和自动化的机器可读输出。默认为 `Table`。
+
+- **`--stream`**
+
+  以换行分隔的 JSON (NDJSON) 输出发现的 AppHost，一旦发现每个候选项就立即输出。需要 `--format json`。
+
+- **`--all`**
+
+  通过禁用 Git 过滤以及针对常见依赖、构建输出和工具目录（例如 `bin`、`obj`、`node_modules`、`.venv`、`.git` 和 `.vs`）的内置跳过列表，包含所有候选 AppHost。这还会包含代理技能目录（例如 `.agents`、`.claude`、`.github/skills` 和 `.opencode/skill`）下的 AppHost 代码片段文件，这些文件默认会被排除在发现之外，因为它们是代码示例而不是可运行的 AppHost。NuGet 包缓存仍会被排除。
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-help.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-log-level.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-non-interactive.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-nologo.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-banner.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-wait.md" />
+
+## 示例
+
+- 以表格格式列出所有发现的 AppHost 候选项：
+
+  ```bash title="Aspire CLI"
+  aspire ls
+  ```
+
+  示例输出：
+
+  ```text title="Output"
+  PATH                                                  LANGUAGE           STATUS
+  ./src/MyApp.AppHost/MyApp.AppHost.csproj              csharp             buildable
+  ./src/OtherApp.AppHost/apphost.ts                     typescript/nodejs  buildable
+  ```
+
+- 以 JSON 格式输出发现的 AppHost 以便编写脚本：
+
+  ```bash title="Aspire CLI"
+  aspire ls --format json
+  ```
+
+  示例输出：
+
+  ```json title="Output"
+  [
+    {
+      "path": "./src/MyApp.AppHost/MyApp.AppHost.csproj",
+      "language": "csharp",
+      "status": "buildable"
+    },
+    {
+      "path": "./src/OtherApp.AppHost/apphost.ts",
+      "language": "typescript/nodejs",
+      "status": "buildable"
+    }
+  ]
+  ```
+
+- 以换行分隔的 JSON 流式输出发现的 AppHost：
+
+  ```bash title="Aspire CLI"
+  aspire ls --format json --stream
+  ```
+
+  示例输出（每行是一个 JSON 对象，在发现候选项时输出；你的行顺序可能不同）：
+
+  ```text title="Output"
+  {"path":"./src/OtherApp.AppHost/apphost.ts","language":"typescript/nodejs","status":"buildable"}
+  {"path":"./src/MyApp.AppHost/MyApp.AppHost.csproj","language":"csharp","status":"buildable"}
+  ```
+
+  注意：行按发现到达顺序输出，不进行排序。要按路径对流式输出排序：
+
+  ```bash title="Aspire CLI"
+  aspire ls --format json --stream | jq -s 'sort_by(.path)'
+  ```
+
+- 包含所有 AppHost 候选项，忽略 `.gitignore` 和目录筛选：
+
+  ```bash title="Aspire CLI"
+  aspire ls --all
+  ```
+
+## 另请参阅
+
+- [aspire run](/zh-cn/reference/cli/commands/aspire-run/)
+- [aspire ps](/zh-cn/reference/cli/commands/aspire-ps/)

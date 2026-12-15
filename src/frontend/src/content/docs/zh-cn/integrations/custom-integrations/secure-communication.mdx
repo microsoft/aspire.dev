@@ -1,0 +1,477 @@
+---
+title: 集成之间的安全通信
+category: tutorial
+description: 了解如何通过 HTTPS、双向 TLS、由机密支持的参数以及生产环境中的托管标识，保护 Aspire 托管集成与客户端集成之间的通信。
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import { Kbd } from 'starlight-kbd/components';
+import ThemeImage from '@components/ThemeImage.astro';
+import maildevDetails from '@assets/integrations/custom-integrations/maildev-details.png';
+import maildevDetailsLight from '@assets/integrations/custom-integrations/maildev-details-light.png';
+import newsletterDetails from '@assets/integrations/custom-integrations/newsletter-details.png';
+import newsletterDetailsLight from '@assets/integrations/custom-integrations/newsletter-details-light.png';
+import ApiReference from '@components/ApiReference.astro';
+
+本文是前两篇文章的延续，这两篇文章分别演示了如何创建[自定义托管集成](/zh-cn/integrations/custom-integrations/hosting-integrations/)和[自定义客户端集成](/zh-cn/integrations/custom-integrations/client-integrations/)。
+
+[MailDev 和 MailKit 自定义集成示例](https://github.com/microsoft/aspire-samples/tree/main/samples/maildev-mailkit)展示了包含 TypeScript 和 C# AppHost 示例的完整安全流程。Aspire CLI 使用 C# 托管集成中的 [Aspire 类型系统 (ATS)](/zh-cn/extensibility/multi-language-integration-authoring/)元数据来生成其 TypeScript API。
+
+Aspire 的主要优势之一是它简化了资源和使用方客户端（或集成）的可配置性。本文演示如何将托管集成中自定义资源的身份验证凭据共享给自定义客户端集成中的使用方客户端。该自定义资源是一个 MailDev 容器，它允许使用传入或传出凭据。该自定义客户端集成是一个用于发送电子邮件的 MailKit 客户端。
+
+## 先决条件
+
+由于本文延续之前的内容，你应已创建生成的解决方案，作为本文的起点。如果尚未创建，请完成以下文章：
+
+<Steps>
+
+1. [创建自定义托管集成](/zh-cn/integrations/custom-integrations/hosting-integrations/)
+1. [创建自定义客户端集成](/zh-cn/integrations/custom-integrations/client-integrations/)
+
+</Steps>
+
+这些先前文章生成的解决方案包含以下项目：
+
+<Steps>
+
+1. `MailDev.Hosting`：包含 MailDev 容器的自定义资源类型。
+2. `MailDevResource.AppHost`：使用自定义资源并将其定义为 Newsletter 服务依赖项的 [AppHost](/zh-cn/get-started/app-host/)。
+3. `MailDevResource.NewsletterService`：一个使用 MailDev 容器发送电子邮件的 ASP.NET Core Web API 项目。
+4. `MailDevResource.ServiceDefaults`：包含用于共享的[默认服务配置](/zh-cn/get-started/csharp-service-defaults/)。
+5. `MailKit.Client`：包含通过工厂公开 MailKit `SmtpClient` 的自定义客户端集成。
+
+</Steps>
+
+## 更新 MailDev 资源
+
+要将身份验证凭据从 MailDev 资源传递到 MailKit 集成，需要更新 MailDev 资源，使其包含用户名和密码参数。
+
+MailDev 容器同时支持传入和传出简单邮件传输协议 (SMTP) 的基本身份验证。若要配置传入凭据，需要设置 `MAILDEV_INCOMING_USER` 和 `MAILDEV_INCOMING_PASS` 环境变量。有关详细信息，请参阅 [MailDev: 用法](https://maildev.github.io/maildev/#usage)。更新 `MailDev.Hosting` 项目中的 `MailDevResource.cs` 文件，将其内容替换为以下 C# 代码：
+
+```csharp {10-11,26-29,31-34,36-39,50} title="MailDev.Hosting/MailDevResource.cs"
+// For ease of discovery, resource types should be placed in
+// the Aspire.Hosting.ApplicationModel namespace. If there is
+// likelihood of a conflict on the resource name consider using
+// an alternative namespace.
+namespace Aspire.Hosting.ApplicationModel;
+
+[AspireExport]
+public sealed class MailDevResource(
+    [ResourceName] string name,
+    ParameterResource? username,
+    ParameterResource password)
+        : ContainerResource(name), IResourceWithConnectionString
+{
+    // Constants used to refer to well known-endpoint names, this is specific
+    // for each resource type. MailDev exposes an SMTP and HTTP endpoints.
+    internal const string SmtpEndpointName = "smtp";
+    internal const string HttpEndpointName = "http";
+
+    private const string DefaultUsername = "mail-dev";
+
+    // An EndpointReference is a core Aspire type used for keeping
+    // track of endpoint details in expressions. Simple literal values cannot
+    // be used because endpoints are not known until containers are launched.
+    private EndpointReference? _smtpReference;
+
+    /// <summary>
+    /// Gets the parameter that contains the MailDev SMTP server username.
+    /// </summary>
+    public ParameterResource? UsernameParameter { get; } = username;
+
+    internal ReferenceExpression UserNameReference =>
+        UsernameParameter is not null ?
+        ReferenceExpression.Create($"{UsernameParameter}") :
+        ReferenceExpression.Create($"{DefaultUsername}");
+
+    /// <summary>
+    /// Gets the parameter that contains the MailDev SMTP server password.
+    /// </summary>
+    public ParameterResource PasswordParameter { get; } = password;
+
+    public EndpointReference SmtpEndpoint =>
+        _smtpReference ??= new(this, SmtpEndpointName);
+
+    // Required property on IResourceWithConnectionString. Represents a connection
+    // string that applications can use to access the MailDev server. In this case
+    // the connection string is composed of the SmtpEndpoint endpoint reference.
+    public ReferenceExpression ConnectionStringExpression =>
+        ReferenceExpression.Create(
+            $"Endpoint=smtp://{SmtpEndpoint.Property(EndpointProperty.HostAndPort)};Username={UserNameReference};Password={PasswordParameter}"
+        );
+}
+```
+
+这些更新添加了 `UsernameParameter` 和 `PasswordParameter` 属性。这些属性用于存储 MailDev 用户名和密码的参数。`ConnectionStringExpression` 属性已更新，以将用户名和密码参数包含在连接字符串中。接下来，使用以下 C# 代码更新 `MailDev.Hosting` 项目中的 `MailDevResourceBuilderExtensions.cs` 文件：
+
+```csharp {9-10,30-31,33-35,41-42,56-60} title="MailDev.Hosting/MailDevResourceBuilderExtensions.cs"
+using Aspire.Hosting.ApplicationModel;
+
+// Put extensions in the Aspire.Hosting namespace to ease discovery as referencing
+// the Aspire hosting package automatically adds this namespace.
+namespace Aspire.Hosting;
+
+public static class MailDevResourceBuilderExtensions
+{
+    private const string UserEnvVarName = "MAILDEV_INCOMING_USER";
+    private const string PasswordEnvVarName = "MAILDEV_INCOMING_PASS";
+
+    /// <summary>
+    /// Adds the <see cref="MailDevResource"/> to the given
+    /// <paramref name="builder"/> instance. Uses the "2.2.1" tag.
+    /// </summary>
+    /// <param name="builder">The <see cref="IDistributedApplicationBuilder"/>.</param>
+    /// <param name="name">The name of the resource.</param>
+    /// <param name="httpPort">The HTTP port.</param>
+    /// <param name="smtpPort">The SMTP port.</param>
+    /// <returns>
+    /// An <see cref="IResourceBuilder{MailDevResource}"/> instance that
+    /// represents the added MailDev resource.
+    /// </returns>
+    [AspireExport]
+    public static IResourceBuilder<MailDevResource> AddMailDev(
+        this IDistributedApplicationBuilder builder,
+        [ResourceName] string name,
+        int? httpPort = null,
+        int? smtpPort = null,
+        IResourceBuilder<ParameterResource>? username = null,
+        IResourceBuilder<ParameterResource>? password = null)
+    {
+        var passwordParameter = password?.Resource ??
+            ParameterResourceBuilderExtensions.CreateDefaultPasswordParameter(
+                builder, $"{name}-password");
+
+        // The AddResource method is a core API within Aspire and is
+        // used by resource developers to wrap a custom resource in an
+        // IResourceBuilder<T> instance. Extension methods to customize
+        // the resource (if any exist) target the builder interface.
+        var resource = new MailDevResource(
+            name, username?.Resource, passwordParameter);
+
+        return builder.AddResource(resource)
+                      .WithImage(MailDevContainerImageTags.Image)
+                      .WithImageRegistry(MailDevContainerImageTags.Registry)
+                      .WithImageTag(MailDevContainerImageTags.Tag)
+                      .WithHttpEndpoint(
+                          targetPort: 1080,
+                          port: httpPort,
+                          name: MailDevResource.HttpEndpointName)
+                      .WithEndpoint(
+                          targetPort: 1025,
+                          port: smtpPort,
+                          name: MailDevResource.SmtpEndpointName)
+                      .WithEnvironment(context =>
+                      {
+                          context.EnvironmentVariables[UserEnvVarName] = resource.UserNameReference;
+                          context.EnvironmentVariables[PasswordEnvVarName] = resource.PasswordParameter;
+                      });
+    }
+}
+
+// This class just contains constant strings that can be updated periodically
+// when new versions of the underlying container are released.
+internal static class MailDevContainerImageTags
+{
+    internal const string Registry = "docker.io";
+
+    internal const string Image = "maildev/maildev";
+
+    internal const string Tag = "2.2.1";
+}
+```
+
+前面的代码更新了 `AddMailDev` 扩展方法，使其包含 `username` 和 `password` 参数。<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 方法已更新，以包含 `UserEnvVarName` 和 `PasswordEnvVarName` 环境变量。这些环境变量用于设置 MailDev 用户名和密码。
+
+## 更新 AppHost
+
+现在资源已包含用户名和密码参数，请更新 AppHost 以提供这些参数。将密码参数标记为机密，以便工具和部署环境能够正确处理它。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mailDevUsername = builder.AddParameter("maildev-username");
+var mailDevPassword = builder.AddParameter("maildev-password", secret: true);
+
+var maildev = builder.AddMailDev(
+    name: "maildev",
+    username: mailDevUsername,
+    password: mailDevPassword);
+
+builder.AddDotnetProject("newsletterservice", "../MailDevResource.NewsletterService/MailDevResource.NewsletterService.csproj")
+    .WithReference(maildev);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+在 `aspire.config.json` 中引用托管集成后，运行 `aspire restore`。Aspire CLI 会生成 `addMailDev` 方法及其带类型的选项。
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mailDevUsername = await builder.addParameter('maildev-username');
+const mailDevPassword = await builder.addParameter(
+    'maildev-password',
+    { secret: true }
+);
+
+const maildev = await builder.addMailDev('maildev', {
+    username: mailDevUsername,
+    password: mailDevPassword
+});
+
+await builder.addDotnetProject('newsletterservice', './NewsletterService')
+    .withReference(maildev);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+前面的代码添加 MailDev 用户名和密码的参数，然后将它们传递给 MailDev 资源。该资源通过环境变量向容器提供凭据。
+
+接下来，为这些参数配置机密。在 Visual Studio Code 或 Visual Studio 中右键单击 `MailDevResource.AppHost` 项目，然后选择 `Manage User Secrets`。将以下 JSON 添加到 `secrets.json` 文件：
+
+```json
+{
+  "Parameters:maildev-username": "@admin",
+  "Parameters:maildev-password": "t3st1ng"
+}
+```
+
+或者，你可以使用 Aspire CLI 设置这些参数：
+
+```bash
+aspire secret set "Parameters:maildev-username" "@admin"
+```
+
+```bash
+aspire secret set "Parameters:maildev-password" "t3st1ng"
+```
+
+<Aside type="danger">
+  这些凭据仅用于演示目的，MailDev 旨在
+  用于本地开发。这些凭据是虚构的，不应
+  在生产环境中使用。
+</Aside>
+
+## 更新 MailKit 集成
+
+客户端集成应当预期连接字符串包含各种键/值对，并将这些对分析为相应的属性，这是一种良好的做法。使用以下 C# 代码更新 `MailKit.Client` 项目中的 `MailKitClientSettings.cs` 文件：
+
+```csharp {21-28,95-100} title="MailKit.Client/MailKitClientSettings.cs"
+using System.Data.Common;
+using System.Net;
+
+namespace MailKit.Client;
+
+/// <summary>
+/// Provides the client configuration settings for connecting MailKit to an SMTP server.
+/// </summary>
+public sealed class MailKitClientSettings
+{
+    internal const string DefaultConfigSectionName = "MailKit:Client";
+
+    /// <summary>
+    /// Gets or sets the SMTP server <see cref="Uri"/>.
+    /// </summary>
+    /// <value>
+    /// The default value is <see langword="null"/>.
+    /// </value>
+    public Uri? Endpoint { get; set; }
+
+    /// <summary>
+    /// Gets or sets the network credentials that are optionally configurable for SMTP
+    /// server's that require authentication.
+    /// </summary>
+    /// <value>
+    /// The default value is <see langword="null"/>.
+    /// </value>
+    public NetworkCredential? Credentials { get; set; }
+
+    /// <summary>
+    /// Gets or sets a boolean value that indicates whether the database health check is disabled or not.
+    /// </summary>
+    /// <value>
+    /// The default value is <see langword="false"/>.
+    /// </value>
+    public bool DisableHealthChecks { get; set; }
+
+    /// <summary>
+    /// Gets or sets a boolean value that indicates whether the OpenTelemetry tracing is disabled or not.
+    /// </summary>
+    /// <value>
+    /// The default value is <see langword="false"/>.
+    /// </value>
+    public bool DisableTracing { get; set; }
+
+    /// <summary>
+    /// Gets or sets a boolean value that indicates whether the OpenTelemetry metrics are disabled or not.
+    /// </summary>
+    /// <value>
+    /// The default value is <see langword="false"/>.
+    /// </value>
+    public bool DisableMetrics { get; set; }
+
+    internal void ParseConnectionString(string? connectionString)
+    {
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            throw new InvalidOperationException($"""
+                ConnectionString is missing.
+                It should be provided in 'ConnectionStrings:<connectionName>'
+                or '{DefaultConfigSectionName}:Endpoint' key.'
+                configuration section.
+                """);
+        }
+
+        if (Uri.TryCreate(connectionString, UriKind.Absolute, out var uri))
+        {
+            Endpoint = uri;
+        }
+        else
+        {
+            var builder = new DbConnectionStringBuilder
+            {
+                ConnectionString = connectionString
+            };
+
+            if (builder.TryGetValue("Endpoint", out var endpoint) is false)
+            {
+                throw new InvalidOperationException($"""
+                    The 'ConnectionStrings:<connectionName>' (or 'Endpoint' key in
+                    '{DefaultConfigSectionName}') is missing.
+                    """);
+            }
+
+            if (Uri.TryCreate(endpoint.ToString(), UriKind.Absolute, out uri) is false)
+            {
+                throw new InvalidOperationException($"""
+                    The 'ConnectionStrings:<connectionName>' (or 'Endpoint' key in
+                    '{DefaultConfigSectionName}') isn't a valid URI.
+                    """);
+            }
+
+            Endpoint = uri;
+
+            if (builder.TryGetValue("Username", out var username) &&
+                builder.TryGetValue("Password", out var password))
+            {
+                Credentials = new(
+                    username.ToString(), password.ToString());
+            }
+        }
+    }
+}
+```
+
+前面的设置类现在包含一个 `NetworkCredential` 类型的 `Credentials` 属性。`ParseConnectionString` 方法已更新，以从连接字符串中分析 `Username` 和 `Password` 键。如果存在 `Username` 和 `Password` 键，则会创建一个 `NetworkCredential` 并赋给 `Credentials` 属性。
+
+在更新设置类以理解并填充凭据后，请更新工厂，以便在配置了凭据时按条件使用它们。使用以下 C# 代码更新 `MailKit.Client` 项目中的 `MailKitClientFactory.cs` 文件：
+
+```csharp {44-48} title="MailKit.Client/MailKitClientFactory.cs"
+using MailKit.Net.Smtp;
+
+namespace MailKit.Client;
+
+/// <summary>
+/// A factory for creating <see cref="ISmtpClient"/> instances
+/// given a <paramref name="smtpUri"/> (and optional <paramref name="credentials"/>).
+/// </summary>
+/// <param name="settings">
+/// The <see cref="MailKitClientSettings"/> settings for the SMTP server
+/// </param>
+public sealed class MailKitClientFactory(MailKitClientSettings settings)
+    : IDisposable
+{
+    private readonly SemaphoreSlim _semaphore = new(1, 1);
+
+    private SmtpClient? _client;
+
+    /// <summary>
+    /// Gets an <see cref="ISmtpClient"/> instance in the connected state
+    /// (and that's been authenticated if configured).
+    /// </summary>
+    /// <param name="cancellationToken">Used to abort client creation and connection.</param>
+    /// <returns>A connected (and authenticated) <see cref="ISmtpClient"/> instance.</returns>
+    /// <remarks>
+    /// Since both the connection and authentication are considered expensive operations,
+    /// the <see cref="ISmtpClient"/> returned is intended to be used for the duration of a request
+    /// (registered as 'Scoped') and is automatically disposed of.
+    /// </remarks>
+    public async Task<ISmtpClient> GetSmtpClientAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await _semaphore.WaitAsync(cancellationToken);
+
+        try
+        {
+            if (_client is null)
+            {
+                _client = new SmtpClient();
+
+                await _client.ConnectAsync(settings.Endpoint, cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (settings.Credentials is not null)
+                {
+                    await _client.AuthenticateAsync(settings.Credentials, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+            }
+        }
+        finally
+        {
+            _semaphore.Release();
+        }
+
+        return _client;
+    }
+
+    public void Dispose()
+    {
+        _client?.Dispose();
+        _semaphore.Dispose();
+    }
+}
+```
+
+当工厂确定已配置凭据时，它会在连接后、返回 `SmtpClient` 之前向 SMTP 服务器进行身份验证。
+
+## 运行示例
+
+现在你已经更新了资源、相应的集成项目和 AppHost，可以运行示例应用了。若要从 IDE 运行示例，请选择 <Kbd mac="F5" windows="F5" />，或者从解决方案的根目录使用 [`aspire run`](/zh-cn/reference/cli/commands/aspire-run/) 启动应用——你应该会看到 [Aspire 仪表板](/zh-cn/dashboard/overview/)。导航到 `maildev` 容器资源并查看详细信息。你应该会看到用户名和密码参数作为资源。
+
+<Steps>
+
+1. 若要验证凭据是否正常流动，请导航到 Aspire 仪表板并选择 `maildev` 资源行。你应该会在资源详细信息的 **环境变量**部分看到用户名和密码参数：
+
+    <ThemeImage
+        dark={maildevDetails}
+        light={maildevDetailsLight}
+        alt="Aspire 仪表板：MailDev 容器资源详细信息。"
+        />
+
+2. 同样，你应该会在 `newsletterservice` 资源详细信息的 **环境变量**部分看到连接字符串：
+
+    <ThemeImage
+        dark={newsletterDetails}
+        light={newsletterDetailsLight}
+        alt="Aspire 仪表板：Newsletter 服务资源详细信息。"
+        />
+
+3. 验证一切是否按预期工作。
+
+</Steps>
+
+## 总结
+
+本文演示了如何将身份验证凭据从自定义资源传递到自定义客户端集成。该自定义资源是一个 MailDev 容器，它允许使用传入或传出凭据。该自定义客户端集成是一个用于发送电子邮件的 MailKit 客户端。通过更新资源以包含 `username` 和 `password` 参数，并更新集成以分析和使用这些参数，身份验证会将凭据从托管集成传递到客户端集成。

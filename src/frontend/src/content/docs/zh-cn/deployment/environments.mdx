@@ -1,0 +1,395 @@
+---
+title: 环境
+seoTitle: Aspire 部署环境与目标配置
+description: 使用 Aspire 环境为开发、暂存和生产配置应用——参数、机密信息、容器标记以及各环境专用的覆盖设置。
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+当你运行或部署 Aspire 应用时，**环境**决定 AppHost 如何配置资源、使用哪些参数值，以及你的部署如何组织。环境让你用同一个 AppHost 面向不同的部署上下文——开发、暂存、生产或任何自定义名称——而无需复制应用模型。
+
+## 环境的工作方式
+
+Aspire 环境是 AppHost 作为输入接收的一个具名值，例如 `Development`、`Staging` 或 `Production`。环境名称是不区分大小写的字符串；你可以使用任何对工作流有意义的名称。你的 AppHost 代码可以基于该值进行分支，以改变资源拓扑、解析不同的参数值，或在子服务上设置环境变量。
+
+环境名称分三个阶段流过系统：
+
+1. **输入**：你把环境名称传给 AppHost。`aspire deploy`、`aspire publish` 和 `aspire do` 等部署命令直接暴露 `--environment`，而 `aspire start` 也接受 `--environment <name>`。
+2. **AppHost 求值**：你的 AppHost 代码读取环境，以分支逻辑、解析参数或配置资源。
+3. **下游配置**：你的 AppHost 按需在子资源上显式设置框架特定的环境变量（例如 `DOTNET_ENVIRONMENT` 或 `NODE_ENV`）。
+
+<Aside type="note">
+  Aspire 环境是一个 **AppHost 概念**——它控制 AppHost 如何配置你的应用。
+  诸如 `DOTNET_ENVIRONMENT` 和 `NODE_ENV` 之类的框架特定运行时变量是独立的，
+  必须在每个资源上显式设置。Aspire 不会自动把环境名称传播到子服务。
+</Aside>
+
+## 设置环境
+
+### 本地开发期间
+
+`aspire run` 是面向开发的命令，因此 AppHost 默认以开发模式运行。如果你想在本地求值不同的 AppHost 环境，请显式启动 AppHost 并指定环境：
+
+```bash title="Start locally with a staging environment"
+aspire start --environment Staging
+```
+
+### 部署期间
+
+诸如 `aspire publish`、`aspire deploy` 和 `aspire do` 等面向部署的命令默认使用 `Production`。用 `--environment` 标志覆盖它们：
+
+```bash title="Deploy to staging"
+aspire deploy --environment staging
+```
+
+```bash title="Publish for production"
+aspire publish --environment production
+```
+
+每个环境都维护自己的[部署状态缓存](/zh-cn/deployment/deployment-state-caching/)，因此暂存部署和生产部署会独立跟踪各自的预配设置。
+
+### 环境与执行上下文
+
+环境名称与执行上下文是彼此独立的概念：
+
+| 概念       | 它回答的问题               | `aspire run` 的默认值 | `aspire publish` 的默认值 |
+| ---------- | -------------------------- | --------------------- | ------------------------- |
+| 环境       | 应用要面向*哪里*？         | `Development`         | `Production`              |
+| 执行上下文 | AppHost 是*如何*被调用的？ | 运行模式              | 发布模式                  |
+
+你可以在本地以 `aspire start --environment Staging` 启动 AppHost 进行验证，或在你的工作流需要时发布到 `Development` 云环境。这两个维度彼此独立——环境名称是任意字符串，与运行还是发布无关。
+
+## 在 AppHost 中读取环境
+
+你的 AppHost 代码可以检查当前环境以改变行为。环境可通过构建器的主机环境 API 获取：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Check for specific environments
+if (builder.Environment.IsDevelopment())
+{
+    // Development-specific configuration
+}
+
+// Check for a custom environment name
+if (builder.Environment.IsEnvironment("Testing"))
+{
+    // Testing-specific configuration
+}
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const env = await builder.environment.get();
+
+// Check for specific environments
+if (await env.isDevelopment()) {
+  // Development-specific configuration
+}
+
+// Check for a custom environment name
+if (await env.isEnvironment('Testing')) {
+  // Testing-specific configuration
+}
+```
+
+</TabItem>
+</Tabs>
+
+以下便捷方法可用：
+
+| 方法                                          | 环境为以下值时返回 `true`          |
+| --------------------------------------------- | ---------------------------------- |
+| `IsDevelopment()` / `isDevelopment()`         | `Development`                      |
+| `IsStaging()` / `isStaging()`                 | `Staging`                          |
+| `IsProduction()` / `isProduction()`           | `Production`                       |
+| `IsEnvironment(name)` / `isEnvironment(name)` | 任何自定义名称                     |
+
+## 常见模式
+
+### 在子资源上设置环境变量
+
+你的服务通常需要知道自己运行在哪个环境中。不同的框架使用不同的环境变量——使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 为每个服务设置合适的变量：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var isDevelopment = builder.Environment.IsDevelopment();
+var dotnetEnvironment = isDevelopment ? "Development" : "Production";
+var appEnvironment = isDevelopment ? "development" : "production";
+
+// .NET services use DOTNET_ENVIRONMENT
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithEnvironment("DOTNET_ENVIRONMENT", dotnetEnvironment);
+
+// Node.js services use NODE_ENV
+builder.AddNodeApp("frontend", "../frontend", "server.js")
+    .WithEnvironment("NODE_ENV", appEnvironment);
+
+// Any container can receive custom env vars
+builder.AddContainer("worker", "myorg/worker")
+    .WithEnvironment("APP_ENV", appEnvironment);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const env = await builder.environment.get();
+const isDevelopment = await env.isDevelopment();
+const dotnetEnvironment = isDevelopment ? 'Development' : 'Production';
+const appEnvironment = isDevelopment ? 'development' : 'production';
+
+// .NET services use DOTNET_ENVIRONMENT
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withEnvironment('DOTNET_ENVIRONMENT', dotnetEnvironment);
+
+// Node.js services use NODE_ENV
+const frontend = await builder.addNodeApp(
+  'frontend',
+  '../frontend',
+  'server.js'
+);
+await frontend.withEnvironment('NODE_ENV', appEnvironment);
+
+// Any container can receive custom env vars
+const worker = await builder.addContainer('worker', { image: 'myorg/worker', tag: 'latest' });
+await worker.withEnvironment('APP_ENV', appEnvironment);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+各框架和生态系统中常见的环境变量约定：
+
+| 框架            | 环境变量                   | 典型值                                 |
+| --------------- | -------------------------- | -------------------------------------- |
+| ASP.NET Core    | `ASPNETCORE_ENVIRONMENT`   | `Development`、`Staging`、`Production` |
+| .NET（非 Web）  | `DOTNET_ENVIRONMENT`       | `Development`、`Staging`、`Production` |
+| Node.js         | `NODE_ENV`                 | `development`、`production`            |
+| Python (Flask)  | `FLASK_ENV` _（已弃用）_   | `development`、`production`            |
+| Python (Django) | `DJANGO_SETTINGS_MODULE`   | 模块路径                               |
+| Ruby on Rails   | `RAILS_ENV`                | `development`、`staging`、`production` |
+| Go              | `APP_ENV`                  | `development`、`staging`、`production` |
+| Rust            | `APP_ENV` / `RUST_ENV`     | `development`、`staging`、`production` |
+| Java (Spring)   | `SPRING_PROFILES_ACTIVE`   | `dev`、`test`、`prod`                  |
+
+<Aside type="tip">
+  <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddNodeApp" /> 会根据 AppHost 环境是否为 `Development`，
+  自动把 `NODE_ENV` 设置为 `development` 或 `production`。如果你需要不同的值（例如 `staging`），
+  请像上面那样用显式的 `WithEnvironment("NODE_ENV", ...)` 调用覆盖它。
+</Aside>
+
+### 用参数处理各环境专用的值
+
+使用[参数](/zh-cn/fundamentals/external-parameters/)把在环境之间变化的值外部化，例如 SKU 层级、副本数或 API 终结点：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var apiKey = builder.AddParameter("apiKey", secret: true);
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithEnvironment("API_KEY", apiKey);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const apiKey = await builder.addParameter('apiKey', { secret: true });
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withEnvironment('API_KEY', apiKey);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+#### 参数值如何解析
+
+当你调用 `AddParameter("apiKey")` 时，Aspire 会在配置键 `Parameters:apiKey` 下查找值。该值可以来自多个来源：
+
+**所有 AppHost 语言：**
+
+| 来源             | 示例                            | 何时使用           |
+| ---------------- | ------------------------------- | ------------------ |
+| **环境变量**     | `Parameters__apiKey=value`      | CI/CD 管道、容器   |
+| **命令行参数**   | `--Parameters:apiKey=value`     | 快速覆盖           |
+| **交互式提示**   | 在 `aspire deploy` 期间提示     | 首次设置           |
+
+**仅 C# AppHost**（通过 .NET 配置）：
+
+| 来源                          | 示例                                                  | 何时使用                     |
+| ----------------------------- | ----------------------------------------------------- | ---------------------------- |
+| **`appsettings.{env}.json`**  | `{ "Parameters": { "apiKey": "value" } }`             | 源代码管理中的各环境默认值   |
+| **`appsettings.json`**        | 相同结构                                              | 基线默认值                   |
+| **用户机密**                  | `dotnet user-secrets set "Parameters:apiKey" "value"` | 本地开发的机密信息           |
+
+环境变量名称中的双下划线（`__`）会替换配置键中使用的冒号（`:`）。因此参数 `apiKey` 映射到环境变量 `Parameters__apiKey`。
+
+#### 用配置文件设置各环境默认值（C# AppHost）
+
+C# AppHost 可以使用 `appsettings.{environment}.json` 文件为每个环境设置不同的参数值：
+
+```json title="appsettings.json"
+{
+  "Parameters": {
+    "apiKey": "dev-key-for-local-testing"
+  }
+}
+```
+
+```json title="appsettings.Staging.json"
+{
+  "Parameters": {
+    "apiKey": "staging-key-value"
+  }
+}
+```
+
+当 AppHost 以 `--environment Staging` 运行时，暂存文件会自动覆盖基线值。这是标准的 [.NET 配置分层](https://learn.microsoft.com/dotnet/core/extensions/configuration)——无需任何 Aspire 特有的机制。
+
+#### 在 CI/CD 中提供参数
+
+在 CI/CD 管道中，把参数设置为环境变量。这适用于任何 AppHost 语言：
+
+```yaml title=".github/workflows/deploy.yml"
+- name: Deploy to production
+  run: aspire deploy --environment production
+  env:
+    Parameters__apiKey: ${{ secrets.API_KEY }}
+    Parameters__replicas: '3'
+    Parameters__sku: 'Premium'
+```
+
+环境变量具有最高优先级，因此它们会覆盖配置文件或默认值中的任何值。
+
+### 用执行上下文决定运行还是发布
+
+对于在本地编排与发布/部署工作流之间有所不同的选择，请使用[执行上下文](#环境与执行上下文)。例如，在运行模式下使用本地 Redis 容器，而在发布时使用 Azure Managed Redis 资源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.ExecutionContext.IsRunMode
+    ? builder.AddRedis("cache")
+    : builder.AddAzureManagedRedis("cache");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(cache);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const isRunMode = await builder.executionContext.isRunMode();
+
+const cache = isRunMode
+  ? await builder.addRedis('cache')
+  : await builder.addAzureManagedRedis('cache');
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(cache);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+## CI/CD 中的环境
+
+在 CI/CD 管道中，通常会把环境名称作为部署命令的一部分传入。许多 CI 系统都有自己的环境概念，可以自然地映射到 Aspire 环境。
+
+### GitHub Actions
+
+GitHub 环境提供划定范围的机密信息和保护规则。通过把环境名称传给 CLI 来映射它们：
+
+```yaml title=".github/workflows/deploy.yml"
+jobs:
+  deploy-staging:
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deploy to staging
+        run: aspire deploy --environment staging
+        env:
+          Parameters__apiKey: ${{ secrets.API_KEY }}
+
+  deploy-production:
+    runs-on: ubuntu-latest
+    environment: production
+    needs: deploy-staging
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deploy to production
+        run: aspire deploy --environment production
+        env:
+          Parameters__apiKey: ${{ secrets.API_KEY }}
+```
+
+采用这种方式时：
+
+- 每个 GitHub 环境都会划定自己机密信息的范围（`API_KEY` 机密在暂存和生产中具有不同的值）。
+- `production` 环境上的保护规则可以要求部署前审批。
+- `--environment` 标志确保 Aspire 使用正确的部署状态缓存，并把环境名称传给 AppHost。
+
+<LearnMore>
+  有关以工作流为导向的指引，请参阅 [CI/CD 概述](/zh-cn/deployment/ci-cd/)。有关完整的
+  GitHub Actions 示例，请参阅[示例应用生命周期
+  工作流](/zh-cn/deployment/app-lifecycle/)。有关与本页互补的 GitHub 工作流指引，请参阅
+  [部署状态缓存](/zh-cn/deployment/deployment-state-caching/#github-actions-示例)。
+</LearnMore>
+
+## 另请参阅
+
+- [部署状态缓存](/zh-cn/deployment/deployment-state-caching/)——环境特定状态如何持久化
+- [AppHost 配置](/zh-cn/app-host/configuration/)——启动配置和环境变量配置
+- [外部参数](/zh-cn/fundamentals/external-parameters/)——把在环境之间变化的值参数化
+- [部署到 Docker Compose](/zh-cn/deployment/docker-compose/)——环境特定的 _.env_ 文件
+- [CLI 参考：`aspire deploy`](/zh-cn/reference/cli/commands/aspire-deploy/)——`--environment` 标志的详细信息

@@ -1,0 +1,643 @@
+---
+title: 资源层级
+seoTitle: AppHost 中的 Aspire 资源父子层级
+description: 在 Aspire 中建模父子资源关系，以表达所有权、生命周期包含关系以及分布式应用程序拓扑的仪表板分组。
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+Aspire 支持在资源之间建模**父子关系**，以表达所有权、包含关系和分组。
+
+父子关系有两个用途：
+
+- **生命周期包含**：子级的执行与父级绑定 —— 启动、停止和失败会自动从父级级联到子级。
+- **仪表板可视化**：子级会在仪表板和可视化中**嵌套显示在**父级之下，从而提高可读性。
+
+## 生命周期包含
+
+当资源实现 `IResourceWithParent` 接口时，它声明了**真正的包含关系** —— 意味着其生命周期由父级控制：
+
+- **启动**：子资源只有在父级启动后才会启动（不过就绪状态是独立的）。
+- **关闭**：如果父级被停止或移除，子级也会自动停止。
+- **故障传播**：如果父级进入终态失败状态（`FailedToStart` 等），依赖的子级会被停止。
+
+<Aside type="note">
+  日志记录 sidecar 容器与主应用程序容器的生命周期绑定 —— 如果主应用停止，日志记录 sidecar 也会被终止。
+</Aside>
+
+## 仅视觉分组（不影响生命周期）
+
+Aspire 还支持在资源构造期间使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithParentRelationship" /> 方法来建立**仅视觉的父子关系**。
+
+视觉关系：
+
+- **只影响仪表板布局**。
+- **不影响生命周期** —— 这些资源在运行操作上是独立的。
+- 通过逻辑上对相关组件分组来提升**清晰度**。
+
+<Aside type="tip">
+  Redis 数据库容器和 Redis Commander 管理 UI 容器可以按视觉分组，即使它们是独立启动的。
+</Aside>
+
+## 手动关系 —— 不做推断
+
+Aspire **不会**根据名称、依赖关系或网络链接自动推断父子关系。
+
+你必须通过以下方式**显式声明**关系：
+
+- **实现 `IResourceWithParent`**：创建生命周期依赖关系和视觉嵌套。
+- **使用 `.WithParentRelationship()`**：只创建视觉嵌套。
+
+这种显式性确保开发者对资源的包含关系和呈现方式拥有完全控制权。
+
+## 真实场景
+
+以下场景说明了 Aspire 如何建模父子关系：
+
+| 场景                                        | 父级             | 子级                  |
+| ----------------------------------------------- | ------------------ | ---------------------- |
+| 带日志记录 sidecar 的主应用程序容器 | 应用容器      | Fluentd 容器      |
+| 带管理仪表板的数据库                   | 数据库容器 | 管理 UI 容器     |
+| 带关联健康监视器的微服务     | API 容器      | 健康探测容器 |
+
+## 值与引用
+
+在 Aspire 中，分布式资源之间的配置、连接详细信息和依赖关系使用**结构化值**建模。这些值显式捕获关系 —— 而不只是简单字符串 —— 使应用程序图**可移植、可检查且可演进**。
+
+Aspire 通过**异构有向无环图 (<abbr title="Directed Acyclic Graph" data-tooltip-placement="top">DAG</abbr>)** 表示这些关系。该图不仅跟踪依赖顺序，还跟踪**结构化值**如何在多个抽象层次上在资源之间传递：配置、连接和运行时行为。
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var db = builder.AddPostgres("pg");
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj").WithReference(db);
+var web = builder.AddJavaScriptApp("web", "../web").WithReference(api);
+
+builder.Build().Run();
+```
+
+```mermaid
+architecture-beta
+
+  service db(logos:postgresql)[pg]
+  service epr(iconoir:server-connection)[Endpoint Reference]
+  service api(logos:dotnet)[api]
+  service ctr(iconoir:server-connection)[Connection String Reference]
+  service frontend(logos:react)[web]
+
+  db:L <-- R:ctr
+  ctr:L <-- R:api
+  api:L <-- R:epr
+  epr:L <-- R:frontend
+```
+
+### 特殊情况：终结点
+
+通常，资源引用形成无环图 —— **不允许出现环**。然而，**终结点引用被特殊对待**，并且**可以有意形成环**。
+终结点被建模为**外部实体**：
+
+- 它们**不是**资源依赖图中的边。
+- 它们支持现实中的相互引用，例如：
+  - 前端应用和 OIDC 服务器相互引用对方的 URL（重定向、登录回调）。
+  - 后端公开引用前端 URL 的 CORS 设置。
+
+<Aside type="tip">
+  终结点独立于严格的依赖边进行管理，以支持灵活的真实服务接线。
+</Aside>
+
+### DAG 如何形成
+
+资源通过以下方式相互连接：
+
+- **<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 调用**：直接的资源到资源依赖关系。
+- **环境变量和 CLI 参数**：包含结构化引用的配置值。
+- **其他配置源**：填充了结构化值引用的设置。
+
+每个引用都会**在图中添加一条边**，使 Aspire 能够：
+
+- 跟踪依赖顺序。
+- 在服务之间干净地传播结构化值。
+- 在执行前验证应用程序完整性。
+
+<Aside type="note">
+  Aspire **从不自动推断引用** —— 所有值流都必须由开发者显式编写。
+</Aside>
+
+### 结构化值与字面量值
+
+Aspire 区分**结构化值**和**字面量值**。
+
+- **结构化值**保留含义（例如“这是服务 URL”与“这是原始字符串”）。
+- **字面量值**是惰性的 —— 它们在各模式间原样传递。
+
+在发布时和运行时：
+
+- 结构化值要么被**解析**（如果可能），要么被**转换为目标产物**（例如环境变量、参数值等）。
+- 字面量值只是被复制。
+
+<Aside type="caution">
+  **过早扁平化值会破坏可移植性、环境替换和跨平台兼容性。** Aspire 尽可能延迟扁平化，以保持图保真度。
+</Aside>
+
+### 值提供程序与延迟求值
+
+Aspire 中每种结构化值类型都实现两个基础接口：
+
+| 接口                     | 使用时机    | 用途                                                                           |
+| ----------------------------- | ------------ | --------------------------------------------------------------------------------- |
+| `IValueProvider`              | 运行模式     | 在应用程序启动时解析实时值。                                 |
+| `IManifestExpressionProvider` | 发布模式 | 将结构化表达式（如 `{pg.outputs.url}`）发出到部署产物中。 |
+
+这种双接口模型实现了**延迟求值**：
+
+- 在**发布**期间，会发出结构化占位符 —— 此时还没有解析任何运行时值。
+- 在**运行**期间，结构化引用会解析为实时值，如 URL、端口或连接字符串。
+
+在内部，值提供程序在应用程序图构造期间附加到环境变量、CLI 参数、配置字段和其他结构化输出上。
+
+<Aside type="note">
+  延迟求值保证了 Aspire 应用程序可以**安全发布**、**灵活部署**，并在各环境中**一致运行**。
+</Aside>
+
+### 核心值类型（展开）
+
+| 类型                          | 表示                                            | 运行模式                                | 发布模式                                               |
+| ----------------------------- | ----------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------- |
+| `string`                      | 一个字面量字符串值。                               | 相同的字面量。                           | 相同的字面量。                                              |
+| `EndpointReference`           | 指向另一个资源上某个命名终结点的链接。       | 具体 URL（`http://localhost:5000`）。 | 目标特定的终结点转换（DNS、入口等）。 |
+| `EndpointReferenceExpression` | 终结点的属性（`Host`、`Port`、`Scheme`）。 | 具体值。                         | 平台特定的转换。                             |
+| `ConnectionStringReference`   | 指向资源连接字符串的符号指针。 | 具体字符串。                         | 令牌或外部化机密。                              |
+| `ParameterResource`           | 外部输入、机密或设置。                | 本地开发值或环境查找。  | 用于替换的占位符 `${PARAM}`。                   |
+| `ReferenceExpression`         | 带有内嵌引用的复合字符串。          | 具体格式化字符串。              | 保留用于替换的格式字符串。                  |
+
+## `ReferenceExpression`
+
+`ReferenceExpression` 在插值字符串内部保留**结构化值对象** —— 终结点、参数、连接字符串等 —— 并延迟求值，直到安全为止。
+
+Aspire 以**两种不同的模式**求值模型：
+
+| 阶段       | `ReferenceExpression` 产生                                            |
+| ----------- | ----------------------------------------------------------------------- |
+| **发布** | 发布程序特定的占位符文本（例如 `{api.bindings.http.host}`）。 |
+| **运行**     | 具体值，例如 `localhost`。                                     |
+**示例 —— 使用 `ReferenceExpression`：**
+
+```csharp title="AppHost.cs"
+var ep = api.GetEndpoint("http");
+
+builder.WithEnvironment("HEALTH_URL",
+    ReferenceExpression.Create(
+        $"https://{ep.Property(EndpointProperty.Host)}:{ep.Property(EndpointProperty.Port)}/health"
+    )
+);
+```
+
+_发布清单摘录：_
+
+```ini
+HEALTH_URL=https://{api.bindings.http.host}:{api.bindings.http.port}/health
+```
+
+_运行时值：_
+
+```ini
+HEALTH_URL=https://localhost:5000/health
+```
+
+<Aside type="tip">
+  **避免直接解析值** —— 在 `ReferenceExpression.Create()` 内部构建字符串，以保留结构。
+</Aside>
+
+### 使用 `ExecutionContext` 的替代模式
+
+```csharp title="AppHost.cs"
+var ep = api.GetEndpoint("http");
+
+if (builder.ExecutionContext.IsRunMode)
+{
+    builder.WithEnvironment("HEALTH_URL",
+        $"{ep.Url}/health"); // concrete
+}
+else
+{
+    builder.WithEnvironment("HEALTH_URL",
+        ReferenceExpression.Create($"{ep}/health")); // structured
+}
+```
+
+### `IResourceWithConnectionString` 使用的模式
+
+一种常见实现使用 `ReferenceExpression` 构建连接字符串，混合任意值对象（终结点属性、参数、其他引用）：
+
+```csharp
+private static ReferenceExpression BuildConnectionString(
+    EndpointReference endpoint,
+    ParameterResource  passwordParameter)
+{
+    var host = endpoint.Property(EndpointProperty.IPV4Host);
+    var port = endpoint.Property(EndpointProperty.Port);
+    var pwd  = passwordParameter;
+
+    return ReferenceExpression.Create(
+        $"Server={host},{port};User ID=sa;Password={pwd};TrustServerCertificate=true");
+}
+```
+
+### 常见错误
+
+以下模式是在使用 `ReferenceExpression` 时常见的错误：
+
+| 错误                                  | 正确做法                                        |
+| -------------------------------------- | ------------------------------------------------------- |
+| 先构建字符串，再包装。    | 在 `ReferenceExpression.Create(...)` **内部**构建。     |
+| 在发布期间访问 `Endpoint.Url`。  | 在表达式中使用 `Endpoint.Property(...)`。         |
+| 混合已解析的字符串和占位符。 | 将整个值保留在一个 `ReferenceExpression` 中。 |
+
+## 终结点基元
+
+`EndpointReference` 是用于与另一个资源的终结点交互的基础类型。它提供诸如以下属性：
+
+- `Url`：终结点的完整 URL，例如 `http://localhost:6379`。
+- `Host`：终结点的主机名或 IP 地址。
+- `Port`：终结点的端口号。
+
+这些属性会在应用程序启动序列期间动态解析。在终结点被分配之前访问它们会导致异常。
+
+### `IResourceWithEndpoints`
+
+支持终结点的资源应实现 `IResourceWithEndpoints`，从而可以使用 `GetEndpoint(name)` 检索 `EndpointReference`。内置的 `ContainerResource` 和 `ExecutableResource` 类型实现了它，包括 `DotnetProjectResource`。它允许以编程方式访问终结点并在资源之间传递。
+
+```csharp title="示例 —— 终结点访问与解析"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var redis = builder.AddContainer("redis", "redis")
+                   .WithEndpoint(name: "tcp", targetPort: 6379);
+
+// Get a reference to the "tcp" endpoint by name
+var endpoint = redis.GetEndpoint("tcp");
+
+builder.Build().Run();
+```
+
+### “已分配”是什么意思？
+
+当 Aspire 在**运行模式**下解析终结点的运行时值（例如 `Host`、`Port`、`Url`）时，该终结点就是**已分配**的。分配发生在**启动序列**中，确保终结点可在本地开发中使用。
+
+在**发布模式**下，终结点不会分配具体值。相反，它们的值表示为**清单表达式**或绑定（例如 `{redis.bindings.tcp.host}:{redis.bindings.tcp.port}`），由部署基础设施解析。
+
+#### 对比：运行模式与发布模式
+| **上下文**         | **运行模式**                             | **发布模式**                                                  |
+| ------------------- | ---------------------------------------- | ----------------------------------------------------------------- |
+| **终结点值** | 完全解析（`tcp://localhost:6379`）。 | 由清单表达式表示（`{redis.bindings.tcp.url}`）。 |
+| **用例**        | 本地开发和调试。         | 已部署环境（例如 Kubernetes、Azure、AWS 等）。       |
+| **行为**        | 终结点被动态分配。     | 终结点占位符在运行时解析。                         |
+
+使用 `EndpointReference` 上的 `IsAllocated` 属性，在访问终结点的运行时值之前检查终结点是否已被分配。
+
+### 安全地访问已分配的终结点
+
+终结点解析发生在 `DistributedApplication` 的启动序列期间。要安全地访问终结点值（例如 `Url`、`Host`、`Port`），你必须等到终结点被分配。Aspire 提供事件 API，例如 `ResourceEndpointsAllocatedEvent`，用于在分配后访问资源的终结点。这些 API 确保代码只在终结点就绪时执行。
+
+```csharp title="示例 —— 检查分配状态并使用事件"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add a Redis container with a TCP endpoint
+var redis = builder.AddContainer("redis", "redis")
+                   .WithEndpoint(name: "tcp", targetPort: 6379);
+
+// Retrieve the EndpointReference
+var endpoint = redis.GetEndpoint("tcp");
+
+// Check allocation status and access Url
+Console.WriteLine($"IsAllocated: {endpoint.IsAllocated}");
+
+try
+{
+    Console.WriteLine($"Url: {endpoint.Url}");
+}
+catch (Exception ex)
+{
+    Console.WriteLine($"Error accessing Url: {ex.Message}");
+}
+
+// Subscribe to ResourceEndpointsAllocatedEvent for resolved properties
+redis.OnResourceEndpointsAllocated(
+    (resource, @event, cancellationToken) =>
+    {
+        Console.WriteLine($"Endpoint allocated: {endpoint.IsAllocated}");
+        Console.WriteLine($"Resolved Url: {endpoint.Url}");
+        return Task.CompletedTask;
+    });
+
+// Start the application
+builder.Build().Run();
+```
+
+上面的代码会根据应用程序运行在**运行模式**还是**发布模式**而输出不同结果：
+
+**运行模式**：
+
+```bash title="运行模式 —— 控制台输出"
+IsAllocated: True
+Resolved Url: http://localhost:6379
+```
+
+**发布模式**：
+
+```bash title="发布模式 —— 控制台输出"
+IsAllocated: False
+Error accessing Url: Endpoint has not been allocated.
+```
+
+<Aside type="tip">
+  <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 接受回调的重载会在终结点分配后运行。
+</Aside>
+
+## 从其他资源引用终结点
+
+本节介绍如何在 Aspire 中从其他资源引用终结点，从而有效地接线依赖关系和配置。
+
+### 使用 `WithReference`
+
+`WithReference` API 允许将终结点引用直接传递给目标资源。
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var redis = builder.AddContainer("redis", "redis")
+                   .WithEndpoint(name: "tcp", targetPort: 6379);
+
+builder.AddDotnetProject("worker", "../Worker/Worker.csproj")
+       .WithReference(redis.GetEndpoint("tcp"));
+
+builder.Build().Run();
+```
+
+`WithReference` 针对使用服务发现的应用程序进行了优化。
+
+### 使用 `WithEnvironment`
+
+`WithEnvironment` API 将终结点详细信息作为环境变量公开，从而实现运行时配置。
+
+```csharp title="示例 —— 将 Redis 终结点作为环境变量传递"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var redis = builder.AddContainer("redis", "redis")
+                   .WithEndpoint(name: "tcp", targetPort: 6379);
+
+builder.AddDotnetProject("worker", "../Worker/Worker.csproj")
+       .WithEnvironment("RedisUrl", redis.GetEndpoint("tcp"));
+
+builder.Build().Run();
+```
+
+`WithEnvironment` 可以完全控制注入目标资源的配置名称。
+
+## `EndpointReferenceExpression` —— 访问终结点的各个部分
+`EndpointReferenceExpression` 表示终结点的**一个字段**（`Host`、`Port`、`Scheme` 等）。
+在 C# 中，调用 `endpoint.Property(...)` 获取该字段。在 TypeScript AppHost 中，调用 `await endpoint.property(...)`。结果仍然是结构化值，并保持延迟到发布/运行时求值。
+
+| 需求                                    | 模式                                                                                                          |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| 只需要一个部分（例如主机）              | C#：`endpoint.Property(EndpointProperty.Host)`<br />TypeScript：`await endpoint.property(EndpointProperty.Host)` |
+| 将多个部分组合成一个设置 | 构建 `ReferenceExpression`（参见专门章节）。                                                           |
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var redis = builder.AddContainer("redis", "redis")
+                   .WithEndpoint("tcp", 6379);
+
+builder.AddDotnetProject("worker", "../Worker/Worker.csproj")
+       .WithEnvironment(ctx =>
+       {
+           var ep = redis.GetEndpoint("tcp");
+           ctx.EnvironmentVariables["REDIS_HOST"] = ep.Property(EndpointProperty.Host);
+           ctx.EnvironmentVariables["REDIS_PORT"] = ep.Property(EndpointProperty.Port);
+       });
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder, EndpointProperty } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const redis = await builder.addContainer('redis', 'redis');
+await redis.withEndpoint({ name: 'tcp', targetPort: 6379 });
+
+const ep = await redis.getEndpoint('tcp');
+const redisHost = await ep.property(EndpointProperty.Host);
+const redisPort = await ep.property(EndpointProperty.Port);
+
+await builder
+  .addDotnetProject('worker', '../Worker/Worker.csproj')
+  .withEnvironment('REDIS_HOST', redisHost)
+  .withEnvironment('REDIS_PORT', redisPort);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+在这种模式下，终结点属性调用返回 `EndpointReferenceExpression`，它是一个结构化值，将在运行时解析。
+
+```csharp title="示例 —— 构建完整的 Redis URL"
+var ep = redis.GetEndpoint("tcp");
+
+builder.WithEnvironment("REDIS_URL",
+    ReferenceExpression.Create(
+        $"redis://{ep.Property(EndpointProperty.HostAndPort)}"
+    )
+);
+```
+
+这种模式避免了过早解析终结点值，并且在发布模式和运行模式下都能工作。
+
+### `EndpointProperty` API 表面
+
+| 属性               | 含义                                          |
+| ---------------------- | ------------------------------------------------ |
+| `Url`                  | 完全限定 URL（`scheme://host:port`）。      |
+| `Host` 或 `IPV4Host`   | 主机名或 IPv4 字面量。                       |
+| `Port` 或 `TargetPort` | 已分配的主机端口与容器内部端口。 |
+| `Scheme`               | `http`、`tcp` 等。                              |
+| `HostAndPort`          | 便捷复合值（`host:port`）。             |
+
+`EndpointReference` 类型为标准终结点公开实时值或占位符值，并提供 `.Property(...)` 来创建 `EndpointReferenceExpression`。
+
+关键成员：
+
+| 成员                                                   | 描述                                            |
+| -------------------------------------------------------- | ------------------------------------------------------ |
+| `Url`、`Host`、`Port`、`Scheme`、`TargetPort`            | 运行模式下为具体值；发布模式下未定义。       |
+| `bool IsAllocated`                                       | 指示具体值是否可用（运行模式）。 |
+| `EndpointReferenceExpression Property(EndpointProperty)` | 为一个字段创建延迟表达式。           |
+
+`EndpointReferenceExpression` 实现了相同的 `IManifestExpressionProvider` / `IValueProvider` 配对，因此它可以嵌入 `ReferenceExpression`，或用 `GetValueAsync()` 直接解析。
+
+## 基于上下文的终结点解析
+
+Aspire 根据源资源（调用方）与目标资源（终结点所有者）之间的关系以不同方式解析终结点。这确保解析出的地址可以从调用方的网络上下文中访问。
+
+### 解析规则
+
+| **源**           | **目标**           | **隧道状态**  | **解析**                                                    | **示例 URL**                                     |
+| -------------------- | -------------------- | ----------------- | ----------------------------------------------------------------- | --------------------------------------------------- |
+| 容器            | 容器            | 不适用    | 容器网络（`资源名称:目标端口`）。                  | `redis:6379`                                        |
+| 可执行文件 / 项目 | 容器            | 不适用    | 主机网络（`localhost:主机端口`）。                             | `localhost:6379`                                    |
+| 容器            | 可执行文件 / 项目 | 已启用（默认） | 容器隧道地址和已分配端口（仅 TCP 终结点）。 | `aspire.dev.internal:<隧道端口>`                 |
+| 容器            | 可执行文件 / 项目 | 已禁用          | 容器运行时主机地址和主机端口。                      | `host.docker.internal:<主机端口>`（Docker Desktop） |
+
+当容器隧道启用时，为默认 Aspire 容器网络解析非 TCP 的可执行文件或项目终结点会导致使用方资源失败。
+
+有关 Aspire 如何把宿主进程终结点投影到容器网络的详细信息，请参阅[容器网络](/zh-cn/fundamentals/container-networking/)。
+
+### 高级场景：覆盖默认终结点解析
+
+Aspire 根据执行上下文（例如运行模式与发布模式、容器与可执行文件）以不同方式解析终结点。有时你需要覆盖该解析行为，以便从与默认视角不同的视角获取终结点。
+
+考虑一个场景：项目资源需要配置 Grafana 和 Keycloak 容器。该项目必须为这些服务提供容器到容器的 URL，以便它们相互通信，即使该项目本身通常会收到基于主机的 URL。
+
+### 使用 ValueProviderContext 的显式上下文解析
+从 Aspire 13.2 开始，你可以使用 `ValueProviderContext` 显式控制终结点解析上下文。当你需要从特定资源的视角或网络上下文解析终结点时，这提供了一种比手动构造 URL 更干净的选择。
+
+#### 从特定资源（Caller）解析
+
+使用 `Caller` 属性从特定调用方资源的视角解析终结点：
+
+```csharp title="从资源视角解析终结点"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var redis = builder.AddRedis("cache");
+var containerApp = builder.AddContainer("worker", "myimage");
+
+// Get the endpoint reference
+var endpoint = redis.GetEndpoint("tcp");
+
+// Resolve the URL from the container's perspective
+var url = await endpoint.GetValueAsync(new ValueProviderContext {
+    Caller = containerApp.Resource,
+});
+
+// The URL will be appropriate for container-to-container communication
+// e.g., "cache:6379" using the resource name as the hostname
+```
+
+当你需要在可能运行在不同上下文（容器与宿主进程）中的资源之间传递连接信息时，这尤其有用。
+
+#### 从特定网络解析
+
+使用 `Network` 属性从特定网络的视角解析终结点：
+
+```csharp title="从网络视角解析终结点"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var redis = builder.AddRedis("cache");
+
+// Get the endpoint reference
+var endpoint = redis.GetEndpoint("tcp");
+
+// Resolve the URL for the default Aspire container network
+var url = await endpoint.GetValueAsync(new ValueProviderContext {
+    Network = KnownNetworkIdentifiers.DefaultAspireContainerNetwork
+});
+
+// Redis is a container target, so the URL uses its resource name and target port
+// e.g., "cache:6379"
+```
+
+`KnownNetworkIdentifiers` 类提供预定义的网络标识符：
+
+- `LocalhostNetwork` 解析为基于 localhost 的 URL。
+- `DefaultAspireContainerNetwork` 将终结点解析为可从默认 Aspire 容器网络访问。容器目标使用其资源名称和目标端口。当隧道启用时，可执行文件和项目目标使用容器隧道地址和已分配的隧道端口；当隧道禁用时，使用容器宿主地址和主机端口。
+- `PublicInternet` 解析为可外部访问的 URL。
+
+<Aside type="caution">
+  只有当应用程序模型包含至少一个容器资源时，Aspire 才会创建默认容器网络。如果在模型中没有容器资源的情况下，可执行文件或项目为 `DefaultAspireContainerNetwork` 显式解析可执行文件或项目终结点，则使用方资源会失败，并给出标识无效终结点引用的错误。
+</Aside>
+
+<Aside type="note">
+  这些 API 在 Aspire 13.1 中就存在，但行为不符合预期。在 Aspire 13.2 中，它们现在会根据指定的上下文正确解析终结点。更多详细信息，请参阅 [Aspire 13.2 中的新增功能](/zh-cn/whats-new/aspire-13-2/#上下文终结点解析)。
+</Aside>
+
+### 跨上下文通信示例
+
+以下代码演示如何为需要与其他资源（如 Grafana 和 Keycloak）通信的项目设置环境变量。它确保 URL 根据执行上下文（运行模式与发布模式）正确解析。
+
+使用 Aspire 13.2，你可以通过 `ValueProviderContext` 简化这一过程：
+
+```csharp title="使用 ValueProviderContext 简化（Aspire 13.2+）"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var keycloak = builder.AddKeycloak("keycloak", 8080);
+var grafana = builder.AddContainer("grafana", "grafana/grafana");
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithEnvironment(async ctx =>
+    {
+        var keyCloakEndpoint = keycloak.GetEndpoint("http");
+        var grafanaEndpoint = grafana.GetEndpoint("http");
+
+        ctx.EnvironmentVariables["Grafana__Url"] = grafanaEndpoint;
+
+        if (ctx.ExecutionContext.IsRunMode)
+        {
+            // Resolve from container network perspective
+            var keycloakUrl = await keyCloakEndpoint.GetValueAsync(new ValueProviderContext
+            {
+                Network = KnownNetworkIdentifiers.DefaultAspireContainerNetwork
+            });
+
+            ctx.EnvironmentVariables["Keycloak__AuthServerUrl"] = keycloakUrl;
+        }
+        else
+        {
+            // In publish mode let the endpoint resolver handle the URL
+            ctx.EnvironmentVariables["Keycloak__AuthServerUrl"] = keyCloakEndpoint;
+        }
+    });
+
+builder.Build().Run();
+```
+**在 Aspire 13.2 之前**，你需要手动构造 URL：
+
+```csharp title="手动构造 URL（13.2 之前）"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var keycloak = builder.AddKeycloak("keycloak", 8080);
+var grafana = builder.AddContainer("grafana", "grafana/grafana");
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithEnvironment(ctx =>
+    {
+        var keyCloakEndpoint = keycloak.GetEndpoint("http");
+        var grafanaEndpoint = grafana.GetEndpoint("http");
+
+        ctx.EnvironmentVariables["Grafana__Url"] = grafanaEndpoint;
+
+        if (ctx.ExecutionContext.IsRunMode)
+        {
+            // Manual URL construction required in pre-13.2
+            var keycloakUrl = new UriBuilder(keyCloakEndpoint.Url)
+            {
+                Host = keycloak.Resource.Name,
+                Port = keyCloakEndpoint.TargetPort ?? keyCloakEndpoint.Port,
+            };
+
+            ctx.EnvironmentVariables["Keycloak__AuthServerUrl"] = keycloakUrl.ToString();
+        }
+        else
+        {
+            // In publish mode let the endpoint resolver handle the URL
+            ctx.EnvironmentVariables["Keycloak__AuthServerUrl"] = keyCloakEndpoint;
+        }
+    });
+
+builder.Build().Run();
+```

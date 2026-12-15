@@ -1,0 +1,255 @@
+---
+title: Azure Functions 运行时配置
+description: 了解 Azure Functions 代码如何读取 Aspire 注入的环境变量，以便在 .NET、TypeScript/JavaScript 和 Python 中连接触发器和绑定。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import functionsIcon from '@assets/icons/azure-functionapps-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={functionsIcon}
+  alt="Azure Functions 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍 Azure Functions 代码如何读取 Aspire 在运行时注入的连接信息。有关 AppHost API 表面（添加 Functions 项目、主机存储、资源引用、外部 HTTP 终结点和 Durable Task Scheduler）的信息，请参阅[在 AppHost 中设置 Azure Functions](../azure-functions-host/)。
+
+## Azure Functions 是计算资源，而不是后端服务
+
+大多数 Aspire 集成遵循这样的模式：AppHost 预配后端服务（数据库、缓存或消息代理），使用方应用读取其连接信息。**Azure Functions 反转了这种关系**：Functions 项目本身就是使用方。Aspire 会为你在此 AppHost 中引用的 Azure 资源注入连接字符串和终结点，你的函数代码则在运行时从环境变量中读取这些值。
+
+## Aspire 如何注入值
+
+当 AppHost 对 Functions 项目资源调用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 时，Aspire 会将所引用资源的连接属性作为环境变量写入 Functions 主机进程。变量名遵循标准 Aspire 模式：`[RESOURCE]_[PROPERTY]`（大写）。
+
+例如，如果 AppHost 引用了名为 `blobs` 的 Blob 存储容器，Aspire 会注入：
+
+| 环境变量 | 示例值 |
+|---|---|
+| `BLOBS_BLOBENDPOINT` | `https://127.0.0.1:10000/devstoreaccount1` |
+| `BLOBS_QUEUEENDPOINT` | `https://127.0.0.1:10001/devstoreaccount1` |
+| `BLOBS_TABLEENDPOINT` | `https://127.0.0.1:10002/devstoreaccount1` |
+
+对于名为 `servicebus` 的 Service Bus 命名空间，Aspire 会注入：
+
+| 环境变量 | 示例值 |
+|---|---|
+| `SERVICEBUS_FULLYQUALIFIEDNAMESPACE` | `sb://servicebus.servicebus.windows.net/` |
+
+确切的属性集取决于资源类型。有关每个资源公开的属性，请参阅[另请参阅](#另请参阅)部分中链接的特定于绑定的文章。
+
+## 从函数中读取注入的值
+
+选择 Functions 项目所用的语言。
+
+<Tabs syncKey="functions-lang">
+<TabItem label=".NET（独立工作进程）">
+
+.NET 独立工作进程模型通过标准 `HostBuilder` 启动 Functions 主机。你可以通过 `IConfiguration`（它会自动映射环境变量）或 `Environment.GetEnvironmentVariable` 读取 Aspire 注入的值。
+
+### 通过 IConfiguration 读取
+
+`IConfiguration` 可通过依赖项注入获得。注册一个接收所需配置节的类：
+
+```csharp title="Program.cs"
+using Microsoft.Azure.Functions.Worker;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+
+var host = new HostBuilder()
+    .ConfigureFunctionsWebApplication()
+    .ConfigureServices(services =>
+    {
+        services.AddSingleton<MyBlobService>();
+    })
+    .Build();
+
+await host.RunAsync();
+```
+
+```csharp title="MyBlobService.cs"
+using Microsoft.Extensions.Configuration;
+
+public class MyBlobService(IConfiguration config)
+{
+    // Aspire injects BLOBS_BLOBENDPOINT for a resource named "blobs"
+    private readonly string _endpoint = config["BLOBS_BLOBENDPOINT"]!;
+}
+```
+
+### 通过 Environment.GetEnvironmentVariable 读取
+
+对于一次性读取，请直接在函数类中使用 `Environment.GetEnvironmentVariable`：
+
+```csharp title="MyFunction.cs"
+using Microsoft.Azure.Functions.Worker;
+using Microsoft.Azure.Functions.Worker.Http;
+
+public class MyFunction
+{
+    [Function("MyHttpFunction")]
+    public HttpResponseData Run(
+        [HttpTrigger(AuthorizationLevel.Function, "get")] HttpRequestData req)
+    {
+        // Read an Aspire-injected Service Bus namespace
+        var sbNamespace = Environment.GetEnvironmentVariable(
+            "SERVICEBUS_FULLYQUALIFIEDNAMESPACE");
+
+        var response = req.CreateResponse();
+        response.WriteString($"Service Bus namespace: {sbNamespace}");
+        return response;
+    }
+}
+```
+
+### 对触发器使用连接名称特性
+
+Azure Functions 触发器特性接受一个 `Connection` 参数，该参数映射到 Aspire 注入的环境变量前缀。对于使用 `servicebus` 资源的 Service Bus 队列触发器：
+
+```csharp title="MyQueueFunction.cs"
+using Microsoft.Azure.Functions.Worker;
+
+public class MyQueueFunction
+{
+    [Function("MyQueueFunction")]
+    public void Run(
+        [ServiceBusTrigger("my-queue", Connection = "servicebus")]
+        string message)
+    {
+        // 'Connection = "servicebus"' tells the Functions runtime to look for
+        // SERVICEBUS_FULLYQUALIFIEDNAMESPACE (injected by Aspire)
+        Console.WriteLine($"Received: {message}");
+    }
+}
+```
+
+<Aside type="tip">
+    触发器特性上的 `Connection` 参数映射到环境变量前缀。Aspire 会在与你在 AppHost `WithReference` 调用中使用的资源名称匹配的前缀下注入值。
+</Aside>
+
+</TabItem>
+<TabItem label="TypeScript / JavaScript">
+
+JavaScript 和 TypeScript Azure Functions 通过 `process.env` 读取环境变量。Functions 运行时会在调用你的函数之前从主机加载环境变量。
+
+```typescript title="src/functions/myHttpFunction.ts"
+import { app, HttpRequest, HttpResponseInit, InvocationContext } from '@azure/functions';
+
+export async function myHttpFunction(
+    request: HttpRequest,
+    context: InvocationContext
+): Promise<HttpResponseInit> {
+    // Read an Aspire-injected storage endpoint
+    const blobEndpoint = process.env['BLOBS_BLOBENDPOINT'];
+
+    context.log(`Blob endpoint: ${blobEndpoint}`);
+    return { body: `Blob endpoint: ${blobEndpoint}` };
+}
+
+app.http('myHttpFunction', {
+    methods: ['GET'],
+    authLevel: 'anonymous',
+    handler: myHttpFunction,
+});
+```
+
+对于使用 Aspire 注入连接的 Service Bus 触发器：
+
+```typescript title="src/functions/myQueueFunction.ts"
+import { app, InvocationContext } from '@azure/functions';
+
+export async function myQueueFunction(
+    message: unknown,
+    context: InvocationContext
+): Promise<void> {
+    context.log(`Queue message: ${JSON.stringify(message)}`);
+}
+
+app.serviceBusQueue('myQueueFunction', {
+    queueName: 'my-queue',
+    // 'connection' maps to the SERVICEBUS_FULLYQUALIFIEDNAMESPACE env var
+    connection: 'servicebus',
+    handler: myQueueFunction,
+});
+```
+
+<Aside type="note">
+    TypeScript AppHost 注入与 C# AppHost 相同的环境变量名称。使用 `process.env['RESOURCE_PROPERTY']` 时，资源名和属性名均使用大写。
+</Aside>
+
+</TabItem>
+<TabItem label="Python">
+
+Python Azure Functions 通过 `os.environ` 或 `os.getenv` 读取环境变量。Functions 运行时会在调用你的函数之前从主机加载环境变量。
+
+```python title="function_app.py"
+import azure.functions as func
+import logging
+import os
+
+app = func.FunctionApp()
+
+@app.route(route="myHttpFunction", auth_level=func.AuthLevel.ANONYMOUS)
+def my_http_function(req: func.HttpRequest) -> func.HttpResponse:
+    # Read an Aspire-injected storage endpoint
+    blob_endpoint = os.environ.get("BLOBS_BLOBENDPOINT", "not set")
+    logging.info(f"Blob endpoint: {blob_endpoint}")
+    return func.HttpResponse(f"Blob endpoint: {blob_endpoint}")
+```
+
+对于使用 Aspire 注入连接的 Service Bus 触发器：
+
+```python title="function_app.py"
+import azure.functions as func
+import logging
+import os
+
+app = func.FunctionApp()
+
+@app.service_bus_queue_trigger(
+    arg_name="msg",
+    queue_name="my-queue",
+    # 'connection' maps to the SERVICEBUS_FULLYQUALIFIEDNAMESPACE env var
+    connection="servicebus"
+)
+def my_queue_function(msg: func.ServiceBusMessage):
+    logging.info(f"Received: {msg.get_body().decode('utf-8')}")
+```
+
+<Aside type="note">
+    Python 触发器装饰器上的 `connection` 参数映射到 Aspire 注入的环境变量前缀。请使用资源名（大写）作为前缀。
+</Aside>
+
+</TabItem>
+</Tabs>
+
+## 在不使用 Aspire 进行本地开发时使用 local.settings.json
+
+在 Aspire 之外运行 Azure Functions 项目时（例如使用 `func start` 单独运行），Functions 运行时会从 `local.settings.json` 读取连接信息。你可以使用与 Aspire 注入相同的环境变量名称填充此文件：
+
+```json title="local.settings.json"
+{
+  "IsEncrypted": false,
+  "Values": {
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "FUNCTIONS_WORKER_RUNTIME": "dotnet-isolated",
+    "BLOBS_BLOBENDPOINT": "https://127.0.0.1:10000/devstoreaccount1",
+    "SERVICEBUS_FULLYQUALIFIEDNAMESPACE": "sb://my-namespace.servicebus.windows.net/"
+  }
+}
+```
+
+当 Aspire 运行你的项目时，`local.settings.json` 中的值会被 Aspire 注入的环境变量**覆盖**，因此相同的触发器和绑定配置在两种模式下都适用。
+
+## 另请参阅
+
+- [Azure Service Bus 集成](/zh-cn/integrations/cloud/azure/azure-service-bus/azure-service-bus-get-started/) — Service Bus 队列和主题的触发器和绑定设置。
+- [Azure Blob 存储集成](/zh-cn/integrations/cloud/azure/azure-storage-blobs/azure-storage-blobs-get-started/) — Blob 触发器和绑定设置。
+- [Azure Cosmos DB 集成](/zh-cn/integrations/cloud/azure/azure-cosmos-db/azure-cosmos-db-get-started/) — Cosmos DB 触发器和绑定设置。
+- [Azure 事件中心集成](/zh-cn/integrations/cloud/azure/azure-event-hubs/azure-event-hubs-get-started/) — 事件中心触发器和绑定设置。
+- [Azure Functions 和 Aspire 集成](https://learn.microsoft.com/azure/azure-functions/dotnet-aspire-integration) — 官方 Microsoft 文档。

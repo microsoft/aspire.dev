@@ -1,0 +1,250 @@
+---
+title: 托管 MCP Inspector 集成
+description: 在 Aspire AppHost 中配置 MCP Inspector，包括被检查的服务器、端口、包管理器、身份验证和运行状况检查。
+---
+
+import { Aside, Badge, TabItem, Tabs } from '@astrojs/starlight/components';
+import ThemeImage from '@components/ThemeImage.astro';
+import InstallPackage from '@components/InstallPackage.astro';
+import ApiReference from '@components/ApiReference.astro';
+import mcpInspectorIcon from '@assets/icons/mcp-inspector-icon.png';
+import mcpInspectorLightIcon from '@assets/icons/mcp-inspector-light-icon.png';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<ThemeImage
+  dark={mcpInspectorIcon}
+  light={mcpInspectorLightIcon}
+  alt="MCP Inspector 徽标"
+  width={100}
+  height={100}
+  zoomable={false}
+  classOverride="float-inline-left icon"
+/>
+
+本页介绍 MCP Inspector 集成中的 AppHost API。使用这些 API 可以添加 MCP Inspector UI，并将其连接到一个或多个 MCP 服务器资源。
+
+## 安装
+
+在 AppHost 项目中安装 Community Toolkit 包：
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.McpInspector" />
+
+该集成默认使用 `npx` 运行 `@modelcontextprotocol/inspector`。除非配置其他版本，否则它使用 npm 包版本 `0.17.2`。
+
+## 添加 MCP Inspector 资源
+
+调用 <ApiReference name="Aspire.Hosting.McpInspectorResourceBuilderExtensions.AddMcpInspector" /> 添加 Inspector，然后使用公开 HTTP 终结点的服务器资源调用 <ApiReference name="Aspire.Hosting.McpInspectorResourceBuilderExtensions.WithMcpServer" />：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mcpServer = await builder.addDotnetProject(
+  'mcp-server',
+  '../McpServer/McpServer.csproj'
+);
+
+const inspector = await builder.addMcpInspector('inspector');
+await inspector.withInspectedMcpServer(mcpServer);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mcpServer = builder.AddDotnetProject("mcp-server", "../McpServer/McpServer.csproj");
+var inspector = builder.AddMcpInspector("inspector")
+    .WithMcpServer(mcpServer);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+在 TypeScript 中，导出的方法名为 `addMcpInspector` 和 `withInspectedMcpServer`。
+
+服务器资源必须至少有一个终结点。集成会在可用时选择其 `https` 终结点，否则选择其 `http` 终结点；如果这两个命名终结点都不存在，则选择第一个终结点。它会把服务器详细信息写入 Inspector 配置，并在 Aspire 仪表板中创建 `Inspecting` 关系。
+
+## 配置被检查的 MCP 服务器
+
+<ApiReference name="Aspire.Hosting.McpInspectorResourceBuilderExtensions.WithMcpServer" />
+接受以下参数：
+
+- `mcpServer`：带终结点的 MCP 服务器资源。
+- `isDefault`：Inspector 是否应默认选择此服务器。默认值为 `true`。
+- `transportType`：服务器传输。默认值为 `McpTransportType.StreamableHttp`。
+- `path`：MCP 终结点路径。默认值为 `/mcp`。
+
+默认服务器必须在 Inspector 启动之前注册。使用 `isDefault: false` 注册其他服务器：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var primaryServer = builder.AddDotnetProject("primary-mcp-server", "../PrimaryMcpServer/PrimaryMcpServer.csproj");
+var secondaryServer = builder.AddDotnetProject("secondary-mcp-server", "../SecondaryMcpServer/SecondaryMcpServer.csproj");
+
+var inspector = builder.AddMcpInspector("inspector")
+    .WithMcpServer(primaryServer)
+    .WithMcpServer(secondaryServer, isDefault: false);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+如果使用 `/mcp` 以外的终结点路径，请将 `path` 设置为 MCP 服务器提供的路由：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mcpServer = builder.AddDotnetProject("mcp-server", "../McpServer/McpServer.csproj");
+var inspector = builder.AddMcpInspector("inspector")
+    .WithMcpServer(mcpServer, path: "/api/mcp");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+`McpTransportType.StreamableHttp` 是默认传输。`McpTransportType.Sse` 出于兼容性保留在枚举中，但已过时，因为 MCP 规范中已弃用 SSE 传输。
+
+## 配置端口和 Inspector 版本
+
+客户端终结点默认为端口 `6274`，服务器代理终结点默认为端口 `6277`。在 TypeScript 选项对象中设置备用端口和 Inspector 包版本：
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mcpServer = await builder.addDotnetProject(
+  'mcp-server',
+  '../McpServer/McpServer.csproj'
+);
+
+const inspector = await builder.addMcpInspector('inspector', {
+  clientPort: 6275,
+  serverPort: 6278,
+  inspectorVersion: '0.17.2',
+});
+await inspector.withInspectedMcpServer(mcpServer);
+
+await builder.build().run();
+```
+
+在 C# 中，使用选项对象或委托配置 `Aspire.Hosting.McpInspectorOptions`：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mcpServer = builder.AddDotnetProject("mcp-server", "../McpServer/McpServer.csproj");
+var inspector = builder.AddMcpInspector("inspector", options =>
+{
+    options.ClientPort = 6275;
+    options.ServerPort = 6278;
+    options.InspectorVersion = "0.17.2";
+})
+    .WithMcpServer(mcpServer);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+`McpInspectorOptions` 类型公开：
+
+- `ClientPort`：浏览器客户端的端口。默认为 `6274`。
+- `ServerPort`：MCP 服务器代理的端口。默认为 `6277`。
+- `InspectorVersion`：`@modelcontextprotocol/inspector` 包的版本。默认为 `0.17.2`。
+- `ProxyToken`：用作代理身份验证令牌的 Aspire 参数。未设置时，Aspire 会创建随机令牌参数。
+
+TypeScript AppHost 通过选项对象传递可选设置，其中包含 `clientPort`、`serverPort`、`inspectorVersion` 和 `proxyToken` 属性。
+
+## 选择包管理器
+
+该集成默认使用 `npx`。调用以下任一方法以使用不同的包管理器：
+
+<ApiReference name="Aspire.Hosting.McpInspectorResourceBuilderExtensions.WithYarn" />
+、
+<ApiReference name="Aspire.Hosting.McpInspectorResourceBuilderExtensions.WithPnpm" />
+和
+<ApiReference name="Aspire.Hosting.McpInspectorResourceBuilderExtensions.WithBun" />
+分别选择 Yarn、pnpm 和 Bun。请在其运行 AppHost 的计算机上安装所选的包管理器。
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mcpServer = builder.AddDotnetProject("mcp-server", "../McpServer/McpServer.csproj");
+var inspector = builder.AddMcpInspector("inspector")
+    .WithPnpm()
+    .WithMcpServer(mcpServer);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+Yarn 通过 `yarn dlx` 运行，并使用 `node-modules` 链接器。pnpm 通过 `pnpm dlx` 运行，Bun 通过 `bunx` 运行。
+
+## 代理身份验证
+
+Aspire 会创建随机机密参数，其名称由 Inspector 资源名加上 `-proxyToken` 后缀构成，例如 `inspector-proxyToken`。Inspector UI 的仪表板 URL 会将令牌作为查询参数包含在内，以便客户端能够向服务器代理进行身份验证。
+
+若要从 AppHost 参数提供令牌，请设置 `ProxyToken`：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mcpServer = builder.AddDotnetProject("mcp-server", "../McpServer/McpServer.csproj");
+var proxyToken = builder.AddParameter("mcp-inspector-token", secret: true);
+
+var inspector = builder.AddMcpInspector("inspector", options =>
+{
+    options.ProxyToken = proxyToken;
+})
+    .WithMcpServer(mcpServer);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+<Aside type="caution">
+  Inspector URL 包含代理令牌。请将该 URL 视为敏感信息，不要将其暴露到开发环境之外。
+</Aside>
+
+## 托管集成运行状况检查
+
+该集成会为两个 Inspector 终结点添加运行状况检查：
+
+- 客户端终结点通过向 `/` 发出 HTTP 请求进行检查。
+- 服务器代理终结点在 `/config` 处通过代理身份验证进行检查。
+
+这些运行状况检查会验证 Inspector UI 是否响应，以及其服务器代理配置终结点是否可用。
+
+## AppHost API 参考
+
+该包公开以下 AppHost API：
+
+- <ApiReference name="Aspire.Hosting.McpInspectorResourceBuilderExtensions.AddMcpInspector" />
+  创建 Inspector 资源。C# 支持 `McpInspectorOptions` 和配置委托。采用位置参数的 C# 重载已过时。TypeScript 公开 `addMcpInspector(name, options?)`，其中 `options` 可以包含 `clientPort`、`serverPort`、`inspectorVersion` 和 `proxyToken`。
+- <ApiReference name="Aspire.Hosting.McpInspectorResourceBuilderExtensions.WithMcpServer" />
+  注册服务器终结点、传输和 MCP 路径。TypeScript 名称为 `withInspectedMcpServer`。
+- <ApiReference name="Aspire.Hosting.McpInspectorResourceBuilderExtensions.WithYarn" />
+  、<ApiReference name="Aspire.Hosting.McpInspectorResourceBuilderExtensions.WithPnpm" />
+  和 <ApiReference name="Aspire.Hosting.McpInspectorResourceBuilderExtensions.WithBun" />
+  分别选择包管理器。
+- `McpInspectorOptions` 在 C# 中配置客户端端口和代理端口、Inspector 版本以及代理令牌。
+- `McpInspectorResource` 公开 `ClientEndpoint`、`ServerProxyEndpoint`、`McpServers`、`DefaultMcpServer` 和 `ProxyTokenParameter`。其终结点名称为 `ClientEndpointName`（`client`）和 `ServerProxyEndpointName`（`server-proxy`）；`InspectorVersion` 为 `0.17.2`。
+- `McpTransportType` 提供 `StreamableHttp` 和已过时的 `Sse` 值。
+
+## 另请参阅
+
+- [MCP Inspector 集成入门](/zh-cn/integrations/devtools/mcp-inspector/mcp-inspector-get-started/)
+- [MCP Inspector 文档](https://github.com/modelcontextprotocol/inspector)

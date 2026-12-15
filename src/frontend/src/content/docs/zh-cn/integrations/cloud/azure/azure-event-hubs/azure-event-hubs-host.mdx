@@ -1,0 +1,800 @@
+---
+title: 在 AppHost 中设置 Azure 事件中心
+description: 了解如何使用 Aspire Azure 事件中心托管集成在 Aspire 解决方案中编排并配置事件中心命名空间。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import ContainerImages from '@components/ContainerImages.astro';
+import LearnMore from '@components/LearnMore.astro';
+import eventHubsIcon from '@assets/icons/azure-eventhubs-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={eventHubsIcon}
+  alt="Azure 事件中心徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Azure 事件中心托管集成的参考。它列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Azure 事件中心命名空间及其中心建模的 AppHost API，并附有 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 示例。
+
+如果你是 Azure 事件中心集成的新手，请先阅读 [Azure 事件中心集成入门](/zh-cn/integrations/cloud/azure/azure-event-hubs/azure-event-hubs-get-started/)指南。关于消费应用如何读取本页公开的连接信息，请参阅[连接到 Azure 事件中心](/zh-cn/integrations/cloud/azure/azure-event-hubs/azure-event-hubs-connect/)。
+
+托管集成对以下类型建模：
+
+- `AzureEventHubsResource`：顶级命名空间资源，包含中心并承载连接信息。
+- `AzureEventHubResource`：命名空间中的单个事件中心。
+- `AzureEventHubsEmulatorResource`：以容器方式运行的本地事件中心仿真器。
+- `AzureEventHubConsumerGroupResource`：中心内的使用者组。
+
+## 安装
+
+要开始构建使用 Azure 事件中心的 Aspire 应用，请安装 [📦 Aspire.Hosting.Azure.EventHubs](https://www.nuget.org/packages/Aspire.Hosting.Azure.EventHubs) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add azure-event-hubs
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Azure.EventHubs@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Azure.EventHubs" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add azure-event-hubs
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Azure 事件中心托管集成包更新到你的 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.EventHubs": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add azure-event-hubs
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Azure 事件中心托管集成包更新到你的 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.EventHubs": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Azure 事件中心资源
+
+安装托管集成后，调用 <ApiReference name="Aspire.Hosting.AzureEventHubsExtensions.AddAzureEventHubs" /> 声明命名空间，然后调用 <ApiReference name="Aspire.Hosting.AzureEventHubsExtensions.AddHub" /> 在其中声明一个或多个中心：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var eventHubs = builder.AddAzureEventHubs("event-hubs");
+eventHubs.AddHub("messages");
+
+builder.AddDotnetProject("exampleservice", "../ExampleService/ExampleService.csproj")
+    .WithReference(eventHubs);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const eventHubs = await builder.addAzureEventHubs("event-hubs");
+await eventHubs.addHub("messages");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(eventHubs);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+eventHubs := builder.AddAzureEventHubs("event-hubs")
+eventHubs.AddHub("messages")
+
+api := builder.AddGoApp("api", "./api").
+	WithReference(eventHubs)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+前面的代码添加了一个名为 `event-hubs` 的 Azure 事件中心命名空间，以及一个名为 `messages` 的事件中心。<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 方法会将连接信息注入消费项目。
+
+<Aside type="caution">
+  调用 `AddAzureEventHubs` 时，它会隐式调用 <ApiReference name="Aspire.Hosting.AzureProvisionerExtensions.AddAzureProvisioning" />——
+  后者增加了在应用启动期间动态生成 Azure 资源的支持。
+  应用必须配置合适的订阅和位置。
+  有关详细信息，请参阅[本地预配：配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)。
+</Aside>
+
+<Aside type="note">
+  当你在 AppHost 中引用 Azure 事件中心资源时，Aspire 会使
+  多个属性可供消费项目使用，例如连接 URI
+  和中心名称。有关这些属性的完整列表以及各语言的
+  连接示例，请参阅[连接到 Azure 事件中心](/zh-cn/integrations/cloud/azure/azure-event-hubs/azure-event-hubs-connect/)。
+</Aside>
+
+## 添加事件中心使用者组
+
+要向中心添加使用者组，请在中心资源生成器上调用 <ApiReference name="Aspire.Hosting.AzureEventHubsExtensions.AddConsumerGroup" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var eventHubs = builder.AddAzureEventHubs("event-hubs");
+var messages = eventHubs.AddHub("messages");
+messages.AddConsumerGroup("messagesConsumer");
+
+builder.AddDotnetProject("exampleservice", "../ExampleService/ExampleService.csproj")
+    .WithReference(eventHubs);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const eventHubs = await builder.addAzureEventHubs("event-hubs");
+const messages = await eventHubs.addHub("messages");
+await messages.addConsumerGroup("messagesConsumer");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(eventHubs);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+eventHubs := builder.AddAzureEventHubs("event-hubs")
+messages := eventHubs.AddHub("messages")
+messages.AddConsumerGroup("messagesConsumer")
+
+api := builder.AddGoApp("api", "./api").
+	WithReference(eventHubs)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+`AddConsumerGroup` 调用会在 `messages` 中心上注册名为 `messagesConsumer` 的使用者组。有关详细信息，请参阅 [Azure 事件中心：使用者组](https://learn.microsoft.com/azure/event-hubs/event-hubs-features#consumer-groups)。
+
+## 以仿真器方式运行
+
+托管集成支持使用 `mcr.microsoft.com/azure-messaging/eventhubs-emulator` 容器映像在本地运行事件中心。这样你无需 Azure 订阅或现有的事件中心命名空间即可进行开发和测试。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var eventHubs = builder.AddAzureEventHubs("event-hubs")
+    .RunAsEmulator();
+
+eventHubs.AddHub("messages");
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(eventHubs);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const eventHubs = await builder.addAzureEventHubs("event-hubs")
+    .runAsEmulator();
+
+await eventHubs.addHub("messages");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(eventHubs);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+eventHubs := builder.AddAzureEventHubs("event-hubs").
+	RunAsEmulator()
+
+eventHubs.AddHub("messages")
+
+api := builder.AddGoApp("api", "./api").
+	WithReference(eventHubs)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+有关详细信息，请参阅 [Azure 事件中心仿真器](https://learn.microsoft.com/azure/event-hubs/overview-emulator)。
+
+<ContainerImages package="Aspire.Hosting.Azure.EventHubs" />
+
+### 配置仿真器主机端口
+
+默认情况下，仿真器容器公开端口 `5672`，并将其映射到随机主机端口：
+
+| 终结点   | 容器映像                                              | 容器端口   | 主机端口 |
+| ---------- | -------------------------------------------------------------- | -------------- | --------- |
+| `emulator` | `mcr.microsoft.com/azure-messaging/eventhubs-emulator`         | 5672           | 动态   |
+
+要固定主机端口，请传递 `configureContainer` 回调并调用 <ApiReference name="Aspire.Hosting.AzureEventHubsExtensions.WithHostPort" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var eventHubs = builder.AddAzureEventHubs("event-hubs")
+    .RunAsEmulator(emulator =>
+    {
+        emulator.WithHostPort(7777);
+    });
+
+eventHubs.AddHub("messages");
+
+builder.AddDotnetProject("exampleservice", "../ExampleService/ExampleService.csproj")
+    .WithReference(eventHubs);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const eventHubs = await builder.addAzureEventHubs("event-hubs")
+    .runAsEmulator({
+        configureContainer: async (emulator) => {
+            await emulator.withHostPort({ port: 7777 });
+        },
+    });
+
+await eventHubs.addHub("messages");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(eventHubs);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+eventHubs := builder.AddAzureEventHubs("event-hubs").
+	RunAsEmulator(aspire.RunAsEmulatorConfigureContainer(func(emulator aspire.AzureEventHubsEmulatorResource) {
+		emulator.WithHostPort(aspire.IntPtr(7777))
+	}))
+
+eventHubs.AddHub("messages")
+
+api := builder.AddGoApp("api", "./api").
+	WithReference(eventHubs)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+仿真器容器的端口映射随即固定为：
+
+| 终结点名称 | 端口映射 (`container:host`) |
+| ------------- | ------------------------------- |
+| `emulator`    | `5672:7777`                     |
+
+### 向仿真器添加数据卷
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var eventHubs = builder.AddAzureEventHubs("event-hubs")
+    .RunAsEmulator(emulator =>
+    {
+        emulator.WithDataVolume();
+    });
+
+eventHubs.AddHub("messages");
+
+builder.AddDotnetProject("exampleservice", "../ExampleService/ExampleService.csproj")
+    .WithReference(eventHubs);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+TypeScript AppHost 目前在事件中心仿真器资源上不公开 `withDataVolume`。若要在 TypeScript AppHost 中跨重启保留仿真器状态，请使用 `withConfigurationFile` 预配置中心，或改为运行 C# AppHost。
+</TabItem>
+<TabItem id="go" label="Go">
+Go AppHost 目前在事件中心仿真器资源上不公开 `WithDataVolume`。若要在 Go AppHost 中跨重启保留仿真器状态，请使用 `WithConfigurationFile` 预配置中心，或改为运行 C# AppHost。
+</TabItem>
+</Tabs>
+
+数据卷可在容器生命周期之外持久保留仿真器状态。该卷挂载到容器内的 `/data`。除非传入 `name` 参数，否则会生成随机名称。有关详细信息，请参阅 [Docker 文档：卷](https://docs.docker.com/engine/storage/volumes)。
+
+### 向仿真器添加数据绑定装载
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var eventHubs = builder.AddAzureEventHubs("event-hubs")
+    .RunAsEmulator(emulator =>
+    {
+        emulator.WithDataBindMount("/path/to/data");
+    });
+
+eventHubs.AddHub("messages");
+
+builder.AddDotnetProject("exampleservice", "../ExampleService/ExampleService.csproj")
+    .WithReference(eventHubs);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+TypeScript AppHost 目前在事件中心仿真器资源上不公开 `withDataBindMount`。请改用 C# AppHost 的数据卷，或改用 <ApiReference name="Aspire.Hosting.AzureEventHubsExtensions.WithConfigurationFile" /> 预配置中心。
+</TabItem>
+<TabItem id="go" label="Go">
+Go AppHost 目前在事件中心仿真器资源上不公开 `WithDataBindMount`。请改用 C# AppHost 的数据卷，或改用 `WithConfigurationFile` 预配置中心。
+</TabItem>
+</Tabs>
+
+数据绑定装载依赖主机的文件系统。有关详细信息，请参阅 [Docker 文档：绑定装载](https://docs.docker.com/engine/storage/bind-mounts)。
+
+### 使用 JSON 文件配置仿真器
+
+事件中心仿真器启动时会使用默认的 [_Config.json_](https://github.com/Azure/azure-event-hubs-emulator-installer/blob/main/EventHub-Emulator/Config/Config.json)。若要完全替换它，请调用 `WithConfigurationFile`（或 `withConfigurationFile`）：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var eventHubs = builder.AddAzureEventHubs("event-hubs")
+    .RunAsEmulator(emulator =>
+    {
+        emulator.WithConfigurationFile("./messaging/custom-config.json");
+    });
+
+eventHubs.AddHub("messages");
+
+builder.AddDotnetProject("exampleservice", "../ExampleService/ExampleService.csproj")
+    .WithReference(eventHubs);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const eventHubs = await builder.addAzureEventHubs("event-hubs")
+    .runAsEmulator({
+        configureContainer: async (emulator) => {
+            await emulator.withConfigurationFile("./messaging/custom-config.json");
+        },
+    });
+
+await eventHubs.addHub("messages");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(eventHubs);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+eventHubs := builder.AddAzureEventHubs("event-hubs").
+	RunAsEmulator(aspire.RunAsEmulatorConfigureContainer(func(emulator aspire.AzureEventHubsEmulatorResource) {
+		emulator.WithConfigurationFile("./messaging/custom-config.json")
+	}))
+
+eventHubs.AddHub("messages")
+
+api := builder.AddGoApp("api", "./api").
+	WithReference(eventHubs)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+该文件以只读文件形式挂载到容器内的 `/Eventhubs_Emulator/ConfigFiles/Config.json`。
+
+### 覆盖特定的仿真器配置属性
+
+若要在默认配置中更新单个属性而不是替换整个文件，请在 C# 中调用 `WithConfiguration`：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var eventHubs = builder.AddAzureEventHubs("event-hubs")
+    .RunAsEmulator(emulator =>
+    {
+        emulator.WithConfiguration(
+            (JsonNode configuration) =>
+            {
+                var userConfig = configuration["UserConfig"];
+                var ns = userConfig["NamespaceConfig"][0];
+                var firstEntity = ns["Entities"][0];
+
+                firstEntity["PartitionCount"] = 5;
+            });
+    });
+
+eventHubs.AddHub("messages");
+
+builder.AddDotnetProject("exampleservice", "../ExampleService/ExampleService.csproj")
+    .WithReference(eventHubs);
+
+// After adding all resources, run the app...
+```
+
+<Aside type="note">
+  TypeScript AppHost 中不提供 `withConfiguration`。请改用 `withConfigurationFile` 提供完全自定义的配置文件。
+</Aside>
+
+## 连接到现有的 Azure 事件中心命名空间
+
+如果你已有 Azure 事件中心命名空间，请调用 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.AsExisting" /> 而不是预配新的命名空间：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var existingName = builder.AddParameter("existingEventHubsName");
+var existingResourceGroup = builder.AddParameter("existingEventHubsResourceGroup");
+
+var eventHubs = builder.AddAzureEventHubs("event-hubs")
+    .AsExisting(existingName, existingResourceGroup);
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(eventHubs);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const existingName = await builder.addParameter("existingEventHubsName");
+
+const eventHubs = await builder.addAzureEventHubs("event-hubs")
+    .asExisting(existingName);
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(eventHubs);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+existingName := builder.AddParameter("existingEventHubsName")
+
+eventHubs := builder.AddAzureEventHubs("event-hubs").
+	AsExisting(existingName)
+
+api := builder.AddGoApp("api", "./api").
+	WithReference(eventHubs)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+有关详细信息，请参阅[使用现有 Azure 资源](/zh-cn/integrations/cloud/azure/overview/#使用现有-azure-资源)。
+
+<Aside type="note">
+  或者，也可以直接向 AppHost 添加连接字符串。
+  这种方法弱类型化，不适用于角色分配或基础结构自定义。
+  有关详细信息，请参阅
+  [使用连接字符串添加现有 Azure 资源](/zh-cn/integrations/cloud/azure/overview/#使用连接字符串添加现有-azure-资源)。
+</Aside>
+
+## 基于角色的访问
+
+Azure 事件中心使用基于角色的访问控制 (RBAC)。预配新命名空间时，托管集成会自动分配角色。分配给托管标识的默认角色是 `AzureEventHubsDataOwner`。
+
+要自定义角色分配，请调用 `withRoleAssignments`：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var eventHubs = builder.AddAzureEventHubs("event-hubs");
+
+builder.AddDotnetProject("exampleservice", "../ExampleService/ExampleService.csproj")
+    .WithReference(eventHubs)
+    .WithRoleAssignments(eventHubs, AzureEventHubsRole.AzureEventHubsDataSender);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder, AzureEventHubsRole } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const eventHubs = await builder.addAzureEventHubs("event-hubs");
+await eventHubs.addHub("messages");
+
+const api = await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(eventHubs);
+
+await eventHubs.withRoleAssignments(api, [AzureEventHubsRole.AzureEventHubsDataSender]);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+eventHubs := builder.AddAzureEventHubs("event-hubs")
+eventHubs.AddHub("messages")
+
+api := builder.AddGoApp("api", "./api").
+	WithReference(eventHubs)
+
+api.WithEventHubsRoleAssignments(eventHubs, []aspire.AzureEventHubsRole{
+	aspire.AzureEventHubsRoleAzureEventHubsDataSender,
+})
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+可用的角色包括：
+
+| 角色                          | 说明 |
+| ----------------------------- | ----------- |
+| `AzureEventHubsDataOwner`     | 对 Azure 事件中心资源的完全访问权限 |
+| `AzureEventHubsDataReceiver`  | 对 Azure 事件中心资源的接收访问权限 |
+| `AzureEventHubsDataSender`    | 对 Azure 事件中心资源的发送访问权限 |
+
+## 预配生成的 Bicep
+
+如果你是 [Bicep](https://learn.microsoft.com/azure-resource-manager/bicep/overview) 的新手，它是一种用于定义 Azure 资源的领域特定语言。使用 Aspire 时，你无需手动编写 Bicep——预配 API 会为你生成它。发布应用时，生成的 Bicep 会与清单文件一起写出。添加 Azure 事件中心资源时，将生成以下 Bicep：
+
+```bicep title="Generated Bicep — event-hubs.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+param sku string = 'Standard'
+
+resource event_hubs 'Microsoft.EventHub/namespaces@2024-01-01' = {
+  name: take('event_hubs-${uniqueString(resourceGroup().id)}', 256)
+  location: location
+  properties: {
+    disableLocalAuth: true
+  }
+  sku: {
+    name: sku
+  }
+  tags: {
+    'aspire-resource-name': 'event-hubs'
+  }
+}
+
+resource messages 'Microsoft.EventHub/namespaces/eventhubs@2024-01-01' = {
+  name: 'messages'
+  parent: event_hubs
+}
+
+output eventHubsEndpoint string = event_hubs.properties.serviceBusEndpoint
+
+output name string = event_hubs.name
+```
+
+角色分配在单独的模块中生成：
+
+```bicep title="Generated Bicep — event-hubs-roles.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+param event_hubs_outputs_name string
+
+param principalType string
+
+param principalId string
+
+resource event_hubs 'Microsoft.EventHub/namespaces@2024-01-01' existing = {
+  name: event_hubs_outputs_name
+}
+
+resource event_hubs_AzureEventHubsDataOwner 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(event_hubs.id, principalId, subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'f526a384-b230-433a-b45c-95f59c4a2dec'))
+  properties: {
+    principalId: principalId
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'f526a384-b230-433a-b45c-95f59c4a2dec')
+    principalType: principalType
+  }
+  scope: event_hubs
+}
+```
+
+生成的 Bicep 只是一个起点——请通过 C# 预配 API 进行自定义，而不要直接编辑该文件，因为直接编辑会在下次发布时被覆盖。
+
+### 自定义预配基础结构
+
+所有 Aspire Azure 资源都派生自 `AzureProvisioningResource`。<ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> API 让你通过 Fluent 回调自定义生成的 Bicep：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureEventHubs("event-hubs")
+    .ConfigureInfrastructure(infra =>
+    {
+        var eventHubs = infra.GetProvisionableResources()
+                              .OfType<EventHubsNamespace>()
+                              .Single();
+
+        eventHubs.Sku = new EventHubsSku()
+        {
+            Name = EventHubsSkuName.Premium,
+            Tier = EventHubsSkuTier.Premium,
+            Capacity = 7,
+        };
+        eventHubs.PublicNetworkAccess = EventHubsPublicNetworkAccess.SecuredByPerimeter;
+        eventHubs.Tags.Add("ExampleKey", "Example value");
+    });
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const eventHubs = await builder.addAzureEventHubs("event-hubs");
+await eventHubs.configureInfrastructure(async (infra) => {
+    // Modify infra resources here using the AzureResourceInfrastructure API
+});
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+eventHubs := builder.AddAzureEventHubs("event-hubs")
+eventHubs.ConfigureInfrastructure(func(infra aspire.AzureResourceInfrastructure) {
+	// Customize the generated Bicep resources here.
+})
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+前面的 C# 代码将：
+
+- 从可预配资源中检索 `EventHubsNamespace`。
+- 将 SKU 设置为 `Premium`，容量为 `7`。
+- 将 `PublicNetworkAccess` 设置为 `SecuredByPerimeter`。
+- 添加键为 `ExampleKey`、值为 `Example value` 的标记。
+
+有关更多配置选项，请参阅 [Azure.Provisioning 自定义](/zh-cn/integrations/cloud/azure/customize-resources/#azureprovisioning-自定义)。
+
+## 连接属性
+
+有关 Azure 事件中心连接属性的完整参考，以及 C#、TypeScript、Python 和 Go 中的消费应用如何读取这些属性，请参阅[连接到 Azure 事件中心](/zh-cn/integrations/cloud/azure/azure-event-hubs/azure-event-hubs-connect/)。
+
+## 托管集成运行状况检查
+
+Azure 事件中心托管集成会自动为事件中心资源添加运行状况检查。该运行状况检查会验证事件中心命名空间是否正在运行，以及是否能够与其建立连接。
+
+托管集成依赖于 [📦 AspNetCore.HealthChecks.Azure.Messaging.EventHubs](https://www.nuget.org/packages/AspNetCore.HealthChecks.Azure.Messaging.EventHubs) NuGet 包。

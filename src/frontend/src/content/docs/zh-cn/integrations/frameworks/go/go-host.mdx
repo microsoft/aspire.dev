@@ -1,0 +1,717 @@
+---
+title: 在 AppHost 中设置 Go 应用
+seoTitle: 在 Aspire AppHost 中设置 Go 应用：托管集成
+description: 了解如何使用 Aspire Go 托管集成在 Aspire 解决方案中编排和配置 Go 应用程序。
+---
+
+import { TabItem, Tabs } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+import goIcon from '@assets/icons/go-icon.png';
+import goLightIcon from '@assets/icons/go-light-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<ThemeImage
+  light={goLightIcon}
+  dark={goIcon}
+  alt="Go 徽标"
+  width={100}
+  height={100}
+  zoomable={false}
+  classOverride="float-inline-left icon"
+/>
+
+本文是 Aspire Go 托管集成的参考文档。其中列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中编排 Go 应用程序的 AppHost API，并提供了 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 的示例。
+
+如果你刚开始接触 Go 集成，请从 [Go 集成入门](/zh-cn/integrations/frameworks/go/go-get-started/) 指南开始。
+
+:::caution[Community Toolkit 包已弃用]
+自 Aspire 13.4 起，Go 托管支持已在官方 `Aspire.Hosting.Go` 包中提供。以前的 `CommunityToolkit.Aspire.Hosting.Golang` 包已弃用，因为 Go 支持已毕业进入 Aspire 核心。对于新的 Aspire 13.4+ 应用程序，请使用 `Aspire.Hosting.Go` 和 <ApiReference name="Aspire.Hosting.GoHostingExtensions.AddGoApp" />。
+:::
+
+:::note[先决条件]
+安装 [Go 工具链](https://go.dev/dl/)，并确保 `go` 命令在 `PATH` 上可用。安装 [Delve](https://github.com/go-delve/delve)，并在使用无头 Delve 调试时确保 `dlv` 命令在 `PATH` 上可用。
+:::
+
+## 安装
+
+要开始构建使用 Go 的 Aspire 应用，请安装 [📦 Aspire.Hosting.Go](https://www.nuget.org/packages/Aspire.Hosting.Go) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add go
+```
+
+<LearnMore>
+  有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息，请参阅命令参考。
+</LearnMore>
+
+或者，选择手动安装方法：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Go@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Go" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add go
+```
+
+<LearnMore>
+  有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息，请参阅命令参考。
+</LearnMore>
+
+这会使用 Go 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Go": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add go
+```
+
+<LearnMore>
+  有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息，请参阅命令参考。
+</LearnMore>
+
+这会使用 Go 托管集成包更新你的 `aspire.config.json`，并在 `.aspire/modules/` 中重新生成 Go SDK：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Go": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+### 从 Community Toolkit 包迁移
+
+对于 Aspire 13.4 及更高版本，请将官方包作为 Go 托管的推荐方案：
+
+1. 从 AppHost 中删除 `CommunityToolkit.Aspire.Hosting.Golang`。
+2. 添加 `Aspire.Hosting.Go`。
+3. 让 Go 资源继续使用 `AddGoApp` / `addGoApp`，并查看 `appDirectory`、`packagePath`、构建标记、链接器标志、编译器标志和竞态检测器的官方参数。
+
+不应将已弃用的 Toolkit 包添加到新的 AppHost。本文中的示例仅使用官方 `Aspire.Hosting.Go` API。
+
+## 添加 Go 应用
+
+使用 `AddGoApp` / `addGoApp` 将 Go 应用程序添加到 AppHost。默认情况下，Aspire 从应用程序目录运行 `go run .`。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddGoApp("api", "./api")
+    .WithHttpEndpoint(port: 8080, env: "PORT")
+    .WithExternalHttpEndpoints();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addGoApp('api', './api');
+await api.withHttpEndpoint({ port: 8080, env: 'PORT' });
+await api.withExternalHttpEndpoints();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddGoApp("api", "./api").
+		WithHttpEndpoint(aspire.HttpEndpointPort(8080), aspire.HttpEndpointEnv("PORT")).
+		WithExternalHttpEndpoints()
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+本页其他 Go 示例只显示位于 `aspire.CreateBuilder()` 和 `builder.Build()` 之间的代码行。
+
+该方法接受以下常用参数：
+
+- **name**：Aspire 仪表板中的资源名称。
+- **appDirectory**：Go 模块根目录的路径。该目录通常包含 `go.mod`，对于发出容器构建产物的部署目标，它也是 Docker 构建上下文。
+- **packagePath**：要相对于 `appDirectory` 运行或构建的 Go 包。默认为 `"."`。
+
+Go 应用程序通常会读取由 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpEndpoint" /> 设置的 `PORT` 环境变量：
+
+```go title="main.go"
+package main
+
+import (
+    "fmt"
+    "log"
+    "net/http"
+    "os"
+)
+
+func main() {
+    port := os.Getenv("PORT")
+    if port == "" {
+        port = "8080"
+    }
+
+    http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+        fmt.Fprintln(w, "Hello from Go!")
+    })
+
+    log.Printf("Listening on :%s", port)
+    log.Fatal(http.ListenAndServe(":"+port, nil))
+}
+```
+
+## 配置应用目录和包路径
+
+将 `appDirectory` 用于 Go 模块根目录；当 `main` 包位于 `cmd/server` 等子目录中时，使用 `packagePath`。
+
+对于如下常见布局：
+
+```text title="Go app layout"
+api/
+|-- go.mod
+|-- internal/
+`-- cmd/
+    `-- server/
+        `-- main.go
+```
+
+配置 AppHost 从 `./api` 运行 `go run ./cmd/server`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddGoApp(
+    name: "api",
+    appDirectory: "./api",
+    packagePath: "./cmd/server")
+    .WithHttpEndpoint(env: "PORT");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addGoApp('api', './api', {
+  packagePath: './cmd/server',
+});
+await api.withHttpEndpoint({ env: 'PORT' });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder.AddGoApp("api", "./api", aspire.AddGoAppPackagePath("./cmd/server")).
+	WithHttpEndpoint(aspire.HttpEndpointEnv("PORT"))
+```
+
+</TabItem>
+</Tabs>
+
+本地运行模式、无头 Delve 调试和发布时的 `go build` 都使用相同的 `packagePath`。
+
+## 配置构建选项
+
+Go 构建时选项是 `AddGoApp` / `addGoApp` 的参数。Aspire 在本地开发期间将它们传递给 `go run`，在生成用于发布的 Dockerfile 时将它们传递给 `go build`。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddGoApp(
+    name: "api",
+    appDirectory: "./api",
+    packagePath: "./cmd/server",
+    buildTags: ["netgo", "integration"],
+    ldFlags: "-X main.version=1.2.3 -s -w",
+    gcFlags: "all=-N -l",
+    raceDetector: true);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addGoApp('api', './api', {
+  packagePath: './cmd/server',
+  buildTags: ['netgo', 'integration'],
+  ldFlags: '-X main.version=1.2.3 -s -w',
+  gcFlags: 'all=-N -l',
+  raceDetector: true,
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder.AddGoApp("api", "./api", aspire.AddGoAppPackagePath("./cmd/server"),
+	aspire.AddGoAppBuildTags([]string{"netgo", "integration"}),
+	aspire.AddGoAppLdFlags("-X main.version=1.2.3 -s -w"),
+	aspire.AddGoAppGcFlags("all=-N -l"),
+	aspire.AddGoAppRaceDetector(true))
+```
+
+</TabItem>
+</Tabs>
+
+这些选项映射到 Go 命令行标志：
+
+- `buildTags`：添加 `-tags=<tag1>,<tag2>`。
+- `ldFlags`：添加 `-ldflags=<value>`。
+- `gcFlags`：添加 `-gcflags=<value>`。
+- `raceDetector`：在本地运行模式下添加 `-race`。生成的 Dockerfile 会排除 `-race`，因为竞态检测需要 CGO，而发布构建会创建静态 Linux 二进制文件。
+
+## 传递应用参数
+
+使用 <ApiReference name="Aspire.Hosting.GoHostingExtensions.WithAppArgs" /> 在包路径之后向 Go 程序传递参数。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddGoApp("api", "./api")
+    .WithAppArgs("--config", "dev.yaml")
+    .WithHttpEndpoint(env: "PORT");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addGoApp('api', './api');
+await api.withAppArgs(['--config', 'dev.yaml']);
+await api.withHttpEndpoint({ env: 'PORT' });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder.AddGoApp("api", "./api").
+	WithAppArgs([]any{"--config", "dev.yaml"}).
+	WithHttpEndpoint(aspire.HttpEndpointEnv("PORT"))
+```
+
+</TabItem>
+</Tabs>
+
+在普通运行模式下，这会生成类似 `go run . --config dev.yaml` 的命令。在无头 Delve 模式下，Aspire 会在 Delve 的 `--` 分隔符之后传递应用参数。
+
+## 运行 Go 模块辅助命令
+
+Go 集成可以在应用启动前运行常见的模块和静态分析命令。在运行模式下，这些辅助方法会创建设置资源，并让 Go 应用等待它们完成。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddGoApp("api", "./api")
+    .WithModTidy()
+    .WithModVendor()
+    .WithModDownload()
+    .WithVetTool()
+    .WithHttpEndpoint(env: "PORT");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addGoApp('api', './api');
+await api.withModTidy();
+await api.withModVendor();
+await api.withModDownload();
+await api.withVetTool();
+await api.withHttpEndpoint({ env: 'PORT' });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder.AddGoApp("api", "./api").
+	WithModTidy().
+	WithModVendor().
+	WithModDownload().
+	WithVetTool().
+	WithHttpEndpoint(aspire.HttpEndpointEnv("PORT"))
+```
+
+</TabItem>
+</Tabs>
+
+这些辅助方法运行以下命令：
+
+- <ApiReference name="Aspire.Hosting.GoHostingExtensions.WithModTidy" />：运行 `go mod tidy -e`。
+- <ApiReference name="Aspire.Hosting.GoHostingExtensions.WithModVendor" />：运行 `go mod vendor`。
+- <ApiReference name="Aspire.Hosting.GoHostingExtensions.WithModDownload" />：运行 `go mod download`。
+- <ApiReference name="Aspire.Hosting.GoHostingExtensions.WithVetTool" />：运行 `go vet ./...`。
+
+配置多个模块辅助方法时，Aspire 会对它们排序，使更改依赖关系的步骤先于后续的模块缓存或 vendor 步骤完成。
+
+### 模块辅助命令的证书信任
+
+这些辅助方法作为单独的资源运行，因此它们使用平台默认的证书信任设置：macOS 和 Windows 上为 `CertificateTrustScope.System`，Linux 上为 `CertificateTrustScope.Append`。在 macOS 和 Windows 上，Aspire 生成的证书捆绑包包含系统根证书，因此 Go 仍可通过 TLS 下载模块。证书验证保持启用。
+
+在 Go 应用上设置的信任范围替代项（例如 `.WithCertificateTrustScope(...)`）不会由这些辅助资源继承。
+
+## 调试 Go 应用
+
+### VS Code 调试
+
+安装[适用于 Visual Studio Code 的 Go 扩展](https://marketplace.visualstudio.com/items?itemName=golang.go)（`golang.go`）后，Go 应用资源会自动支持 VS Code 调试。
+
+Aspire VS Code 扩展会检测 `golang.go` 扩展，并在你以调试模式启动 AppHost 时通过 `dlv-dap` 启动 Go 调试器。除了 `AddGoApp` / `addGoApp` 之外，无需其他配置。资源上配置的任何 `buildTags`、`ldFlags` 或 `gcFlags` 都会作为生成标志自动转发给 Delve，因此调试器会使用与正常开发期间相同的标志编译程序。
+
+:::note
+将 <ApiReference name="Aspire.Hosting.GoHostingExtensions.WithDelveServer" /> 应用于资源时，该资源的 VS Code 调试会被禁用。这两种模式互斥：`WithDelveServer` 会启动一个由 IDE 手动附加的无头 Delve 服务器，而 VS Code 调试会将启动和生成的控制权交给 `golang.go` 扩展。
+:::
+
+### 附加到正在运行的 Go 资源（VS Code）
+
+从 Aspire 17.0 开始，你可以将 VS Code 调试器附加到已在运行的 Go 资源。附加需要 Aspire 扩展 v1.25.0 或更高版本、`golang.go` 扩展以及 Delve（`dlv`）。
+
+使用**运行但不调试**或 `aspire start` 启动 AppHost。在这两种情况下，Aspire 都会使用 `go run` 运行该资源。然后在 Aspire 视图中右键单击正在运行的 Go 资源，并选择**附加调试器**。调试器会附加到你的应用进程，而不是 `go run`。附加和分离不会重启该资源或 AppHost。
+
+源代码断点需要二进制文件中的符号和 DWARF 调试信息。本地 `AddGoApp` / `addGoApp` 启动默认保留此信息，包括在 `aspire start` 下，因此无需主动启用。Aspire 会保留 `GOFLAGS` 中的其他链接器选项，但显式的 `-s` 和 `-w` 标志优先。已发布的 Docker 构建会保留你配置的链接器标志。
+
+设置自定义 `ldFlags` 时，请包含 `-s=false -w=false`，并且不要传递 `-s` 或 `-w`。例如，[配置构建选项](#配置构建选项) 中的 `-s -w` 标志会剥离源代码断点所需的信息。为了获得可预测的单步执行，还要设置 `gcFlags: "all=-N -l"` 以关闭编译器优化和内联：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddGoApp(
+    name: "api",
+    appDirectory: "./api",
+    ldFlags: "-X main.version=1.2.3 -s=false -w=false",
+    gcFlags: "all=-N -l");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addGoApp('api', './api', {
+  ldFlags: '-X main.version=1.2.3 -s=false -w=false',
+  gcFlags: 'all=-N -l',
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder.AddGoApp("api", "./api",
+	aspire.AddGoAppLdFlags("-X main.version=1.2.3 -s=false -w=false"),
+	aspire.AddGoAppGcFlags("all=-N -l"))
+```
+
+</TabItem>
+</Tabs>
+
+使用 `WithDelveServer` / `withDelveServer` 的资源不支持附加，因为这些资源改为在[无头 Delve 服务器](#无头-delve-服务器)下运行。
+
+<LearnMore>
+  有关附加步骤、故障排除以及 Linux 和 macOS 权限要求，请参阅[将调试器附加到正在运行的资源](/zh-cn/get-started/aspire-vscode-extension/#将调试器附加到正在运行的资源)。
+</LearnMore>
+
+### 无头 Delve 服务器
+
+对于 GoLand、VS Code 附加模式或其他兼容 Delve 的客户端，请使用 `WithDelveServer` / `withDelveServer`。这会将应用程序命令替换为无头 Delve 服务器，例如 `dlv --headless=true --listen=127.0.0.1:2345 --api-version=2 debug .`。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddGoApp("api", "./api")
+    .WithDelveServer()
+    .WithHttpEndpoint(port: 8080, env: "PORT");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addGoApp('api', './api');
+await api.withDelveServer();
+await api.withHttpEndpoint({ port: 8080, env: 'PORT' });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder.AddGoApp("api", "./api").
+	WithDelveServer().
+	WithHttpEndpoint(aspire.HttpEndpointPort(8080), aspire.HttpEndpointEnv("PORT"))
+```
+
+</TabItem>
+</Tabs>
+
+默认情况下，Delve 服务器在端口 `2345` 上接受单个调试器客户端。若要接受多个客户端、在客户端断开连接后保持服务器运行，或配置其他 Delve 标志，请传递 `DelveServerOptions` 实例：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var api = builder.AddGoApp("api", "./api")
+    .WithDelveServer(new DelveServerOptions
+    {
+        AcceptMultiClient = true,
+        ContinueOnStart = true,
+        Log = true,
+        LogOutput = "rpc,dap,debugger",
+    })
+    .WithHttpEndpoint(port: 8080, env: "PORT");
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const api = await builder.addGoApp('api', './api');
+await api.withDelveServer({
+    acceptMultiClient: true,
+    continueOnStart: true,
+    log: true,
+    logOutput: 'rpc,dap,debugger',
+});
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder.AddGoApp("api", "./api").
+	WithDelveServer(aspire.DelveServerOptions2(&aspire.DelveServerOptions{
+		AcceptMultiClient: aspire.BoolPtr(true),
+		ContinueOnStart:   aspire.BoolPtr(true),
+		Log:               aspire.BoolPtr(true),
+		LogOutput:         aspire.StringPtr("rpc,dap,debugger"),
+	}))
+```
+
+</TabItem>
+</Tabs>
+
+| 选项 | 默认值 | Delve 行为 |
+|---|---|---|
+| `Port` | `2345` | 设置环回侦听端口。 |
+| `AcceptMultiClient` | `false` | 启用时传递 `--accept-multiclient`。 |
+| `OnlySameUser` | `null` | 设置时传递 `--only-same-user=true` 或 `--only-same-user=false`。 |
+| `ContinueOnStart` | `false` | 启用时传递 `--continue`。 |
+| `Log` | `false` | 启用时传递 `--log`。 |
+| `LogOutput` | `null` | 启用日志记录且指定组件时传递 `--log-output=<components>`。 |
+
+:::note
+`WithDelveServer(int port = 2345)` 仍作为过时重载提供，用于二进制兼容性，并保留其原有的单客户端行为。新代码应改用 `WithDelveServer()` 或 `WithDelveServer(DelveServerOptions)`。
+:::
+
+在 Go 资源于 Aspire 仪表板中运行后，启动你的附加配置。对于 GoLand，创建一个主机为 `localhost`、端口为 `2345` 的 **Go Remote** 配置。对于 VS Code 附加模式，添加如下启动配置：
+
+```json title=".vscode/launch.json"
+{
+  "name": "Attach to api",
+  "type": "go",
+  "request": "attach",
+  "mode": "remote",
+  "host": "localhost",
+  "port": 2345
+}
+```
+
+## 发布 Go 应用
+
+当发布器或部署目标为 Go 应用发出容器构建产物时，Aspire 会将 `appDirectory` 用作 Docker 构建上下文：
+
+- 如果应用目录中已包含 `Dockerfile`，Aspire 会使用它。
+- 如果不存在 `Dockerfile`，Aspire 会生成一个多阶段 Dockerfile。
+- 生成的 Dockerfile 默认使用 `golang:<version>-alpine` 构建映像。Aspire 会从 `go.mod` 检测 Go 版本，当 `toolchain` 指令和 `go` 指令同时存在时优先使用 `toolchain` 指令。
+- 构建阶段运行 `go mod download`，缓存模块和构建缓存，并使用 `CGO_ENABLED=0` 和 `GOOS=linux` 构建静态 Linux 二进制文件。
+- 运行时阶段使用小型运行时映像，为基于 Alpine 的映像安装证书和时区数据，创建一个非 root 的 `app` 用户，并启动编译后的二进制文件。
+- 生成的 `go build` 命令使用 Go 应用资源上配置的相同 `packagePath`、`buildTags`、`ldFlags` 和 `gcFlags`。对于发布构建，它有意排除 `raceDetector`。
+
+### 使用现有 Dockerfile
+
+现有 `Dockerfile` 会按原样使用，因此 Aspire 无法将非默认 `packagePath` 应用于它。当容器没有显式入口点且 `packagePath` 解析为应用目录以外的位置时，发布过程会记录一条警告，其中指明资源、请求的包以及 `Dockerfile` 路径。该警告不会导致发布失败，因为自定义 `Dockerfile` 本身就可以构建并运行请求的包。构建标记、链接器标志、编译器标志和竞态检测器不会触发该警告。
+
+若要消除该警告，请使用 `PublishAsDockerFile(c => c.WithEntrypoint(...))` 设置显式容器入口点，或者重命名 `Dockerfile`，让 Aspire 生成一个。该警告来自管道步骤，因此仅清单发布（`--publisher manifest`）不会显示它。
+
+对于私有模块，请使用 <ApiReference name="Aspire.Hosting.GoHostingExtensions.WithGoPrivate" /> 配置生成的 Dockerfile，其中使用 `GOPRIVATE` 和基于 BuildKit 机密的身份验证。此设置仅影响生成的 Dockerfile；本地运行模式继续使用开发人员本地的 Go 和 Git 凭据。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddGoApp("api", "./api")
+    .WithGoPrivate(["github.com/myorg"], "github.com");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addGoApp('api', './api');
+await api.withGoPrivate(['github.com/myorg'], 'github.com');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder.AddGoApp("api", "./api").
+	WithGoPrivate([]string{"github.com/myorg"}, "github.com")
+```
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  有关发布 Aspire 应用的详细信息，请参阅[部署概述](/zh-cn/deployment/deploy-with-aspire/)。
+</LearnMore>
+
+## 用 Go 编写 AppHost
+
+`Aspire.Hosting.Go` 集成可从 C#、TypeScript 和 Go AppHost 使用。Go AppHost 通过 Aspire CLI 根据你的 `aspire.config.json` 文件生成的 Go SDK 调用 `AddGoApp`。
+
+<LearnMore>
+  若要创建 Go AppHost，请参阅 [Go AppHost 入门](/zh-cn/app-host/go-apphost/)。有关 Go 错误模型和可选参数，请参阅 [Go AppHost API 约定](/zh-cn/app-host/go-apphost-conventions/)。
+</LearnMore>
+
+## 另请参阅
+
+- [Go 文档](https://go.dev/doc/)
+- [Delve 调试器](https://github.com/go-delve/delve)
+- [Go 集成入门](/zh-cn/integrations/frameworks/go/go-get-started/)
+- [Go AppHost 入门](/zh-cn/app-host/go-apphost/)
+- [Aspire 集成概述](/zh-cn/integrations/overview/)
+- [Aspire GitHub 仓库](https://github.com/microsoft/aspire)

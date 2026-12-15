@@ -1,0 +1,115 @@
+---
+title: 编译器警告 ASPIRECOMPUTE003
+seoTitle: "ASPIRECOMPUTE003：ContainerRegistryResource 类型仅用于"
+description: 了解导致 Aspire 编译器警告 ASPIRECOMPUTE003 的原因，以及如何修复它，使你的 AppHost 顺利生成。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge
+  text="Version introduced: 13.1"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> The `ContainerRegistryResource` type is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+在使用实验性 `ContainerRegistryResource` 类及相关容器注册表功能时会报告此诊断警告。
+
+## 示例
+
+以下代码会生成 `ASPIRECOMPUTE003`：
+
+```csharp title="Using ContainerRegistryResource"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add a container registry with literal values
+var registry = builder.AddContainerRegistry("docker-hub", "docker.io", "myusername");
+
+var api = builder.AddProject<Projects.Api>("api")
+    .WithContainerRegistry(registry);
+```
+
+```csharp title="Using ContainerRegistryResource with parameters"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add a container registry with parameterized values
+var endpointParameter = builder.AddParameter("registry-endpoint");
+var repositoryParameter = builder.AddParameter("registry-repo");
+
+var registry = builder.AddContainerRegistry("my-registry", endpointParameter, repositoryParameter);
+
+var api = builder.AddProject<Projects.Api>("api")
+    .WithContainerRegistry(registry);
+```
+
+## 了解容器注册表资源
+
+`ContainerRegistryResource` 表示一种通用容器注册表，可在 Aspire 应用程序模型中引用。它支持与以下项集成：
+
+- **Docker Hub** — 公有或私有 Docker Hub 存储库
+- **GitHub Container Registry** — GitHub 的容器注册表（ghcr.io）
+- **Azure Container Registry** — Azure 的托管容器注册表服务
+- **私有注册表** — 自托管或第三方容器注册表
+
+### 关键功能
+
+**灵活配置**
+
+- 使用字面量字符串进行静态注册表配置
+- 使用 `ParameterResource` 值进行动态配置
+- 指定注册表中的可选存储库路径
+
+**与部署管道集成**
+
+- 为容器注册表操作自动执行 `Push` 和 `PushPrereq` 步骤
+- 与容器映像生成无缝集成
+- 支持身份验证和凭据
+
+**资源生成器模式**
+
+- 遵循 Aspire 的资源生成器模式以保持一致
+- 可由其他资源使用 <ApiReference name="Aspire.Hosting.ContainerRegistryResourceBuilderExtensions.WithContainerRegistry" /> 引用
+- 支持与其他资源配置方法链接
+
+## 抑制此警告
+
+使用以下任一方法抑制该警告：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIRECOMPUTE003.severity = none
+  ```
+
+  有关编辑器配置文件的详细信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIRECOMPUTE003</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 在代码中使用 `#pragma warning disable ASPIRECOMPUTE003` 指令抑制：
+
+  ```csharp title="Suppressing the warning"
+  var builder = DistributedApplication.CreateBuilder(args);
+
+  #pragma warning disable ASPIRECOMPUTE003
+  var registry = builder.AddContainerRegistry("docker-hub", "docker.io", "myusername");
+  #pragma warning restore ASPIRECOMPUTE003
+
+  var api = builder.AddProject<Projects.Api>("api")
+      .WithContainerRegistry(registry);
+  ```
+
+## 另请参阅
+
+- [ASPIRECOMPUTE001](/zh-cn/diagnostics/aspirecompute001/) — 计算环境资源创建
+- [ASPIRECOMPUTE002](/zh-cn/diagnostics/aspirecompute002/) — 主机地址表达式方法
+- [Aspire 13.1 中的新增功能 - 容器注册表支持](/zh-cn/whats-new/aspire-13-1/#容器注册表资源)

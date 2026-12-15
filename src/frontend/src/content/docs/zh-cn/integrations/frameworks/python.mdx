@@ -1,0 +1,803 @@
+---
+title: Python 集成
+seoTitle: 适用于 Aspire AppHost 和应用的 Python 集成
+description: 将 Python 应用、模块和 ASGI 服务添加到 Aspire AppHost，并与其他资源一起编排它们，同时获得完整的服务发现、环境变量注入和调试支持。
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+import { Image } from 'astro:assets';
+import pythonIcon from '@assets/icons/python.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={pythonIcon}
+  alt="Python logo"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+Aspire Python 托管集成允许你在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中将 Python 脚本、模块、可执行文件和 ASGI Web 应用建模为一等资源。Aspire 负责管理虚拟环境设置，将连接字符串和服务 URL 注入 Python 进程，并自动接通服务发现和可观测性。
+
+## 托管集成
+
+<InstallPackage packageName="Aspire.Hosting.Python" />
+
+### 从 Community Toolkit 包迁移
+
+移除已弃用的 `CommunityToolkit.Aspire.Hosting.Python.Extensions` 包引用，然后安装 `Aspire.Hosting.Python`。用与你所运行进程相匹配的官方 API 替换 Toolkit 专用的辅助方法：
+
+- 对于 ASGI 应用，使用 <ApiReference name="Aspire.Hosting.PythonAppResourceBuilderExtensions.AddUvicornApp" />。
+- 将 `AddUvApp` 替换为 <ApiReference name="Aspire.Hosting.PythonAppResourceBuilderExtensions.AddPythonApp" /> 和 <ApiReference name="Aspire.Hosting.PythonAppResourceBuilderExtensions.WithUv" />。
+- 使用 <ApiReference name="Aspire.Hosting.PythonAppResourceBuilderExtensions.AddPythonExecutable" /> 运行安装在 Python 环境中的可执行文件。
+- 使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithArgs" /> 传递应用程序参数，而不要使用接受脚本参数的已弃用 `AddPythonApp` 重载。
+
+本文中的示例只使用 `Aspire.Hosting.Python`。
+
+## 添加 Python 应用
+
+使用 `AddPythonApp` 直接运行 Python 脚本：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var python = builder.AddPythonApp(
+        name: "python-api",
+        appDirectory: "../python-app",
+        scriptPath: "main.py")
+    .WithHttpEndpoint(port: 8000, env: "PORT");
+
+builder.AddDotnetProject("example", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(python);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const python = await builder.addPythonApp(
+  'python-api',
+  '../python-app',
+  'main.py'
+);
+await python.withHttpEndpoint({ port: 8000, env: 'PORT' });
+
+const example = await builder.addDotnetProject(
+  'example',
+  '../ExampleProject/ExampleProject.csproj'
+);
+await example.withReference(python);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+`AddPythonApp` / `addPythonApp` 需要：
+
+- **name** — 资源名称，显示在 Aspire 仪表板中
+- **appDirectory** — 包含 Python 应用程序的目录路径
+- **scriptPath** — 要运行的 Python 脚本，相对于 `appDirectory`
+
+## 添加 Python 模块
+
+使用 <ApiReference name="Aspire.Hosting.PythonAppResourceBuilderExtensions.AddPythonModule" /> 运行 Python 模块（等效于 `python -m <module>`）：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var python = builder.AddPythonModule(
+        name: "python-module",
+        appDirectory: "../python-app",
+        moduleName: "mymodule")
+    .WithHttpEndpoint(port: 8000, env: "PORT");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const python = await builder.addPythonModule(
+  'python-module',
+  '../python-app',
+  'mymodule'
+);
+await python.withHttpEndpoint({ port: 8000, env: 'PORT' });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+`AddPythonModule` / `addPythonModule` 需要：
+
+- **name** — 资源名称，显示在 Aspire 仪表板中
+- **appDirectory** — 包含 Python 应用程序的目录路径
+- **moduleName** — 要运行的 Python 模块
+
+## 添加 Python 可执行文件
+
+使用 `AddPythonExecutable` 运行安装在虚拟环境中的 CLI 工具（例如 `uvicorn` 或自定义脚本）：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var python = builder.AddPythonExecutable(
+        name: "python-tool",
+        appDirectory: "../python-app",
+        executableName: "uvicorn")
+    .WithArgs("main:app", "--host", "0.0.0.0", "--port", "8000");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// TypeScript: pass additional arguments via withArgs after creation
+const python = await builder.addPythonExecutable(
+  'python-tool',
+  '../python-app',
+  'uvicorn'
+);
+await python.withArgs(['main:app', '--host', '0.0.0.0', '--port', '8000']);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+:::note
+在 TypeScript AppHost 中，`addPythonExecutable` 只接受 `name`、`appDirectory` 和 `executableName`。可在资源创建后通过链式调用 `.withArgs(...)` 传入额外的命令行参数。
+:::
+
+## 添加 Uvicorn 应用
+
+对于 FastAPI、Starlette 和 Quart 等 ASGI Web 框架，使用 `AddUvicornApp`，它会预先将 Uvicorn 配置为 ASGI 服务器：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var python = builder.AddUvicornApp(
+        name: "python-api",
+        appDirectory: "../python-app",
+        app: "main:app")
+    .WithHttpEndpoint(port: 8000, env: "PORT");
+
+builder.AddDotnetProject("example", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(python);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const python = await builder.addUvicornApp(
+  'python-api',
+  '../python-app',
+  'main:app'
+);
+await python.withHttpEndpoint({ port: 8000, env: 'PORT' });
+
+const example = await builder.addDotnetProject(
+  'example',
+  '../ExampleProject/ExampleProject.csproj'
+);
+await example.withReference(python);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+`AddUvicornApp` / `addUvicornApp` 需要：
+
+- **name** — 资源名称，显示在 Aspire 仪表板中
+- **appDirectory** — 包含 Python 应用程序的目录路径
+- **app** — `module:variable` 格式的 ASGI 应用程序（例如，对于 `main.py` 中的 `app` 变量，使用 `main:app`）
+
+### Uvicorn 配置
+
+通过环境变量配置 Uvicorn 的工作进程数和日志级别：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var python = builder.AddUvicornApp("python-api", "../python-app", "main:app")
+    .WithHttpEndpoint(port: 8000, env: "PORT")
+    .WithEnvironment("UVICORN_WORKERS", "4")
+    .WithEnvironment("UVICORN_LOG_LEVEL", "info");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const python = await builder.addUvicornApp(
+  'python-api',
+  '../python-app',
+  'main:app'
+);
+await python.withHttpEndpoint({ port: 8000, env: 'PORT' });
+await python.withEnvironment('UVICORN_WORKERS', '4');
+await python.withEnvironment('UVICORN_LOG_LEVEL', 'info');
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+常用的 Uvicorn 环境变量：
+
+- **UVICORN_PORT** — 要侦听的端口
+- **UVICORN_HOST** — 要绑定的主机（默认：`127.0.0.1`）
+- **UVICORN_WORKERS** — 工作进程数
+- **UVICORN_LOG_LEVEL** — 日志记录级别（`debug`、`info`、`warning`、`error`）
+
+## 虚拟环境管理
+
+Python 托管集成会自动检测并使用项目目录中的虚拟环境。默认情况下，如果找到 `requirements.txt` 或 `pyproject.toml`，Aspire 会在启动应用前创建并激活虚拟环境。
+
+官方集成不提供用于禁用虚拟环境管理的 C# 或 TypeScript API。请使用默认的 `.venv` 位置，或指定其他路径。
+
+### 自定义虚拟环境
+
+若要指定自定义虚拟环境路径，请使用 <ApiReference name="Aspire.Hosting.PythonAppResourceBuilderExtensions.WithVirtualEnvironment" />：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var python = builder.AddPythonApp("python-api", "../python-app", "main.py")
+    .WithVirtualEnvironment("../python-app/.venv");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const python = await builder.addPythonApp(
+  'python-api',
+  '../python-app',
+  'main.py'
+);
+await python.withVirtualEnvironment('../python-app/.venv');
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+## 包管理
+
+### uv 包管理器
+
+使用 `WithUv` 选择启用 [uv](https://docs.astral.sh/uv/) 包管理器，它安装依赖的速度比 pip 快得多：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var python = builder.AddUvicornApp("python-api", "../python-app", "main:app")
+    .WithUv()
+    .WithHttpEndpoint(port: 8000, env: "PORT");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const python = await builder.addUvicornApp(
+  'python-api',
+  '../python-app',
+  'main:app'
+);
+await python.withUv();
+await python.withHttpEndpoint({ port: 8000, env: 'PORT' });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+### pip 包管理器
+
+使用 <ApiReference name="Aspire.Hosting.PythonAppResourceBuilderExtensions.WithPip" /> 显式选择 pip：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var python = builder.AddPythonApp("python-api", "../python-app", "main.py")
+    .WithPip()
+    .WithHttpEndpoint(port: 8000, env: "PORT");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const python = await builder.addPythonApp(
+  'python-api',
+  '../python-app',
+  'main.py'
+);
+await python.withPip();
+await python.withHttpEndpoint({ port: 8000, env: 'PORT' });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+:::tip
+如果既未指定 `WithUv` 也未指定 `WithPip`，Aspire 会根据项目文件自动选择包管理器（`pyproject.toml` → uv，`requirements.txt` → pip）。
+:::
+
+## 配置终结点
+
+Python 应用通常从环境变量读取端口。使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpEndpoint" /> 声明端口并注入变量名称：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var python = builder.AddUvicornApp("python-api", "../python-app", "main:app")
+    .WithHttpEndpoint(port: 8000, env: "PORT");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const python = await builder.addUvicornApp(
+  'python-api',
+  '../python-app',
+  'main:app'
+);
+await python.withHttpEndpoint({ port: 8000, env: 'PORT' });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+### 多个终结点
+
+一个 Python 应用可以公开多个终结点：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var python = builder.AddPythonApp("python-api", "../python-app", "main.py")
+    .WithHttpEndpoint(port: 8000, env: "HTTP_PORT", name: "http")
+    .WithHttpEndpoint(port: 8443, env: "HTTPS_PORT", name: "https");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const python = await builder.addPythonApp(
+  'python-api',
+  '../python-app',
+  'main.py'
+);
+await python.withHttpEndpoint({ port: 8000, env: 'HTTP_PORT', name: 'http' });
+await python.withHttpEndpoint({ port: 8443, env: 'HTTPS_PORT', name: 'https' });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+## 运行状况检查
+
+声明 HTTP 运行状况检查终结点，以便 Aspire 知道应用何时准备就绪：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var python = builder.AddUvicornApp("python-api", "../python-app", "main:app")
+    .WithHttpEndpoint(port: 8000, env: "PORT")
+    .WithHttpHealthCheck("/health");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const python = await builder.addUvicornApp(
+  'python-api',
+  '../python-app',
+  'main:app'
+);
+await python.withHttpEndpoint({ port: 8000, env: 'PORT' });
+await python.withHttpHealthCheck('/health');
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+## 环境变量
+
+使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 注入任意环境变量：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var python = builder.AddPythonApp("python-api", "../python-app", "main.py")
+    .WithEnvironment("DEBUG", "true")
+    .WithEnvironment("LOG_LEVEL", "debug");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const python = await builder.addPythonApp(
+  'python-api',
+  '../python-app',
+  'main.py'
+);
+await python.withEnvironment('DEBUG', 'true');
+await python.withEnvironment('LOG_LEVEL', 'debug');
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+## 服务发现
+
+使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 从 Python 应用引用其他 Aspire 资源。Aspire 会将连接字符串作为 `ConnectionStrings__<resourcename>` 环境变量注入 Python 进程：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var db = builder.AddPostgres("postgres")
+    .AddDatabase("mydb");
+
+var python = builder.AddPythonApp("python-api", "../python-app", "main.py")
+    .WithReference(db);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const db = await postgres.addDatabase('mydb');
+
+const python = await builder.addPythonApp(
+  'python-api',
+  '../python-app',
+  'main.py'
+);
+await python.withReference(db);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+在 Python 中使用 `ConnectionStrings__mydb` 环境变量读取连接字符串（Python/shell 环境使用双下划线分隔符）：
+
+```python title="main.py"
+import os
+
+connection_string = os.environ.get("ConnectionStrings__mydb")
+```
+
+有关资源名称如何映射到环境变量名称的详细信息，请参阅[环境变量](/zh-cn/fundamentals/environment-variables/)。
+
+## HTTPS 配置
+
+默认情况下，Python 应用在本地开发时通过 HTTP 运行。若要启用 HTTPS，请将 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpsEndpoint" /> 与 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpsDeveloperCertificate" /> 一起使用：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var python = builder.AddUvicornApp("python-api", "../python-app", "main:app")
+    .WithHttpsEndpoint(port: 8443, env: "PORT")
+    .WithHttpsDeveloperCertificate();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const python = await builder.addUvicornApp(
+  'python-api',
+  '../python-app',
+  'main:app'
+);
+await python.withHttpsEndpoint({ port: 8443, env: 'PORT' });
+await python.withHttpsDeveloperCertificate();
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+`WithHttpsDeveloperCertificate` 导出 ASP.NET Core 开发证书，并以环境变量的形式将其注入 Python 进程。请在 Uvicorn 启动代码中读取这些变量：
+
+```python title="main.py"
+import os
+import uvicorn
+
+if __name__ == "__main__":
+    ssl_keyfile = os.environ.get("ASPNETCORE_Kestrel__Certificates__Default__KeyPath")
+    ssl_certfile = os.environ.get("ASPNETCORE_Kestrel__Certificates__Default__Path")
+
+    uvicorn.run(
+        "main:app",
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", 8443)),
+        ssl_keyfile=ssl_keyfile,
+        ssl_certfile=ssl_certfile,
+    )
+```
+
+:::note
+主要当 Python 服务对外公开时才需要 HTTPS。对于 Aspire 应用内部的服务间通信，HTTP 已足够。
+:::
+
+## 内部与外部服务公开
+
+默认情况下，Aspire 服务只能在分布式应用程序内部访问。使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithExternalHttpEndpoints" /> 将服务公开给外部流量：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var internalApi = builder.AddUvicornApp("internal-api", "../internal-api", "main:app")
+    .WithHttpEndpoint(port: 8001, env: "PORT");
+// internalApi is NOT exposed publicly — only reachable by other Aspire resources
+
+var publicApi = builder.AddUvicornApp("public-api", "../public-api", "main:app")
+    .WithHttpEndpoint(port: 8000, env: "PORT")
+    .WithExternalHttpEndpoints();
+// publicApi IS exposed publicly
+
+builder.AddDotnetProject("frontend", "../WebFrontend/WebFrontend.csproj")
+    .WithReference(internalApi)
+    .WithReference(publicApi);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const internalApi = await builder.addUvicornApp(
+  'internal-api',
+  '../internal-api',
+  'main:app'
+);
+await internalApi.withHttpEndpoint({ port: 8001, env: 'PORT' });
+// internalApi is NOT exposed publicly — only reachable by other Aspire resources
+
+const publicApi = await builder.addUvicornApp(
+  'public-api',
+  '../public-api',
+  'main:app'
+);
+await publicApi.withHttpEndpoint({ port: 8000, env: 'PORT' });
+await publicApi.withExternalHttpEndpoints();
+// publicApi IS exposed publicly
+
+const frontend = await builder.addDotnetProject(
+  'frontend',
+  '../WebFrontend/WebFrontend.csproj'
+);
+await frontend.withReference(internalApi);
+await frontend.withReference(publicApi);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+:::tip
+让后端 Python 服务（数据库、AI 推理、内部 API）保持不公开。只公开浏览器或外部客户端需要直接访问的服务。
+:::
+
+## 调试
+
+Python 托管集成在 Visual Studio Code 中提供完整的调试支持：
+
+1. 安装 [Aspire VS Code 扩展](/zh-cn/get-started/aspire-vscode-extension/)
+2. 在 Python 代码中设置断点
+3. 运行 Aspire 应用主机
+4. 调试器会自动附加到你的 Python 应用程序
+
+:::tip
+Aspire VS Code 扩展会为 Aspire 解决方案中的 Python 应用程序自动生成启动配置，实现零配置调试。
+:::
+
+## 部署
+
+部署 Aspire 应用程序时，Python 托管集成会自动为你的 Python 服务生成生产就绪的 Dockerfile：
+
+```dockerfile
+# Auto-generated Dockerfile
+FROM python:3.12-slim
+
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+
+COPY . .
+CMD ["python", "main.py"]
+```
+
+:::note
+生成的 Dockerfile 会根据检测到的 Python 版本和依赖配置进行定制。
+:::
+
+### 使用现有 Dockerfile
+
+如果应用目录中已包含 `Dockerfile`，Aspire 会使用它而不是生成一个。自定义 `Dockerfile` 无法遵循在资源创建之后更改的入口点，因此当 `WithEntrypoint(...)` 将资源重新指向与传递给 `AddPython*` 的入口点不同的入口点时，发布将失败。该错误会指明资源、请求的入口点以及 `Dockerfile` 路径。再次传递相同的入口点不算冲突，并且 `./main.py` 这类脚本路径会被视为与 `main.py` 是同一文件。
+
+若要解决此错误，请删除 `WithEntrypoint(...)` 调用，重命名 `Dockerfile` 以便 Aspire 生成一个，或使用 `PublishAsDockerFile(c => c.WithEntrypoint(...))` 显式设置容器入口点。
+
+## 另请参阅
+
+- [环境变量](/zh-cn/fundamentals/environment-variables/) - Aspire 如何从资源生成环境变量名称
+- [📦 Aspire.Hosting.Python NuGet 包](https://www.nuget.org/packages/Aspire.Hosting.Python)
+- [Python 语言参考](https://docs.python.org/3/)
+- [Uvicorn 文档](https://www.uvicorn.org/)
+- [uv 包管理器文档](https://docs.astral.sh/uv/)
+- [FastAPI 文档](https://fastapi.tiangolo.com/)
+- [Aspire 集成概述](/zh-cn/integrations/overview/)
+- [构建你的第一个 Aspire 应用](/zh-cn/get-started/first-app/)
+- [部署你的第一个 Aspire 应用](/zh-cn/get-started/deploy-first-app/)
+- [Aspire GitHub 仓库](https://github.com/microsoft/aspire)

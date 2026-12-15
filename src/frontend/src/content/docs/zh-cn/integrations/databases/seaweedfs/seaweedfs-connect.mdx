@@ -1,0 +1,335 @@
+---
+title: SeaweedFS 客户端集成和配置
+description: 注册带键的 SeaweedFS S3 和 Filer 客户端，配置其终结点和凭据，并使用内置的客户端运行状况检查。
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+Community Toolkit 客户端包为 S3 网关注册 AWS `IAmazonS3` 客户端，或为原生 Filer API 注册 `SeaweedFSFilerClient`。有关 AppHost 设置的信息，请参阅 [在 AppHost 中托管 SeaweedFS](/zh-cn/integrations/databases/seaweedfs/seaweedfs-host/)。
+
+## 连接字符串和名称
+
+当名为 `seaweedfs` 的 AppHost 资源同时启用了 S3 和 Filer 时，引用它的项目会收到以下格式的连接信息：
+
+```text
+Endpoint=http://{s3-host}:{s3-port};AccessKey={key};SecretKey={secret};FilerEndpoint=http://{filer-host}:{filer-port}
+```
+
+启用时 `Endpoint` 指向 S3 网关，否则指向 Master API。启用 Filer 时会包含 `FilerEndpoint`。传递给客户端注册的连接名称必须与所引用的 AppHost 资源名称匹配。
+
+连接字符串可以包含 `Endpoint`、`FilerEndpoint`、`AccessKey`、`SecretKey` 和 `UseSsl`。客户端还接受 `FilerUrl` 作为 `FilerEndpoint` 的别名。绝对 URI 可用作 S3 终结点连接字符串。
+
+## 安装客户端包
+
+在 .NET 使用方项目中安装客户端包：
+
+<InstallDotNetPackage packageName="CommunityToolkit.Aspire.SeaweedFS.Client" />
+
+## 添加 S3 客户端
+
+使用 AppHost 资源名称调用 `AddSeaweedFSS3Client`，以注册带键的 `IAmazonS3` 单一实例。它会为 SeaweedFS 终结点配置 AWS S3 客户端，并且仅在未设置访问密钥和机密密钥时使用匿名凭据：
+
+```csharp title="Program.cs"
+using Amazon.S3;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddSeaweedFSS3Client("seaweedfs");
+
+var app = builder.Build();
+app.Run();
+```
+
+当连接名称为 `seaweedfs`（不区分大小写）时，该包还会注册一个不带键的 `IAmazonS3`，它解析为同一个带键客户端。
+
+<Aside type="note">
+  S3 客户端注册按连接名称键控。当名称与 `seaweedfs` 匹配（不区分大小写）时，该包会添加一个不带键的别名。
+</Aside>
+
+## 添加带键的 S3 客户端
+
+当应用使用多个 SeaweedFS 终结点时，使用不同的资源名称注册客户端。按键解析匹配的客户端：
+
+```csharp title="Program.cs"
+using Amazon.S3;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddSeaweedFSS3Client("media");
+builder.AddSeaweedFSS3Client("archive");
+
+var app = builder.Build();
+app.MapGet("/", (IServiceProvider services) =>
+{
+    var archiveClient = services.GetRequiredKeyedService<IAmazonS3>("archive");
+    return Results.Ok(archiveClient.GetType().Name);
+});
+app.Run();
+```
+
+有关详细信息，请参阅 [.NET 依赖关系注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+## 添加原生 Filer 客户端
+
+调用 `AddSeaweedFSFilerClient` 可注册具名 `HttpClient` 和带键的瞬态 `SeaweedFSFilerClient`：
+
+```csharp title="Program.cs"
+using CommunityToolkit.Aspire.SeaweedFS.Client;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddSeaweedFSFilerClient("seaweedfs");
+
+var app = builder.Build();
+app.MapGet("/files", async (SeaweedFSFilerClient filer, CancellationToken cancellationToken) =>
+{
+    using var request = new HttpRequestMessage(HttpMethod.Get, "/");
+    request.Headers.Add("Accept", "application/json");
+    using var response = await filer.HttpClient.SendAsync(request, cancellationToken);
+    response.EnsureSuccessStatusCode();
+    return await response.Content.ReadAsStringAsync(cancellationToken);
+});
+app.Run();
+```
+
+`Accept: application/json` 标头会从 Filer API 请求 JSON 目录列表。
+
+## 添加带键的 Filer 客户端
+
+对于多个 Filer 终结点，请按连接名称解析每个客户端：
+
+```csharp title="Program.cs"
+using CommunityToolkit.Aspire.SeaweedFS.Client;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddSeaweedFSFilerClient("primary");
+builder.AddSeaweedFSFilerClient("archive");
+
+var app = builder.Build();
+app.MapGet("/", (IServiceProvider services) =>
+{
+    var archive = services.GetRequiredKeyedService<SeaweedFSFilerClient>("archive");
+    return Results.Ok(archive.HttpClient.BaseAddress);
+});
+app.Run();
+```
+
+注册的第一个 Filer 客户端也可作为不带键的 `SeaweedFSFilerClient` 使用。在多终结点应用中，使用键控解析来选择特定注册。有关详细信息，请参阅 [.NET 依赖关系注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+Filer 客户端的基址依次从 `FilerEndpoint`、`Endpoint` 和 `http://{connectionName}` 中选择。在 AppHost 中启用 Filer，使引用提供正确的 Filer 终结点，而不是回退到 Master API。
+
+## 配置客户端
+
+### 连接字符串
+
+客户端从与连接名称关联的连接字符串中解析 `Endpoint`、`FilerEndpoint`、`FilerUrl`、`AccessKey`、`SecretKey` 和 `UseSsl`。从 AppHost 引用的资源会自动提供终结点和密钥。
+
+### 配置提供程序
+
+默认情况下，客户端先绑定 `Aspire:SeaweedFS:Client` 的选项，然后绑定特定于连接的 `Aspire:SeaweedFS:Client:{connectionName}` 节中的选项。连接字符串在这些节之后应用。使用 `DisableHealthChecks` 属性可退出该注册：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "SeaweedFS": {
+      "Client": {
+        "Endpoint": "http://localhost:8333",
+        "FilerEndpoint": "http://localhost:8888",
+        "AccessKey": "admin",
+        "SecretKey": "local-secret",
+        "ForcePathStyle": true,
+        "UseSsl": false,
+        "DisableHealthChecks": false
+      }
+    }
+  }
+}
+```
+
+`ForcePathStyle` 默认为 `true`，SeaweedFS 的 S3 存储桶请求需要此设置。请勿将凭据提交到源代码管理。
+
+客户端使用 `UseSsl` 为 S3 和 Filer 终结点 URI 选择 HTTP 或 HTTPS。它默认为 `false`；连接到需要 HTTPS 的终结点时，请将其设置为 `true`。
+
+### 内联委托
+
+在配置和连接字符串绑定之后使用 `configureSettings` 可覆盖设置或自定义 AWS S3 配置：
+
+```csharp title="Program.cs"
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddSeaweedFSS3Client(
+    "seaweedfs",
+    configureSettings: settings =>
+    {
+        settings.AccessKey = "admin";
+        settings.SecretKey = "local-secret";
+        settings.ConfigureS3Config = config =>
+        {
+            config.Timeout = TimeSpan.FromSeconds(30);
+            config.MaxErrorRetry = 3;
+        };
+    });
+
+var app = builder.Build();
+app.Run();
+```
+
+可以通过传递 `configurationSectionName` 来更改 `Aspire:SeaweedFS:Client` 的配置节。
+
+## 使用其他 S3 客户端
+
+Toolkit 客户端包提供 .NET S3 和 Filer 客户端。其他语言可以使用其 AWS S3 SDK 和相同的 S3 兼容终结点。AppHost 引用会在 `ConnectionStrings__seaweedfs` 中提供连接字符串；每个示例都从该值读取其终结点和凭据。
+
+安装所使用语言的 SDK：
+
+```bash title="Terminal"
+npm install @aws-sdk/client-s3
+python -m pip install boto3
+go get github.com/aws/aws-sdk-go-v2/config github.com/aws/aws-sdk-go-v2/credentials github.com/aws/aws-sdk-go-v2/service/s3
+```
+
+<Tabs syncKey="s3-client-language">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="src/storage.ts"
+import { ListBucketsCommand, S3Client } from '@aws-sdk/client-s3';
+
+const connectionString = process.env.ConnectionStrings__seaweedfs;
+if (!connectionString) {
+  throw new Error(
+    'The ConnectionStrings__seaweedfs environment variable is missing.'
+  );
+}
+
+const connection = Object.fromEntries(
+  connectionString
+    .split(';')
+    .filter((entry) => entry.includes('='))
+    .map((entry) => {
+      const separator = entry.indexOf('=');
+      return [entry.slice(0, separator), entry.slice(separator + 1)];
+    })
+) as Record<string, string>;
+
+const s3 = new S3Client({
+  endpoint: connection.Endpoint,
+  region: 'us-east-1',
+  forcePathStyle: true,
+  credentials: {
+    accessKeyId: connection.AccessKey,
+    secretAccessKey: connection.SecretKey,
+  },
+});
+
+const buckets = await s3.send(new ListBucketsCommand({}));
+console.log(buckets.Buckets);
+```
+
+</TabItem>
+<TabItem id="python" label="Python">
+
+```python title="storage.py"
+import os
+
+import boto3
+from botocore.config import Config
+
+connection = dict(
+    item.split("=", 1)
+    for item in os.environ["ConnectionStrings__seaweedfs"].split(";")
+    if "=" in item
+)
+
+s3 = boto3.client(
+    "s3",
+    endpoint_url=connection["Endpoint"],
+    region_name="us-east-1",
+    aws_access_key_id=connection["AccessKey"],
+    aws_secret_access_key=connection["SecretKey"],
+    config=Config(s3={"addressing_style": "path"}),
+)
+
+print(s3.list_buckets())
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="main.go"
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+	"strings"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+)
+
+func parseConnectionString(value string) map[string]string {
+	fields := make(map[string]string)
+	for _, item := range strings.Split(value, ";") {
+		if key, field, found := strings.Cut(item, "="); found {
+			fields[key] = field
+		}
+	}
+	return fields
+}
+
+func main() {
+	ctx := context.Background()
+	connectionString := os.Getenv("ConnectionStrings__seaweedfs")
+	if connectionString == "" {
+		log.Fatal("ConnectionStrings__seaweedfs environment variable is missing")
+	}
+	connection := parseConnectionString(connectionString)
+
+	cfg, err := config.LoadDefaultConfig(
+		ctx,
+		config.WithRegion("us-east-1"),
+		config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(
+			connection["AccessKey"],
+			connection["SecretKey"],
+			"",
+		)),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	client := s3.NewFromConfig(cfg, func(options *s3.Options) {
+		options.BaseEndpoint = aws.String(connection["Endpoint"])
+		options.UsePathStyle = true
+	})
+	_, err = client.ListBuckets(ctx, &s3.ListBucketsInput{})
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 客户端集成运行状况检查
+
+除非 `DisableHealthChecks` 为 `true`，否则客户端包会为每个客户端注册运行状况检查。S3 检查调用 `ListBucketsAsync` 以验证网关访问而不更改数据。Filer 检查发送带有 `Accept: application/json` 标头的 `GET /` 请求并验证响应成功。
+
+## 可观测性和遥测
+
+该包配置 AWS SDK 连接设置和 Filer `HttpClient`；它不会添加自定义的 Aspire 日志记录或跟踪检测。请使用使用方应用程序的服务默认值所支持的 AWS SDK 和 `HttpClient` 诊断。
+
+## 另请参阅
+
+- [SeaweedFS 集成入门](/zh-cn/integrations/databases/seaweedfs/seaweedfs-get-started/)
+- [在 AppHost 中托管 SeaweedFS](/zh-cn/integrations/databases/seaweedfs/seaweedfs-host/)
+- [SeaweedFS 文档](https://seaweedfs.com/)
+- [📦 CommunityToolkit.Aspire.SeaweedFS.Client](https://www.nuget.org/packages/CommunityToolkit.Aspire.SeaweedFS.Client)

@@ -1,0 +1,64 @@
+---
+title: 排查 Aspire 仪表板问题
+description: 诊断并解决常见的 Aspire 仪表板问题，包括仪表板与 AppHost 资源服务之间的连接错误。
+---
+
+import LearnMore from '@components/LearnMore.astro';
+
+本文将帮助你诊断并解决 Aspire 仪表板的常见问题。
+
+## 仪表板与 AppHost 之间的连接错误
+
+仪表板通过连接 AppHost 托管的 gRPC 资源服务来显示资源信息。当该连接失败时，仪表板可能会显示错误消息，或在没有资源列表和控制台日志的情况下显示遥测数据。
+
+### 症状
+
+- 仪表板能加载，但资源列表中没有资源。
+- 资源的控制台日志不可用。
+- 出现错误横幅，提示仪表板无法连接到资源服务。
+- 仪表板日志中包含与 gRPC 连接失败相关的错误。
+
+### 查看仪表板日志
+
+启用详细日志记录，以获取有关连接失败的更多细节。以调试级别输出运行 AppHost：
+
+```bash title="Run with debug output"
+aspire run --log-level Debug
+```
+
+检查控制台输出中与资源服务连接相关的消息，例如 gRPC 状态码或 TLS 握手失败。
+
+### 证书和 TLS 错误
+
+在 HTTPS 下运行时，仪表板和 AppHost 会使用证书来保护 gRPC 连接。证书问题是最常见的连接失败原因之一。
+
+**常见原因：**
+
+- 开发证书不受信任。运行 `aspire certs trust` 来信任开发证书。
+- 证书已过期或已损坏。先用 `aspire certs clean` 重新生成，再运行 `aspire certs trust`。
+- 指定了自定义证书，但文件路径或密码不正确。请检查 `Dashboard:ResourceServiceClient:ClientCertificate` 设置。
+
+### 防火墙和网络问题
+
+- 确认防火墙或其他安全软件没有阻止仪表板与资源服务终结点之间的连接。
+- 资源服务使用 gRPC，而 gRPC 需要 HTTP/2。某些防火墙、代理或网络设备不支持 HTTP/2 流量，可能会静默丢弃连接或降级连接。请确保仪表板与 AppHost 之间的任何中间层都允许 HTTP/2。
+
+### 调试 AppHost 时的 Ping 超时错误
+
+你可能会在仪表板中看到以下错误：
+
+```
+Status(StatusCode="Internal", Detail="Error starting gRPC call.
+HttpRequestException: The HTTP/2 server didn't respond to a ping request
+within the configured KeepAlivePingDelay. (HttpProtocolError)")
+```
+
+这意味着仪表板的 gRPC 客户端向 AppHost 的资源服务发送了 HTTP/2 PING 帧，但没能及时收到响应。
+
+最可能的原因是调试器暂停了 AppHost——命中断点时，进程无法响应 HTTP/2 PING 帧，从而触发超时。执行恢复后该错误就会消失。
+
+如果你看到此错误但并未附加调试器，请确认 AppHost 进程仍在运行且能响应请求。
+
+<LearnMore>
+完整配置选项列表请参阅 [Aspire 仪表板配置](/zh-cn/dashboard/configuration/)。
+</LearnMore>

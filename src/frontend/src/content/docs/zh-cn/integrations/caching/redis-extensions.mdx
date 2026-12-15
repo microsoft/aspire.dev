@@ -1,0 +1,151 @@
+---
+title: 使用社区扩展进行 Redis 托管
+description: 借助社区构建的扩展（包括 DbGate 等管理 UI）增强 Redis 托管的功能。
+next: false
+---
+
+import { Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+import { Image } from 'astro:assets';
+import redisIcon from '@assets/icons/redis-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<Image
+  src={redisIcon}
+  alt="Redis 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+Aspire Community Toolkit Redis 托管扩展包为 [Aspire.Hosting.Redis](https://www.nuget.org/packages/Aspire.Hosting.Redis) 托管包提供额外功能。这些扩展由社区构建和维护，与官方 [Redis 集成](/zh-cn/integrations/caching/redis/redis-get-started/) 相互独立。
+
+此包提供以下功能：
+
+- [DbGate](https://dbgate.org/) 管理 UI
+- dbx 管理 UI
+
+## 托管集成
+
+若要开始使用 Aspire Community Toolkit Redis 托管扩展，请在 AppHost 项目中安装 [CommunityToolkit.Aspire.Hosting.Redis.Extensions](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.Redis.Extensions) NuGet 包。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.Redis.Extensions" />
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.Redis.Extensions
+```
+
+这会使用 Redis 扩展包更新 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.Redis.Extensions": "*"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加管理 UI
+
+### DbGate 管理 UI
+
+若要添加 DbGate 管理 UI，请使用 <ApiReference name="Aspire.Hosting.RedisBuilderExtensions.WithDbGate" /> 修饰官方 Redis 资源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var redis = builder.AddRedis("redis")
+    .WithDbGate();
+
+builder.AddDotnetProject("example-project", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(redis);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const redis = await builder.addRedis('redis');
+await redis.withDbGate();
+
+const exampleProject = await builder.addDotnetProject(
+  'example-project',
+  '../ExampleProject/ExampleProject.csproj'
+);
+await exampleProject.withReference(redis);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+这会将新的 DbGate 资源添加到 AppHost，并可从 Aspire 仪表板访问。DbGate 是一款全面的数据库管理工具，提供基于 Web 的界面来管理 Redis 数据库。
+
+### dbx 管理 UI
+
+[dbx](https://github.com/t8y2/dbx) 是一款轻量级、基于 Web 的数据库客户端，也是 DbGate 和 Adminer 的替代管理 UI。使用 <ApiReference name="Aspire.Hosting.RedisBuilderExtensions.WithDbx" /> 修饰 Redis 资源以添加它：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var redis = builder.AddRedis("redis")
+    .WithDbx();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const redis = await builder.addRedis('redis');
+await redis.withDbx({
+  containerName: 'redis-dbx',
+  imageTag: '0.5.33',
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+C# 重载接受可选的容器配置回调和 `containerName`。TypeScript 绑定接受可选的 `containerName` 和 `imageTag` 值。
+
+## 另请参阅
+
+- [DbGate 文档](https://dbgate.org/)
+- [Redis 集成](/zh-cn/integrations/caching/redis/redis-get-started/)
+- [Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire)
+- [Aspire 集成概述](/zh-cn/integrations/overview/)
+- [Aspire GitHub 仓库](https://github.com/microsoft/aspire)

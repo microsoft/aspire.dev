@@ -1,0 +1,271 @@
+---
+title: MongoDB EF Core 客户端集成
+description: 了解如何使用 MongoDB EF Core 客户端集成与 Aspire AppHost 中的 MongoDB 实例进行交互。
+---
+
+import { Image } from 'astro:assets';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import mongodbIcon from '@assets/icons/mongodb-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={mongodbIcon}
+  alt="MongoDB 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+要开始使用 Aspire MongoDB Entity Framework Core (EF Core) 客户端集成，请在客户端使用方项目（即使用 MongoDB 客户端的应用程序所在的项目）中安装 [📦 Aspire.MongoDB.EntityFrameworkCore](https://www.nuget.org/packages/Aspire.MongoDB.EntityFrameworkCore) NuGet 包。Aspire MongoDB EF Core 客户端集成会注册所需的 `DbContext` 子类实例，你可以使用这些实例与 MongoDB 进行交互。
+
+<InstallDotNetPackage packageName='Aspire.MongoDB.EntityFrameworkCore' />
+
+有关 MongoDB EF Core 集成的介绍，请参阅 [MongoDB Entity Framework Core 集成入门](/zh-cn/integrations/databases/efcore/mongodb/mongodb-efcore-get-started/)。
+
+## 从应用连接
+
+将 Aspire MongoDB EF Core 客户端集成添加到你的 C# 使用方应用，以注册由 MongoDB EF Core 提供程序支持的 `DbContext`，并自动启用运行状况检查和遥测。
+
+<Tabs syncKey="mongodb-efcore-consuming-lang">
+<TabItem label="C#">
+
+### 添加 MongoDB 数据库上下文
+
+在客户端使用方项目的 `Program.cs` 文件中，对任意 `IHostApplicationBuilder` 调用 `AddMongoDbContext` 扩展方法，以注册你的 `Microsoft.EntityFrameworkCore.DbContext` 子类，供依赖项注入容器使用。该方法接受一个连接名称参数，以及可选的数据库名称。
+
+```csharp title="Program.cs"
+builder.AddMongoDbContext<MyDbContext>(
+    connectionName: "mydb");
+```
+
+<Aside type="tip">
+  `connectionName` 参数必须与在 AppHost 项目中添加 MongoDB 服务器资源时使用的名称一致。有关详细信息，请参阅[添加 MongoDB 服务器和数据库资源](/zh-cn/integrations/databases/mongodb/mongodb-host/#添加-mongodb-服务器资源)。
+</Aside>
+
+将 `MyDbContext` 添加到生成器后，你可以使用依赖项注入获取 `MyDbContext` 实例。例如，要从示例服务中检索数据源对象，请将其定义为构造函数参数，并确保 `ExampleService` 类已注册到依赖项注入容器：
+
+```csharp
+public class ExampleService(MyDbContext context)
+{
+    // Use context...
+}
+```
+
+有关依赖项注入的详细信息，请参阅 [.NET 依赖项注入](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection)。
+
+#### 指定数据库名称
+
+MongoDB 连接字符串并不总是包含数据库名称，因此你可能需要提供该名称。数据库名称按以下顺序解析：
+
+1. **显式参数**：将 `databaseName` 作为第二个参数传递给 `AddMongoDbContext`。
+2. **配置**：在 `Aspire:MongoDB:EntityFrameworkCore` 配置节中设置 `DatabaseName` 属性。
+3. **连接字符串**：如果连接字符串包含数据库名称（例如 `mongodb://server:port/mydb`），则会自动提取该名称。
+
+```csharp title="Explicit database name"
+builder.AddMongoDbContext<MyDbContext>("mongodb", "mydb");
+```
+
+<Aside type="note">
+  在 AppHost 中使用 <ApiReference name="Aspire.Hosting.MongoDBBuilderExtensions.AddDatabase" /> 时，生成的连接字符串中已包含数据库名称，因此通常无需单独指定。
+</Aside>
+
+### 扩充 MongoDB 数据库上下文
+
+你可能更愿意使用标准 EF Core 方法获取数据库上下文并将其添加到依赖项注入容器：
+
+```csharp title="Program.cs"
+builder.Services.AddDbContextPool<MyDbContext>(options =>
+    options.UseMongoDB(
+        builder.Configuration.GetConnectionString("mydb")!,
+        "mydb"));
+```
+
+<Aside type="note">
+  传递给 `GetConnectionString` 方法的连接字符串名称必须与在 AppHost 项目中添加 MongoDB 服务器资源时使用的名称一致。有关详细信息，请参阅[添加 MongoDB 服务器和数据库资源](/zh-cn/integrations/databases/mongodb/mongodb-host/#添加-mongodb-服务器资源)。
+</Aside>
+
+以这种方式创建数据库上下文时，你将拥有更大的灵活性，例如：
+
+- 你可以复用数据库上下文的现有配置代码，而无需为 Aspire 重写。
+- 你可以使用 Entity Framework Core 拦截器修改数据库操作。
+- 你可以选择不使用 Entity Framework Core 上下文池，这在某些情况下可能性能更好。
+
+如果使用此方法，你可以通过调用 `EnrichMongoDbContext` 方法，为数据库上下文添加 Aspire 风格的运行状况检查、日志记录和遥测功能：
+
+```csharp title="Program.cs"
+builder.EnrichMongoDbContext<MyDbContext>(
+    configureSettings: settings =>
+    {
+        settings.DisableHealthChecks = false;
+        settings.DisableTracing = false;
+    });
+```
+
+`settings` 参数是 `MongoDBEntityFrameworkCoreSettings` 类的实例。
+
+### 配置
+
+Aspire MongoDB EF Core 集成提供多种配置方法和选项，以满足你的项目要求和约定。
+
+#### 使用连接字符串
+
+使用 `ConnectionStrings` 配置节中的连接字符串时，需要在调用 `AddMongoDbContext` 方法时提供连接字符串的名称：
+
+```csharp title="Program.cs"
+builder.AddMongoDbContext<MyDbContext>("mydb");
+```
+
+该连接字符串从 `ConnectionStrings` 配置节中检索：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "mydb": "mongodb://server:port/mydb"
+  }
+}
+```
+
+如果你的连接字符串不包含数据库名称，可以将其作为第二个参数提供：
+
+```csharp title="Program.cs"
+builder.AddMongoDbContext<MyDbContext>("mongodb", "mydb");
+```
+
+`EnrichMongoDbContext` 不会使用 `ConnectionStrings` 配置节，因为它要求在调用时已注册 `DbContext`。
+
+有关详细信息，请参阅 [MongoDB 连接字符串文档](https://www.mongodb.com/docs/v3.0/reference/connection-string/)。
+
+#### 使用配置提供程序
+
+Aspire MongoDB EF Core 集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:MongoDB:EntityFrameworkCore` 键，从 `appsettings.json` 等配置文件加载 `MongoDBEntityFrameworkCoreSettings`。如果你已在 `Aspire:MongoDB:EntityFrameworkCore` 节中设置配置，则可以直接调用该方法而无需传递任何参数。
+
+以下示例展示了一个 `appsettings.json` 文件，其中配置了一些可用选项：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "MongoDB": {
+      "EntityFrameworkCore": {
+        "DatabaseName": "mydb",
+        "DisableHealthChecks": true,
+        "DisableTracing": false,
+        "HealthCheckTimeout": 5000
+      }
+    }
+  }
+}
+```
+
+有关完整的 MongoDB EF Core 客户端集成 JSON 架构，请参阅 [Aspire.MongoDB.EntityFrameworkCore/ConfigurationSchema.json](https://github.com/microsoft/aspire/blob/main/src/Components/Aspire.MongoDB.EntityFrameworkCore/ConfigurationSchema.json)。
+
+#### 使用内联委托
+
+你还可以传递 `Action<MongoDBEntityFrameworkCoreSettings>` 委托，以内联方式设置部分或全部选项，例如从代码中禁用运行状况检查：
+
+```csharp title="Program.cs"
+builder.AddMongoDbContext<MyDbContext>(
+    "mydb",
+    configureSettings: static settings =>
+        settings.DisableHealthChecks = true);
+```
+
+或者
+
+```csharp title="Program.cs"
+builder.EnrichMongoDbContext<MyDbContext>(
+    settings => settings.DisableHealthChecks = true);
+```
+
+#### 配置多个 DbContext 类
+
+如果要注册多个具有不同配置的 `DbContext`，可以使用 `$"Aspire:MongoDB:EntityFrameworkCore:{typeof(TContext).Name}"` 配置节名称。其 JSON 配置如下所示：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "MongoDB": {
+      "EntityFrameworkCore": {
+        "ConnectionString": "mongodb://server:port/mydb",
+        "DatabaseName": "mydb",
+        "DisableHealthChecks": true,
+        "AnotherDbContext": {
+          "ConnectionString": "mongodb://server:port/anotherdb",
+          "DatabaseName": "anotherdb",
+          "DisableTracing": false
+        }
+      }
+    }
+  }
+}
+```
+
+然后，使用 `AnotherDbContext` 类型参数调用 `AddMongoDbContext` 方法时，将从 `AnotherDbContext` 节加载设置。
+
+```csharp title="Program.cs"
+builder.AddMongoDbContext<AnotherDbContext>("mongodb");
+```
+
+### MongoDB 驱动程序集成与 EF Core 集成
+
+Aspire MongoDB 集成有两种形式：
+
+- **[Aspire.MongoDB.Driver](/zh-cn/integrations/databases/mongodb/mongodb-connect/)**：通过 `IMongoClient` 提供对 MongoDB 驱动程序的直接访问。当你希望完全控制 MongoDB 查询、需要 EF Core 不支持的功能（例如聚合管道）或偏好原生 MongoDB 编程模型时，请使用此项。
+- **Aspire.MongoDB.EntityFrameworkCore**（本页）：提供由 MongoDB 支持的 EF Core `DbContext`。当你希望利用 EF Core 熟悉的模式（更改跟踪、LINQ 查询和 `DbSet<T>` 抽象）并以 MongoDB 作为数据存储时，请使用此项。
+
+这两个集成在 AppHost 中均使用同一个托管集成（[Aspire.Hosting.MongoDB](/zh-cn/integrations/databases/mongodb/mongodb-host/)）。
+
+### 运行状况检查和可观测性
+
+默认情况下，Aspire MongoDB EF Core 集成会执行以下操作：
+
+- 添加 `DbContextHealthCheck`，它会调用 EF Core 的 `CanConnectAsync` 方法。运行状况检查的名称即 `TContext` 类型的名称。
+- 与 `/health` HTTP 终结点集成，该终结点指定所有已注册的运行状况检查都必须通过，应用才会被视为已准备好接受流量。
+
+#### 日志记录
+
+Aspire MongoDB Entity Framework Core 集成使用以下日志类别：
+
+- `Microsoft.EntityFrameworkCore.ChangeTracking`
+- `Microsoft.EntityFrameworkCore.Database.Command`
+- `Microsoft.EntityFrameworkCore.Database.Connection`
+- `Microsoft.EntityFrameworkCore.Database.Transaction`
+- `Microsoft.EntityFrameworkCore.Infrastructure`
+- `Microsoft.EntityFrameworkCore.Migrations`
+- `Microsoft.EntityFrameworkCore.Model`
+- `Microsoft.EntityFrameworkCore.Model.Validation`
+- `Microsoft.EntityFrameworkCore.Query`
+- `Microsoft.EntityFrameworkCore.Update`
+
+#### 跟踪
+
+Aspire MongoDB EF Core 集成将使用 OpenTelemetry 发出以下跟踪活动：
+
+- `MongoDB.Driver.Core.Extensions.DiagnosticSources`
+
+#### 指标
+
+Aspire MongoDB EF Core 集成将使用 OpenTelemetry 发出以下指标：
+
+- Microsoft.EntityFrameworkCore:
+  - `ec_Microsoft_EntityFrameworkCore_active_db_contexts`
+  - `ec_Microsoft_EntityFrameworkCore_total_queries`
+  - `ec_Microsoft_EntityFrameworkCore_queries_per_second`
+  - `ec_Microsoft_EntityFrameworkCore_total_save_changes`
+  - `ec_Microsoft_EntityFrameworkCore_save_changes_per_second`
+  - `ec_Microsoft_EntityFrameworkCore_compiled_query_cache_hit_rate`
+  - `ec_Microsoft_Entity_total_execution_strategy_operation_failures`
+  - `ec_Microsoft_E_execution_strategy_operation_failures_per_second`
+  - `ec_Microsoft_EntityFramew_total_optimistic_concurrency_failures`
+  - `ec_Microsoft_EntityF_optimistic_concurrency_failures_per_second`
+
+</TabItem>
+</Tabs>
+
+## 另请参阅
+
+- [MongoDB EF Core 集成入门](/zh-cn/integrations/databases/efcore/mongodb/mongodb-efcore-get-started/)
+- [MongoDB 托管集成](/zh-cn/integrations/databases/mongodb/mongodb-host/)
+- [Entity Framework Core 概述](https://learn.microsoft.com/ef/core/)
+- [EF Core 迁移](https://learn.microsoft.com/ef/core/managing-schemas/migrations/)

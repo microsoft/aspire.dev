@@ -1,0 +1,108 @@
+---
+title: 在 AppHost 中设置 Squad
+description: 安装 Aspire Community Toolkit Squad 托管包，并在 AppHost 中配置逻辑 Squad 工作区资源。
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+本页介绍 Aspire Community Toolkit Squad 集成中的 AppHost API。有关概述，请参阅[入门指南](/zh-cn/integrations/ai/squad/squad-get-started/)；要在服务中使用其连接字符串，请参阅[连接到 Squad 团队](/zh-cn/integrations/ai/squad/squad-connect/)。
+
+## 安装
+
+在 AppHost 项目中安装托管包：
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.Squad" />
+
+## 添加 Squad 资源
+
+使用资源名称和工作区根目录（包含 `.squad/` 的目录）的路径调用 `AddSquad`。`teamRoot` 参数是可选的，默认为当前工作目录。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+import path from 'node:path';
+
+const builder = await createBuilder();
+const teamRoot = path.resolve('./research-squad');
+
+const squad = await builder.addSquad('research-squad', { teamRoot });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+var teamRoot = Path.Combine(builder.AppHostDirectory, "research-squad");
+
+var squad = builder.AddSquad("research-squad", teamRoot);
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(squad);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+TypeScript 的 `addSquad` API 由集成导出的 `AddSquad` 方法生成。该示例使用安装包后生成的 TypeScript AppHost 模块。C# 示例从项目引用该资源，以便 Aspire 将其连接字符串注入该项目。
+
+## 配置团队根目录
+
+`AddSquad` 有一个必需参数和一个可选参数：
+
+- `name`：Aspire 资源名称。Aspire 将此名称用作使用方应用的连接字符串键。
+- `teamRoot`：工作区根路径，其中包含 `.squad/`。如果省略，该集成将使用 `Directory.GetCurrentDirectory()`。
+
+启动时，资源会读取 `.squad/team.md`。它识别包含加粗代理名称的表格行和项目符号。如果名册文件缺失，或未找到可用的名册名称，资源将使用默认名册。当 `.squad/agents/` 存在时，仅当存在匹配的 `{name}/charter.md` 文件时才会包含发现的名称。
+
+## 仪表板元数据和命令
+
+Squad 资源作为逻辑资源显示在 Aspire 仪表板中。其属性包括工作区位置、名册文件、决策文件、收件箱目录、代理数量、发现的代理、协议（`maf-1.0`）、运行时模式和功能。Aspire 会在资源注册期间分配 `Configured` 状态。生命周期挂钩会发布 `Spawning`、`Active` 和 `Finished`；该资源不运行进程，也没有服务运行状况检查。
+
+该资源还会添加以下仪表板命令：
+
+- **Refresh Agents** 报告启动时读取的名册。重启 AppHost 后名册更改才会生效。
+- **Open Team Root** 在系统文件资源管理器中打开工作区目录。
+- **Open Copilot CLI** 在工作区中打开终端并运行 `copilot --agent squad`。请安装 GitHub Copilot CLI，并确保 `copilot` 在 `PATH` 上可用。在 Linux 上，还必须安装受支持的终端模拟器。
+- **Check Inbox** 统计 `.squad/decisions/inbox/` 中的 Markdown 文件数量，并在 AppHost 控制台中报告结果。
+
+<Aside type="note">
+  `AddSquad` 不会启动侦听器、容器或代理进程。使用方服务会使用该资源的连接字符串
+  单独配置代理客户端。
+</Aside>
+
+## 导出的 AppHost API
+
+该包导出以下 AppHost API：
+
+| API | 说明 |
+| --- | --- |
+| `AddSquad(string name, string? teamRoot = null)` | 添加 Squad 逻辑资源并返回 `IResourceBuilder<SquadResource>`。 |
+| `SquadResource(string name, string teamRoot)` | 为指定的工作区创建资源。 |
+| `SquadResource.TeamRoot` | 获取工作区根路径。 |
+| `SquadResource.Agents` | 获取发现的代理名称。 |
+| `SquadResource.ConnectionStringExpression` | 提供 `squad://` 连接描述符。 |
+| `SquadTeamAnnotation(string teamRoot, string decisionsMdPath, string inboxDir, string agentRosterFile)` | 创建该集成使用的资源注释。 |
+| `SquadTeamAnnotation.TeamRoot` | 获取注释中存储的工作区根路径。 |
+| `SquadTeamAnnotation.DecisionsMdPath` | 获取注释中存储的决策文件路径。 |
+| `SquadTeamAnnotation.InboxDir` | 获取注释中存储的决策收件箱路径。 |
+| `SquadTeamAnnotation.AgentRosterFile` | 获取注释中存储的名册文件路径。 |
+
+`AddSquad` 会自动附加该注释。只有在使用资源注释 API 时才需要直接创建它。
+
+有关该资源的连接字符串字段和客户端设置，请参阅[连接到 Squad 团队](/zh-cn/integrations/ai/squad/squad-connect/)。
+
+## 另请参阅
+
+- [Squad](https://github.com/bradygaster/squad)
+- [Squad 集成源代码和可运行示例](https://github.com/CommunityToolkit/Aspire/tree/main/examples/squad)

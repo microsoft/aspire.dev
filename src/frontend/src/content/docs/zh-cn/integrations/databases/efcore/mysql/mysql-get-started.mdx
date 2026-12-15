@@ -1,0 +1,90 @@
+---
+title: MySQL EF Core 集成入门
+description: 了解为何使用 Aspire MySQL Pomelo Entity Framework Core 集成，以及它如何在 Aspire AppHost 中协同工作。
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import mysqlIcon from '@assets/icons/mysqlconnector-icon.png';
+
+<Image
+  src={mysqlIcon}
+  alt="MySQL 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[MySQL](https://www.mysql.com/) 是一个使用 SQL 管理和操作数据的开源关系数据库管理系统（RDBMS）。它广泛用于从小型项目到大型企业系统的各种环境，并且是云原生应用中微服务数据存储的常见选择。Aspire MySQL Pomelo Entity Framework Core（EF Core）集成让你在 AppHost 中将 MySQL 服务器及其数据库建模为一等资源，然后从使用 EF Core 的 C# 应用连接到它们。
+
+## 为什么将 MySQL EF Core 与 Aspire 一起使用
+
+通过 Aspire 添加 MySQL——而不是手动装配容器和连接字符串——可为你带来：
+
+- **零配置本地开发。** Aspire 从 [`docker.io/library/mysql`](https://hub.docker.com/_/mysql) 容器映像运行 MySQL，并自动为你生成凭据。
+- **一致的连接信息。** 一旦你从使用方应用引用该数据库，Aspire 就会以可预测的格式将连接属性作为环境变量注入。
+- **内置运行状况检查。** 托管集成会注册运行状况检查，以便仪表板和你的编排器判断服务器何时就绪。
+- **仪表板可观测性。** 数据库资源会与其他服务一起显示在 Aspire 仪表板中，并带有日志、状态和遥测。
+- **一流的 C# EF Core 客户端集成。** C# 应用使用 `Aspire.Pomelo.EntityFrameworkCore.MySql` 包进行 `DbContext` 注册、运行状况检查和 OpenTelemetry——所有这些都通过同一个资源名称连接。
+- **通往托管 Azure 的升级路径。** 当你准备好部署时，同一个 AppHost 模型可以扩展到托管 MySQL 产品/服务。
+
+## 各部分如何协同工作
+
+MySQL EF Core 集成有两个方面：你在 AppHost 中用来为数据库资源建模的**托管集成**，以及为注册 EF Core `DbContext` 的使用方应用提供的 **C# 客户端集成**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service mysql(logos:mysql-icon)[MySQL server] in apphost
+  service db(database)[mysqldb] in apphost
+
+  service client(iconoir:server-connection)[EF Core client] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:mysql
+  mysql:R --> L:db
+  db:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，将 MySQL 服务器和数据库建模为资源。**客户端集成**位于每个 C# 使用方应用中，并使用 EF Core 与数据库通信。
+
+达成目标需要两个步骤：在 AppHost 中为 MySQL 资源建模，然后从每个需要它的应用连接。
+
+<Steps>
+
+1. ### 在 AppHost 中为 MySQL 建模
+
+   将 MySQL 托管集成添加到你的 AppHost，然后声明一个 MySQL 服务器、一个或多个数据库，并从需要与该数据库通信的应用中引用它们。[MySQL 托管集成](/zh-cn/integrations/databases/mysql/mysql-host/)一文介绍了每一项能力——添加数据库、phpMyAdmin、数据卷、初始化脚本等。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/databases/mysql/mysql-host/'>
+        在 AppHost 中设置 MySQL
+    </LinkButton>
+
+2. ### 从 C# 应用连接
+
+   当你从使用方应用引用 MySQL 数据库时，Aspire 会注入其连接信息。请参阅[使用 EF Core 连接到 MySQL](/zh-cn/integrations/databases/efcore/mysql/mysql-connect/)，了解连接属性参考、EF Core `DbContext` 注册、配置选项、运行状况检查和遥测。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/databases/efcore/mysql/mysql-connect/'>
+        使用 EF Core 连接到 MySQL
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [MySQL 数据库](https://www.mysql.com/)
+- [MySQL 社区扩展](/zh-cn/integrations/databases/mysql/mysql-extensions/)

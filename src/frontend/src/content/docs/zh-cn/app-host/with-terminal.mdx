@@ -1,0 +1,269 @@
+---
+title: 使用 WithTerminal 测试 TUI 应用和 shell 应用
+seoTitle: 在 Aspire AppHost 中使用 WithTerminal 测试终端应用
+description: 使用 WithTerminal 配置可交互资源终端、选择初始尺寸，并从 Aspire 仪表板、CLI 或 VS Code 附加。
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import ThemeImage from '@components/ThemeImage.astro';
+import terminalResourceDark from '@assets/dashboard/terminals/terminal-resource.png';
+import terminalResourceLight from '@assets/dashboard/terminals/terminal-resource-light.png';
+import terminalDetachedDark from '@assets/dashboard/terminals/terminal-detached.png';
+import terminalDetachedLight from '@assets/dashboard/terminals/terminal-detached-light.png';
+import ApiReference from '@components/ApiReference.astro';
+
+如果你有一个终端用户界面（TUI）应用，或者一个希望在其由 Aspire 运行时加以演练的基于 shell 的体验，请在资源上添加 <ApiReference name="Aspire.Hosting.TerminalResourceBuilderExtensions.WithTerminal" />。随后 Aspire 会公开一个可交互的终端会话，你可以从 [Aspire 仪表板](/zh-cn/dashboard/overview/) 或从 [`aspire terminal`](/zh-cn/reference/cli/commands/aspire-terminal/) CLI 命令附加到该会话。
+
+要了解资源终端视图、终端停靠区和分离窗口，请先阅读[仪表板终端](/zh-cn/dashboard/terminals/)。
+
+## 先决条件
+
+请先准备一个 [TypeScript 或 C# AppHost](/zh-cn/get-started/app-host/) 以及一个已安装的可交互程序。资源终端在 Windows、macOS 和 Linux 上支持可执行文件进程和项目进程，也通过容器运行时支持容器进程。容器需要[受支持的容器运行时](/zh-cn/get-started/prerequisites/)。
+
+以下示例运行 Python 的交互式 REPL。请安装 Python 并确保 `python3` 位于 AppHost 计算机的 `PATH` 上；如果你的安装使用 `python` 作为命令（例如在 Windows 上），请改用 `python`。它不需要 Python 源文件。
+
+## 添加可交互资源
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder
+  .addExecutable('repl', 'python3', '.', ['-i', '-q'])
+  .withTerminal();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddExecutable("repl", "python3", ".", "-i", "-q")
+    .WithTerminal();
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+使用 `aspire run` 启动应用，在仪表板的 **控制台日志** 页面选择 `repl`，并在需要时切换到 **终端**。在 Python 提示符处输入 `print("Hello from Aspire")`。你也可以使用 [`aspire terminal attach repl`](#从-cli-使用终端)。
+
+## 何时使用 WithTerminal
+
+当资源是可交互的，而不是普通后台服务时，请使用 `WithTerminal`：
+
+- **TUI 应用**——例如代理、诊断控制台或 curses 风格的工具——它会绘制全屏界面，而你希望看到并操作它。
+- **基于 shell 的体验**，你希望在其作为应用模型的一部分运行时，在容器或可执行文件内获得交互式提示符。
+- 你希望在不离开 Aspire 仪表板或 CLI 的情况下使用的交互式开发工具。
+
+`WithTerminal` 会附加到资源已配置的进程；它不会在现有服务内部打开额外的 shell。对于这种场景，请使用[由 AppHost 拥有的容器 exec 终端](/zh-cn/dashboard/ephemeral-terminals/)。
+
+### 探索完整示例应用
+
+[TypeScript 终端基础示例](https://github.com/microsoft/aspire-samples/tree/main/samples/terminals/basics-typescript) 和 [C# 终端基础示例](https://github.com/microsoft/aspire-samples/tree/main/samples/terminals/basics-csharp) 通过一个容器化的 REST 客户端、一个 API 和 Redis 演示了这一点。
+
+[TypeScript AppHost](https://github.com/microsoft/aspire-samples/blob/main/samples/terminals/basics-typescript/apphost.mts) 和 [C# AppHost](https://github.com/microsoft/aspire-samples/blob/main/samples/terminals/basics-csharp/apphost.cs) 使用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.AddDockerfile" /> 构建客户端映像，通过 `BASE_URL` 传递 API 终结点，等待 API，并使用 `WithTerminal()` 启用终端。客户端作为资源的主进程运行；无需创建单独的客户端会话。
+
+按照任一示例的 README，从资源终端发送请求、通过 Redis 单独的 REPL 命令更改存储的数据，并通过 API 读回这些数据。这说明了可交互资源与[临时终端](/zh-cn/dashboard/ephemeral-terminals/)之间的区别，而无需在主机上安装客户端工具。
+
+## 调试器不会自动附加
+
+当你应用 `WithTerminal` 时，Aspire 会把该资源作为普通进程运行，**不会自动附加调试器**。如果你需要调试该资源，请从 IDE 手动把调试器附加到正在运行的进程。
+
+<Aside type="note">
+  编排器（DCP）目前无法同时在调试器和伪终端（PTY）下运行进程，因此 Aspire 优先选择可交互的终端执行，而不是自动的 IDE 执行。
+</Aside>
+
+## 从多个位置同时附加
+
+终端会话支持多个同时查看者。你可以打开**指向同一终端的两个浏览器标签页**，或者一个浏览器标签页与 CLI 一起使用。它们共享同一个进程和屏幕，而不是独立的 shell。当其他人或自动化工具已附加时，请协调输入。
+
+一个对端持有 **primary** 角色并决定终端的尺寸，其他对端作为 secondary 查看者附加。在 CLI 中，你可以使用 `aspire terminal attach <resource> --viewer` 附加而不取得尺寸控制权，之后使用 `Ctrl+B T` 热键取得控制权。secondary 查看者并不是独占输入或只读边界。
+
+## 配置终端
+
+要查询正在运行的数据库或缓存，请改用该集成的 [`WithRepl()` 命令](/zh-cn/dashboard/ephemeral-terminals/#打开数据库或缓存-repl)。它会在终端停靠区中打开额外的客户端，而不更改服务器的主进程。`WithTerminal()` 用于主进程需要交互式终端的资源。
+
+终端会话由一组具有合理默认值的选项描述：
+
+| 选项    | 默认值 | 说明                                          |
+| --------- | ------- | ---------------------------------------------------- |
+| `Columns` | `132`   | 终端网格的初始列数。 |
+| `Rows`    | `50`    | 终端网格的初始行数。    |
+
+在资源 **终端** 页面中，除非你设置了 `Columns` 或 `Rows`，否则仪表板会在你打开终端时自动让终端网格适配视图。设置任一尺寸（即使设置为默认值）都会关闭该页面上的自动适配，直到你请求调整大小。不设置任一尺寸的配置回调会保留自动适配。即使你设置了尺寸，终端停靠区在打开时仍会自动适配其资源终端窗格。
+
+<Aside type="tip">
+  `Columns` 和 `Rows` 必须各自大于或等于 `1`。在 `WithTerminal(...)` 回调中把任一值配置为零或负数会立即失败，而不是在之后终端主机启动时失败。在 C# 中，setter 会抛出 `ArgumentOutOfRangeException`。
+</Aside>
+
+<Aside type="note" title="终端主机资源">
+  Aspire 会为每个副本运行一个终端主机资源，以桥接终端会话。默认情况下这些资源是隐藏的。要检查它们的状态和日志，请在仪表板中选择 **显示隐藏资源**；你无需更改或重启 AppHost。
+</Aside>
+
+<Aside type="note">
+  正在运行的资源始终是终端程序：对于可执行文件来说就是该进程本身，对于容器来说就是容器自己的进程。请配置可执行文件或容器命令来选择程序；`TerminalOptions` 没有 shell 选择选项。初始尺寸之后可以在查看者取得尺寸控制权时更改。
+</Aside>
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+在 TypeScript 中，传入 `configure` 回调来覆盖其中任何选项：
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder
+  .addExecutable('repl', 'python3', '.', ['-i', '-q'])
+  .withTerminal({
+    configure: async (options) => {
+      options.columns = 200;
+      options.rows = 50;
+    },
+  });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+在 C# 中，传入回调来覆盖其中任何选项：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddExecutable("repl", "python3", ".", "-i", "-q")
+    .WithTerminal(options =>
+    {
+        options.Columns = 200;
+        options.Rows = 50;
+    });
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+## 终端与副本
+
+资源的每个副本都会获得自己独立的终端会话。Aspire 会为每个父副本创建一个终端主机，因此请求三个副本会得到三个单独的终端。<ApiReference name="Aspire.Hosting.ProjectResourceBuilderExtensions.WithReplicas" /> 与 `WithTerminal` 的调用顺序无关紧要。对于 `../Agent/Agent.csproj` 中基于项目的可交互应用：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder
+  .addDotnetProject('agent', '../Agent/Agent.csproj')
+  .withReplicas(3)
+  .withTerminal();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDotnetProject("agent", "../Agent/Agent.csproj")
+    .WithReplicas(3)
+    .WithTerminal();
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+当资源有多个副本时，请传入其确切的资源实例 ID 来附加到特定副本，例如 `aspire terminal attach agent-abc123`。运行 [`aspire describe`](/zh-cn/reference/cli/commands/aspire-describe/)，并使用 **Name** 列中所需副本的值。如果显示名称匹配多个实例，命令会失败并列出它们的实例 ID，而不是提示你选择副本。
+
+<Aside type="note">
+  每个资源只能添加一次终端。对同一资源多次调用 `WithTerminal()` 会抛出异常。
+</Aside>
+
+## 在仪表板中查看终端
+
+当资源应用了 `WithTerminal` 后，其 **控制台日志** 页面会在常规控制台日志流旁边增加一个实时终端会话。选择一个副本以与其独立会话交互。
+
+<ThemeImage
+  dark={terminalResourceDark}
+  light={terminalResourceLight}
+  alt="Aspire 仪表板资源终端正在运行本地 shell 命令并显示目录数据。"
+/>
+
+页面会根据你导航到该页面时资源的状态选择默认视图：
+
+- **正在运行**（PTY 处于活动状态）→ 页面默认使用 **终端** 视图，因此交互式会话是你首先看到的内容。
+- **等待**/**启动中**，或者已经 **已退出**/**已完成**/**启动失败** → 页面默认使用 **控制台日志** 视图，因此托管消息（例如 "Waiting for resource X to become healthy..." 或启动失败）以及退出后的输出会立即可见。
+
+在页面工具栏中选择 **设置**，然后选择 **终端** 或 **控制台日志** 即可随时手动切换视图。只要你在该页面上，两个视图都会保持活动：在它们之间切换绝不会拆除终端会话或丢失控制台日志回滚内容，而且一旦你导航到该页面，后续的状态转换（例如 `Waiting` → `Running`）不会自动切换视图。选择其他资源会重新评估该资源的默认值。
+
+<Aside type="note">
+  你选择的视图只影响当前显示的内容——它不会改变所捕获的内容。无论哪个视图处于活动状态，控制台日志都会继续流式传输，终端会话也会继续运行。
+</Aside>
+
+有关分离窗口、字体和尺寸控制、键盘焦点导航以及生命周期差异，请参阅[仪表板终端](/zh-cn/dashboard/terminals/)。
+
+:::note[容器启动输出]
+容器运行时可能会在附加其终端之前启动容器。一次性的启动输出和终端能力查询可能会被错过。对于依赖这些查询的工具，请把可交互 shell 作为容器进程启动，并在附加后再启动该工具。
+:::
+
+<Aside type="tip" title="Firefox 渲染器">
+桌面版和 Android 版 Firefox 始终使用 WebGL2 渲染仪表板终端，即使 WebGPU 可用，以避免 [已知的 Firefox WebGPU 性能问题](https://bugzilla.mozilla.org/show_bug.cgi?id=1870699)。这适用于每次终端挂载——包括自动重试和显式重新连接——并且无需任何配置。iOS 上的 Firefox（`FxiOS/`）使用 WebKit 而不是 Gecko，因此不受影响，并像其他浏览器一样保留自动渲染器选择。
+</Aside>
+
+由于基于终端的可执行文件通过伪终端（PTY）桥接其标准输出和错误，而不是使用单独的日志流，**控制台日志** 视图和 [`aspire logs`](/zh-cn/reference/cli/commands/aspire-logs/) 只会显示该资源的启动和系统日志。例如，该视图会显示生命周期和 DCP 诊断，但不显示你在 **终端** 视图中看到的交错的 `stdout` 和 `stderr` 文本。请使用 **终端** 视图或 `aspire terminal attach <resource>` 查看进程自身的输出。
+
+### 在新窗口中打开终端
+
+使用 **在新窗口中打开** 可以在检查其他仪表板页面时让终端保持可见。由 AppHost 拥有的终端停靠区标签页也可以在单独窗口中打开，如下所示。其分离视图包含终端及其控件，而不是仪表板导航。
+
+<ThemeImage
+  dark={terminalDetachedDark}
+  light={terminalDetachedLight}
+  alt="单独窗口中的 AppHost 拥有的终端，显示已完成的本地目录检查。"
+/>
+
+资源终端与由 AppHost 拥有的停靠区终端具有不同的所有权和生命周期。关闭查看者并不等同于释放由 AppHost 拥有的终端。有关停靠区终端的更多信息，请参阅[探索 Aspire 仪表板](/zh-cn/dashboard/explore/#交互式终端)。
+
+## 从 VS Code 访问终端
+
+在 [Aspire VS Code 扩展](/zh-cn/get-started/aspire-vscode-extension/) 中，任何使用 `WithTerminal()` 配置的资源都会在其右键上下文菜单中获得 **打开终端** 项。选择 **打开终端** 会运行 `aspire terminal attach <resource>`，并直接在 VS Code 中以编辑器样式的终端标签页打开该会话——无需单独的 shell 窗口。
+
+对于多副本资源，该扩展会自动传入确切的资源实例 ID，以便附加到正确的实例。当当前 AppHost 连接信息可用时会包含 `--apphost` 标志，因此命令无需你单独指定 AppHost 即可连接。
+
+<Aside type="note">
+  **打开终端** 上下文菜单项只对设置了 `terminal.enabled` 的资源可见，在 AppHost 中调用过 `WithTerminal()` 的资源都属于这种情况。未使用 `WithTerminal()` 的资源不会显示此菜单项。
+</Aside>
+
+## 从 CLI 使用终端
+
+`aspire terminal` 命令组让你可以从 shell 列出并附加到终端会话，而无需任何配置步骤：
+
+- [`aspire terminal ps`](/zh-cn/reference/cli/commands/aspire-terminal-ps/) 列出正在运行的 AppHost 中每个启用了终端的资源，包括网格尺寸、已附加对端数量和每个副本的运行状况。
+- [`aspire terminal attach`](/zh-cn/reference/cli/commands/aspire-terminal-attach/) 把你的本地终端附加到资源的交互式 PTY 会话。
+- [`aspire terminal tape play`](/zh-cn/reference/cli/commands/aspire-terminal-tape-play/) 用脚本化输入和输出等待来驱动现有的资源终端。有关完整示例和 tape 文件语法，请参阅[终端自动化](/zh-cn/dashboard/terminal-tape-playback/)。
+
+## 另请参阅
+
+- [aspire terminal 命令](/zh-cn/reference/cli/commands/aspire-terminal/)
+- [可执行文件资源](/zh-cn/app-host/executable-resources/)
+- [仪表板终端体验](/zh-cn/dashboard/terminals/)
+- [创建由 AppHost 拥有的终端](/zh-cn/dashboard/ephemeral-terminals/)

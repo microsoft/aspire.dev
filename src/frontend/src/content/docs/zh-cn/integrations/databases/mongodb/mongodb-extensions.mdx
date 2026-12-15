@@ -1,0 +1,181 @@
+---
+title: 为 MongoDB 托管使用社区扩展
+description: 使用 Community Toolkit 的 DbGate 和 dbx 管理界面装饰官方 Aspire MongoDB 资源，以便进行本地开发。
+---
+
+import { Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+import { Image } from 'astro:assets';
+import mongodbIcon from '@assets/icons/mongodb-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<Image
+  src={mongodbIcon}
+  alt="MongoDB 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+Aspire Community Toolkit MongoDB 托管扩展包为 [Aspire.Hosting.MongoDB](https://www.nuget.org/packages/Aspire.Hosting.MongoDB) 托管包提供额外功能。
+
+此包提供以下功能：
+
+- [DbGate](https://dbgate.org/) 管理 UI
+- dbx 管理 UI
+
+## 托管集成
+
+若要开始使用 Aspire Community Toolkit MongoDB 托管扩展，请在 AppHost 项目中安装 [CommunityToolkit.Aspire.Hosting.MongoDB.Extensions](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.MongoDB.Extensions) NuGet 包。
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.MongoDB.Extensions" />
+
+对于 TypeScript 和 Go AppHost，请将 Community Toolkit MongoDB 扩展包添加到 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.MongoDB.Extensions": "*"
+  }
+}
+```
+
+## 添加管理 UI
+
+### DbGate 管理 UI
+
+若要添加 [DbGate](https://dbgate.org/) 管理 UI，请使用 <ApiReference name="Aspire.Hosting.MongoDBBuilderExtensions.WithDbGate" /> 装饰官方 `MongoDBServerResource` 构建器：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mongodb = builder.AddMongoDB("mongodb")
+    .WithDbGate();
+
+builder.AddDotnetProject("api", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(mongodb);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mongodb = await builder.addMongoDB('mongodb');
+await mongodb.withDbGate();
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(mongodb);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+mongodb := builder.AddMongoDB("mongodb").
+	WithDbGate()
+
+builder.AddGoApp("api", "./api").
+	WithReference(mongodb)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+这会向 AppHost 添加一个新的 DbGate 资源，可从 Aspire 仪表板访问。DbGate 是一款综合性的数据库管理工具，提供基于 Web 的界面来管理 MongoDB 数据库。
+
+### dbx 管理 UI
+
+[dbx](https://github.com/t8y2/dbx) 是一个轻量级的基于 Web 的数据库客户端，也是 DbGate 和 Adminer 的替代管理 UI。使用 <ApiReference name="Aspire.Hosting.MongoDBBuilderExtensions.WithDbx" /> 添加为 MongoDB 服务器配置的 dbx 子资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mongodb = builder.AddMongoDB("mongodb")
+    .WithDbx();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mongodb = await builder.addMongoDB('mongodb');
+await mongodb.withDbx({
+  containerName: 'mongodb-dbx',
+  imageTag: '0.5.33',
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddMongoDB("mongodb").
+	WithDbx(aspire.DbxContainerName("mongodb-dbx"),
+		aspire.DbxImageTag("0.5.33"))
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+C# 重载接受可选的容器配置回调和 `containerName`。TypeScript 和 Go 绑定接受可选的 `containerName` 和 `imageTag` 值。
+
+## 另请参阅
+
+- [DbGate 文档](https://dbgate.org/)
+- [MongoDB 托管集成](/zh-cn/integrations/databases/mongodb/mongodb-host/)
+- [连接到 MongoDB](/zh-cn/integrations/databases/mongodb/mongodb-connect/)
+- [Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire)
+- [Aspire 集成概述](/zh-cn/integrations/overview/)
+- [Aspire GitHub 存储库](https://github.com/microsoft/aspire)

@@ -1,0 +1,810 @@
+---
+title: 部署到 Azure Kubernetes Service (AKS)
+seoTitle: 把 Aspire 应用部署到 Azure Kubernetes Service (AKS)
+description: 把 Aspire 应用部署到 Azure Kubernetes Service，并完整预配 AKS 集群、容器注册表、入口、标识和可观测性。
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import OsAwareTabs from '@components/OsAwareTabs.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+把 Aspire 应用部署到 Azure Kubernetes Service (AKS)。Aspire 会预配 AKS 集群、Azure 容器注册表 (ACR) 以及应用依赖的任何 Azure 资源——然后用一条命令部署你的应用。
+
+<LearnMore>
+请先阅读[部署到 Kubernetes](/zh-cn/deployment/kubernetes/)，了解共享的 Kubernetes 部署模型和目标选择。关于 AKS 宿主集成的细节，请参阅 [AKS 集成](/zh-cn/integrations/cloud/azure/aks/)。
+</LearnMore>
+
+## 先决条件
+
+- [Aspire 先决条件](/zh-cn/get-started/prerequisites/)
+- 已安装 [Aspire CLI](/zh-cn/get-started/install-cli/)
+- 已安装 [kubectl](https://kubernetes.io/docs/tasks/tools/) 并可在 `PATH` 中使用
+- 已安装 [Helm](https://helm.sh/docs/intro/install/) **v4.0.0 或更高版本**并可在 `PATH` 中使用
+- 已安装 [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) 并可在 `PATH` 中使用
+- 一个有效的 Azure 帐户和订阅
+
+默认情况下，本地部署使用 Azure CLI 凭据。部署前请先用 Azure CLI 进行身份验证：
+
+```bash title="Authenticate with Azure CLI"
+az login
+```
+
+## 为 AKS 配置 AppHost
+
+把 AKS 宿主集成添加到 AppHost：
+
+```bash title="Aspire CLI — Add Azure Kubernetes"
+aspire add azure-kubernetes
+```
+
+Aspire CLI 会把 [📦 Aspire.Hosting.Azure.Kubernetes](https://www.nuget.org/packages/Aspire.Hosting.Azure.Kubernetes) 集成添加到你的 AppHost。
+
+对于 C# 项目示例，还需要添加 [.NET 宿主集成](/zh-cn/integrations/frameworks/dotnet/dotnet-host/)：
+
+```bash title="Add .NET hosting"
+aspire add dotnet
+```
+
+然后在 AppHost 中添加 AKS 环境：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs" {3}
+var builder = DistributedApplication.CreateBuilder(args);
+
+var aks = builder.AddAzureKubernetesEnvironment("aks");
+
+var api = builder.AddDotnetProject("api", "../MyApi/MyApi.csproj");
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" {5}
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const aks = await builder.addAzureKubernetesEnvironment('aks');
+
+const api = await builder
+    .addNodeApp('api', './api', 'src/index.ts')
+    .withHttpEndpoint({ env: 'PORT' })
+    .withExternalHttpEndpoints();
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+存在 AKS 环境时，所有计算资源都会自动部署到 AKS——无需额外选择加入。
+
+若要复用现有基础设施而不是创建新的，请参阅[使用现有的 AKS 集群](/zh-cn/integrations/cloud/azure/aks/#使用现有-aks-集群)和[使用现有的容器注册表](/zh-cn/integrations/cloud/azure/aks/#使用现有容器注册表)。现有集群必须已经具备所需的标识、网络和入口加载项。Aspire 不会重新配置它们的集群设置。
+
+## Aspire 会预配什么
+
+默认情况下，运行 `aspire deploy` 时，Aspire 会预配以下 Azure 资源：
+
+- **AKS 集群**——一个托管 Kubernetes 集群
+- **Azure 容器注册表 (ACR)**——用于存储应用的容器映像
+- **集群托管标识**——分别用于控制平面和 kubelet 的标识，并为集群基础设施和 ACR 映像拉取授予限定范围的权限
+- **Azure 资源**——AppHost 中引用的任何 Azure 资源（数据库、缓存、消息传递等）
+
+Aspire 会构建容器映像、把它们推送到 ACR、生成 Helm 图表，并把这些图表安装到 AKS 集群。
+
+## 集群层级
+
+从 Aspire 17.0 开始，Aspire 默认以 **Standard** 控制平面层级预配 AKS 集群。早期版本默认使用 **Free**。Standard 提供可用性 SLA，并在底层 Azure 资源成本之外增加集群管理费。它不会改变节点 VM 的大小或数量，也不保证应用的可用性。当前细节请参阅 [AKS 定价层级](https://learn.microsoft.com/azure/aks/free-standard-pricing-tiers)。
+
+:::caution
+除非你显式覆盖，否则下一次基础设施部署会把现有的 Aspire 管理的集群改为 Standard。仅升级包不会改变已部署的集群。通过现有资源 API 引用预先预配的集群时，其层级保持不变。
+:::
+
+关于为开发或测试选择 Free 的 C# 和 TypeScript 示例，请参阅[配置集群层级](/zh-cn/integrations/cloud/azure/aks/#集群层级)。在重新预配由早期 Aspire 版本创建的集群之前，还要阅读[集群标识迁移指南](/zh-cn/integrations/cloud/azure/aks/#升级由-aspire-管理的集群)。
+
+## 配置节点池
+
+### 系统节点池
+
+使用 <ApiReference name="Aspire.Hosting.AzureKubernetesEnvironmentExtensions.WithSystemNodePool" /> 自定义系统节点池的 VM 大小和缩放：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+builder.AddAzureKubernetesEnvironment("aks")
+    .WithSystemNodePool("Standard_D4s_v5", minCount: 1, maxCount: 5);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const aks = await builder.addAzureKubernetesEnvironment('aks');
+await aks.withSystemNodePool(async pool => {
+    pool.vmSize = 'Standard_D4s_v5';
+    pool.minCount = 1;
+    pool.maxCount = 5;
+});
+```
+</TabItem>
+</Tabs>
+
+### 额外的节点池
+
+为工作负载隔离或专用硬件添加额外的节点池，然后用 <ApiReference name="Aspire.Hosting.KubernetesEnvironmentExtensions.WithNodePool" /> 把工作负载调度到这些节点池上：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var aks = builder.AddAzureKubernetesEnvironment("aks");
+var gpuPool = aks.AddNodePool("gpupool", "Standard_NC6s_v3", minCount: 0, maxCount: 5);
+
+builder.AddContainer("ml-worker", "my-ml-image")
+    .WithNodePool(gpuPool);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const aks = await builder.addAzureKubernetesEnvironment('aks');
+const gpuPool = await aks.addNodePool('gpupool', async pool => {
+    pool.vmSize = 'Standard_NC6s_v3';
+    pool.minCount = 0;
+    pool.maxCount = 5;
+});
+
+const worker = await builder.addContainer('ml-worker', 'my-ml-image');
+await worker.withNodePool(gpuPool);
+```
+</TabItem>
+</Tabs>
+
+从 Aspire 17.0 开始，回调还支持为 Linux 节点池选择 OS SKU。TypeScript AppHost 必须通过回调来配置节点池。基于参数的 C# 调用仍然受支持。关于默认值、OS SKU 示例和迁移注意事项，请参阅[配置系统节点池](/zh-cn/integrations/cloud/azure/aks/#配置系统节点池)。
+
+## 部署到 AKS
+
+用一条命令把应用部署到 AKS：
+
+```bash title="Deploy to AKS"
+aspire deploy
+```
+
+Aspire 会执行以下步骤：
+
+<Steps>
+
+1. **预配 Azure 基础设施**——创建 AKS 集群、ACR、托管标识，以及 AppHost 中定义的任何 Azure 资源。
+
+2. **构建容器映像**——为你的项目和容器资源构建 Docker 映像。
+
+3. **把映像推送到 ACR**——为构建好的映像打标签并把它们推送到已预配的 Azure 容器注册表。
+
+4. **生成并安装 Helm 图表**——根据应用模型创建 Kubernetes 清单，并使用 Helm 把它们安装到 AKS 集群。
+
+</Steps>
+
+:::note
+首次部署可能需要几分钟，因为要预配 AKS 集群和 ACR。后续部署会更快，因为 Aspire 会复用现有基础设施。
+:::
+
+## 将应用暴露到 Internet
+
+默认情况下，Aspire 部署到 AKS 的服务只能从集群内部访问。要接受来自公共 Internet 的流量——例如 Web 前端或公共 API——你需要在 AppHost 中添加一个 **Application Gateway for Containers (AGC)** 负载均衡器和一个 **Gateway API** `Gateway`，然后通过 **cert-manager** 选择启用自动 HTTPS。本节的所有内容都由 `aspire deploy` 连同其余基础设施一起预配；你不需要手工运行任何 `az aks`、`az network alb` 或 `helm install` 命令。
+
+<LearnMore>
+本演练使用随 [📦 Aspire.Hosting.Azure.Kubernetes](https://www.nuget.org/packages/Aspire.Hosting.Azure.Kubernetes) 一起提供的集成 AGC + cert-manager API，无需额外包。如果你有一个并非由 Aspire 预配的现有 AKS 集群，请改看自带集群的演练：[AKS 上的 Gateway API](/zh-cn/deployment/kubernetes-gateway-aks/) 和 [AKS 上的 Ingress](/zh-cn/deployment/kubernetes-ingress-aks/)。
+</LearnMore>
+
+### AGC 入口如何协同工作
+
+当你通过 <ApiReference name="Aspire.Hosting.AzureKubernetesEnvironmentExtensions.AddLoadBalancer" /> 选择加入时，Aspire 会修改 AKS 集群的 Bicep，以启用 AKS 托管的 Gateway API 和 Application Load Balancer 入口配置文件。部署之后，集群会运行 Microsoft 托管的 AGC 控制器，它监视 Aspire 生成的 `Gateway` 和 `HTTPRoute` 资源，并自动编排一个 Azure 托管的 HTTPS 前端。
+
+各部分是这样组合起来的：
+
+| Aspire AppHost 调用 | 它在 Azure / Kubernetes 中产生什么 |
+|---|---|
+| <ApiReference name="Aspire.Hosting.AzureKubernetesEnvironmentExtensions.AddAzureKubernetesEnvironment" /> | AKS 集群（添加 LB 时带 Gateway API + ALB 入口配置文件）和 ACR |
+| <ApiReference name="Aspire.Hosting.AzureVirtualNetworkExtensions.AddAzureVirtualNetwork" /> + <ApiReference name="Aspire.Hosting.AzureVirtualNetworkExtensions.AddSubnet" /> | 一个 VNet 和若干子网——一个给 AKS 节点，一个（或多个）委派给 AGC |
+| `AddLoadBalancer(name, subnet)` | 一个 AGC `ApplicationLoadBalancer` CR，以及在子网上的角色分配 |
+| `AddGateway(name).WithLoadBalancer(lb)` | 一个附加到 AGC 前端的 Gateway API `Gateway` 资源 |
+| `WithRoute(path, endpoint)` | 一个把该路径指向你的服务的 `HTTPRoute` |
+| `AddCertManager(name).AddIssuer(...)` | cert-manager Helm 发布，外加一个 `ClusterIssuer` |
+| `WithTls(issuer)` | 每个网关主机名一个 HTTPS 侦听器，以及由 cert-manager 签发的证书 |
+
+### AGC 的先决条件
+
+AKS 上的 Application Gateway for Containers 入口使用预览版 Azure 功能，需要按订阅注册一次。运行这些命令，并等待两个功能都报告 `Registered`：
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash
+az provider register --namespace Microsoft.ContainerService
+az provider register --namespace Microsoft.ServiceNetworking
+
+az feature register --namespace Microsoft.ContainerService \
+  --name ManagedGatewayAPIPreview
+az feature register --namespace Microsoft.ContainerService \
+  --name ApplicationLoadBalancerPreview
+
+# Wait until both features are Registered before deploying
+az feature show --namespace Microsoft.ContainerService \
+  --name ApplicationLoadBalancerPreview --query properties.state -o tsv
+
+az provider register --namespace Microsoft.ContainerService
+```
+
+</div>
+<div slot="windows">
+
+```powershell
+az provider register --namespace Microsoft.ContainerService
+az provider register --namespace Microsoft.ServiceNetworking
+
+az feature register --namespace Microsoft.ContainerService `
+  --name ManagedGatewayAPIPreview
+az feature register --namespace Microsoft.ContainerService `
+  --name ApplicationLoadBalancerPreview
+
+# Wait until both features are Registered before deploying
+az feature show --namespace Microsoft.ContainerService `
+  --name ApplicationLoadBalancerPreview --query properties.state -o tsv
+
+az provider register --namespace Microsoft.ContainerService
+```
+
+</div>
+</OsAwareTabs>
+
+<Aside type="note">
+首次注册功能可能需要几分钟。关于最新的先决条件和受支持的区域，请参阅 [Application Gateway for Containers 文档](https://learn.microsoft.com/azure/application-gateway/for-containers/)。
+</Aside>
+
+### 添加虚拟网络和子网
+
+AGC 需要一个专门用于其前端的子网，并委派给 `Microsoft.ServiceNetworking/trafficControllers`。AKS 节点子网和 AGC 子网不得重叠，而 AKS 服务 CIDR 默认为 `10.0.0.0/16`——请选择一个避开它的 VNet 网段。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREAZURE003 // AddSubnet is evaluation-only
+
+var vnet = builder.AddAzureVirtualNetwork("vnet", "10.100.0.0/16");
+var aksSubnet = vnet.AddSubnet("aks-nodes", "10.100.0.0/22");
+var albSubnet = vnet.AddSubnet("alb-public", "10.100.4.0/24");
+
+var aks = builder.AddAzureKubernetesEnvironment("aks")
+                 .WithSubnet(aksSubnet);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const vnet = await builder.addAzureVirtualNetwork('vnet', '10.100.0.0/16');
+const aksSubnet = await vnet.addSubnet('aks-nodes', '10.100.0.0/22');
+const albSubnet = await vnet.addSubnet('alb-public', '10.100.4.0/24');
+
+const aks = await builder.addAzureKubernetesEnvironment('aks');
+await aks.withSubnet(aksSubnet);
+```
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+AGC 前端子网必须为 **/24 或更大**。AKS 节点池子网应为 **/22 或更大**，以便为 Pod 和横向扩展留出空间。`AddSubnet` 目前仅供评估，位于 `ASPIREAZURE003` 诊断之后——请像上面那样抑制它。
+</Aside>
+
+### 添加 Application Gateway for Containers 负载均衡器
+
+`AddLoadBalancer` 返回一个类型化句柄，网关和入口会附加到它上面。在底层，它把提供的子网委派给 AGC、为控制器托管标识授予该子网的 `Network Contributor` 角色，并在集群中 `azure-alb-external` GatewayClass 就绪后应用 `ApplicationLoadBalancer` 自定义资源。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var publicLb = aks.AddLoadBalancer("public", albSubnet);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const publicLb = await aks.addLoadBalancer('public', albSubnet);
+```
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+每个 AGC `ApplicationLoadBalancer` 最多支持五个前端（网关或入口）。更大的应用可以多次调用 `AddLoadBalancer`——例如一个 `public` LB 用于客户流量，另一个独立的 `admin` LB 用于内部门户——并把网关附加到它们各自所属的 LB 上。
+</Aside>
+
+### 添加网关及指向服务的路由
+
+<ApiReference name="Aspire.Hosting.AzureKubernetesIngressExtensions.AddGateway" /> 声明一个 Kubernetes Gateway API `Gateway`。`WithLoadBalancer` 把它附加到你刚创建的 AGC ALB 上，并把 `gatewayClassName` 默认为 `azure-alb-external`。`WithRoute` 添加一个 `HTTPRoute`，把某个路径转发到你某个服务上指定名称的终结点。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var api = builder.AddDotnetProject("api", "../MyApi/MyApi.csproj")
+    .WithExternalHttpEndpoints();
+
+aks.AddGateway("storefront")
+   .WithLoadBalancer(publicLb)
+   .WithRoute("/", api.GetEndpoint("http"));
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const api = await builder
+    .addNodeApp('api', './api', 'src/index.ts')
+    .withHttpEndpoint({ env: 'PORT' })
+    .withExternalHttpEndpoints();
+
+const storefront = await aks.addGateway('storefront');
+await storefront.withLoadBalancer(publicLb);
+await storefront.withGatewayPathRoute('/', api.getEndpoint('http'));
+```
+</TabItem>
+</Tabs>
+
+当需要把不同的主机名发送到不同的后端时，请使用 `WithRoute` 的主机名重载——例如 `WithRoute("api.contoso.com", "/", api.GetEndpoint("http"))`。
+
+### 首次部署：在 AGC FQDN 上使用 HTTP
+
+运行 `aspire deploy`。完成后，AGC 会为该网关分配形如 `<random>.fz<n>.alb.azure.com` 的前端 FQDN。从已部署的 `Gateway` 读取它，并用 curl 访问你的服务，以确认负载均衡器和路由已接通，然后再添加 TLS：
+
+```bash title="Read the AGC FQDN and curl the gateway"
+kubectl get gateway storefront -o jsonpath='{.status.addresses[0].value}'
+curl http://<the-fqdn-printed-above>/
+```
+
+<Aside type="caution">
+这次首次部署只提供纯 HTTP。在把 FQDN 暴露给真实用户之前，请继续完成下一步。
+</Aside>
+
+### 使用 cert-manager 添加自动 HTTPS
+
+<ApiReference name="Aspire.Hosting.AzureCertManagerExtensions.AddCertManager" /> 会安装上游 cert-manager Helm 图表，启用 CRD 和 Gateway API 监视器，并设置 `--force-conflicts` 标志，以免 AKS 的 Azure Policy 加载项破坏后续升级。<ApiReference name="Aspire.Hosting.CertManagerExtensions.AddIssuer" /> 添加一个以该安装为父级、带类型的 `ClusterIssuer`，而在网关上调用 `WithTls(issuer)` 会添加一个 HTTPS 侦听器，cert-manager 会为它填入真实证书。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var certManager = aks.AddCertManager("cert-manager");
+
+var letsencrypt = certManager.AddIssuer("letsencrypt-prod")
+    .WithAcmeServer("https://acme-v02.api.letsencrypt.org/directory", "ops@contoso.com")
+    .WithHttp01Solver();
+
+aks.AddGateway("storefront")
+   .WithLoadBalancer(publicLb)
+   .WithRoute("/", api.GetEndpoint("http"))
+   .WithTls(letsencrypt);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const certManager = await aks.addCertManager('cert-manager');
+
+const letsencrypt = await certManager.addIssuer('letsencrypt-prod');
+await letsencrypt.withAcmeServer(
+    'https://acme-v02.api.letsencrypt.org/directory',
+    'ops@contoso.com'
+);
+await letsencrypt.withHttp01Solver();
+
+const storefront = await aks.addGateway('storefront');
+await storefront.withLoadBalancer(publicLb);
+await storefront.withGatewayPathRoute('/', api.getEndpoint('http'));
+await storefront.withGatewayTlsIssuer(letsencrypt);
+```
+</TabItem>
+</Tabs>
+
+`WithTls(issuer)` 是强类型重载——它会在构建 AppHost 时验证该网关与该 issuer 的 cert-manager 安装属于同一个 Kubernetes 环境。此外还有一个无参数的 `WithTls()`（自动生成机密名称，不带 issuer 注解）和 `WithTls(secretName)` 重载，适用于你自己管理证书的场景。
+
+调用 `WithTls` 会把网关切换为 HTTPS 优先的姿态：
+
+- 会向 HTTP 侦听器添加一个 `301 Moved Permanently` 重定向，使 80 端口上的请求自动升级为 `https://`。cert-manager 的 HTTP-01 求解器会为 `/.well-known/acme-challenge/<token>` 注册一条精确匹配的路由，并优先于重定向的 `/` 前缀，因此 ACME 仍能正常工作。
+- 会在 HTTPS 响应上发出 `Strict-Transport-Security: max-age=31536000` 响应头，使回访的浏览器在一年内拒绝纯 HTTP。
+
+要调整或禁用这些默认值，请传入一个选项回调。`includeSubDomains` 和 `preload` 这两个 HSTS 标志默认关闭，因为一旦浏览器缓存后就很难撤销——请在你确定要长期绑定该主机名时再显式启用：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+aks.AddGateway("storefront")
+   .WithLoadBalancer(publicLb)
+   .WithRoute("/", api.GetEndpoint("http"))
+   .WithTls(letsencrypt, options =>
+   {
+       options.Hsts.IncludeSubDomains = true;
+       options.Hsts.Preload = true;
+   });
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+await storefront.withTls(letsencrypt, {
+    hsts: { includeSubDomains: true, preload: true },
+});
+```
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+Let's Encrypt 的生产终结点有严格的速率限制。在迭代 AppHost 时，请把暂存目录 URL（`https://acme-staging-v02.api.letsencrypt.org/directory`）传给 <ApiReference name="Aspire.Hosting.CertManagerExtensions.WithAcmeServer" />，这样失败的尝试就不会消耗你的每周配额。浏览器会对暂存证书发出警告——等端到端一切正常后再切回生产环境。
+</Aside>
+
+#### 按环境选择 ACME 目录
+
+`WithAcmeServer` 既接受 ACME 目录 URL 和联系邮箱作为两个字面量字符串，也接受它们作为两个参数。使用参数可以在不修改 AppHost 的情况下按环境选择目录：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var serverUrl = builder.AddParameter("acmeserver");
+var email = builder.AddParameter("acmeemail");
+
+var issuer = certManager.AddIssuer("acme")
+    .WithAcmeServer(serverUrl, email)
+    .WithHttp01Solver();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const serverUrl = await builder.addParameter('acmeserver');
+const email = await builder.addParameter('acmeemail');
+
+const issuer = await certManager.addIssuer('acme');
+await issuer.withAcmeServer(serverUrl, email);
+await issuer.withHttp01Solver();
+```
+</TabItem>
+</Tabs>
+
+在运行 `aspire deploy` 之前设置 `Parameters__acmeserver` 和 `Parameters__acmeemail`。不能把字面量 URL 与参数邮箱混用；请使用两个字符串或两个参数。
+
+#### 使用要求外部帐户绑定的证书颁发机构
+
+某些 ACME 证书颁发机构，例如 ZeroSSL 和 Google Trust Services，要求使用[外部帐户绑定 (EAB)](https://www.rfc-editor.org/rfc/rfc8555.html#section-7.3.4)，以便把 cert-manager 注册的 ACME 帐户关联到你在该提供商处已有的帐户。先从提供商处获取 EAB 密钥 ID 和 HMAC 密钥，然后在 `WithAcmeServer` 之后调用 `WithExternalAccountBinding`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var keyId = builder.AddParameter("acmeeabkeyid");
+var hmacKey = builder.AddParameter("acmeeabhmackey", secret: true);
+
+var zeroSsl = certManager.AddIssuer("zerossl")
+    .WithAcmeServer("https://acme.zerossl.com/v2/DV90", "ops@contoso.com")
+    .WithExternalAccountBinding(keyId, hmacKey)
+    .WithHttp01Solver();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const keyId = await builder.addParameter('acmeeabkeyid');
+const hmacKey = await builder.addParameter('acmeeabhmackey', { secret: true });
+
+const zeroSsl = await certManager.addIssuer('zerossl');
+await zeroSsl.withAcmeServer('https://acme.zerossl.com/v2/DV90', 'ops@contoso.com');
+await zeroSsl.withExternalAccountBinding(keyId, hmacKey);
+await zeroSsl.withHttp01Solver();
+```
+</TabItem>
+</Tabs>
+
+两个 EAB 值都必须是参数，并且 HMAC 密钥必须是机密参数。请从流水线的机密存储中以 `Parameters__acmeeabkeyid` 和 `Parameters__acmeeabhmackey` 的形式提供它们，并原样传入提供商的 HMAC 密钥文本。部署时，Aspire 会把 HMAC 密钥存入名为 `<issuer>-eab` 的 Kubernetes Secret 中供 cert-manager 读取；该密钥不会写入已发布的产物，并且 `aspire destroy` 会删除该 Secret。EAB 只授权帐户注册——HTTP-01 质询仍会验证域名所有权。
+
+| 提供商 | ACME 目录 URL | 是否需要 EAB |
+|---|---|---|
+| Let's Encrypt（生产） | `https://acme-v02.api.letsencrypt.org/directory` | 否 |
+| Let's Encrypt（暂存） | `https://acme-staging-v02.api.letsencrypt.org/directory` | 否 |
+| ZeroSSL | `https://acme.zerossl.com/v2/DV90` | 是 |
+| Google Trust Services（生产） | `https://dv.acme-v02.api.pki.goog/directory` | 是 |
+| Google Trust Services（暂存） | `https://dv.acme-v02.test-api.pki.goog/directory` | 是 |
+
+某些提供商会签发一次性或会过期的 EAB 凭据。Aspire 不会获取或刷新它们；当 cert-manager 需要注册新的 ACME 帐户时，请提供一对新的凭据。现有帐户会被复用。
+
+#### 证书如何签发
+
+cert-manager 使用由 <ApiReference name="Aspire.Hosting.CertManagerExtensions.WithHttp01Solver" /> 配置的 **HTTP-01** 质询来验证域名所有权——它会要求网关在 `/.well-known/acme-challenge/<token>` 处提供一个令牌并校验响应。这不需要 DNS API 访问，因此对自动分配的 `*.alb.azure.com` FQDN 开箱即用。
+
+为打破"AGC 不会为 HTTPS 侦听器引用了缺失机密的网关进行编程"这一先有鸡还是先有蛋的问题，Aspire 会在首次部署时预先创建一个自签名的引导机密。一旦 AGC 发布该网关的 FQDN，Aspire 就会用真实主机名修补侦听器，cert-manager 再把引导证书换成 Let's Encrypt 证书。在首次部署期间你可能会短暂看到自签名证书——这是预期行为。
+
+### 验证证书
+
+部署完成后，观察 `Certificate` 资源转变为 `Ready=True`：
+
+```bash title="Inspect the cert-manager Certificate"
+kubectl get certificate
+kubectl describe certificate storefront-tls
+```
+
+确认 80 端口现在会重定向到 HTTPS：
+
+```bash title="Verify the HTTP→HTTPS redirect"
+curl -i http://<the-fqdn>/
+# HTTP/1.1 301 Moved Permanently
+# Location: https://<the-fqdn>/
+```
+
+然后通过 HTTPS 用 curl 访问网关，确认证书链来自 Let's Encrypt 且存在 `Strict-Transport-Security` 响应头：
+
+```bash title="Verify TLS and HSTS"
+curl -sIv https://<the-fqdn>/ 2>&1 | grep -iE "issuer:|strict-transport-security:"
+# *  issuer: C=US; O=Let's Encrypt; CN=R10
+# strict-transport-security: max-age=31536000
+```
+
+## 使用自定义域
+
+`*.alb.azure.com` FQDN 用于测试没问题，但真实应用需要一个客户能记住的主机名。添加自定义域只需对 AppHost 做一小处修改，并在你的域名注册商处添加一条 DNS 记录。
+
+### 告诉网关你的主机名
+
+<ApiReference name="Aspire.Hosting.KubernetesGatewayExtensions.WithHostname" /> 会把主机名添加到网关的 `HTTPRoute` 以及 HTTPS 侦听器上，这样 cert-manager 就会为正确的名称签发证书。当主机名在不同部署环境之间不同时，请使用参数重载。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var hostname = builder.AddParameter("hostname"); // e.g. "api.contoso.com"
+
+aks.AddGateway("storefront")
+   .WithLoadBalancer(publicLb)
+   .WithHostname(hostname)
+   .WithRoute("/", api.GetEndpoint("http"))
+   .WithTls(letsencrypt);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const hostname = builder.addParameter('hostname'); // e.g. "api.contoso.com"
+
+const storefront = await aks.addGateway('storefront');
+await storefront.withLoadBalancer(publicLb);
+await storefront.withGatewayHostnameParam(hostname);
+await storefront.withGatewayPathRoute('/', api.getEndpoint('http'));
+await storefront.withGatewayTlsIssuer(letsencrypt);
+```
+</TabItem>
+</Tabs>
+
+在部署时通过设置 `Parameters__hostname` 环境变量来提供主机名值，然后运行 `aspire deploy`：
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash title="Deploy with the hostname parameter"
+export Parameters__hostname=api.contoso.com
+
+aspire deploy
+```
+
+</div>
+<div slot="windows">
+
+```powershell title="Deploy with the hostname parameter"
+$env:Parameters__hostname = "api.contoso.com"
+
+aspire deploy
+```
+
+</div>
+</OsAwareTabs>
+
+### 把 DNS 指向 AGC 前端
+
+从已部署的网关读取 AGC FQDN，然后在你的 DNS 提供商处创建一条 `CNAME` 记录，把自定义主机名指向它。DNS 提供商无所谓——Azure DNS、Cloudflare、Route 53、GoDaddy，任何支持 `CNAME` 记录的都可以。
+
+```bash title="Get the AGC FQDN to CNAME against"
+kubectl get gateway storefront -o jsonpath='{.status.addresses[0].value}'
+# 8a3...cd.fz12.alb.azure.com
+```
+
+```text title="Example DNS record"
+api.contoso.com.   CNAME   8a3...cd.fz12.alb.azure.com.
+```
+
+<Aside type="note">
+根域（例如不带子域的 `contoso.com`）不能使用 `CNAME` 记录。请改用 `www` 或 `api` 之类的子域，或使用支持在根域解析 CNAME 的 `ALIAS`/`ANAME` 式记录的 DNS 提供商（Azure DNS、Cloudflare、Route 53 都支持）。
+</Aside>
+
+### 重新部署并验证
+
+重新运行 `aspire deploy` 是幂等的。一旦 DNS 记录生效，cert-manager 的 HTTP-01 质询就会针对新主机名成功，并自动签发新证书：
+
+```bash title="Verify the custom domain"
+curl -v https://api.contoso.com/ 2>&1 | grep -i "issuer:\|subject:"
+```
+
+<Aside type="tip">
+HTTP-01 使 DNS 配置完全留在 AppHost 之外——既不需要预配 Azure DNS 区域，也不需要配置托管标识来访问 DNS API。如果你确有在不为 HTTP 流量提供服务的情况下签发证书的硬性要求（例如通配符证书，或无法通过 HTTP 访问的域），请参阅 [AKS 上的 Ingress](/zh-cn/deployment/kubernetes-ingress-aks/) 演练中的 cert-manager DNS-01 + Azure DNS 配置。
+</Aside>
+
+## 发布 AKS 产物
+
+若要生成部署产物而不进行部署，请使用 `aspire publish`：
+
+```bash title="Publish AKS artifacts"
+aspire publish -o aks-artifacts
+```
+
+这会生成 Helm 图表和 Bicep 基础设施模板，你可以审阅、自定义，并使用自己的 CI/CD 流水线或 GitOps 工作流部署它们。
+
+## 清理部署
+
+对已部署的 AppHost 和环境运行 `aspire destroy`，以移除其资源：
+
+```bash title="Destroy the selected AKS deployment"
+aspire destroy --environment my-environment
+```
+
+在运行 Kubernetes 清理之前，Aspire 会为目标 AKS 集群获取凭据；它不依赖预先选定的环境 `kubectl` 上下文。Helm 清理（包括选择加入卸载的外部图表和 cert-manager 清理）会在删除 Azure 预配资源之前执行。
+
+:::danger[破坏性操作]
+销毁操作会移除该部署的 Azure 资源，包括集群。继续之前请核对所选环境和确认提示，并备份你需要保留的数据。
+:::
+
+在 CI/CD 中，请显式选择 AppHost 和环境并跳过确认提示：
+
+```bash title="Non-interactive destroy in CI/CD"
+aspire destroy \
+  --apphost MyApp.AppHost/MyApp.AppHost.csproj \
+  --environment my-environment \
+  --non-interactive \
+  --yes
+```
+
+关于 AppHost 选择和自动化选项，请参阅 [`aspire destroy` 参考](/zh-cn/reference/cli/commands/aspire-destroy/)。
+
+## Azure 特有的注意事项
+
+### 身份验证
+
+默认情况下，本地 `aspire deploy` 使用 Azure CLI 凭据。如果你想要不同的凭据来源，请把 `Azure:CredentialSource` 设为受支持的值之一：`AzureCli`、`AzureDeveloperCli`、`VisualStudio`、`VisualStudioCode`、`AzurePowerShell`、`InteractiveBrowser` 或 `Default`。
+
+<LearnMore>
+关于 Azure 身份验证的详细配置，请参阅[部署到 Azure](/zh-cn/deployment/azure/)。
+</LearnMore>
+
+### Azure 设置
+
+身份验证之后，`aspire deploy` 需要一个目标订阅和位置。它们通过外部参数或环境变量配置：
+
+- `Azure:SubscriptionId`——要部署到的 Azure 订阅
+- `Azure:Location`——用于资源预配的 Azure 区域（例如 `eastus2`）
+
+### 自定义 Azure 资源
+
+使用 <ApiReference name="Aspire.Hosting.KubernetesServiceExtensions.PublishAsKubernetesService" /> 自定义为各个服务生成的 Kubernetes 资源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Kubernetes.Resources;
+
+builder.AddDotnetProject("api", "../MyApi/MyApi.csproj")
+    .PublishAsKubernetesService(resource =>
+    {
+        // Scale to 3 replicas
+        if (resource.Workload is Deployment deployment)
+        {
+            deployment.Spec.Replicas = 3;
+        }
+    });
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const api = await builder
+    .addNodeApp('api', './api', 'src/index.ts')
+    .withHttpEndpoint({ env: 'PORT' });
+await api.publishAsKubernetesService(async (resource) => {
+  // Scale to 3 replicas
+  await resource.workload.spec.replicas.set(3);
+});
+```
+</TabItem>
+</Tabs>
+
+## 安装外部 Helm 图表
+
+在 AKS 环境上使用 <ApiReference name="Aspire.Hosting.AzureKubernetesIngressExtensions.AddHelmChart" />，把已有的 Helm 图表——例如 cert-manager 或 NGINX ingress——作为部署后管道步骤与应用一起安装。
+
+<LearnMore>
+关于添加外部图表、配置 Helm 值、覆盖命名空间和发布名称，以及选择销毁时卸载行为的完整演练，请参阅[安装外部 Helm 图表](/zh-cn/deployment/kubernetes/helm-charts/)。
+</LearnMore>
+
+## 故障排查
+
+### 部署后 AKS 集群无法访问
+
+`aspire deploy` 预配 AKS 集群后，会自动配置你本地的 `kubectl` 上下文。如果你无法访问集群，请确认 Azure CLI 会话有效，然后手动获取正确的凭据，并把请求固定到你部署到的订阅上：
+
+```bash title="Get AKS credentials"
+az aks get-credentials --resource-group <resource-group> --name <cluster-name> --subscription <subscription-id>
+```
+
+<Aside type="tip">
+手动获取凭据时请始终显式传入 `--subscription`。在多订阅租户或 CI 代理中，Azure CLI 的默认订阅常常与 Aspire 部署到的订阅不同。因此，不带 `--subscription` 运行 `az aks get-credentials` 可能会失败并报出令人困惑的 "cluster not found" 错误；另一种情况是，它可能静默地为另一个订阅中同名的集群获取凭据，这会更加难以排查。你可以通过运行 `az account show` 查看默认订阅。确切的重新连接命令（含 `--subscription` 选项）会打印在部署摘要输出中的 **🔑 Connect to cluster** 部分。
+</Aside>
+
+### 映像拉取失败
+
+如果 Pod 因 `ImagePullBackOff` 失败，请检查 AKS 集群是否具有从已预配的 ACR 拉取映像的正确角色分配：
+
+```bash title="Check ACR pull access"
+az aks check-acr --resource-group <resource-group> --name <cluster-name> --acr <acr-name>.azurecr.io
+```
+
+### 证书一直为 `Ready=False`
+
+如果 `kubectl get certificate` 报告证书在几分钟后仍未就绪，请描述该证书以及 cert-manager 的 `Order`/`Challenge` 资源，看看哪里失败了：
+
+```bash title="Diagnose a stuck certificate"
+kubectl describe certificate storefront-tls
+kubectl describe challenge -A
+```
+
+常见原因：
+
+- **DNS 尚未生效**（使用自定义域时）——Let's Encrypt 会请求 `http://<your-host>/.well-known/acme-challenge/...`，该地址必须解析到 AGC 前端。
+- **Let's Encrypt 与网关之间的 HTTP 流量被阻断**——HTTP-01 需要 80 端口开放。AGC 默认保持 `AddGateway` 生成的 HTTP 侦听器开放；不要移除它。
+- **迭代时触发了生产速率限制**——在一切都正常之前，请把 issuer 的 `WithAcmeServer` 调用指向 Let's Encrypt 暂存目录，然后再切回生产。
+- **联系邮箱被 ACME 拒绝**——请参阅 [Let's Encrypt 拒绝联系邮箱](#lets-encrypt-拒绝联系邮箱)。
+- **引导 TLS 机密缺失**——请参阅[网关 HTTPS 侦听器报告 InvalidCertificateRef](#网关-https-侦听器报告-invalidcertificateref)。
+
+### Let's Encrypt 拒绝联系邮箱
+
+当你第一次用指向 Let's Encrypt 的 `WithAcmeServer(serverUrl, email)` 运行 `aspire deploy` 时，cert-manager 会用该邮箱创建一个 ACME 帐户。Let's Encrypt 会校验该地址，并拒绝为使用保留或禁止域的邮箱注册帐户。`ClusterIssuer` 会报告 `Ready=False`，而 `kubectl describe clusterissuer <name>` 会显示以下之一：
+
+- `Domain name does not end with a valid public suffix`——该 TLD 不是已注册的公共后缀。RFC 2606 中的保留 TLD（`.test`、`.example`、`.invalid`、`.localhost`）是常见的犯错点。
+- `contact email has forbidden domain example.com`——Let's Encrypt 明确阻止 IANA 示例域（`example.com`、`example.net`、`example.org`）。
+
+请使用已注册公共域上的真实地址（你的公司域，或 `you@gmail.com` 之类的个人邮箱）。该地址必须在语法上有效，但 Let's Encrypt 在预配期间不会向它发邮件——它是用于接收过期警告的联系方式。
+
+### 网关 HTTPS 侦听器报告 `InvalidCertificateRef`
+
+如果 `kubectl describe gateway storefront` 在 HTTPS 侦听器上显示 `Secret default/storefront-tls does not exist`，AGC 会拒绝编程 HTTPS 前端，任何进行中的 cert-manager `Challenge` 都会停滞，因为其求解器 `HTTPRoute` 无法附加。这通常发生在你为了"强制重新签发"而手动删除 `storefront-tls` 机密时——Aspire 预先创建的引导自签名机密也会被一并清除，从而破坏了[证书如何签发](#证书如何签发)中描述的先有鸡还是先有蛋模式。
+
+修复方法是重新创建一个占位机密，这样 AGC 就能再次编程该侦听器——cert-manager 会在一分钟内用真实证书覆盖它：
+
+```bash title="Restore the bootstrap secret"
+TMPDIR=$(mktemp -d)
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+    -keyout "$TMPDIR/key.pem" -out "$TMPDIR/cert.pem" \
+    -subj "/CN=bootstrap.invalid"
+kubectl create secret tls storefront-tls \
+    --cert="$TMPDIR/cert.pem" --key="$TMPDIR/key.pem" -n default
+rm -rf "$TMPDIR"
+```
+
+若要在不移除机密的情况下强制进行一次合法的重新签发，请改为给 `Certificate` 添加注解：
+
+```bash title="Force cert-manager to reissue"
+kubectl cert-manager renew storefront-tls
+```
+
+### 网关始终拿不到 FQDN
+
+如果 `aspire deploy` 成功执行后 `kubectl get gateway` 显示没有地址，请检查 AGC 入口配置文件是否真的在集群上启动了：
+
+```bash title="Check the AGC controller and GatewayClass"
+kubectl get gatewayclass azure-alb-external
+kubectl get pods -n kube-system -l app=alb-controller
+```
+
+如果 `azure-alb-external` GatewayClass 不存在，最常见的原因是订阅上未注册 `ManagedGatewayAPIPreview` 和 `ApplicationLoadBalancerPreview` 功能——请重新运行[AGC 的先决条件](#agc-的先决条件)中的 `az feature register` 命令，然后再次运行 `aspire deploy`。
+
+### cert-manager SSA 冲突导致 `helm upgrade` 失败
+
+`AddCertManager` 已经会向 `helm upgrade` 传入 `--force-conflicts`，以处理 AKS 的 Azure Policy 加载项对 cert-manager 的 `ValidatingWebhookConfiguration` 造成 field-manager 冲突。如果你改用原始 `AddHelmChart` 自行安装 cert-manager，请给图表资源加上 `.WithForceConflicts()`，否则第二次部署会因 `.webhooks[*].namespaceSelector` 上的服务端应用冲突而失败。
+
+## 另请参阅
+
+- [AKS 集成](/zh-cn/integrations/cloud/azure/aks/)
+- [Kubernetes 集成](/zh-cn/integrations/compute/kubernetes/)
+- [安装外部 Helm 图表](/zh-cn/deployment/kubernetes/helm-charts/)
+- [部署到 Kubernetes](/zh-cn/deployment/kubernetes/)
+- [使用 Ingress 和 Gateway API 暴露服务](/zh-cn/deployment/kubernetes-ingress/)
+- [AKS 上的 Gateway API（自带集群）](/zh-cn/deployment/kubernetes-gateway-aks/)
+- [AKS 上的 Ingress（自带集群）](/zh-cn/deployment/kubernetes-ingress-aks/)
+- [部署到 Azure](/zh-cn/deployment/azure/)
+- [管道与应用拓扑](/zh-cn/deployment/pipelines/)
+- [Azure Kubernetes Service 文档](https://learn.microsoft.com/azure/aks/)
+- [Application Gateway for Containers 文档](https://learn.microsoft.com/azure/application-gateway/for-containers/)
+- [cert-manager 文档](https://cert-manager.io/)

@@ -1,0 +1,89 @@
+---
+title: 编译器警告 ASPIREPOSTGRES001
+seoTitle: "ASPIREPOSTGRES001：PostgreSQL MCP 集成 API 为实验性功能"
+description: 了解 Aspire 编译器警告 ASPIREPOSTGRES001 的成因——PostgreSQL MCP 集成 API 为实验性功能，可能在将来的更新中变更。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge
+  text="Version introduced: 13.2"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> The PostgreSQL <abbr title="Model Context Protocol" data-tooltip-placement="top">MCP</abbr> integration APIs are experimental and subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+用于为 PostgreSQL 资源添加模型上下文协议（MCP）支持的 <ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.WithPostgresMcp" /> 扩展方法是一项实验性功能。此 API 在将来的版本中可能会变更或移除。
+
+此诊断保护以下 API：
+
+- `IResourceBuilder<PostgresDatabaseResource>` 上的 `WithPostgresMcp`——向 PostgreSQL 数据库资源添加 Postgres MCP 服务器容器。
+- `IResourceBuilder<AzurePostgresFlexibleServerDatabaseResource>` 上的 <ApiReference name="Aspire.Hosting.AzurePostgresExtensions.WithPostgresMcp" />——向以容器方式运行的 Azure PostgreSQL 灵活服务器数据库资源添加 Postgres MCP 服务器容器。
+
+## 示例
+
+以下代码在使用 PostgreSQL 数据库资源时会生成 `ASPIREPOSTGRES001`：
+
+```csharp title="AppHost.cs (PostgreSQL)"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var db = builder.AddPostgres("postgres")
+    .AddDatabase("mydb")
+    .WithPostgresMcp();
+
+builder.Build().Run();
+```
+
+—或者—
+
+以下代码在使用 Azure PostgreSQL 灵活服务器数据库资源时会生成 `ASPIREPOSTGRES001`：
+
+```csharp title="AppHost.cs (Azure PostgreSQL)"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var db = builder.AddAzurePostgresFlexibleServer("postgres")
+    .RunAsContainer()
+    .AddDatabase("mydb")
+    .WithPostgresMcp();
+
+builder.Build().Run();
+```
+
+## 更正此警告
+
+可通过以下任一方法抑制此警告：
+
+- 在 _.editorconfig_ 文件中设置规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREPOSTGRES001.severity = none
+  ```
+
+  有关编辑器配置文件的详细信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREPOSTGRES001</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 使用 `#pragma warning disable ASPIREPOSTGRES001` 指令在代码中抑制：
+
+  ```csharp title="Suppressing the warning"
+  #pragma warning disable ASPIREPOSTGRES001
+  var db = builder.AddPostgres("postgres")
+      .AddDatabase("mydb")
+      .WithPostgresMcp();
+  #pragma warning restore ASPIREPOSTGRES001
+  ```
+
+## 另请参阅
+
+- [PostgreSQL 集成](/zh-cn/integrations/databases/postgres/postgres-host/) - 了解 PostgreSQL 托管集成
+- [AI 编码代理](/zh-cn/get-started/ai-coding-agents/) - 了解模型上下文协议配置

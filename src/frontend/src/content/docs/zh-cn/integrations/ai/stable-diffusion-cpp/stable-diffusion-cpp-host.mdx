@@ -1,0 +1,330 @@
+---
+title: Stable Diffusion.cpp 托管集成
+description: 在 Aspire AppHost 中配置 stable-diffusion.cpp 容器映像、Hugging Face 模型、GPU 支持和模型存储。
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+本页介绍 Stable Diffusion.cpp 托管集成中的 AppHost API。有关简介，请参阅 [Stable Diffusion.cpp 入门](/zh-cn/integrations/ai/stable-diffusion-cpp/stable-diffusion-cpp-get-started/)。有关使用方应用程序可用的终结点属性，请参阅[连接到 Stable Diffusion.cpp](/zh-cn/integrations/ai/stable-diffusion-cpp/stable-diffusion-cpp-connect/)。
+
+## 安装托管包
+
+在 AppHost 项目中安装该包：
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.StableDiffusionCpp" />
+
+## 添加 Stable Diffusion.cpp 资源
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const stableDiffusion = await builder.addStableDiffusionCpp('stable-diffusion');
+await stableDiffusion.withGPUSupport();
+await stableDiffusion.withVaeTiling();
+
+await stableDiffusion.addHuggingFaceModel(
+  'stabilityai/stable-diffusion-xl-base-1.0',
+  'sd_xl_base_1.0.safetensors'
+);
+
+await builder
+  .addNodeApp('image-api', './image-api', 'index.js')
+  .withReference(stableDiffusion);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var stableDiffusion = builder.AddStableDiffusionCpp("stable-diffusion")
+    .WithGPUSupport()
+    .WithVaeTiling();
+
+stableDiffusion.AddHuggingFaceModel(
+    "stabilityai/stable-diffusion-xl-base-1.0",
+    "sd_xl_base_1.0.safetensors");
+
+builder.AddDotnetProject("image-api", "../ImageApi/ImageApi.csproj")
+    .WithReference(stableDiffusion);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+`AddStableDiffusionCpp` 使用官方 `ghcr.io/leejet/stable-diffusion.cpp` 映像。它会创建一个目标端口为 `1234` 的 `http` 终结点，为 `/` 添加运行状况检查，并在仪表板中将该终结点显示为 **Web UI**。除非你指定端口，否则 Aspire 会分配主机端口。
+
+## 配置服务器
+
+### 选择映像变体并启用 GPU 支持
+
+映像变体默认为 `StableDiffusionCppImageVariant.Cuda`。在添加资源时可选择其他变体：
+
+| 变体 | 后端 |
+| ----------- | ----------------------------------- |
+| `Cuda` | NVIDIA CUDA |
+| `CudaSpark` | 针对 DGX Spark 优化的 NVIDIA CUDA |
+| `Vulkan` | Vulkan |
+| `Sycl` | Intel SYCL |
+| `Musa` | Moore Threads MUSA |
+
+调用 `WithGPUSupport` 可为所选后端添加容器运行时参数。CUDA 变体在使用 Docker 时使用 `--gpus all`，在使用 Podman 时使用 `--device nvidia.com/gpu=all`。Vulkan 和 SYCL 变体会将 `/dev/dri` 传递给容器。MUSA 变体不添加容器运行时参数。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import {
+  createBuilder,
+  StableDiffusionCppImageVariant,
+} from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const stableDiffusion = await builder.addStableDiffusionCpp(
+  'stable-diffusion',
+  {
+    imageVariant: StableDiffusionCppImageVariant.Vulkan,
+  }
+);
+await stableDiffusion.withGPUSupport();
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var stableDiffusion = builder.AddStableDiffusionCpp(
+        "stable-diffusion",
+        StableDiffusionCppImageVariant.Vulkan)
+    .WithGPUSupport();
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+### 配置端口和模型目录
+
+传递 `port` 可保留主机端口供服务器使用。传递 `modelsDirectory` 可更改用于存放模型文件的主机目录。相对路径从 AppHost 目录解析。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const stableDiffusion = await builder.addStableDiffusionCpp(
+  'stable-diffusion',
+  {
+    port: 5678,
+    modelsDirectory: './models',
+  }
+);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var stableDiffusion = builder.AddStableDiffusionCpp(
+    "stable-diffusion",
+    port: 5678,
+    modelsDirectory: "./models");
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+默认情况下，该集成会将 `.stable-diffusion-cpp/{resource-name}/models` 绑定装载到容器中的 `/models`，并将 `.stable-diffusion-cpp/{resource-name}/output` 绑定装载到容器中的 `/output`。模型目录用于将模型文件、LoRA 文件和放大器存储在容器生命周期之外。
+
+### 启用 VAE 平铺
+
+调用 `WithVaeTiling` 会将 `--vae-tiling` 选项传递给 stable-diffusion.cpp。该选项以分块方式处理 VAE 图像，以降低图像解码期间的峰值内存占用。
+
+### 添加 Hugging Face 模型
+
+使用仓库标识符以及该仓库中模型文件的路径调用 `AddHuggingFaceModel`。可选的 `revision` 参数默认为 `main`。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const stableDiffusion = await builder.addStableDiffusionCpp('stable-diffusion');
+await stableDiffusion.addHuggingFaceModel(
+  'stabilityai/stable-diffusion-xl-base-1.0',
+  'sd_xl_base_1.0.safetensors',
+  { revision: 'main' }
+);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var stableDiffusion = builder.AddStableDiffusionCpp("stable-diffusion");
+var model = stableDiffusion.AddHuggingFaceModel(
+    "stabilityai/stable-diffusion-xl-base-1.0",
+    "sd_xl_base_1.0.safetensors",
+    revision: "main");
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+模型下载在服务器启动之前运行。中断的下载会从其 `.part` 文件恢复，已完成的非空模型文件会被重用。每个服务器资源支持一个活动模型。
+
+当你想控制模型资源名称时，使用带显式资源名称的重载会很有用：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const stableDiffusion = await builder.addStableDiffusionCpp('stable-diffusion');
+await stableDiffusion.addNamedHuggingFaceModel(
+  'sd-xl',
+  'stabilityai/stable-diffusion-xl-base-1.0',
+  'sd_xl_base_1.0.safetensors'
+);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var stableDiffusion = builder.AddStableDiffusionCpp("stable-diffusion");
+var model = stableDiffusion.AddHuggingFaceModel(
+    name: "sd-xl",
+    repository: "stabilityai/stable-diffusion-xl-base-1.0",
+    fileName: "sd_xl_base_1.0.safetensors");
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+### 使用受限或私有的 Hugging Face 仓库
+
+创建一个机密参数并将其传递给 `WithHuggingFaceToken`。下载器在获取模型时会将该令牌作为 Bearer 授权标头发送。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const token = await builder.addParameter('hugging-face-token', {
+  secret: true,
+});
+const stableDiffusion = await builder.addStableDiffusionCpp('stable-diffusion');
+await stableDiffusion.withHuggingFaceToken(token);
+await stableDiffusion.addHuggingFaceModel(
+  'organization/model',
+  'model.safetensors'
+);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var token = builder.AddParameter("hugging-face-token", secret: true);
+var stableDiffusion = builder.AddStableDiffusionCpp("stable-diffusion")
+    .WithHuggingFaceToken(token);
+
+stableDiffusion.AddHuggingFaceModel(
+    "organization/model",
+    "model.safetensors");
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+  该令牌用于模型下载。此集成不会将服务器配置为要求
+  对其 HTTP 终结点的请求携带此令牌。
+</Aside>
+
+### 添加 LoRA 和放大器文件
+
+将兼容的 LoRA 文件放在 `.stable-diffusion-cpp/{resource-name}/models/loras` 中，将高分辨率放大器模型放在 `.stable-diffusion-cpp/{resource-name}/models/upscalers` 中。此集成会在启动服务器之前创建这些目录。
+
+## 托管集成运行状况检查
+
+该集成会在服务器的 `http` 终结点上为 `/` 添加 HTTP 运行状况检查。Aspire 使用此终结点的响应来报告服务器运行状况。
+
+## 连接属性
+
+服务器资源公开一个包含 HTTP 终结点的 `Uri` 属性。使用 `WithReference` 引用服务器可使该属性对使用方应用程序可用。该资源的连接字符串为 `Endpoint={Uri}`。有关属性名称和使用方应用示例，请参阅[连接到 Stable Diffusion.cpp](/zh-cn/integrations/ai/stable-diffusion-cpp/stable-diffusion-cpp-connect/)。
+
+## AppHost API 参考
+
+生成的 API 导出包含以下方法和类型：
+
+- `AddStableDiffusionCpp(name, imageVariant = Cuda, port = null, modelsDirectory = null)` 创建服务器资源。支持的映像变体为 `Cuda`、`CudaSpark`、`Vulkan`、`Sycl` 和 `Musa`。
+- `WithGPUSupport()` 为所选映像变体添加运行时参数。
+- `WithVaeTiling()` 启用 VAE 平铺。
+- `WithHuggingFaceToken(token)` 为经过身份验证的模型下载配置参数资源。
+- `AddHuggingFaceModel(repository, fileName, revision = "main")` 添加一个模型资源，其名称派生自模型文件名。
+- `AddHuggingFaceModel(name, repository, fileName, revision = "main")` 添加一个具有显式名称的模型资源。其 TypeScript 导出为 `addNamedHuggingFaceModel`。
+
+`StableDiffusionCppResource` 公开其 `ImageVariant`、`Model`、`PrimaryEndpoint` 和 `UriExpression` 属性。`StableDiffusionCppModelResource` 公开其 `Parent`、`Repository`、`FileName` 和 `Revision` 属性。
+
+## 另请参阅
+
+- [Stable Diffusion.cpp 入门](/zh-cn/integrations/ai/stable-diffusion-cpp/stable-diffusion-cpp-get-started/)
+- [连接到 Stable Diffusion.cpp](/zh-cn/integrations/ai/stable-diffusion-cpp/stable-diffusion-cpp-connect/)
+- [stable-diffusion.cpp 服务器](https://github.com/leejet/stable-diffusion.cpp)

@@ -1,0 +1,93 @@
+---
+title: Azure App Service 集成入门
+description: 了解 Aspire Azure App Service 集成如何使用 Azure 预配模型将 Aspire AppHost 资源部署到 Azure App Service。
+prev: false
+---
+
+import { Image } from 'astro:assets';
+import { Badge, LinkButton, Steps } from '@astrojs/starlight/components';
+import appServiceIcon from '@assets/icons/azure-app-services.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={appServiceIcon}
+  alt="Azure App Service 徽标"
+  height={100}
+  width={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+<Badge text="🧪 预览" variant="note" size="large" />
+
+[Azure App Service](https://learn.microsoft.com/azure/app-service/) 是一个完全托管的平台，用于构建、部署和缩放 Web 应用。Aspire 应用在开发期间本地运行，但暂存和生产需要可缩放的生产就绪基础设施。Aspire Azure App Service 集成让你把 App Service 环境（App Service 计划）建模为 AppHost 中的一等资源，并自动将面向 Web 的项目资源和由 Dockerfile 提供支持的容器部署到其中。
+
+## 为什么将 Azure App Service 与 Aspire 一起使用
+
+通过 Aspire 添加 Azure App Service 环境——而不是手动配置部署基础设施——可以带来：
+
+- **无需额外本地设置。** 在开发期间，你的项目照常本地运行。只有在发布时才会预配 App Service 环境。
+- **自动确定部署目标。** 一旦 App Service 环境位于 AppHost 中，所有受支持的计算资源（项目资源和由 Dockerfile 提供支持的容器）都会自动部署到其中——无需额外关联配置。
+- **可选自定义。** 仅当需要自定义生成的网站时（例如添加应用程序设置、标记或部署槽位），才使用 <ApiReference name="Aspire.Hosting.AzureAppServiceComputeResourceExtensions.PublishAsAzureAppServiceWebsite" />。
+- **部署槽位。** 通过为环境配置一个命名的部署槽位来安全地暂存更改，以便新部署先进入暂存环境，然后再交换到生产环境。
+- **由 Bicep 提供支持的预配。** 托管集成从同一份 C# 或 TypeScript AppHost 代码生成所有必需的 Azure 资源——App Service 计划、Azure 容器注册表和托管标识。无需手工编写 Bicep。
+
+## 各部分如何协同工作
+
+Azure App Service 是**部署目标**，而不是数据服务。使用方应用中无需安装任何客户端库。相反，托管集成会将 App Service 环境接入 Aspire 清单，以便 [`aspire deploy`](/zh-cn/reference/cli/commands/aspire-deploy/) 知道将每个计算资源发送到哪里。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group azure(logos:azure-icon)[Azure]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service env(aspire:azure-app-service)[App Service environment] in apphost
+  service project(iconoir:code)[Project or container resource] in apphost
+
+  service plan(aspire:azure-app-service)[App Service Plan] in azure
+  service acr(aspire:azure-container-registry)[Container Registry] in azure
+  service website(iconoir:app-window)[App Service website] in azure
+
+  hosting:R --> L:env
+  env:R --> L:project
+  project:R --> L:website
+  website:B --> T:plan
+  website:B --> T:acr
+```
+
+要达到这一目标需要两个步骤：在 AppHost 中为 App Service 环境建模，然后了解已部署的应用如何读取其运行时配置。
+
+<Steps>
+
+1. ### 在 AppHost 中设置 App Service
+
+    将 Azure App Service 托管集成添加到 AppHost，然后声明 App Service 环境。[Azure App Service 托管集成](/zh-cn/integrations/cloud/azure/azure-app-service/azure-app-service-host/)一文介绍了所有功能——部署槽位、基础设施自定义、应用程序设置等——并配有并排的 C# 和 TypeScript 示例。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-app-service/azure-app-service-host/'>
+        在 AppHost 中设置 App Service
+    </LinkButton>
+
+2. ### 已部署应用中的运行时配置
+
+    当 Aspire 将项目部署到 App Service 时，它会将连接字符串和资源引用作为环境变量注入——这些值与你的应用在本地读取的值相同。有关已部署应用如何使用这些环境变量的详细信息，请参阅 [Azure App Service 运行时配置](/zh-cn/integrations/cloud/azure/azure-app-service/azure-app-service-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-app-service/azure-app-service-connect/'>
+        运行时配置
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [本地 Azure 预配](/zh-cn/integrations/cloud/azure/local-provisioning/)
+- [部署你的第一个 Aspire 应用](/zh-cn/get-started/deploy-first-app/)

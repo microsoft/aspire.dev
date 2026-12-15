@@ -1,0 +1,197 @@
+---
+title: aspire update 命令
+description: 了解 aspire update 命令及其用法。此命令通过自动检测并更新过时的包和模板，帮助你将 Aspire 项目保持为最新状态。
+sidebar:
+  badge: Preview
+---
+
+import Include from '@components/Include.astro';
+import LearnMore from '@components/LearnMore.astro';
+
+## 名称
+
+`aspire update` - 更新项目中的 Aspire 包和模板。
+
+## 语法
+
+```bash title="Aspire CLI"
+aspire update [options]
+```
+
+## 描述
+
+`aspire update` 命令通过自动检测并更新过时的包、模板和仓库 CLI 引用，帮助你将 Aspire 项目保持为最新状态。它会在遵循通道配置的前提下查找过时的 Aspire NuGet 包，并智能处理复杂的依赖关系图。
+
+<Include relativePath="zh-cn/reference/cli/includes/project-search-logic-description.md" />
+
+该命令执行以下操作：
+
+- 检测项目中过时的 Aspire NuGet 包
+- 遵循你配置的 Aspire 通道（preview、stable 等）
+- 解析菱形依赖以避免重复更新
+- 在运行单次最终 `dotnet restore` 之前应用所有包版本编辑，这样添加 NuGet 源映射的通道切换不会在更新中途导致还原失败
+- 提供彩色输出，并附有详细的更改摘要
+
+### 非交互式用法
+
+使用 `--non-interactive` 时，还需传递 `--yes` 以显式确认更新操作。使用 `--non-interactive` 时省略 `--yes` 会报错：
+
+```bash title="Aspire CLI"
+aspire update --yes --non-interactive
+```
+
+如果指定 `--non-interactive` 而未指定 `--yes`，命令会以错误退出：
+
+```text title="Output"
+The update command requires --yes when the --non-interactive option is specified.
+```
+
+`--yes` 并不表示同意采用配置源。默认情况下，普通非交互式更新不会为没有绑定的应用采用源或保存退出选择。要在更新过程中接受可用源，还需传递 `--use-config-source`。若要明确拒绝，请传递 `--use-config-source false`。此选项不会更改现有的源绑定和退出选择。
+
+### 更新仓库中的 Aspire CLI 引用
+
+仓库可以通过 `.config/dotnet-tools.json` 或 `dotnet-tools.json` 中的 `Aspire.Cli` 条目，或 `package.json`（`dependencies`、`devDependencies` 或 `optionalDependencies`）中的 `@microsoft/aspire-cli` 条目，独立于你当前运行的可执行文件固定 Aspire CLI 版本。`aspire update` 会在更新 AppHost 集成的同时更新这些现有固定版本，或在没有 AppHost 时单独更新它们。
+
+发现过程从所选 AppHost 的目录（没有 AppHost 时为当前目录）开始，并在上级目录中搜索最近的 CLI 引用。在每一级，它会先检查 `.config/dotnet-tools.json`，再检查 `dotnet-tools.json`。.NET 搜索在找到 Aspire 条目或检查了标记为 `isRoot: true` 的清单后停止；npm 则独立搜索最近的包含 CLI 引用的 `package.json`。
+
+更新会保留无关的清单条目和 npm 版本说明符形式：精确版本或完整的 `^`/`~` 版本范围。不支持的说明符（例如 file、workspace 或别名引用以及复合范围）将被跳过并给出警告。
+
+.NET 固定版本通过所选包通道解析，与项目包更新相同。npm 在稳定/默认通道使用 `latest` dist-tag；请求显式的非稳定通道（例如 `daily`）要求该确切 CLI 版本已在 npm 上发布。
+
+更新仓库 CLI 引用只会更改清单；此步骤不会安装更新后的 CLI、替换正在运行的可执行文件或刷新锁文件。来宾 AppHost 的依赖安装仍可能在项目更新期间更改锁文件。之后请遵循打印的还原或安装说明：在所选通道的 NuGet 源可用的情况下运行 `dotnet tool restore`，或运行包管理器的安装命令，例如 `npm install`。
+
+### 更新来宾 AppHost 项目
+
+更新来宾 AppHost 项目（例如 TypeScript AppHost）时，`aspire update` 会在修改文件前检查所选的 Aspire SDK 版本。如果所选 SDK 比正在运行的 Aspire CLI 新：
+
+- **有仓库 CLI 引用时**：命令会提议更新固定版本，而不是替换正在运行的可执行文件。更新固定版本后，或固定版本已是最新时，它会跳过项目更新并要求你还原或安装 CLI，然后重新运行 `aspire update`。
+- **没有仓库 CLI 引用时**：命令会提议更新 CLI 本身。如果确认，它会跳过项目更新，并遵循[根据安装方式更新 CLI](#根据安装方式更新-cli)的行为，要么下载二进制文件，要么打印需手动运行的包管理器命令。
+
+更新 CLI 后，重新运行 `aspire update` 以完成项目更新。此检查有助于防止在 CLI 捆绑的代码生成器不支持所选 SDK 版本时，来宾 AppHost 项目被置于损坏状态。
+
+:::tip
+如果你的仓库未固定 CLI，可以在更新来宾 AppHost 项目之前运行 `aspire update --self`。遵循其打印的任何包管理器说明以完成 CLI 更新。对于有 CLI 固定版本的仓库，请改用普通的 `aspire update` 并遵循还原或安装指南；`--self` 不会更新这些固定版本。
+:::
+
+### 根据安装方式更新 CLI
+
+`aspire update --self`（以及在有较新版本可用时显示的更新通知）会根据 CLI 的安装方式进行调整，以免覆盖由包管理器拥有的文件：
+
+- 当 CLI 从 **npm** 安装（`@microsoft/aspire-cli` 包）时，命令会打印要运行的 npm 更新命令，而不是下载新的二进制文件：
+
+  ```text title="Output"
+  To update the Aspire CLI when installed from npm, run:
+    npm install -g @microsoft/aspire-cli@latest
+  ```
+
+- 当 CLI 使用**安装脚本**或其他**二进制安装**方式安装时，`aspire update --self` 会直接下载并安装最新的 CLI 二进制文件。
+- 当 CLI 作为 **.NET 工具**安装时，命令会打印要运行的 `dotnet tool update` 命令。
+- 当 CLI 通过 **Nix**（profile 或 flake）安装时，命令会打印要运行的 Nix 更新命令，而不是下载新的二进制文件。由于 Nix 存储是只读的，无法就地更新二进制文件：
+
+  ```text title="Output"
+  To update the Aspire CLI when installed from Nix, update the profile package or flake input:
+    nix profile upgrade aspire-cli
+    nix flake update <input-name>
+  ```
+
+  对于 profile 安装，运行 `nix profile upgrade aspire-cli`；对于项目 flake，运行 `nix flake update <input-name>`。
+
+:::caution[仅使用你信任的源]
+由配置源选择的内容可能会在你的机器上运行代码，或影响智能体的行为。当 CLI 在更新期间提供源，或通过 `--config-source` 获取已保存的源时，会显示信任警告。`--yes` 和 `--use-config-source` 均不会抑制该警告。在接受或刷新源之前，请查看该源及其引用的内容。请参阅[配置源](/zh-cn/extensibility/config-sources/)。
+:::
+
+## 选项
+
+以下选项可用：
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-project.md" />
+
+- **`--self`**
+
+  将 Aspire CLI 本身更新到最新版本。CLI 会根据安装方式进行调整：npm 和 .NET 工具安装会打印要运行的相应包管理器命令，而安装脚本和其他二进制安装会直接下载最新的二进制文件。请参阅[根据安装方式更新 CLI](#根据安装方式更新-cli)。
+
+- **`--config-source`**
+
+  仅刷新最近的已保存应用本地[配置源](/zh-cn/extensibility/config-sources/)并应用其共享设置。提供的技能和集成部分会替换相应的本地部分，包括本地编辑。这不会采用新源、更新包、更新 SDK 或 CLI、重新生成模板，或协调现有智能体注册。如果没有活动的已保存绑定，或应用已选择退出，命令会报告没有可更新的源，并成功退出而不获取。
+
+  不能与 `--self`、`--migrate`、`--channel`、`--quality` 或 `--nuget-config-dir` 组合使用。非交互式刷新还需要 `--yes`。
+
+- **`--use-config-source [true|false]`**
+
+  选择是否在普通项目更新期间（当应用没有源绑定或已保存的退出选择时）采用提供的配置源。传递 `--use-config-source` 或 `--use-config-source true` 表示接受，传递 `--use-config-source false` 表示拒绝并保存应用本地退出选择。在没有可用源时请求接受会报错。
+
+  省略时，交互式更新可以询问是否同意；非交互式更新会跳过采用。现有绑定和退出选择会保留。若要刷新现有绑定而不更新包，请改用 `--config-source`。
+
+- **`--channel`**
+
+  要更新到的通道（`stable`、`staging`、`daily`）。切换通道时，`aspire update` 会先将所有包版本编辑应用到项目，然后运行单次 `dotnet restore`，确保为目标通道添加的 NuGet 源映射在任何还原尝试之前就已就位。
+
+  对于非稳定通道（`staging`、`daily`），`aspire update` 会在项目级 `nuget.config` 中创建或更新该通道的源。它不会将你计算机级 NuGet 配置中的源或源映射复制到该文件中。如果你的有效 NuGet 配置未使用包源映射，则添加源时不启用映射，因此其他包仍从现有源解析。如果启用了映射，`aspire update` 会为通道源添加 Aspire 包映射，并保留现有映射。它绝不会添加映射 `<clear />` 或包罗万象的 nuget.org 映射，并且会保留你编写的条目（例如 `<clear />` 和已禁用的源）不变。对于 `stable` 通道，不会创建 `nuget.config`，因为 nuget.org 已经是默认的 NuGet 源。如果存在现有 `nuget.config`，且项目在切换到或使用 `stable` 时有包或通道更新要应用，这些更改会作为该更新的一部分应用，以删除任何过时的通道特定源条目。如果项目已是最新，`aspire update` 会报告这一点并在触碰 `nuget.config` 之前退出，因此先前 `staging` 或 `daily` 切换留下的过时通道特定源条目可能会保留到下一次实际应用更改的更新。
+
+  当你切换到可持久化的通道（例如 `daily`）时，如果 `aspire.config.json` 文件已存在，`aspire update` 还会重写其中的顶层 `channel` 键。只有注册为_显式_通道的通道才会被持久化，但有一个例外：`stable` 通道被视为可移植的默认值，故意不固定。持久化的通道会使后续 `aspire add` 和 `aspire update` 运行针对你刚切换到的通道解析包。
+
+  `staging` 通道只能从 `stable` 或 `staging` 的 Aspire CLI 版本解析。daily、local 和每个 PR 的 CLI 版本没有确定性的 staging 源，因此从这些版本之一请求 `--channel staging` 会失败，并在错误中注明正在运行的 CLI 身份，同时指向恢复选项：安装 staging 或 stable 的 Aspire CLI，或设置 `overrideStagingFeed` 配置值（例如 `aspire config set -g overrideStagingFeed <feed-url>`）以指向你要使用的 staging 源。请参阅 CLI 配置参考中的 [`overrideStagingFeed`](/zh-cn/reference/cli/configuration/#aspire-config-展示的设置)。
+
+- **`-y, --yes`**
+
+  无需用户输入自动确认更新提示。在 CI/CD 管道或其他非交互式环境中使用此选项可跳过确认对话框。这不会接受新的配置源；请使用 `--use-config-source` 进行该选择。
+
+- **`--nuget-config-dir`**
+
+  包含要用于搜索包的 `NuGet.Config` 文件的目录路径。未指定时，命令会在当前目录及其父目录中搜索 `NuGet.Config` 文件。
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-help.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-log-level.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-non-interactive.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-nologo.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-banner.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-wait.md" />
+
+## 示例
+
+- 分析并更新过时的 Aspire 包和模板：
+
+  ```bash title="Aspire CLI"
+  aspire update
+  ```
+
+- 更新特定 AppHost 项目：
+
+  ```bash title="Aspire CLI"
+  aspire update --apphost './projects/apphost/orchestration.AppHost.csproj'
+  ```
+
+- 在 CI/CD 管道中更新包而不进行交互式提示：
+
+  ```bash title="Aspire CLI"
+  aspire update --yes --non-interactive
+  ```
+
+- 以非交互式方式更新包，并为没有绑定或退出选择的应用接受可用配置源：
+
+  ```bash title="Aspire CLI"
+  aspire update --use-config-source --yes --non-interactive
+  ```
+
+- 仅刷新应用已保存的配置源而不进行交互式提示：
+
+  ```bash title="Aspire CLI"
+  aspire update --config-source --yes --non-interactive
+  ```
+
+- 使用特定的 NuGet 配置文件更新包：
+
+  ```bash title="Aspire CLI"
+  aspire update --nuget-config-dir './config'
+  ```
+
+- 将包更新到 daily 预览通道：
+
+  ```bash title="Aspire CLI"
+  aspire update --channel daily
+  ```

@@ -1,0 +1,240 @@
+---
+title: 在 AppHost 中设置 Elasticsearch
+description: 了解如何使用 Aspire Elasticsearch 托管集成在 Aspire 解决方案中编排和配置 Elasticsearch 实例。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import elasticIcon from '@assets/icons/elastic-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={elasticIcon}
+  alt="Elasticsearch 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Elasticsearch 托管集成的参考。它列举了 AppHost API（附 C# 示例），用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Elasticsearch 资源建模。
+
+如果你刚接触 Elasticsearch 集成，请从 [Elasticsearch 集成入门](/zh-cn/integrations/databases/elasticsearch/elasticsearch-get-started/)指南开始。关于使用方应用如何读取本页公开的连接信息，请参阅[连接到 Elasticsearch](../elasticsearch-connect/)。
+
+## 安装
+
+若要开始构建使用 Elasticsearch 的 Aspire 应用，请安装 [📦 Aspire.Hosting.Elasticsearch](https://www.nuget.org/packages/Aspire.Hosting.Elasticsearch) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add elasticsearch
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方法：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Elasticsearch@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Elasticsearch" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add elasticsearch
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Elasticsearch 托管集成包添加到 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Elasticsearch": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+<Aside type="caution">
+  TypeScript AppHost 当前不公开 `addElasticsearch(...)` API。安装包后，可以使用 `builder.addConnectionString(...)` 引用现有 Elasticsearch 实例，或使用 `docker.io/library/elasticsearch` 容器映像通过 `builder.addContainer(...)` 启动新实例。
+</Aside>
+
+</TabItem>
+</Tabs>
+
+## 添加 Elasticsearch 资源
+
+在 AppHost 项目中安装托管集成后，可以按以下示例添加 Elasticsearch 资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var elasticsearch = builder.AddElasticsearch("elasticsearch");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(elasticsearch);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+TypeScript AppHost 当前不公开 `addElasticsearch(...)` API。若要向 TypeScript AppHost 添加 Elasticsearch 实例，请使用 `docker.io/library/elasticsearch` 容器映像通过 `builder.addContainer(...)` 添加，或使用 [`builder.addConnectionString(...)`](/zh-cn/get-started/app-host/) 引用现有实例。
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 当 Aspire 向 AppHost 添加容器映像（如前面示例中的 `docker.io/library/elasticsearch` 映像）时，它会在本地计算机上创建新的 Elasticsearch 实例。
+
+1. Elasticsearch 资源包含默认凭据：`username` 为 `"elastic"`，以及随机生成的密码。若要设置显式密码，请参阅[添加带参数的 Elasticsearch 资源](#添加带参数的-elasticsearch-资源)。
+
+1. AppHost 引用调用会在使用方项目中配置一个连接，其名称与所引用的 Elasticsearch 资源相同，例如前面示例中的 `elasticsearch`。
+
+</Steps>
+
+<Aside type="note">
+    从 AppHost 引用 Elasticsearch 资源时，Aspire 会向使用方项目提供若干属性，例如连接 URI。有关这些属性的完整列表以及各语言的连接示例，请参阅[连接到 Elasticsearch](../elasticsearch-connect/)。
+</Aside>
+
+## 添加带数据卷的 Elasticsearch 资源
+
+按以下示例向 Elasticsearch 资源添加数据卷：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var elasticsearch = builder.AddElasticsearch("elasticsearch")
+    .WithDataVolume(isReadOnly: false);
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(elasticsearch);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+TypeScript AppHost 当前不公开 `addElasticsearch(...)` API。Elasticsearch 在 TypeScript AppHost 中不支持数据卷配置。
+</TabItem>
+</Tabs>
+
+数据卷用于在容器的生命周期之外持久保存 Elasticsearch 数据。数据卷会装载到 Elasticsearch 容器中的 `/usr/share/elasticsearch/data` 路径，如果未提供 `name` 参数，则会随机生成名称。有关数据卷的详细信息，以及为什么数据卷优先于[绑定装载](#添加带数据绑定装载的-elasticsearch-资源)，请参阅 [Docker 文档：卷](https://docs.docker.com/engine/storage/volumes)。
+
+## 添加带数据绑定装载的 Elasticsearch 资源
+
+按以下示例向 Elasticsearch 资源添加数据绑定装载：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var elasticsearch = builder.AddElasticsearch("elasticsearch")
+    .WithDataBindMount(
+        source: @"C:\Elasticsearch\Data",
+        isReadOnly: false);
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(elasticsearch);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+TypeScript AppHost 当前不公开 `addElasticsearch(...)` API。Elasticsearch 在 TypeScript AppHost 中不支持数据绑定装载配置。
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+    与[卷](https://docs.docker.com/engine/storage/volumes/)相比，数据[绑定装载](https://docs.docker.com/engine/storage/bind-mounts/)的功能有限；卷提供更好的性能、可移植性和安全性，因此更适合生产环境。不过，绑定装载允许直接访问和修改主机系统上的文件，非常适合需要实时更改的开发和测试。
+</Aside>
+
+数据绑定装载依赖主机的文件系统在容器重启之间持久保存 Elasticsearch 数据。数据绑定装载会装载到主机上的 `C:\Elasticsearch\Data`（Windows）或 `/Elasticsearch/Data`（Unix）路径，并在 Elasticsearch 容器中生效。有关数据绑定装载的详细信息，请参阅 [Docker 文档：绑定装载](https://docs.docker.com/engine/storage/bind-mounts)。
+
+## 添加带参数的 Elasticsearch 资源
+
+如果希望显式提供容器映像使用的密码，可以将其作为参数传递：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var password = builder.AddParameter("password", secret: true);
+
+var elasticsearch = builder.AddElasticsearch("elasticsearch", password: password);
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(elasticsearch);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+TypeScript AppHost 当前不公开 `addElasticsearch(...)` API。Elasticsearch 在 TypeScript AppHost 中不支持密码参数。
+</TabItem>
+</Tabs>
+
+如果未提供 `password` 参数，Aspire 会自动生成强密码。有关提供参数的详细信息，请参阅[外部参数](/zh-cn/get-started/resources/)。
+
+## 连接到现有 Elasticsearch 实例
+
+若要引用外部管理的 Elasticsearch 实例，而不是将 Elasticsearch 作为容器运行，请使用 <ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.AddConnectionString" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var elasticsearch = builder.AddConnectionString("elasticsearch");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(elasticsearch);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const elasticsearch = await builder.addConnectionString("elasticsearch");
+
+await builder.addNodeApp("my-app", "./app", "index.js")
+    .withReference(elasticsearch);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+使用 `AddConnectionString` 和 `addConnectionString` 时，Aspire 会从 AppHost 配置中的 `ConnectionStrings:elasticsearch`（或环境变量 `ConnectionStrings__elasticsearch`）解析 `elasticsearch`。使用方应用会将该值作为单个连接字符串接收，而不会收到拆解后的 Elasticsearch 资源特定连接属性变量（如 `ELASTICSEARCH_URI`）。
+
+## 连接属性
+
+有关 Elasticsearch 资源连接属性的完整参考，以及 C#、TypeScript、Python 和 Go 中的使用方应用如何读取这些属性，请参阅[连接到 Elasticsearch](../elasticsearch-connect/)。
+
+## 托管集成运行状况检查
+
+Elasticsearch 托管集成会自动为 Elasticsearch 资源添加运行状况检查。该运行状况检查会验证 Elasticsearch 实例是否正在运行，以及能否与它建立连接。
+
+该托管集成依赖 [📦 AspNetCore.HealthChecks.Elasticsearch](https://www.nuget.org/packages/AspNetCore.HealthChecks.Elasticsearch) NuGet 包。

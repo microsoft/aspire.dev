@@ -1,0 +1,493 @@
+---
+title: Azure Data Lake Storage
+description: 了解如何使用 Aspire Azure Data Lake Storage 集成连接到 Azure Data Lake Storage Gen2，以处理大数据分析工作负载。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import dataLakeIcon from '@assets/icons/azure-datalake-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={dataLakeIcon}
+  alt="Azure Data Lake Storage 徽标"
+  height={80}
+  width={80}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Azure Data Lake Storage Gen2](https://azure.microsoft.com/services/storage/data-lake-storage/) 是一组构建在 Azure Blob 存储之上、用于大数据分析的功能。Aspire Azure Data Lake Storage 托管集成将 Data Lake 资源建模为 Azure 存储资源的子级，客户端集成则注册 `DataLakeServiceClient` 和 `DataLakeFileSystemClient` 实例以供依赖关系注入使用。
+
+## 托管集成
+
+Azure Data Lake Storage 托管集成将 Data Lake 资源建模为 Azure 存储资源的子级。若要添加 Data Lake 资源，请将 [📦 Aspire.Hosting.Azure.Storage](https://www.nuget.org/packages/Aspire.Hosting.Azure.Storage) NuGet 包安装到 [AppHost](/zh-cn/get-started/app-host/) 项目中：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add azure-storage
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Azure.Storage@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Azure.Storage" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add azure-storage
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会使用 Azure 存储托管集成包更新 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.Storage": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add azure-storage
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会使用 Azure 存储托管集成包更新 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.Storage": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+### 添加 Azure Data Lake 资源
+
+在 AppHost 项目中，对 Azure 存储资源构建器调用 <ApiReference name="Aspire.Hosting.AzureStorageExtensions.AddDataLake" /> 以添加 Data Lake 资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.AddAzureStorage("storage");
+var dataLake = storage.AddDataLake("datalake");
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(dataLake)
+    .WaitFor(dataLake);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const storage = await builder.addAzureStorage("storage");
+const dataLake = await storage.addDataLake("datalake");
+
+await builder.addDotnetProject("api", "../ExampleProject/ExampleProject.csproj")
+    .withReference(dataLake)
+    .waitFor(dataLake);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	storage := builder.AddAzureStorage("storage")
+	dataLake := storage.AddDataLake("datalake")
+
+	builder.AddDotnetProject("api", "../ExampleProject/ExampleProject.csproj").
+		WithReference(dataLake).
+		WaitFor(dataLake)
+
+	// After adding all resources, run the app...
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+</TabItem>
+</Tabs>
+
+前面的代码：
+
+- 添加名为 `storage` 的 Azure 存储资源。
+- 添加名为 `datalake` 的 Data Lake 资源，作为存储资源的子级。
+- 将 Data Lake 资源的引用传递给使用方项目，并等待其准备就绪。
+
+<Aside type="caution" title="不支持模拟器">
+Azure Data Lake Storage **不**支持 Azure 存储模拟器。必须使用启用了分层命名空间 (HNS) 的实际 Azure 存储账户，或使用连接字符串进行本地开发。
+</Aside>
+
+### 添加 Azure Data Lake 文件系统资源
+
+还可以使用 <ApiReference name="Aspire.Hosting.AzureStorageExtensions.AddDataLakeFileSystem" /> 直接从存储资源添加 Data Lake 文件系统资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.AddAzureStorage("storage");
+var dataLake = storage.AddDataLake("datalake");
+var fileSystem = storage.AddDataLakeFileSystem("analytics", "analytics-data");
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(dataLake)
+    .WithReference(fileSystem)
+    .WaitFor(dataLake);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const storage = await builder.addAzureStorage("storage");
+const dataLake = await storage.addDataLake("datalake");
+const fileSystem = await storage.addDataLakeFileSystem("analytics", { dataLakeFileSystemName: "analytics-data" });
+
+await builder.addDotnetProject("api", "../ExampleProject/ExampleProject.csproj")
+    .withReference(dataLake)
+    .withReference(fileSystem)
+    .waitFor(dataLake);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	storage := builder.AddAzureStorage("storage")
+	dataLake := storage.AddDataLake("datalake")
+	dataLakeFileSystemName := "analytics-data"
+	fileSystem := storage.AddDataLakeFileSystem("analytics", aspire.AddDataLakeFileSystemDataLakeFileSystemName(dataLakeFileSystemName))
+
+	builder.AddDotnetProject("api", "../ExampleProject/ExampleProject.csproj").
+		WithReference(dataLake).
+		WithReference(fileSystem).
+		WaitFor(dataLake)
+
+	// After adding all resources, run the app...
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+</TabItem>
+</Tabs>
+
+`AddDataLakeFileSystem`（或 `addDataLakeFileSystem`）方法接受以下参数：
+- `name`：Aspire 中使用的资源名称。
+- `dataLakeFileSystemName`（可选）：Azure 中的实际文件系统名称。如果未指定，则默认为资源名称。
+
+<Aside type="note">
+`AddDataLake` 和 `AddDataLakeFileSystem` 都是在存储资源上调用，而不是相互调用。调用其中任一方法时，存储账户都会自动配置为启用分层命名空间 (HNS)，这是 Data Lake Storage Gen2 所必需的。
+</Aside>
+
+### 自定义预配基础设施
+
+Data Lake 资源是 Azure 存储资源的一部分，而 Azure 存储资源是 `AzureProvisioningResource` 的子类。可以使用存储资源上的 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> API 自定义生成的 Bicep。例如，可以配置存储 SKU、访问层和其他属性：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.AddAzureStorage("storage")
+    .ConfigureInfrastructure(infra =>
+    {
+        var storageAccount = infra.GetProvisionableResources()
+            .OfType<StorageAccount>()
+            .Single();
+
+        storageAccount.Sku = new StorageSku { Name = StorageSkuName.PremiumLrs };
+        storageAccount.Tags.Add("workload", "analytics");
+    });
+
+var dataLake = storage.AddDataLake("datalake");
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(dataLake);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const storage = await builder.addAzureStorage("storage")
+    .configureInfrastructure(infra => {
+        const storageAccount = infra.getProvisionableResources()
+            .filter(r => r.type === "StorageAccount")[0];
+
+        storageAccount.sku = { name: "Premium_LRS" };
+        storageAccount.tags["workload"] = "analytics";
+    });
+
+const dataLake = await storage.addDataLake("datalake");
+
+await builder.addDotnetProject("api", "../ExampleProject/ExampleProject.csproj")
+    .withReference(dataLake);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+有关自定义 Azure 存储预配的详细信息，请参阅 [Azure Blob 存储：自定义预配基础设施](/zh-cn/integrations/cloud/azure/azure-storage-blobs/azure-storage-blobs-host/#自定义预配基础结构)。
+
+## 客户端集成
+
+若要开始使用 Aspire Azure Data Lake Storage 客户端集成，请在客户端使用方项目中安装 [📦 Aspire.Azure.Storage.Files.DataLake](https://www.nuget.org/packages/Aspire.Azure.Storage.Files.DataLake) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Azure.Storage.Files.DataLake" />
+
+### 添加 Azure Data Lake 服务客户端
+
+在客户端使用方项目的 `Program.cs` 文件中，调用 `AddAzureDataLakeServiceClient` 以注册 `DataLakeServiceClient` 供依赖关系注入使用：
+
+```csharp
+builder.AddAzureDataLakeServiceClient("datalake");
+```
+
+然后，可以使用依赖关系注入检索 `DataLakeServiceClient` 实例：
+
+```csharp
+public class ExampleService(DataLakeServiceClient client)
+{
+    // Use client...
+}
+```
+
+### 添加 Azure Data Lake 文件系统客户端
+
+还可以注册 `DataLakeFileSystemClient` 以访问特定的文件系统：
+
+```csharp
+builder.AddAzureDataLakeFileSystemClient("analytics");
+```
+
+然后，可以使用依赖关系注入检索 `DataLakeFileSystemClient` 实例：
+
+```csharp
+public class ExampleService(DataLakeFileSystemClient client)
+{
+    // Use client...
+}
+```
+
+### 键控服务
+
+这两个客户端方法都有键控变体，用于注册多个客户端：
+
+```csharp
+builder.AddKeyedAzureDataLakeServiceClient("datalake1");
+builder.AddKeyedAzureDataLakeServiceClient("datalake2");
+
+builder.AddKeyedAzureDataLakeFileSystemClient("analytics");
+builder.AddKeyedAzureDataLakeFileSystemClient("archive");
+```
+
+### 配置
+
+Azure Data Lake Storage 客户端集成支持多种配置方法。
+
+#### 使用连接字符串
+
+在调用 `AddAzureDataLakeServiceClient` 时提供连接名称：
+
+```csharp
+builder.AddAzureDataLakeServiceClient("datalake");
+```
+
+连接字符串从 `ConnectionStrings` 节中检索。支持两种格式：
+
+**服务 URI（推荐）**：
+
+```json
+{
+  "ConnectionStrings": {
+    "datalake": "https://{account_name}.dfs.core.windows.net/"
+  }
+}
+```
+
+使用服务 URI 时，将使用[默认凭据](/zh-cn/integrations/cloud/azure/azure-default-credential/)进行身份验证。
+
+**对于文件系统客户端**，请包含文件系统名称：
+
+```json
+{
+  "ConnectionStrings": {
+    "analytics": "https://{account_name}.dfs.core.windows.net/;FileSystemName=analytics-data"
+  }
+}
+```
+
+**Azure 存储连接字符串**：
+
+```json
+{
+  "ConnectionStrings": {
+    "datalake": "DefaultEndpointsProtocol=https;AccountName=myaccount;AccountKey=mykey;EndpointSuffix=core.windows.net"
+  }
+}
+```
+
+#### 使用配置提供程序
+
+该集成从 `Aspire:Azure:Storage:Files:DataLake` 配置节加载设置：
+
+```json
+{
+  "Aspire": {
+    "Azure": {
+      "Storage": {
+        "Files": {
+          "DataLake": {
+            "ServiceUri": "https://{account_name}.dfs.core.windows.net/",
+            "DisableHealthChecks": false,
+            "DisableTracing": false
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+#### 使用内联委托
+
+以编程方式配置设置：
+
+```csharp
+builder.AddAzureDataLakeServiceClient(
+    "datalake",
+    settings => settings.DisableHealthChecks = true);
+```
+
+配置客户端选项：
+
+```csharp
+builder.AddAzureDataLakeServiceClient(
+    "datalake",
+    configureClientBuilder: clientBuilder =>
+        clientBuilder.ConfigureOptions(
+            options => options.Diagnostics.ApplicationId = "myapp"));
+```
+
+### 客户端集成运行状况检查
+
+默认情况下，该集成会添加运行状况检查，用于验证与 Azure Data Lake Storage 的连接。该运行状况检查：
+
+- 在 `DisableHealthChecks` 为 `false`（默认值）时启用
+- 与 `/health` HTTP 终结点集成
+
+### 可观测性和遥测
+
+#### 日志记录
+
+该集成使用以下日志类别：
+
+- `Azure.Core`
+- `Azure.Identity`
+
+#### 跟踪
+
+该集成发出 OpenTelemetry 跟踪活动：
+
+- `Azure.Storage.Files.DataLake.DataLakeServiceClient`
+- `Azure.Storage.Files.DataLake.DataLakeFileSystemClient`
+
+#### 指标
+
+适用于 Data Lake Storage 的 Azure SDK 目前不发出指标。
+
+## 另请参阅
+
+- [Azure.Storage.Files.DataLake SDK 文档](https://github.com/Azure/azure-sdk-for-net/blob/main/sdk/storage/Azure.Storage.Files.DataLake/README.md)
+- [Azure Data Lake Storage Gen2](https://learn.microsoft.com/azure/storage/blobs/data-lake-storage-introduction)
+- [Azure 存储 Blob 集成](/zh-cn/integrations/cloud/azure/azure-storage-blobs/azure-storage-blobs-get-started/)

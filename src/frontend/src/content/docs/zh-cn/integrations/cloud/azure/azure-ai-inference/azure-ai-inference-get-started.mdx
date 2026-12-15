@@ -1,0 +1,100 @@
+---
+title: Azure AI Inference 集成入门
+description: 了解为何使用 Aspire Azure AI Inference 集成，以及它们如何融入你的 Aspire AppHost。
+---
+
+import { Image } from 'astro:assets';
+import { Badge, LinkButton, Steps } from '@astrojs/starlight/components';
+import aiFoundryIcon from '@assets/icons/foundry-icon.png';
+
+<Image
+  src={aiFoundryIcon}
+  alt="Azure AI Inference 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+<Badge text="🧪 Preview" variant="note" size="large" />
+
+[Azure AI Inference](https://learn.microsoft.com/azure/ai-services/openai/inference-api/) 提供统一的 REST API，用于调用部署在 Microsoft Foundry 和 Azure AI Services 中的 AI 模型。Aspire Azure AI Inference 集成让你在 AppHost 中将现有的 Azure AI Inference 终结点注册为命名连接，然后将连接信息注入到任何使用方应用——无论使用哪种语言。
+
+## 为什么将 Azure AI Inference 与 Aspire 一起使用
+
+通过 Aspire 添加 Azure AI Inference 连接——而不是在每个服务中硬编码终结点和 API 密钥——可为你带来：
+
+- **集中式凭据管理。** API 密钥和终结点在 AppHost 配置中存储一次，并自动注入到每个使用方应用。
+- **跨语言一致的连接信息。** 一旦你从使用方应用引用该连接，Aspire 就会以可预测的格式将连接字符串作为环境变量注入，这些属性可用于 C#、TypeScript、Python、Go 或任何其他语言。
+
+:::note[升级到 Aspire 17？]
+`Aspire.Azure.AI.Inference` C# 客户端集成已停用。对于 C# 应用，请使用 [`Aspire.Azure.AI.Extensions.OpenAI`](/zh-cn/integrations/ai/foundry/foundry-connect/#连接到模型部署)。请参阅[从 Aspire.Azure.AI.Inference 迁移](/zh-cn/integrations/ai/foundry/foundry-connect/#从-aspireazureaiinference-或-aspireazureaiopenai-迁移)。
+:::
+
+## 各部分如何协同工作
+
+Azure AI Inference 没有专用的 Aspire 托管集成。相反，你在 AppHost 中将现有终结点注册为命名连接字符串，并从使用方应用引用它。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service endpoint(iconoir:sparks)[Azure AI Inference endpoint] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  endpoint:R --> L:client
+  client:R --> L:app
+```
+
+达成目标需要两个步骤：在 AppHost 中注册连接字符串，然后从每个需要它的应用连接到终结点。
+
+<Steps>
+
+1. ### 在 AppHost 中注册 Azure AI Inference 连接
+
+   向 AppHost 添加指向现有 Azure AI Inference 终结点的命名连接字符串。Aspire 会将连接信息注入到每个引用它的使用方应用。
+
+    ```csharp title="AppHost.cs"
+    var builder = DistributedApplication.CreateBuilder(args);
+
+    var aiInference = builder.AddConnectionString("ai-foundry");
+
+    builder.AddDotnetProject("myapp", "../ExampleProject/ExampleProject.csproj")
+        .WithReference(aiInference);
+
+    // After adding all resources, run the app...
+    builder.Build().Run();
+    ```
+
+   将连接字符串存储在 AppHost 的配置中——本地开发期间通常存储在用户机密中——位于 `ConnectionStrings` 键下：
+
+    ```json title="User Secrets"
+    {
+      "ConnectionStrings": {
+        "ai-foundry": "Endpoint=https://{endpoint}/;Key={apikey};DeploymentId={deploymentName}"
+      }
+    }
+    ```
+
+2. ### 从使用方应用连接
+
+   当你从使用方应用引用该连接时，Aspire 会将连接字符串作为环境变量注入。请参阅[连接到 Azure AI Inference](/zh-cn/integrations/cloud/azure/azure-ai-inference/azure-ai-inference-connect/)，了解连接字符串格式、C#、Go、Python 和 TypeScript 的分语言示例，以及完整的 C# 客户端集成参考。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-ai-inference/azure-ai-inference-connect/'>
+        连接到 Azure AI Inference
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Azure AI Inference 文档](https://learn.microsoft.com/azure/ai-services/openai/inference-api/)
+- [Microsoft Foundry](https://ai.azure.com/)

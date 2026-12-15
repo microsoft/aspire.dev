@@ -1,0 +1,283 @@
+---
+title: 连接 DuckDB 集成
+description: 使用作用域或键控 .NET 连接、配置、运行状况检查和其他语言客户端，将 Aspire 应用连接到嵌入的 DuckDB 文件。
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+DuckDB 客户端集成针对嵌入的数据库注册 ADO.NET 连接。请按 [DuckDB 托管集成](/zh-cn/integrations/databases/duckdb/duckdb-host/)中所示的方式建模并引用该文件。示例使用名为 `analytics` 的资源。
+
+## 连接属性
+
+该资源会生成以下确切连接字符串格式之一：
+
+```text title="Writable connection"
+DataSource={databaseFilePath}
+```
+
+```text title="Read-only connection"
+DataSource={databaseFilePath};Access Mode=ReadOnly
+```
+
+Aspire 将该字符串作为 `ConnectionStrings__analytics` 注入。.NET 配置读取 `ConnectionStrings:analytics`。
+
+| 属性         | 环境变量               | 值                                                               |
+| ------------ | ---------------------- | ---------------------------------------------------------------- |
+| `DataSource` | `ANALYTICS_DATASOURCE` | 由资源目录和文件名构成的数据库文件路径。 |
+
+该资源不公开服务器主机、端口或 URI。`DataSource` 仅包含路径，不包含访问模式。
+
+<Aside type="caution">
+  数据库文件必须可供消费进程访问。引用资源不会复制该文件，也不会授予对其的访问权限。对于多个进程，请遵循 [DuckDB 并发指南](https://duckdb.org/docs/stable/connect/concurrency)；请勿针对同一文件运行独立的写入程序。
+</Aside>
+
+## 安装
+
+在消费 .NET 项目中安装 [📦 CommunityToolkit.Aspire.DuckDB.NET.Data](https://nuget.org/packages/CommunityToolkit.Aspire.DuckDB.NET.Data)：
+
+<InstallDotNetPackage packageName="CommunityToolkit.Aspire.DuckDB.NET.Data" />
+
+该包使用 `DuckDB.NET.Data.DuckDBConnection`。
+
+## 添加 DuckDB 客户端
+
+注册作用域连接，然后在执行 SQL 之前打开它：
+
+```csharp title="Program.cs"
+using DuckDB.NET.Data;
+using Microsoft.Extensions.Hosting;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.AddDuckDBConnection("analytics");
+
+var app = builder.Build();
+app.MapGet("/analytics", async (DuckDBConnection connection) =>
+{
+    await connection.OpenAsync();
+    using var command = connection.CreateCommand();
+    command.CommandText = "SELECT CAST(SUM(i) AS BIGINT) FROM range(10) AS values_table(i)";
+    var total = await command.ExecuteScalarAsync();
+    return Results.Ok(Convert.ToInt64(total));
+});
+app.Run();
+```
+
+该查询计算总和，不需要表或种子数据。依赖关系注入会在请求结束时释放作用域连接。
+
+连接名称必须与引用的资源名称匹配。注册会创建关闭的连接；它不会运行迁移或初始化应用程序表。
+
+## 添加键控 DuckDB 客户端
+
+使用键控作用域连接按名称选择数据库：
+
+```csharp title="Program.cs"
+using DuckDB.NET.Data;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.AddKeyedDuckDBConnection("analytics");
+
+var app = builder.Build();
+app.MapGet("/analytics", async (
+    [FromKeyedServices("analytics")] DuckDBConnection connection) =>
+{
+    await connection.OpenAsync();
+    using var command = connection.CreateCommand();
+    command.CommandText = "SELECT 1";
+    return Results.Ok(await command.ExecuteScalarAsync());
+});
+app.Run();
+```
+
+对于多个数据库，请为每个名称添加键控注册，并从 AppHost 中引用相应的资源。请参阅 [.NET 依赖关系注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+## 配置
+
+`DuckDBConnectionSettings` 公开 `ConnectionString` 和 `DisableHealthChecks`。禁用标志默认为 `false`。没有用于重试、跟踪、指标或命令超时的集成设置。
+
+### 连接字符串
+
+对于独立应用，请在配置中提供相同的连接名称：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "analytics": "DataSource=C:\\Data\\analytics.duckdb"
+  }
+}
+```
+
+对于内存中数据库，请使用 `DataSource=:memory:`。它不是 AppHost 文件资源，不会将数据保存到磁盘。
+
+### 配置提供程序
+
+非键控客户端绑定 `Aspire:DuckDB:Client`。键控客户端绑定 `Aspire:DuckDB:Client:{name}`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "DuckDB": {
+      "Client": {
+        "ConnectionString": "DataSource=C:\\Data\\analytics.duckdb",
+        "DisableHealthChecks": false,
+        "analytics": {
+          "ConnectionString": "DataSource=C:\\Data\\analytics.duckdb",
+          "DisableHealthChecks": false
+        }
+      }
+    }
+  }
+}
+```
+
+根 `Client` 设置适用于 `AddDuckDBConnection`。嵌套的 `analytics` 设置适用于 `AddKeyedDuckDBConnection("analytics")`；键控注册会绑定该子节，而不是将其与根合并。
+
+命名 `ConnectionStrings` 值会替代设置节中的 `ConnectionString`。内联委托最后运行。验证会延迟到解析连接时才进行。
+
+### 内联委托
+
+在绑定连接字符串之后配置设置：
+
+```csharp title="Program.cs"
+using DuckDB.NET.Data;
+using Microsoft.Extensions.Hosting;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.AddDuckDBConnection("analytics", settings =>
+{
+    settings.DisableHealthChecks = true;
+});
+
+var app = builder.Build();
+app.MapGet("/analytics", async (DuckDBConnection connection) =>
+{
+    await connection.OpenAsync();
+    using var command = connection.CreateCommand();
+    command.CommandText = "SELECT 1";
+    return Results.Ok(await command.ExecuteScalarAsync());
+});
+app.Run();
+```
+
+## 客户端集成运行状况检查
+
+该集成会创建单独连接、打开它并执行 `SELECT 1`。对于非键控注册，检查名称为 `DuckDB`；对于键控注册，检查名称为 `DuckDB_{name}`。设置 `DisableHealthChecks=true` 可省略该检查。
+
+可写的运行状况检查连接可以创建缺失的数据库文件。只读检查要求文件已存在。对于 `:memory:`，检查会打开单独的内存中数据库，而不会验证应用程序的表。
+
+使用[服务默认值](/zh-cn/get-started/csharp-service-defaults/)公开已注册的运行状况检查。该包本身不会映射 HTTP 运行状况终结点。
+
+## 可观测性和遥测
+
+此客户端集成不会注册 OpenTelemetry 跟踪、指标或日志记录提供程序。请单独配置应用程序检测和导出器。AppHost 的 `Running` 文件资源状态并不能证明 SQL 执行成功。
+
+## 从其他语言连接
+
+将注入的 `ANALYTICS_DATASOURCE` 路径与各语言的 DuckDB 客户端结合使用。以下示例要求**现有数据库文件**，并以只读方式显式打开它。它们不会从 `DataSource` 属性推断访问模式。
+
+当多个语言客户端打开同一文件时，请选择兼容的 DuckDB 引擎版本。
+
+<Tabs syncKey="duckdb-client-lang">
+<TabItem label="TypeScript">
+
+安装 [DuckDB Node.js Neo 客户端](https://duckdb.org/docs/stable/clients/node_neo/overview)：
+
+```bash title="Terminal"
+npm install @duckdb/node-api
+```
+
+使用 TypeScript 运行器运行此文件，或将其编译为 Node.js：
+
+```typescript title="index.ts"
+import { DuckDBInstance } from '@duckdb/node-api';
+
+const dataSource = process.env.ANALYTICS_DATASOURCE;
+if (!dataSource) {
+  throw new Error('ANALYTICS_DATASOURCE is required');
+}
+
+const instance = await DuckDBInstance.create(dataSource, {
+  access_mode: 'READ_ONLY',
+});
+const connection = await instance.connect();
+try {
+  const result = await connection.runAndReadAll('SELECT 1 AS value');
+  console.log(result.getRows());
+} finally {
+  connection.closeSync();
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+安装 [DuckDB Python 客户端](https://duckdb.org/docs/stable/clients/python/overview)：
+
+```bash title="Terminal"
+python -m pip install duckdb
+```
+
+```python title="app.py"
+import os
+import duckdb
+
+connection = duckdb.connect(
+    os.environ["ANALYTICS_DATASOURCE"],
+    read_only=True,
+)
+try:
+    print(connection.execute("SELECT 1").fetchone())
+finally:
+    connection.close()
+```
+
+</TabItem>
+<TabItem label="Go">
+
+在 Go 模块中安装 [duckdb-go](https://github.com/duckdb/duckdb-go)。该驱动程序需要 CGo 和受支持的 C/C++ 工具链：
+
+```bash title="Terminal"
+go get github.com/duckdb/duckdb-go/v2
+```
+
+```go title="main.go"
+package main
+
+import (
+    "database/sql"
+    "fmt"
+    "os"
+
+    _ "github.com/duckdb/duckdb-go/v2"
+)
+
+func main() {
+    dataSource := os.Getenv("ANALYTICS_DATASOURCE")
+    if dataSource == "" {
+        panic("ANALYTICS_DATASOURCE is required")
+    }
+    db, err := sql.Open("duckdb", dataSource+"?access_mode=read_only")
+    if err != nil {
+        panic(err)
+    }
+    defer db.Close()
+    var value int
+    if err := db.QueryRow("SELECT 1").Scan(&value); err != nil {
+        panic(err)
+    }
+    fmt.Println(value)
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 另请参阅
+
+- [DuckDB 托管集成](/zh-cn/integrations/databases/duckdb/duckdb-host/)
+- [DuckDB.NET](https://github.com/Giorgi/DuckDB.NET)
+- [DuckDB 客户端集成源代码](https://github.com/CommunityToolkit/Aspire/tree/main/src/CommunityToolkit.Aspire.DuckDB.NET.Data)

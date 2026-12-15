@@ -1,0 +1,112 @@
+---
+title: 连接到 Stable Diffusion.cpp 集成
+description: 从 Aspire 应用程序读取 Stable Diffusion.cpp 终结点和模型连接属性。
+next: false
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+本页说明当应用程序引用 Stable Diffusion.cpp 资源时 Aspire 提供的终结点信息。Community Toolkit 包托管服务器，但不包含客户端库。请将 HTTP 客户端与服务器 URI 配合使用，并遵循 [stable-diffusion.cpp API 文档](https://github.com/leejet/stable-diffusion.cpp)以了解支持的路由和请求格式。
+
+有关 AppHost 设置和配置，请参阅 [Stable Diffusion.cpp 托管集成](/zh-cn/integrations/ai/stable-diffusion-cpp/stable-diffusion-cpp-host/)。
+
+<Aside type="note">
+  该包不提供 Stable Diffusion.cpp 客户端集成。请使用 `Uri` 属性配置 HTTP 客户端，并参阅上游服务器文档了解请求路径和负载。
+</Aside>
+
+## 连接属性
+
+服务器资源公开以下连接属性：
+
+| 属性 | 说明                                    |
+| -------- | ---------------------------------------------- |
+| `Uri`    | 服务器 `http` 终结点的 HTTP URI。 |
+
+服务器连接字符串为：
+
+```text
+Endpoint=http://localhost:<assigned-port>
+```
+
+除非 AppHost 配置了固定端口，否则主机端口是动态分配的。如果引用名为 `stable-diffusion` 的资源，Aspire 会将其 `Uri` 连接属性以 `STABLE_DIFFUSION_URI` 形式公开给使用方应用程序。
+
+模型子资源也有连接字符串和属性：
+
+```text
+Endpoint=http://localhost:<assigned-port>;Model=stabilityai/stable-diffusion-xl-base-1.0/sd_xl_base_1.0.safetensors;Revision=main
+```
+
+| 属性   | 说明                                                 |
+| ---------- | ----------------------------------------------------------- |
+| `Uri`      | 父服务器的 HTTP URI。                               |
+| `Model`    | Hugging Face 仓库和文件路径，以 `/` 连接。 |
+| `Revision` | 选定的 Hugging Face 修订版本，默认为 `main`。   |
+
+除非提供显式名称，否则模型资源名称由服务器资源名称和模型文件名生成。连接属性前缀基于被引用的资源名称。
+
+## 从使用方应用读取终结点
+
+从使用方项目引用服务器资源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const stableDiffusion = await builder.addStableDiffusionCpp('stable-diffusion');
+await stableDiffusion.addHuggingFaceModel(
+  'stabilityai/stable-diffusion-xl-base-1.0',
+  'sd_xl_base_1.0.safetensors'
+);
+
+await builder
+  .addNodeApp('image-api', './image-api', 'index.js')
+  .withReference(stableDiffusion);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var stableDiffusion = builder.AddStableDiffusionCpp("stable-diffusion");
+stableDiffusion.AddHuggingFaceModel(
+    "stabilityai/stable-diffusion-xl-base-1.0",
+    "sd_xl_base_1.0.safetensors");
+
+builder.AddDotnetProject("image-api", "../ImageApi/ImageApi.csproj")
+    .WithReference(stableDiffusion);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+在应用程序中读取 `STABLE_DIFFUSION_URI`，并将其用作 HTTP 请求的基址：
+
+```csharp title="Program.cs"
+var stableDiffusionUri = builder.Configuration["STABLE_DIFFUSION_URI"]
+    ?? throw new InvalidOperationException("The Stable Diffusion.cpp URI is not configured.");
+
+builder.Services.AddHttpClient("stable-diffusion", client =>
+{
+    client.BaseAddress = new Uri(stableDiffusionUri);
+});
+```
+
+客户端名称和配置键遵循 AppHost 资源名称。如果资源名称更改，请相应更新使用方应用的键。
+
+## 另请参阅
+
+- [Stable Diffusion.cpp 托管集成](/zh-cn/integrations/ai/stable-diffusion-cpp/stable-diffusion-cpp-host/)
+- [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)
+- [Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire)

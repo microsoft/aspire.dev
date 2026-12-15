@@ -1,0 +1,55 @@
+---
+title: 编译器错误 ASPIRE009
+seoTitle: 'ASPIRE009：无法解析 Aspire CLI 捆绑包 · Aspire'
+description: 了解 Aspire 编译器错误 ASPIRE009 的成因——AppHost 配置为使用 Aspire CLI 捆绑包，但无法解析该捆绑包——以及如何修复它。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 13.5"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> '[ProjectName]' is configured to use the Aspire CLI bundle, but the bundle could not be resolved.
+
+当 AppHost 项目选择启用 Aspire CLI 捆绑包（`AspireUseCliBundle=true`），但 AppHost 生成无法为开发人员控制平面（DCP）和 Aspire 仪表板解析出可用的捆绑包布局时，会报告此诊断错误。
+
+当既未设置 `AspireCliPath` 也未设置 `AspireCliBundlePath` 时，可用的 `dnx` 主机可以通过所选的 Aspire CLI 包解析或准备所需的捆绑包布局。因此，仅缺少 `aspire` 命令并不会导致 `ASPIRE009`。显式路径具有权威性：即使 `dnx` 可用，无效的 `AspireCliPath` 或 `AspireCliBundlePath` 也会导致 `ASPIRE009`。
+
+当自动 CLI 捆绑包设置失败时，`ASPIRE009` 会包含设置命令捕获的标准输出和标准错误，包括 DNX 包获取错误（例如源或身份验证失败）。如果 PATH CLI 设置尝试回退到 DNX，且两者都未产生可用的捆绑包，则两次尝试的输出会连同相应命令一起包含在内。成功或已恢复的设置尝试仅在诊断详细级别保留其输出，即使警告被视为错误也是如此。
+
+## 示例
+
+当指定的目录不是有效的 Aspire CLI 捆绑包布局时，以下配置会生成 `ASPIRE009`：
+
+```xml title="MyApp.AppHost.csproj"
+<PropertyGroup>
+  <AspireUseCliBundle>true</AspireUseCliBundle>
+  <AspireCliBundlePath>/path/to/missing-or-invalid/bundle</AspireCliBundlePath>
+</PropertyGroup>
+```
+
+## 更正此错误
+
+如果设置了 `AspireCliPath` 或 `AspireCliBundlePath`，请更正或移除无效的属性：
+
+```xml title="MyApp.AppHost.csproj" {3-4}
+<PropertyGroup>
+  <AspireUseCliBundle>true</AspireUseCliBundle>
+  <!-- Executable used for invocation and bundle discovery: -->
+  <AspireCliPath>/usr/local/bin/aspire</AspireCliPath>
+  <!-- Or, for bundle discovery only, use a valid unpacked layout: -->
+  <!-- <AspireCliBundlePath>/path/to/valid/aspire/bundle</AspireCliBundlePath> -->
+</PropertyGroup>
+```
+
+如果未设置显式路径，请[安装 Aspire CLI](https://get.aspire.dev) 以使 `aspire` 及其捆绑包可用，或者安装并使用 .NET SDK 10.0 或更高版本，以便可用的 `dnx` 主机能够运行由调用模式所选的 Aspire CLI 包。
+
+如果 `Dnx` 或 `DnxPinned` 模式找不到 `dnx`，运行预检会报告 [`ASPIRE011`](/zh-cn/diagnostics/aspire011/)。缺少 `dnx` 命令本身并不是 `ASPIRE009` 的触发条件，不过单独的捆绑包解析失败仍可能产生 `ASPIRE009`。
+
+C# AppHost 需要 CLI 捆绑包，将 `AspireUseCliBundle` 设置为 `false` 会报告 [`ASPIRE013`](/zh-cn/diagnostics/aspire013/)。非 C# AppHost 可以将其设置为 `false`，以便从 NuGet 包还原编排依赖项，此时会报告可抑制的警告 [`ASPIRE010`](/zh-cn/diagnostics/aspire010/)。
+
+有关详细信息，请参阅[使用 Aspire CLI 捆绑包获取编排依赖项](/zh-cn/get-started/aspire-sdk/#使用-aspire-cli-捆绑包提供协调依赖项)。

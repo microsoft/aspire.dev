@@ -1,0 +1,106 @@
+---
+title: 在 Aspire CLI 中搜索和筛选遥测数据
+description: 了解如何使用 --search 选项在 Aspire CLI 中筛选日志、跟踪和跨度。
+---
+
+`--search` 选项通过匹配返回数据上的文本和属性来筛选输出。以下命令支持搜索：
+
+- [`aspire logs`](../commands/aspire-logs/)
+- [`aspire otel logs`](../commands/aspire-otel-logs/)
+- [`aspire otel spans`](../commands/aspire-otel-spans/)
+- [`aspire otel traces`](../commands/aspire-otel-traces/)
+
+例如，按文本筛选特定资源的控制台日志：
+
+```bash title="Aspire CLI"
+aspire logs redis --search "timeout"
+```
+
+## 搜索语法
+
+搜索查询支持自由文本片段、字段限定符、属性限定符、否定和比较运算符。
+
+| 语法 | 含义 | 示例 |
+|--------|---------|---------|
+| `word` | 自由文本片段——必须出现在至少一个可搜索字段中 | `timeout` |
+| `"quoted phrase"` | 包含空格的单个片段 | `"connection refused"` |
+| `field:value` | 字段限定符——值必须匹配指定的字段 | `severity:error` |
+| `field:"value with spaces"` | 带引号的字段限定符值 | `message:"connection failed"` |
+| `@attr:value` | 属性限定符——匹配自定义的跨度/日志属性 | `@http.method:GET` |
+| `-field:value` / `-@attr:value` | 否定的限定符——排除匹配项 | `-severity:debug` |
+| `field:>value` / `field:>=value` / `field:<value` / `field:<=value` | 对受支持的数值和时间戳字段进行比较 | `duration:>100` |
+
+所有词条都按 AND 组合：每个片段和限定符都必须分别匹配。
+
+## 时间戳限定符
+
+使用 `timestamp` 字段限定符将结构化日志、跟踪和跨度缩小到特定的日期/时间范围。该限定符接受 ISO 8601 日期或日期/时间字符串，并配合比较运算符使用：
+
+```bash title="Aspire CLI"
+aspire otel logs --search "timestamp:>2026-01-15T09:30:00"
+aspire otel traces --search "timestamp:<=2026-06-01T12:00:00Z"
+aspire otel spans --search "timestamp:>=2026-01-01 timestamp:<2027-01-01"
+```
+
+支持的关系运算符为 `>`、`>=`、`<` 和 `<=`。
+
+时间戳值在内部以 UTC 存储。`timestamp` 值会按照以下时区规则转换为 UTC：
+
+- 不带时区后缀的值（例如 `2026-01-15` 或 `2026-01-15T09:30:00`）会被视为仪表板服务器上的本地时间，并在比较前转换为 UTC。
+- 带 UTC 偏移量的值（例如 `2026-06-01T12:00:00+05:00`）会在比较前调整为 UTC。
+- 带 `Z` 后缀的值会直接视为 UTC。
+
+## 控制台日志
+
+匹配日志行文本内容和资源名称。仅支持自由文本（不支持结构化限定符）。
+
+```bash title="Aspire CLI"
+aspire logs redis --search "timeout"
+aspire logs --follow --search "\"connection error\""
+```
+
+## 结构化日志
+
+支持自由文本和结构化限定符。自由文本会匹配消息、资源名称、作用域、跟踪/跨度 ID、严重性以及所有属性键/值。
+
+可用的字段限定符：`severity`、`resource`、`scope`、`message`、`trace-id`、`span-id`、`event`、`timestamp`。
+
+```bash title="Aspire CLI"
+aspire otel logs --search "severity:error \"connection failed\""
+aspire otel logs --search "resource:api -severity:debug"
+aspire otel logs --search "scope:Microsoft.EntityFrameworkCore"
+aspire otel logs --search "timestamp:>=2026-06-01T12:00:00 severity:error"
+```
+
+## 跟踪
+
+支持自由文本和结构化限定符。自由文本会匹配跟踪名称、资源名称以及跟踪内所有跨度的字段。
+
+可用的字段限定符：`name`、`resource`、`trace-id`、`status`、`duration`、`timestamp`。
+
+```bash title="Aspire CLI"
+aspire otel traces --search "checkout"
+aspire otel traces --search "status:error duration:>500"
+aspire otel traces --search "@http.status_code:500"
+aspire otel traces --search "timestamp:>2026-01-15T09:30:00 status:error"
+```
+
+## 跨度
+
+支持自由文本和结构化限定符。自由文本会匹配跨度名称、资源名称、作用域、跟踪/跨度 ID、状态、类型以及所有属性键/值。
+
+可用的字段限定符：`name`、`resource`、`scope`、`status`、`kind`、`trace-id`、`span-id`、`duration`、`timestamp`。
+
+```bash title="Aspire CLI"
+aspire otel spans --search "@http.method:GET duration:>100 status:error"
+aspire otel spans --search "@db.system:postgresql"
+aspire otel spans --search "-kind:internal"
+aspire otel spans --search "timestamp:>=2026-03-01T08:30:00 kind:server"
+```
+
+## 另请参阅
+
+- [命令参考：`aspire logs`](../commands/aspire-logs/)
+- [命令参考：`aspire otel logs`](../commands/aspire-otel-logs/)
+- [命令参考：`aspire otel spans`](../commands/aspire-otel-spans/)
+- [命令参考：`aspire otel traces`](../commands/aspire-otel-traces/)

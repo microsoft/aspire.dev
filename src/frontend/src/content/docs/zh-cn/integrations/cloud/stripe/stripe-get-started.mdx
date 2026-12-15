@@ -1,0 +1,166 @@
+---
+title: Stripe 集成入门
+description: 使用 Aspire 运行 Stripe CLI，将测试 Webhook 转发到本地应用程序，并将其 Webhook 签名机密传递给服务。
+prev: false
+---
+
+import {
+  Aside,
+  Badge,
+  Steps,
+  Tabs,
+  TabItem,
+} from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+[Stripe](https://stripe.com/) 提供支付 API，并在发生支付活动时发送 Webhook 事件。[Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire) 集成在容器中运行 Stripe CLI，以便在开发期间将事件转发到本地 Webhook 处理程序。
+
+[📦 CommunityToolkit.Aspire.Hosting.Stripe](https://nuget.org/packages/CommunityToolkit.Aspire.Hosting.Stripe) 包在 AppHost 中配置 CLI 侦听器。它还会从侦听器的日志中提取 Webhook 签名机密，并提供 AppHost 引用 API 以将该机密传递给应用程序。
+
+<Aside type="note">
+  这是一个本地开发 CLI 集成。它不托管 Stripe 支付服务，不预配生产 Webhook 终结点，也不在你的应用程序中注册 Stripe SDK 客户端。CLI 资源会从应用程序清单中排除。
+</Aside>
+
+## 为什么将 Stripe 与 Aspire 配合使用
+
+- 在应用程序的其他资源旁边启动 Webhook 侦听器。
+- 在 AppHost 中配置转发目标和事件筛选器。
+- 通过 Aspire 机密参数提供 API 密钥，而不是将其放在源代码中。
+- 将侦听器的 Webhook 签名机密传递给支持环境变量的资源。
+- 排查转发问题时，在 Aspire 仪表板中检查 CLI 的输出。
+
+## 各部分如何协同工作
+
+```mermaid
+flowchart LR
+    Stripe@{ icon: "logos:stripe", form: "square", label: "Stripe events" } --> CLI@{ icon: "iconoir:terminal", form: "square", label: "Stripe CLI container" }
+    CLI -->|HTTP webhook| API@{ icon: "iconoir:code", form: "square", label: "Local webhook handler" }
+    AppHost@{ icon: "iconoir:network", form: "square", label: "Aspire AppHost" } -->|API key parameter| CLI
+    CLI -->|Signing secret in logs| AppHost
+    AppHost -->|Environment variable| API
+```
+
+AppHost 使用 `STRIPE_API_KEY` 中的 API 密钥启动 `docker.io/stripe/stripe-cli`。配置侦听器会添加 `listen --forward-to <url>`，并可使用可选的事件筛选器。该集成会监视 CLI 日志中的 `whsec_` 签名机密。
+
+从验证 Webhook 的应用程序引用侦听器，以注入 `STRIPE_WEBHOOK_SECRET`。这是一个自定义环境变量，而不是 Aspire 连接字符串。应用程序仍负责接收 HTTP 请求并验证其签名。
+
+## 先决条件
+
+- 使用 [Aspire 先决条件](/zh-cn/get-started/prerequisites/)设置 [Aspire AppHost](/zh-cn/get-started/app-host/) 和容器运行时。
+- 获取适用于你的账户的 Stripe 测试 API 密钥。
+- 提供本地 HTTP Webhook 处理程序，其地址可从 Stripe CLI 容器访问。
+- 如果希望从终端触发测试事件，请在主机上安装 [Stripe CLI](https://docs.stripe.com/stripe-cli)。AppHost 侦听器本身使用容器映像，而不是主机可执行文件。
+
+## 启动 Webhook 侦听器
+
+<Steps>
+
+1.  **安装托管集成。**
+
+    <InstallPackage packageName="CommunityToolkit.Aspire.Hosting.Stripe" />
+
+    对于 TypeScript AppHost，安装会将包添加到 `aspire.config.json`，并在 `.aspire/modules/aspire.mjs` 中生成其 API。该包同时导出侦听器重载和 Webhook 机密引用 API。
+
+2.  **将 API 密钥存储为机密。**
+
+    在 AppHost 的机密存储中配置 `Parameters:stripe-api-key`：
+
+    ```bash title="Terminal"
+    aspire secret set Parameters:stripe-api-key <your-stripe-test-api-key>
+    ```
+
+    示例使用 `secret: true` 声明参数，并且不在源代码中提供密钥。
+
+3.  **添加转发目标和侦听器。**
+
+    以下示例将事件转发到端口 `5082` 上的现有 Webhook 处理程序。在 Docker Desktop 上，`host.docker.internal` 从容器内部寻址主机。请使用适合容器运行时的基地址，并将处理程序绑定到接受这些请求的接口。
+
+          <Tabs syncKey='aspire-lang'>
+
+    <TabItem id='typescript' label='TypeScript'>
+
+    ```typescript title="apphost.mts"
+    import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+    const builder = await createBuilder();
+
+    const apiKey = await builder.addParameter('stripe-api-key', {
+      secret: true,
+    });
+    const webhookEndpoint = await builder.addExternalService(
+      'webhook-endpoint',
+      'http://host.docker.internal:5082'
+    );
+
+    const stripe = await builder.addStripe('stripe', apiKey);
+    await stripe.withListenExternalService(webhookEndpoint, {
+      webhookPath: 'webhooks/stripe',
+      events: ['payment_intent.created', 'charge.succeeded'],
+    });
+
+    await builder.build().run();
+    ```
+
+          </TabItem>
+
+    <TabItem id='csharp' label='C#'>
+
+    ```csharp title="AppHost.cs"
+    var builder = DistributedApplication.CreateBuilder(args);
+
+    var apiKey = builder.AddParameter("stripe-api-key", secret: true);
+    var webhookEndpoint = builder.AddExternalService(
+        "webhook-endpoint",
+        "http://host.docker.internal:5082");
+
+    var stripe = builder.AddStripe("stripe", apiKey)
+        .WithListen(
+            webhookEndpoint,
+            webhookPath: "webhooks/stripe",
+            events: ["payment_intent.created", "charge.succeeded"]);
+
+    // After adding all resources, run the app...
+    builder.Build().Run();
+    ```
+
+          </TabItem>
+
+    </Tabs>
+
+    外部服务 URI 字面量会以尾部斜杠规范化。此示例中的路径省略了前导斜杠，因为该集成会直接连接 URI 和路径。
+
+4.  **启动 AppHost 并测试 Webhook 验证。**
+
+    ```bash title="Terminal"
+    aspire run
+    ```
+
+    对于由 AppHost 管理的应用程序，请使用 [Webhook 机密引用 API](/zh-cn/integrations/cloud/stripe/stripe-host/#将-webhook-签名机密传递给应用程序)。对于单独启动的处理程序，请从其启动日志中获取侦听器的签名机密，并在该应用程序自己的机密存储中配置它。
+
+    使用未修改的请求正文、`Stripe-Signature` 标头和签名机密验证签名。请遵循 [Stripe 的 Webhook 签名指南](https://docs.stripe.com/events/manage-webhook-endpoints#signature-errors)。
+
+    在主机 CLI 已对同一 Stripe 账户进行身份验证的情况下，触发事件：
+
+    ```bash title="Terminal"
+    stripe trigger payment_intent.created
+    ```
+
+    检查侦听器的仪表板日志和处理程序的响应。触发事件需要主机 CLI 与容器侦听器分别进行身份验证。
+
+</Steps>
+
+<Aside type="caution">
+  CLI 容器内的 `localhost` 指该容器，而不是主机。请检查转发 URL 是否可从容器访问。仅凭资源启动并不能确认 Webhook 传递或签名验证成功。
+</Aside>
+
+## 后续步骤
+
+有关转发到 Aspire 资源、筛选事件、配置 API 密钥、自定义机密环境变量以及了解启动行为的信息，请参阅 [Stripe CLI 托管参考](/zh-cn/integrations/cloud/stripe/stripe-host/)。
+
+## 另请参阅
+
+- [Stripe CLI 文档](https://docs.stripe.com/stripe-cli)
+- [在本地测试 Webhook 终结点](https://docs.stripe.com/webhooks#local-listener)
+- [Stripe 集成源代码和 README](https://github.com/CommunityToolkit/Aspire/tree/main/src/CommunityToolkit.Aspire.Hosting.Stripe)

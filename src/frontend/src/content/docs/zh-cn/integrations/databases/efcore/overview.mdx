@@ -1,0 +1,784 @@
+---
+title: Entity Framework Core 集成概述
+description: 了解 Aspire Entity Framework Core 集成如何为 SQL Server、PostgreSQL、MySQL、Oracle、Cosmos DB 和 MongoDB 简化池化 DbContext 注册、运行状况检查、跟踪和连接恢复能力。
+---
+
+import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import Pivot from '@components/Pivot.astro';
+import PivotSelector from '@components/PivotSelector.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+import IconLinkCard from '@components/IconLinkCard.astro';
+import dotnetIcon from '@assets/icons/dotnet.svg';
+import azureIcon from '@assets/icons/azure-cosmosdb-icon.png';
+import azurePostgresIcon from '@assets/icons/azure-postgresql-icon.png';
+import azureSqlIcon from '@assets/icons/azure-sqlserver-icon.png';
+import mongodbIcon from '@assets/icons/mongodb-icon.png';
+import mysqlIcon from '@assets/icons/mysqlconnector-icon.png';
+import oracleIcon from '@assets/icons/oracle-o-icon.png';
+import postgresIcon from '@assets/icons/postgresql-icon.png';
+import sqlIcon from '@assets/icons/sql-icon.png';
+import efCoreArch from '@assets/integrations/efcore/ef-core-aspire-architecture.svg';
+import efCoreArchLight from '@assets/integrations/efcore/ef-core-aspire-architecture-light.svg';
+
+<Image
+  src={dotnetIcon}
+  alt=".NET / Entity Framework Core 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Entity Framework Core (EF Core)](https://learn.microsoft.com/ef/core) 是 Microsoft 面向 .NET 的现代开源对象关系映射器 (O/RM)。Aspire 为最流行的关系数据库和文档数据库提供 EF Core 客户端集成，使你可以轻松注册池化 `DbContext`、启用运行状况检查和分布式跟踪，并配置连接重试恢复能力——所有这些都可以在使用方项目的 `Program.cs` 中完成。由于 EF Core 是 .NET 库，所有客户端注册代码都只能使用 C#；而底层数据库的 [AppHost](/zh-cn/get-started/app-host/) 托管集成同时支持 C# 和 TypeScript。
+
+## 为什么将 EF Core 与 Aspire 一起使用
+
+Aspire 的 EF Core 集成建立在标准 EF Core 模式之上，并针对云原生微服务对其进行了扩展：
+
+- **集中管理的连接** —— 数据库资源（容器或连接字符串）在 `AppHost` 项目中声明一次，然后作为命名引用转发给任何使用方服务。
+- **默认使用池化 `DbContext`** —— `Add<DatabaseSystem>DbContext` 会自动注册上下文池，从而降低每个请求的分配开销。
+- **内置可观测性** —— 运行状况检查、OpenTelemetry 分布式跟踪和连接重试恢复能力开箱即用。
+- **增强 API** —— 当你需要自定义 `AddDbContextPool` 配置时，可随后调用 `Enrich<DatabaseSystem>DbContext`，将 Aspire 的默认设置叠加到你自己的配置之上。
+- **迁移支持** —— 在启动时运行 EF Core 架构迁移，或将其发布为容器映像以便部署。请参阅[在 Aspire 中应用 EF Core 迁移](/zh-cn/integrations/databases/efcore/migrations/)和 [Aspire 数据库模式](/zh-cn/fundamentals/database-patterns/?orm=efcore)。
+- **仅限 .NET 的客户端代码** —— EF Core 在使用方 .NET 服务内部运行；所有 `DbContext` 注册代码都是 C#。
+
+## 支持的 EF Core 集成
+
+每个数据库都有自己的 Aspire EF Core 客户端集成包。选择一个集成以开始使用：
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; margin: 2rem 0;">
+    <IconLinkCard
+        title="Azure Cosmos DB"
+        description="Azure Cosmos DB 的 Entity Framework Core 集成"
+        icon={azureIcon}
+        href="/zh-cn/integrations/databases/efcore/azure-cosmos-db/azure-cosmos-db-get-started/"
+    />
+    <IconLinkCard
+        title="Azure PostgreSQL"
+        description="Azure Database for PostgreSQL 的 Entity Framework Core 集成"
+        icon={azurePostgresIcon}
+        href="/zh-cn/integrations/databases/efcore/azure-postgresql/azure-postgresql-get-started/"
+    />
+    <IconLinkCard
+        title="Azure SQL"
+        description="Azure SQL Database 的 Entity Framework Core 集成"
+        icon={azureSqlIcon}
+        href="/zh-cn/integrations/databases/efcore/azure-sql/azure-sql-get-started/"
+    />
+    <IconLinkCard
+        title="MongoDB"
+        description="MongoDB 的 Entity Framework Core 集成"
+        icon={mongodbIcon}
+        href="/zh-cn/integrations/databases/efcore/mongodb/mongodb-efcore-get-started/"
+    />
+    <IconLinkCard
+        title="MySQL (Pomelo)"
+        description="MySQL 的 Pomelo Entity Framework Core 集成"
+        icon={mysqlIcon}
+        href="/zh-cn/integrations/databases/efcore/mysql/mysql-get-started/"
+    />
+    <IconLinkCard
+        title="Oracle"
+        description="Oracle Database 的 Entity Framework Core 集成"
+        icon={oracleIcon}
+        href="/zh-cn/integrations/databases/efcore/oracle/oracle-get-started/"
+    />
+    <IconLinkCard
+        title="PostgreSQL"
+        description="PostgreSQL 的 Entity Framework Core 集成"
+        icon={postgresIcon}
+        href="/zh-cn/integrations/databases/efcore/postgres/postgresql-get-started/"
+    />
+    <IconLinkCard
+        title="SQL Server"
+        description="SQL Server 的 Entity Framework Core 集成"
+        icon={sqlIcon}
+        href="/zh-cn/integrations/databases/efcore/sql-server/sql-server-get-started/"
+    />
+</div>
+
+## 底层数据库托管集成
+
+EF Core 是一种*客户端*集成——它在使用方 .NET 服务内部运行，而不是在 AppHost 中。AppHost 使用单独的*托管*集成来建模并启动数据库容器或云资源。以下托管集成与上面列出的 EF Core 客户端集成配对使用：
+
+| 数据库 | 托管集成 |
+|---|---|
+| PostgreSQL | [PostgreSQL 托管](/zh-cn/integrations/databases/postgres/postgres-host/) |
+| SQL Server | [SQL Server 托管](/zh-cn/integrations/databases/sql-server/sql-server-host/) |
+| MySQL | [MySQL 托管](/zh-cn/integrations/databases/mysql/mysql-host/) |
+| MongoDB | [MongoDB 托管](/zh-cn/integrations/databases/mongodb/mongodb-host/) |
+| Oracle | [Oracle 托管](/zh-cn/integrations/databases/efcore/oracle/oracle-host/) |
+| Azure Cosmos DB | [Azure Cosmos DB 托管](/zh-cn/integrations/databases/efcore/azure-cosmos-db/azure-cosmos-db-host/) |
+| Azure SQL | [Azure SQL 托管](/zh-cn/integrations/databases/efcore/azure-sql/azure-sql-host/) |
+
+<Aside type="caution">
+在 Aspire 中，EF Core 由**客户端**集成实现，而不是由托管集成实现。AppHost 中对数据库的集中管理不涉及 EF Core，EF Core 改在使用方微服务项目中运行。
+</Aside>
+
+## EF Core 模型基础知识
+
+O/RM 会创建一个模型，用于映射数据库中定义的架构和关系。在 EF Core 中，该模型由以下部分组成：
+
+- 一组**实体类**，其中每个类表示数据库中的一张表。
+- 一个**上下文类**，表示整个数据库，并继承自 `Microsoft.EntityFrameworkCore.DbContext`。
+
+实体类可能如下所示：
+
+```csharp title="SupportTicket.cs"
+using System.ComponentModel.DataAnnotations;
+
+namespace SupportDeskProject.Data;
+
+public sealed class SupportTicket
+{
+    public int Id { get; set; }
+    [Required]
+    public string Title { get; set; } = string.Empty;
+    [Required]
+    public string Description { get; set; } = string.Empty;
+}
+```
+
+此实体类表示一张包含三列（**Id**、**Title** 和 **Description**）的数据库表。
+
+上下文类如下所示：
+
+```csharp title="TicketContext.cs"
+using Microsoft.EntityFrameworkCore;
+
+namespace SupportDeskProject.Data;
+
+public class TicketContext(DbContextOptions options) : DbContext(options)
+{
+    public DbSet<SupportTicket> Tickets => Set<SupportTicket>();
+}
+```
+
+此上下文表示一个只包含一张支持工单表的数据库。通常为数据库中的每个工作单元创建一个上下文实例，并在该工作完成后将其释放。
+
+<Aside type="note">
+有关在 EF Core 中创建模型的详细信息，请参阅 EF Core 文档中的[创建和配置模型](https://learn.microsoft.com/ef/core/modeling/)。
+</Aside>
+
+创建模型后，可以使用 LINQ 查询它：
+
+```csharp title="Querying data with EF Core"
+using (var db = new TicketContext())
+{
+    var tickets = await db.Tickets
+        .Where(t => t.Title == "Unable to log on")
+        .OrderBy(t => t.Description)
+        .ToListAsync();
+}
+```
+
+<Aside type="note">
+EF Core 还支持创建、修改和删除记录以及复杂查询。有关详细信息，请参阅[查询数据](https://learn.microsoft.com/ef/core/querying/)和[保存数据](https://learn.microsoft.com/ef/core/saving/)。
+</Aside>
+
+## Aspire 如何编排 EF Core
+
+<ThemeImage
+  dark={efCoreArch}
+  light={efCoreArchLight}
+  alt="展示 Aspire 如何利用 EF Core 与数据库交互的示意图。"
+  label="Aspire 中的 EF Core 架构概述"
+/>
+
+要在微服务中通过 Aspire 使用 EF Core：
+
+1. **定义 EF Core 模型**，在服务项目中创建实体类和上下文类。
+1. **注册上下文**，在 `Program.cs` 中使用 Aspire 的 `Add<DatabaseSystem>DbContext` 扩展方法，并传入 AppHost 中使用的连接名称。
+1. **注入并使用上下文**，在服务类中通过构造函数注入，与在任何 EF Core 应用中完全一样。
+
+在 Aspire 项目中，定义 EF Core 模型和查询数据库与任何其他 EF Core 应用程序完全相同。只有*上下文注册*步骤有所不同，Aspire 正是在这一步添加运行状况检查、跟踪和恢复能力。
+
+<PivotSelector
+  title='选择一个数据库以查看特定于数据库的示例'
+  key='efcore'
+  options={[
+    { id: 'sql-server-ef', title: 'SQL Server' },
+    { id: 'postgresql-ef', title: 'PostgreSQL' },
+    { id: 'oracle-ef', title: 'Oracle' },
+    { id: 'mysql-ef', title: 'Pomelo MySQL' },
+  ]}
+/>
+
+## 使用 Aspire 创建 EF Core 上下文
+
+在 EF Core 中，[**上下文**](https://learn.microsoft.com/ef/core/dbcontext-configuration/)是用于与数据库交互的类。上下文继承自 `Microsoft.EntityFrameworkCore.DbContext` 类。它们通过 `DbSet<T>` 类型的属性提供对数据库的访问，其中每个 `DbSet` 表示数据库中的一张表或一个实体集合。上下文还管理数据库连接、跟踪实体更改，并处理保存数据和执行查询等操作。
+
+每个 Aspire EF Core 客户端集成都包含名为 `Add<DatabaseSystem>DbContext` 的扩展方法，其中 **`<DatabaseSystem>`** 是用于标识你所用数据库产品的名称。例如，SQL Server EF Core 客户端集成公开 `AddSqlServerDbContext`，而 PostgreSQL 客户端集成公开 `AddNpgsqlDbContext`。
+
+这些 Aspire `Add*DbContext` 方法会：
+
+- 检查依赖关系注入 (DI) 容器中是否尚未注册相同类型的上下文。
+- 使用传递给方法的名称，从应用程序配置中解析连接字符串。此名称必须与 AppHost 项目中使用的资源名称一致。
+- 应用你提供的任何 `DbContext` 选项。
+- 在 DI 容器中注册指定的 `DbContext`，并启用上下文池。
+- 应用推荐的默认设置，除非你已通过 Aspire EF Core 设置禁用它们：
+  - 启用跟踪。
+  - 启用运行状况检查。
+  - 启用连接恢复能力。
+
+当你需要一种创建上下文的简单方法，且尚不需要高级 EF Core 自定义时，请使用这些方法。
+
+<Pivot id="sql-server-ef">
+
+```csharp title="Program.cs"
+builder.AddSqlServerDbContext<ExampleDbContext>(
+    connectionName: "database");
+```
+
+<Aside type="tip">
+有关 SQL Server 托管和客户端集成的详细信息，请参阅 [SQL Server Entity Framework Core 集成](/zh-cn/integrations/databases/efcore/sql-server/sql-server-get-started/)。
+</Aside>
+
+</Pivot>
+<Pivot id="postgresql-ef">
+
+```csharp title="Program.cs"
+builder.AddNpgsqlDbContext<ExampleDbContext>(
+    connectionName: "database");
+```
+
+<Aside type="tip">
+有关 PostgreSQL 托管和客户端集成的详细信息，请参阅 [PostgreSQL Entity Framework Core 集成](/zh-cn/integrations/databases/efcore/postgres/postgresql-get-started/)。
+</Aside>
+
+</Pivot>
+<Pivot id="oracle-ef">
+
+```csharp title="Program.cs"
+builder.AddOracleDatabaseDbContext<ExampleDbContext>(
+    connectionName: "database");
+```
+
+<Aside type="tip">
+有关 Oracle Database 托管和客户端集成的详细信息，请参阅 [Oracle Entity Framework Core 集成](/zh-cn/integrations/databases/efcore/oracle/oracle-get-started/)。
+</Aside>
+
+</Pivot>
+<Pivot id="mysql-ef">
+
+```csharp title="Program.cs"
+builder.AddMySqlDbContext<ExampleDbContext>(
+    connectionName: "database");
+```
+
+<Aside type="tip">
+有关 MySQL 托管和客户端集成的详细信息，请参阅 [Pomelo MySQL Entity Framework Core 集成](/zh-cn/integrations/databases/efcore/mysql/mysql-get-started/)。
+</Aside>
+
+</Pivot>
+
+从 DI 容器获取 `ExampleDbContext` 对象的方式与获取任何其他服务相同：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(ExampleDbContext context)
+{
+    // Use context...
+}
+```
+
+## 使用 EF Core 添加和增强上下文
+
+或者，你可以使用标准的 EF Core `AddDbContextPool` 方法将上下文添加到 DI 容器，这在非 Aspire 项目中很常见：
+
+<Pivot id="sql-server-ef">
+
+```csharp title="Program.cs"
+builder.Services.AddDbContextPool<ExampleDbContext>(options =>
+{
+    var connectionString = builder.Configuration.GetConnectionString("database")
+        ?? throw new InvalidOperationException("Connection string 'database' not found.");
+    options.UseSqlServer(connectionString);
+});
+```
+
+</Pivot>
+<Pivot id="postgresql-ef">
+
+```csharp title="Program.cs"
+builder.Services.AddDbContextPool<ExampleDbContext>(options =>
+{
+    var connectionString = builder.Configuration.GetConnectionString("database")
+        ?? throw new InvalidOperationException("Connection string 'database' not found.");
+    options.UseNpgsql(connectionString);
+});
+```
+
+</Pivot>
+<Pivot id="oracle-ef">
+
+```csharp title="Program.cs"
+builder.Services.AddDbContextPool<ExampleDbContext>(options =>
+{
+    var connectionString = builder.Configuration.GetConnectionString("database")
+        ?? throw new InvalidOperationException("Connection string 'database' not found.");
+    options.UseOracle(connectionString);
+});
+```
+
+</Pivot>
+<Pivot id="mysql-ef">
+
+```csharp title="Program.cs"
+builder.Services.AddDbContextPool<ExampleDbContext>(options =>
+{
+    var connectionString = builder.Configuration.GetConnectionString("database")
+        ?? throw new InvalidOperationException("Connection string 'database' not found.");
+    options.UseMySql(connectionString);
+});
+```
+
+</Pivot>
+
+以这种方式创建上下文时，你会获得更大的灵活性，例如：
+
+- 可以重用现有的上下文配置代码，而无需为 Aspire 重写。
+- 可以选择不使用 EF Core 上下文池。有关详细信息，请参阅[在 Aspire 中使用 EF Core 上下文池](#在-aspire-中使用-ef-core-上下文池)。
+- 可以使用 EF Core 上下文工厂或更改服务生存期。有关详细信息，请参阅[在 Aspire 中使用 EF Core 上下文工厂](#在-aspire-中使用-ef-core-上下文工厂)。
+- 可以使用动态连接字符串。有关详细信息，请参阅[在 Aspire 中使用 EF Core 和动态连接字符串](#在-aspire-中使用-ef-core-和动态连接字符串)。
+- 可以使用依赖于 DI 服务的 [EF Core 拦截器](https://learn.microsoft.com/ef/core/logging-events-diagnostics/interceptors)。有关详细信息，请参阅[在 Aspire 中使用 EF Core 拦截器](#在-aspire-中使用-ef-core-拦截器)。
+
+默认情况下，以这种方式配置的上下文不包含遥测和运行状况检查等 Aspire 功能。若要添加这些功能，每个 Aspire EF Core 客户端集成都包含一个名为 `Enrich<DatabaseSystem>DbContext` 的方法。这些增强方法会：
+
+- 应用 EF Core 设置对象（如果你传递了该对象）。
+- 配置连接重试设置。
+- 应用推荐的默认设置，除非你已通过 Aspire EF Core 设置禁用它们：
+  - 启用跟踪。
+  - 启用运行状况检查。
+  - 启用连接恢复能力。
+
+<Aside type="note">
+必须先向 DI 容器添加上下文，然后才能调用增强方法。
+</Aside>
+
+<Pivot id="sql-server-ef">
+
+```csharp title="Program.cs"
+builder.EnrichSqlServerDbContext<ExampleDbContext>(
+    configureSettings: settings =>
+    {
+        settings.DisableRetry = false;
+        settings.CommandTimeout = 30; // seconds
+    });
+```
+
+</Pivot>
+<Pivot id="postgresql-ef">
+
+```csharp title="Program.cs"
+builder.EnrichNpgsqlDbContext<ExampleDbContext>(
+    configureSettings: settings =>
+    {
+        settings.DisableRetry = false;
+        settings.CommandTimeout = 30; // seconds
+    });
+```
+
+</Pivot>
+<Pivot id="oracle-ef">
+
+```csharp title="Program.cs"
+builder.EnrichOracleDatabaseDbContext<ExampleDbContext>(
+    configureSettings: settings =>
+    {
+        settings.DisableRetry = false;
+        settings.CommandTimeout = 30; // seconds
+    });
+```
+
+</Pivot>
+<Pivot id="mysql-ef">
+
+```csharp title="Program.cs"
+builder.EnrichMySqlDbContext<ExampleDbContext>(
+    configureSettings: settings =>
+    {
+        settings.DisableRetry = false;
+        settings.CommandTimeout = 30; // seconds
+    });
+```
+
+</Pivot>
+
+使用相同的构造函数注入模式从 DI 容器获取上下文：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(ExampleDbContext context)
+{
+    // Use context...
+}
+```
+
+### 在 Aspire 中使用 EF Core 拦截器
+
+EF Core 拦截器允许开发人员在查询和命令执行期间的各个时间点挂接并修改数据库操作。你可以使用它们来记录、修改或抑制操作。拦截器必须实现 `Microsoft.EntityFrameworkCore.Diagnostics` 中的一个或多个接口。
+
+Aspire `Add<DatabaseSystem>DbContext` 方法不支持依赖于 DI 服务的拦截器。请使用 EF Core 的 `AddDbContextPool` 方法，并在选项生成器中调用 `AddInterceptors`：
+
+<Pivot id="sql-server-ef">
+
+```csharp title="Program.cs"
+builder.Services.AddDbContextPool<ExampleDbContext>((serviceProvider, options) =>
+    {
+        options.UseSqlServer(builder.Configuration.GetConnectionString("database"));
+        options.AddInterceptors(serviceProvider.GetRequiredService<ExampleInterceptor>());
+    });
+
+builder.EnrichSqlServerDbContext<ExampleDbContext>(
+    configureSettings: settings =>
+    {
+        settings.DisableRetry = false;
+        settings.CommandTimeout = 30; // seconds
+    });
+```
+
+</Pivot>
+<Pivot id="postgresql-ef">
+
+```csharp title="Program.cs"
+builder.Services.AddDbContextPool<ExampleDbContext>((serviceProvider, options) =>
+    {
+        options.UseNpgsql(builder.Configuration.GetConnectionString("database"));
+        options.AddInterceptors(serviceProvider.GetRequiredService<ExampleInterceptor>());
+    });
+
+builder.EnrichNpgsqlDbContext<ExampleDbContext>(
+    configureSettings: settings =>
+    {
+        settings.DisableRetry = false;
+        settings.CommandTimeout = 30; // seconds
+    });
+```
+
+</Pivot>
+<Pivot id="oracle-ef">
+
+```csharp title="Program.cs"
+builder.Services.AddDbContextPool<ExampleDbContext>((serviceProvider, options) =>
+    {
+        options.UseOracle(builder.Configuration.GetConnectionString("database"));
+        options.AddInterceptors(serviceProvider.GetRequiredService<ExampleInterceptor>());
+    });
+
+builder.EnrichOracleDatabaseDbContext<ExampleDbContext>(
+    configureSettings: settings =>
+    {
+        settings.DisableRetry = false;
+        settings.CommandTimeout = 30; // seconds
+    });
+```
+
+</Pivot>
+<Pivot id="mysql-ef">
+
+```csharp title="Program.cs"
+builder.Services.AddDbContextPool<ExampleDbContext>((serviceProvider, options) =>
+    {
+        options.UseMySql(builder.Configuration.GetConnectionString("database"));
+        options.AddInterceptors(serviceProvider.GetRequiredService<ExampleInterceptor>());
+    });
+
+builder.EnrichMySqlDbContext<ExampleDbContext>(
+    configureSettings: settings =>
+    {
+        settings.DisableRetry = false;
+        settings.CommandTimeout = 30; // seconds
+    });
+```
+
+</Pivot>
+
+<Aside type="note">
+有关 EF Core 拦截器及其用法的详细信息，请参阅[拦截器](https://learn.microsoft.com/ef/core/logging-events-diagnostics/interceptors)。
+</Aside>
+
+### 在 Aspire 中使用 EF Core 和动态连接字符串
+
+大多数微服务始终使用相同的凭据连接到同一个数据库，因此它们总是使用相同的连接字符串。但是，你可能需要按请求更改连接字符串，例如：
+
+- 为每个客户路由到不同数据库的多租户服务。
+- 为每个客户使用不同数据库用户账户进行身份验证的服务。
+
+对于这些需求，请在运行时构建**动态连接字符串**，然后手动注册上下文并对其进行增强：
+
+<Pivot id="sql-server-ef">
+
+```csharp title="Program.cs"
+var connectionStringTemplate = builder.Configuration.GetConnectionString("database")
+    ?? throw new InvalidOperationException("Connection string 'database' not found.");
+
+var connectionString = connectionStringTemplate.Replace("{DatabaseName}", "ContosoDatabase");
+
+builder.Services.AddDbContext<ExampleDbContext>(options =>
+    options.UseSqlServer(connectionString));
+
+builder.EnrichSqlServerDbContext<ExampleDbContext>(
+    configureSettings: settings =>
+    {
+        settings.DisableRetry = false;
+        settings.CommandTimeout = 30; // seconds
+    });
+```
+
+</Pivot>
+<Pivot id="postgresql-ef">
+
+```csharp title="Program.cs"
+var connectionStringTemplate = builder.Configuration.GetConnectionString("database")
+    ?? throw new InvalidOperationException("Connection string 'database' not found.");
+
+var connectionString = connectionStringTemplate.Replace("{DatabaseName}", "ContosoDatabase");
+
+builder.Services.AddDbContext<ExampleDbContext>(options =>
+    options.UseNpgsql(connectionString));
+
+builder.EnrichNpgsqlDbContext<ExampleDbContext>(
+    configureSettings: settings =>
+    {
+        settings.DisableRetry = false;
+        settings.CommandTimeout = 30; // seconds
+    });
+```
+
+</Pivot>
+<Pivot id="oracle-ef">
+
+```csharp title="Program.cs"
+var connectionStringTemplate = builder.Configuration.GetConnectionString("database")
+    ?? throw new InvalidOperationException("Connection string 'database' not found.");
+
+var connectionString = connectionStringTemplate.Replace("{DatabaseName}", "ContosoDatabase");
+
+builder.Services.AddDbContext<ExampleDbContext>(options =>
+    options.UseOracle(connectionString));
+
+builder.EnrichOracleDatabaseDbContext<ExampleDbContext>(
+    configureSettings: settings =>
+    {
+        settings.DisableRetry = false;
+        settings.CommandTimeout = 30; // seconds
+    });
+```
+
+</Pivot>
+<Pivot id="mysql-ef">
+
+```csharp title="Program.cs"
+var connectionStringTemplate = builder.Configuration.GetConnectionString("database")
+    ?? throw new InvalidOperationException("Connection string 'database' not found.");
+
+var connectionString = connectionStringTemplate.Replace("{DatabaseName}", "ContosoDatabase");
+
+builder.Services.AddDbContext<ExampleDbContext>(options =>
+    options.UseMySql(connectionString));
+
+builder.EnrichMySqlDbContext<ExampleDbContext>(
+    configureSettings: settings =>
+    {
+        settings.DisableRetry = false;
+        settings.CommandTimeout = 30; // seconds
+    });
+```
+
+</Pivot>
+
+前面的代码在创建和增强上下文之前，会在运行时将连接字符串中的 `{DatabaseName}` 占位符替换为 `ContosoDatabase`。
+
+### 在 Aspire 中使用 EF Core 上下文工厂
+
+EF Core 上下文设计用于单个工作单元。在许多 ASP.NET Core 应用程序中，每个 HTTP 请求对应一个工作单元，因此你可以使用 `AddDbContextPool` 配合 `Enrich<DatabaseSystem>DbContext` 注册与请求生存期绑定的池化上下文。
+
+其他应用程序类型（例如 ASP.NET Core Blazor）使用不同的依赖关系注入作用域，并且可能需要在单个请求内使用多个工作单元。在这些情况下，请使用 `AddPooledDbContextFactory` 注册上下文工厂：
+
+<Pivot id="sql-server-ef">
+
+```csharp title="Program.cs"
+builder.Services.AddPooledDbContextFactory<ExampleDbContext>(options =>
+    options.UseSqlServer(builder.Configuration.GetConnectionString("database")
+        ?? throw new InvalidOperationException("Connection string 'database' not found.")));
+
+builder.EnrichSqlServerDbContext<ExampleDbContext>(
+    configureSettings: settings =>
+    {
+        settings.DisableRetry = false;
+        settings.CommandTimeout = 30; // seconds
+    });
+```
+
+</Pivot>
+<Pivot id="postgresql-ef">
+
+```csharp title="Program.cs"
+builder.Services.AddPooledDbContextFactory<ExampleDbContext>(options =>
+    options.UseNpgsql(builder.Configuration.GetConnectionString("database")
+        ?? throw new InvalidOperationException("Connection string 'database' not found.")));
+
+builder.EnrichNpgsqlDbContext<ExampleDbContext>(
+    configureSettings: settings =>
+    {
+        settings.DisableRetry = false;
+        settings.CommandTimeout = 30; // seconds
+    });
+```
+
+</Pivot>
+<Pivot id="oracle-ef">
+
+```csharp title="Program.cs"
+builder.Services.AddPooledDbContextFactory<ExampleDbContext>(options =>
+    options.UseOracle(builder.Configuration.GetConnectionString("database")
+        ?? throw new InvalidOperationException("Connection string 'database' not found.")));
+
+builder.EnrichOracleDatabaseDbContext<ExampleDbContext>(
+    configureSettings: settings =>
+    {
+        settings.DisableRetry = false;
+        settings.CommandTimeout = 30; // seconds
+    });
+```
+
+</Pivot>
+<Pivot id="mysql-ef">
+
+```csharp title="Program.cs"
+builder.Services.AddPooledDbContextFactory<ExampleDbContext>(options =>
+    options.UseMySql(builder.Configuration.GetConnectionString("database")
+        ?? throw new InvalidOperationException("Connection string 'database' not found.")));
+
+builder.EnrichMySqlDbContext<ExampleDbContext>(
+    configureSettings: settings =>
+    {
+        settings.DisableRetry = false;
+        settings.CommandTimeout = 30; // seconds
+    });
+```
+
+</Pivot>
+
+注册上下文工厂后，请从 DI 容器解析 `IDbContextFactory<T>`，并从中显式创建上下文：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(IDbContextFactory<ExampleDbContext> contextFactory)
+{
+    using (var context = contextFactory.CreateDbContext())
+    {
+        // Use context...
+    }
+}
+```
+
+从工厂创建的上下文不与 HTTP 请求生存期绑定，也不会自动释放。请始终显式释放它们，如上面的 `using` 块所示。
+
+## 在 Aspire 中使用 EF Core 上下文池
+
+在 EF Core 中，创建上下文的开销相对较小，但如果微服务以高频率创建上下文，你可能会观察到额外开销。上下文池可以缓解这一问题：上下文被释放时会重置并返回到池中，因此下一个请求会复用它，而不是创建新的上下文。
+
+在 Aspire 使用方项目中，有三种使用上下文池的方式：
+
+- **使用 `Add<DatabaseSystem>DbContext`** —— 池由 Aspire 方法自动创建。
+- **调用 `AddDbContextPool`** 而不是 `AddDbContext`：
+
+    <Pivot id="sql-server-ef">
+
+    ```csharp title="Program.cs"
+    builder.Services.AddDbContextPool<ExampleDbContext>(options =>
+        options.UseSqlServer(builder.Configuration.GetConnectionString("database")
+            ?? throw new InvalidOperationException("Connection string 'database' not found.")));
+    ```
+
+    </Pivot>
+    <Pivot id="postgresql-ef">
+
+    ```csharp title="Program.cs"
+    builder.Services.AddDbContextPool<ExampleDbContext>(options =>
+        options.UseNpgsql(builder.Configuration.GetConnectionString("database")
+            ?? throw new InvalidOperationException("Connection string 'database' not found.")));
+    ```
+
+    </Pivot>
+    <Pivot id="oracle-ef">
+
+    ```csharp title="Program.cs"
+    builder.Services.AddDbContextPool<ExampleDbContext>(options =>
+        options.UseOracle(builder.Configuration.GetConnectionString("database")
+            ?? throw new InvalidOperationException("Connection string 'database' not found.")));
+    ```
+
+    </Pivot>
+    <Pivot id="mysql-ef">
+
+    ```csharp title="Program.cs"
+    builder.Services.AddDbContextPool<ExampleDbContext>(options =>
+        options.UseMySql(builder.Configuration.GetConnectionString("database")
+            ?? throw new InvalidOperationException("Connection string 'database' not found.")));
+    ```
+
+    </Pivot>
+
+- **调用 `AddPooledDbContextFactory`** 而不是 `AddDbContextFactory`：
+
+    <Pivot id="sql-server-ef">
+
+    ```csharp title="Program.cs"
+    builder.Services.AddPooledDbContextFactory<ExampleDbContext>(options =>
+        options.UseSqlServer(builder.Configuration.GetConnectionString("database")
+            ?? throw new InvalidOperationException("Connection string 'database' not found.")));
+    ```
+
+    </Pivot>
+    <Pivot id="postgresql-ef">
+
+    ```csharp title="Program.cs"
+    builder.Services.AddPooledDbContextFactory<ExampleDbContext>(options =>
+        options.UseNpgsql(builder.Configuration.GetConnectionString("database")
+            ?? throw new InvalidOperationException("Connection string 'database' not found.")));
+    ```
+
+    </Pivot>
+    <Pivot id="oracle-ef">
+
+    ```csharp title="Program.cs"
+    builder.Services.AddPooledDbContextFactory<ExampleDbContext>(options =>
+        options.UseOracle(builder.Configuration.GetConnectionString("database")
+            ?? throw new InvalidOperationException("Connection string 'database' not found.")));
+    ```
+
+    </Pivot>
+    <Pivot id="mysql-ef">
+
+    ```csharp title="Program.cs"
+    builder.Services.AddPooledDbContextFactory<ExampleDbContext>(options =>
+        options.UseMySql(builder.Configuration.GetConnectionString("database")
+            ?? throw new InvalidOperationException("Connection string 'database' not found.")));
+    ```
+
+    </Pivot>
+
+请记住，在使用后两种方法之后，要按上文所述调用相应的 `Enrich<DatabaseSystem>DbContext` 方法。
+
+<Aside type="caution">
+上下文返回到池中时，只会重置上下文的基础状态。如果你手动更改了 `DbConnection` 或其他服务的状态，也必须手动重置。此外，上下文池会阻止你使用 `OnConfiguring` 配置上下文。有关详细信息，请参阅 [DbContext 池](https://learn.microsoft.com/ef/core/performance/advanced-performance-topics#dbcontext-pooling)。
+</Aside>
+
+## 另请参阅
+
+- [Entity Framework Core 文档中心](https://learn.microsoft.com/ef/core)
+- [在 Aspire 中应用 Entity Framework Core 迁移](/zh-cn/integrations/databases/efcore/migrations/)
+- [在 Aspire 中填充数据库](/zh-cn/integrations/databases/efcore/seed-database/)
+- [Aspire 数据库模式](/zh-cn/fundamentals/database-patterns/?orm=efcore)
+- [SQL Server EF Core 集成入门](/zh-cn/integrations/databases/efcore/sql-server/sql-server-get-started/)
+- [PostgreSQL EF Core 集成入门](/zh-cn/integrations/databases/efcore/postgres/postgresql-get-started/)
+- [MySQL EF Core 集成入门](/zh-cn/integrations/databases/efcore/mysql/mysql-get-started/)
+- [Oracle EF Core 集成入门](/zh-cn/integrations/databases/efcore/oracle/oracle-get-started/)
+- [Azure Cosmos DB EF Core 集成入门](/zh-cn/integrations/databases/efcore/azure-cosmos-db/azure-cosmos-db-get-started/)
+- [PostgreSQL 托管集成](/zh-cn/integrations/databases/postgres/postgres-host/)
+- [SQL Server 托管集成](/zh-cn/integrations/databases/sql-server/sql-server-host/)
+- [MySQL 托管集成](/zh-cn/integrations/databases/mysql/mysql-host/)
+- [DbContext 生存期、配置和初始化](https://learn.microsoft.com/ef/core/dbcontext-configuration/)
+- [高级性能主题](https://learn.microsoft.com/ef/core/performance/advanced-performance-topics)
+- [Entity Framework Core 拦截器](https://learn.microsoft.com/ef/core/logging-events-diagnostics/interceptors)

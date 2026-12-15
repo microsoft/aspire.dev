@@ -1,0 +1,589 @@
+---
+title: Keycloak 集成
+seoTitle: 用于 Aspire AppHost 和应用的 Keycloak 集成
+description: 了解如何使用 Keycloak 集成，该集成同时包含托管集成和客户端集成。
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import ContainerImages from '@components/ContainerImages.astro';
+import InstallPackage from '@components/InstallPackage.astro';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+import { Image } from 'astro:assets';
+import keycloakIcon from '@assets/icons/keycloak-icon.svg';
+import ApiReference from '@components/ApiReference.astro';
+import authFlowDiagram from '@assets/integrations/security/keycloak/auth-flow-diagram.png';
+import authFlowDiagramLight from '@assets/integrations/security/keycloak/auth-flow-diagram-light.png';
+import simpleAuthFlowDiagram from '@assets/integrations/security/keycloak/simple-auth-flow-diagram.png';
+import simpleAuthFlowDiagramLight from '@assets/integrations/security/keycloak/simple-auth-flow-diagram-light.png';
+
+<Badge text="🧪 预览" variant="note" size="large" />
+
+<Image
+  src={keycloakIcon}
+  alt="Keycloak 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Keycloak](https://www.keycloak.org/) 是一个面向现代应用和服务的开源身份与访问管理解决方案。通过 Keycloak 集成，你可以使用 `quay.io/keycloak/keycloak` 容器映像连接到现有的 Keycloak 实例，或从 Aspire 创建新实例。
+
+## 托管集成
+
+Keycloak 托管集成将服务器建模为 `KeycloakResource` 类型。若要访问该类型和 API，请在 AppHost 项目中添加 [📦 Aspire.Hosting.Keycloak](https://www.nuget.org/packages/Aspire.Hosting.Keycloak) NuGet 包：
+
+<InstallPackage
+  packageName="Aspire.Hosting.Keycloak"
+  shortName="keycloak"
+  prerelease={true}
+/>
+
+### 添加 Keycloak 资源
+
+在 AppHost 中，调用 <ApiReference name="Aspire.Hosting.KeycloakResourceBuilderExtensions.AddKeycloak" /> 以添加并返回 Keycloak 资源构建器：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var keycloak = builder.AddKeycloak("keycloak", 8080);
+
+var apiService = builder.AddDotnetProject("apiservice", "../ApiService/ApiService.csproj")
+    .WithReference(keycloak)
+    .WaitFor(keycloak);
+
+var webfrontend = builder.AddDotnetProject("webfrontend", "../Web/Web.csproj")
+    .WithExternalHttpEndpoints()
+    .WithReference(keycloak)
+    .WithReference(apiService)
+    .WaitFor(apiService);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const keycloak = await builder.addKeycloak("keycloak", { port: 8080 });
+
+const apiService = await builder.addDotnetProject("apiservice", "../ApiService/ApiService.csproj");
+await apiService.withReference(keycloak);
+await apiService.waitFor(keycloak);
+
+const webfrontend = await builder.addDotnetProject("webfrontend", "../Web/Web.csproj");
+await webfrontend.withExternalHttpEndpoints();
+await webfrontend.withReference(keycloak);
+await webfrontend.withReference(apiService);
+await webfrontend.waitFor(apiService);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+  本地开发时，请为 Keycloak 资源使用固定端口（前面的示例中为 `8080`）。可以使用任意端口，但应保持固定，以避免浏览器 Cookie 出现问题——这些 Cookie 会让 OIDC 令牌的生命周期超出 AppHost 的生命周期。
+</Aside>
+
+当 Aspire 向 AppHost 添加容器映像时，它会在本地计算机上创建新的 Keycloak 实例。Keycloak 资源包含默认凭据：
+
+- `KEYCLOAK_ADMIN`：值为 `admin`
+- `KEYCLOAK_ADMIN_PASSWORD`：使用默认密码参数生成的随机密码
+
+AppHost 运行时，密码存储在 AppHost 机密存储的 `Parameters` 节中：
+
+```json
+{
+  "Parameters:keycloak-password": "<THE_GENERATED_PASSWORD>"
+}
+```
+
+<Aside type="tip">
+  如果你更希望连接到现有的 Keycloak 实例，请改为调用 <ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.AddConnectionString" />。有关详细信息，请参阅[引用现有资源](/zh-cn/get-started/resources/)。
+</Aside>
+
+<ContainerImages package="Aspire.Hosting.Keycloak" />
+
+### 添加带数据卷的 Keycloak 资源
+
+若要为 Keycloak 资源添加数据卷，请在 Keycloak 资源上调用 <ApiReference name="Aspire.Hosting.KeycloakResourceBuilderExtensions.WithDataVolume" /> 方法：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var keycloak = builder.AddKeycloak("keycloak", 8080)
+    .WithDataVolume();
+
+var apiService = builder.AddDotnetProject("apiservice", "../ApiService/ApiService.csproj")
+    .WithReference(keycloak)
+    .WaitFor(keycloak);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const keycloak = await builder.addKeycloak("keycloak", { port: 8080 });
+await keycloak.withDataVolume();
+
+const apiService = await builder.addDotnetProject("apiservice", "../ApiService/ApiService.csproj");
+await apiService.withReference(keycloak);
+await apiService.waitFor(keycloak);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+数据卷用于在容器生命周期之外持久保存 Keycloak 数据。数据卷挂载在 Keycloak 容器的 `/opt/keycloak/data` 路径。
+
+<Aside type="caution">
+  管理员凭据存储在数据卷中。使用数据卷时，如果凭据发生变化，必须删除该数据卷后才能正常工作。
+</Aside>
+
+### 添加带数据绑定挂载的 Keycloak 资源
+
+若要为 Keycloak 资源添加数据绑定挂载，请调用 <ApiReference name="Aspire.Hosting.KeycloakResourceBuilderExtensions.WithDataBindMount" /> 方法：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var keycloak = builder.AddKeycloak("keycloak", 8080)
+    .WithDataBindMount(@"C:\Keycloak\Data");
+
+var apiService = builder.AddDotnetProject("apiservice", "../ApiService/ApiService.csproj")
+    .WithReference(keycloak)
+    .WaitFor(keycloak);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const keycloak = await builder.addKeycloak("keycloak", { port: 8080 });
+await keycloak.withDataBindMount("/path/to/keycloak/data");
+
+const apiService = await builder.addDotnetProject("apiservice", "../ApiService/ApiService.csproj");
+await apiService.withReference(keycloak);
+await apiService.waitFor(keycloak);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+<Aside>
+  与卷相比，数据绑定挂载的功能有限；使用绑定挂载时，主机上的文件或目录会挂载到容器中。绑定挂载最适合本地开发和测试。
+</Aside>
+
+### 添加带参数的 Keycloak 资源
+
+如果需要显式提供容器映像使用的管理员用户名和密码，可以将这些凭据作为参数提供：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var username = builder.AddParameter("username");
+var password = builder.AddParameter("password", secret: true);
+
+var keycloak = builder.AddKeycloak("keycloak", 8080, username, password);
+
+var apiService = builder.AddDotnetProject("apiservice", "../ApiService/ApiService.csproj")
+    .WithReference(keycloak)
+    .WaitFor(keycloak);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const username = await builder.addParameter("username");
+const password = await builder.addParameter("password", { secret: true });
+
+const keycloak = await builder.addKeycloak("keycloak", {
+  port: 8080,
+  adminUsername: username,
+  adminPassword: password,
+});
+
+const apiService = await builder.addDotnetProject("apiservice", "../ApiService/ApiService.csproj");
+await apiService.withReference(keycloak);
+await apiService.waitFor(keycloak);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+有关提供参数的详细信息，请参阅[外部参数](/zh-cn/get-started/resources/)。
+
+### 添加带领域导入的 Keycloak 资源
+
+若要将领域导入 Keycloak，请调用 <ApiReference name="Aspire.Hosting.KeycloakResourceBuilderExtensions.WithRealmImport" /> 方法：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var keycloak = builder.AddKeycloak("keycloak", 8080)
+    .WithRealmImport("./Realms");
+
+var apiService = builder.AddDotnetProject("apiservice", "../ApiService/ApiService.csproj")
+    .WithReference(keycloak)
+    .WaitFor(keycloak);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const keycloak = await builder.addKeycloak("keycloak", { port: 8080 });
+await keycloak.withRealmImport("./Realms");
+
+const apiService = await builder.addDotnetProject("apiservice", "../ApiService/ApiService.csproj");
+await apiService.withReference(keycloak);
+await apiService.waitFor(keycloak);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+领域导入文件会被复制到 Keycloak 容器中的 `/opt/keycloak/data/import`。领域导入文件是表示领域配置的 JSON 文件。
+
+<Aside type="caution">
+  `WithRealmImport` 适用于本地开发。它使用开发时的容器文件注入，在使用 `aspire publish` 或 `aspire deploy` 发布或部署 AppHost 时不受支持。对于生产部署，请将领域文件烘焙到自定义映像中，或通过初始化过程为 Keycloak 播种数据。这是 Keycloak 集成当前的行为；请查看发行说明以了解将来的变更。
+</Aside>
+
+#### 领域播种的生产替代方案
+
+对于生产环境，请考虑使用以下替代方案为 Keycloak 实例播种数据：
+
+**自定义 Keycloak 映像**：将领域文件烘焙到自定义映像中。对 Keycloak 资源应用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithDockerfile" />，而不是用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.AddContainer" /> 替换 `AddKeycloak`：
+
+```dockerfile title="keycloak/Dockerfile"
+FROM quay.io/keycloak/keycloak:25.0.0
+COPY ./realms/*.json /opt/keycloak/data/import/
+```
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var keycloak = builder.AddKeycloak("keycloak", 8080)
+    .WithDockerfile("./keycloak");
+
+var apiService = builder.AddDotnetProject("apiservice", "../ApiService/ApiService.csproj")
+    .WithReference(keycloak)
+    .WaitFor(keycloak);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const keycloak = await builder.addKeycloak("keycloak", { port: 8080 });
+await keycloak.withDockerfile("./keycloak");
+
+const apiService = await builder.addDotnetProject("apiservice", "../ApiService/ApiService.csproj");
+await apiService.withReference(keycloak);
+await apiService.waitFor(keycloak);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```text title="Directory layout"
+AppHost.cs
+keycloak/
+  Dockerfile
+  realms/
+    demo-realm.json
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```text title="Directory layout"
+apphost.mts
+keycloak/
+  Dockerfile
+  realms/
+    demo-realm.json
+```
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+  此方法会保留 `AddKeycloak` 应用的默认值，包括 Keycloak 启动参数。继续使用 `AddKeycloak` 时，无需额外调用 `WithArgs("start", "--import-realm")`。
+</Aside>
+
+**初始化服务**：创建一个单独的初始化服务或作业，在 Keycloak 实例首次启动时，使用 [Keycloak 管理 REST API](https://www.keycloak.org/docs-api/latest/rest-api/index.html) 或 [Keycloak 管理客户端](https://www.nuget.org/packages/Keycloak.AuthServices.Sdk) 创建并配置领域、客户端和用户。
+
+**基础结构即代码**：使用 Terraform 等工具配合 [Keycloak 提供程序](https://registry.terraform.io/providers/mrparkers/keycloak/latest/docs)，将领域配置与应用部署分开管理。
+
+### 将遥测导出到 <abbr title="OpenTelemetry Protocol" data-tooltip-placement="top">OTLP</abbr> 收集器
+
+Keycloak 容器可以使用 <ApiReference name="Aspire.Hosting.KeycloakResourceBuilderExtensions.WithOtlpExporter" /> 方法将遥测导出到 OTLP 收集器：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var keycloak = builder.AddKeycloak("keycloak", 8080)
+    .WithOtlpExporter();
+
+var apiService = builder.AddDotnetProject("apiservice", "../ApiService/ApiService.csproj")
+    .WithReference(keycloak)
+    .WaitFor(keycloak);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const keycloak = await builder.addKeycloak("keycloak", { port: 8080 });
+await keycloak.withOtlpExporter();
+
+const apiService = await builder.addDotnetProject("apiservice", "../ApiService/ApiService.csproj");
+await apiService.withReference(keycloak);
+await apiService.waitFor(keycloak);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+这使 Keycloak 能够将跟踪、指标和日志发送到 Aspire 仪表板，从而更好地观测身份验证流程。
+
+### 通过 Community Toolkit 扩展使用 PostgreSQL
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+[📦 CommunityToolkit.Aspire.Hosting.Keycloak.Extensions](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.Keycloak.Extensions) 包使用 <ApiReference name="Aspire.Hosting.KeycloakPostgresExtension.WithPostgres" /> 装饰官方 `KeycloakResource`。它会将 Keycloak 配置为使用官方 `PostgresDatabaseResource`，提供 JDBC URL 和凭据，并让 Keycloak 等待数据库。
+
+<InstallPackage
+  packageName="CommunityToolkit.Aspire.Hosting.Keycloak.Extensions"
+  prerelease={true}
+/>
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("keycloak-postgres");
+var database = postgres.AddDatabase("keycloakdb");
+
+var keycloak = builder.AddKeycloak("keycloak", 8080)
+    .WithPostgres(database);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('keycloak-postgres');
+const database = await postgres.addDatabase('keycloakdb');
+
+const keycloak = await builder.addKeycloak('keycloak', { port: 8080 });
+await keycloak.withPostgres(database);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+默认情况下，`WithPostgres` 使用 PostgreSQL 服务器的用户名和密码参数。其可选参数允许你提供不同的 `username` 和 `password` 参数资源，并在 Keycloak 需要 XA 事务时设置 `xaEnabled`。
+
+### 托管集成运行状况检查
+
+Keycloak 托管集成会自动针对管理终结点的 `/health/ready` 路径添加 HTTP 运行状况检查。
+
+## 客户端集成
+
+若要开始使用 Keycloak 客户端集成，请在 ASP.NET Core 项目中安装 [📦 Aspire.Keycloak.Authentication](https://www.nuget.org/packages/Aspire.Keycloak.Authentication) NuGet 包：
+
+<InstallDotNetPackage
+  packageName="Aspire.Keycloak.Authentication"
+  prerelease={true}
+/>
+
+Keycloak 客户端集成会在 DI 容器中注册 JwtBearer 和 OpenID Connect 身份验证处理程序，用于连接到 Keycloak 服务器。
+
+### 添加 JWT 持有者身份验证
+
+在 ASP.NET Core API 项目的 `Program.cs` 文件中，调用 `AddKeycloakJwtBearer` 扩展方法添加 JwtBearer 身份验证：
+
+```csharp title="Program.cs"
+builder.Services.AddAuthentication()
+    .AddKeycloakJwtBearer(
+        serviceName: "keycloak",
+        realm: "api",
+        options =>
+        {
+            options.Audience = "store.api";
+
+            // For development only - disable HTTPS metadata validation
+            // In production, use explicit Authority configuration instead
+            if (builder.Environment.IsDevelopment())
+            {
+                options.RequireHttpsMetadata = false;
+            }
+        });
+```
+
+<Aside type="caution">
+  使用 `RequireHttpsMetadata = true`（默认值）时，JWT 持有者身份验证要求 Authority URL 使用 HTTPS。但是，Aspire 服务发现使用 `https+http://` 方案，无法满足此要求。在生产场景中需要 HTTPS 元数据验证时，必须显式配置 Authority URL。
+</Aside>
+
+### 添加 OpenID Connect 身份验证
+
+在调用 API 的项目（例如 Blazor）的 `Program.cs` 文件中，调用 `AddKeycloakOpenIdConnect` 扩展方法添加 OpenID Connect 身份验证：
+
+```csharp title="Program.cs"
+builder.Services.AddAuthentication(OpenIdConnectDefaults.AuthenticationScheme)
+    .AddKeycloakOpenIdConnect(
+        serviceName: "keycloak",
+        realm: "api",
+        options =>
+        {
+            options.ClientId = "StoreWeb";
+            options.ResponseType = OpenIdConnectResponseType.Code;
+            options.Scope.Add("store:all");
+        });
+```
+
+### 身份验证流程
+
+当后端同时提供 API 时，浏览器通过 Keycloak 登录，并在后续请求后端时使用身份验证 Cookie：
+
+<ThemeImage
+  dark={simpleAuthFlowDiagram}
+  light={simpleAuthFlowDiagramLight}
+  alt="后端与 API 合并时的身份验证序列：浏览器被重定向到 Keycloak 登录，从后端接收身份验证 Cookie，并使用该 Cookie 请求 API 数据。"
+/>
+
+当后端调用单独的 API 时，它还会从 Keycloak 获取访问令牌，并将该令牌转发给 API。API 在返回数据之前会验证 JWT 持有者令牌：
+
+<ThemeImage
+  dark={authFlowDiagram}
+  light={authFlowDiagramLight}
+  alt="使用单独 API 时的身份验证序列：浏览器通过 Keycloak 登录，后端获取访问令牌并设置身份验证 Cookie，然后后端将 JWT 持有者令牌转发给 API 进行验证。"
+/>
+
+## 生产注意事项
+
+将 Keycloak 身份验证部署到生产环境时，有几个重要的安全注意事项：
+
+### HTTPS 元数据要求
+
+默认情况下，ASP.NET Core 中的 JWT 持有者身份验证具有 `RequireHttpsMetadata = true`，这要求 Authority URL 使用 HTTPS。
+
+对于生产场景，请显式配置 Authority URL：
+
+```csharp title="Program.cs"
+builder.Services.AddAuthentication()
+    .AddKeycloakJwtBearer(
+        serviceName: "keycloak",
+        realm: "MyRealm",
+        configureOptions: options =>
+        {
+            // Explicitly set the Authority for production
+            if (!builder.Environment.IsDevelopment())
+            {
+                options.Authority = "https://your-keycloak-server.com/realms/MyRealm";
+            }
+
+            options.Audience = "my.api";
+        });
+```
+
+### 连接字符串配置
+
+对于生产部署，请考虑使用连接字符串：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddConnectionString("keycloak", "https://your-keycloak-server.com");
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder, refExpr } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addConnectionString('keycloak', {
+  environmentVariableNameOrExpression: refExpr`https://your-keycloak-server.com`,
+});
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+### 安全最佳做法
+
+- 在生产环境中始终使用 `RequireHttpsMetadata = true`
+- 为 Keycloak 服务器使用安全且经过验证的 SSL 证书
+- 在 Keycloak 中配置适当的领域设置和客户端配置
+- 实现正确的令牌验证和受众检查
+- 考虑使用 Keycloak 的内置安全功能，例如速率限制和暴力破解防护
+
+## 另请参阅
+
+- [Keycloak 文档](https://www.keycloak.org/documentation)
+- [📦 Aspire.Hosting.Keycloak NuGet 包](https://www.nuget.org/packages/Aspire.Hosting.Keycloak)
+- [📦 Aspire.Keycloak.Authentication NuGet 包](https://www.nuget.org/packages/Aspire.Keycloak.Authentication)
+- [外部参数](/zh-cn/get-started/resources/)

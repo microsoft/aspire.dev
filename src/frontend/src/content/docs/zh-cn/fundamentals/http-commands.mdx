@@ -1,0 +1,289 @@
+---
+title: 自定义 HTTP 命令
+seoTitle: 在 Aspire AppHost 仪表板中使用自定义 HTTP 命令
+description: 在 Aspire 中创建自定义 HTTP 命令，从仪表板和 CLI 调用服务终结点——刷新缓存、执行管理操作，并与内部工具集成。
+---
+
+import ThemeImage from '@components/ThemeImage.astro';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import customHttpCommandHighlighted from '@assets/fundamentals/custom-http-command-highlighted.png';
+import customHttpCommandHighlightedLight from '@assets/fundamentals/custom-http-command-highlighted-light.png';
+import customHttpCommand from '@assets/fundamentals/custom-http-command.png';
+import customHttpCommandLight from '@assets/fundamentals/custom-http-command-light.png';
+import customHttpCommandStarting from '@assets/fundamentals/custom-http-command-starting.png';
+import customHttpCommandStartingLight from '@assets/fundamentals/custom-http-command-starting-light.png';
+import customHttpCommandSucceeded from '@assets/fundamentals/custom-http-command-succeeded.png';
+import customHttpCommandSucceededLight from '@assets/fundamentals/custom-http-command-succeeded-light.png';
+import ApiReference from '@components/ApiReference.astro';
+
+在 Aspire 中，你可以使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpCommand" /> API 为资源添加自定义 HTTP 命令。该 API 扩展了现有功能，即[在资源上提供自定义命令](/zh-cn/fundamentals/custom-resource-commands/)。这一功能会在资源上启用一个命令，向指定的终结点和路径发送 HTTP 请求。它适用于触发数据库迁移、清理缓存，或通过 HTTP 请求对资源执行自定义操作等场景。有关向数据库填充种子数据和应用迁移的示例，请参阅 [Aspire 数据库模式](/zh-cn/fundamentals/database-patterns/)。
+
+要实现自定义 HTTP 命令，需要在资源上定义一个命令，并提供一个处理该请求的 HTTP 终结点。本文概述如何在 Aspire 中创建和配置自定义 HTTP 命令。
+
+## HTTP 命令 API
+
+可用的 API 提供了丰富的能力，并通过大量参数来自定义 HTTP 命令。要为资源添加 HTTP 命令，请使用资源生成器上的 `WithHttpCommand` 扩展方法。
+
+`WithHttpCommand` API 提供两个重载，用于为 Aspire 中的资源添加自定义 HTTP 命令。这些 API 旨在提供灵活性，适配定义 HTTP 命令时的不同用例。
+
+1. **使用 `endpointName` 的重载：**
+
+   当你已有预定义的终结点名称、并希望 HTTP 命令以其为目标时，这个版本最合适。它把命令直接关联到特定终结点，从而简化配置。适用于终结点在开发期间固定且已知的场景。
+
+1. **使用 `endpointSelector` 的重载：**
+
+   这个版本允许你指定回调（`endpointSelector`）在运行时确定终结点，因此行为更加动态。适用于终结点会随资源状态或其他上下文因素变化的场景，为终结点无法硬编码的高级场景提供更大灵活性。
+
+两个重载都允许你充分自定义 HTTP 命令：`HttpCommandOptions` 继承自 `CommandOptions`，可指定 HTTP 方法、配置请求、处理响应，并定义显示名称、描述和图标等 UI 相关属性。两者之间的选择取决于在你的用例中终结点是静态还是动态的。
+
+这些 API 旨在与 Aspire 生态无缝集成，让开发者以最小的代价扩展资源功能，同时保持对命令行为和呈现方式的控制。
+
+## 注册 HTTP 命令时的注意事项
+
+由于 HTTP 命令通过 HTTP 终结点公开，请考虑潜在的安全风险。尽可能把这类终结点限制在开发或预发布环境。始终验证传入请求，确保它们来自可信来源。有关详细信息，请参阅 [ASP.NET Core 安全性](https://learn.microsoft.com/aspnet/core/security)。
+
+使用 `HttpCommandOptions.PrepareRequest` 回调可以提升安全性，例如添加身份验证标头或其他措施。常见做法是使用共享密钥、[外部参数](/zh-cn/fundamentals/external-parameters/)或令牌，该值只有 AppHost 和资源本身知道。这个共享值可用于验证请求并阻止未经授权的访问。
+
+## HTTP 命令超时
+
+HTTP 命令可以从仪表板取消，因此默认情况下命令发送的请求没有超时：用于发送请求的未命名 `HttpClient` 的 `HttpClient.Timeout` 被设为 `Timeout.InfiniteTimeSpan`。这样，触发数据库迁移或其他管理操作的长时间运行命令可以按需执行，而不会因 `HttpClient` 默认的 100 秒超时而失败。从仪表板取消命令会通过命令的取消令牌取消这个客户端 HTTP 请求；但并不保证服务端已经开始的工作（例如迁移）也会停止。
+
+如果你希望命令在特定时长后超时，请为 `HttpCommandOptions.HttpClientName` 指定一个通过 `IHttpClientFactory` 配置的 `HttpClient` 名称，并相应地设置其 `Timeout`：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.Services.AddHttpClient("commands-with-timeout", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithHttpCommand(
+        path: "/admin/sync",
+        displayName: "Sync now",
+        commandOptions: new HttpCommandOptions
+        {
+            HttpClientName = "commands-with-timeout"
+        });
+
+builder.Build().Run();
+```
+
+指定 `HttpCommandOptions.HttpClientName` 后，会按配置使用该命名 `HttpClient`，包括其 `Timeout`。
+
+## 添加自定义 HTTP 命令
+
+在 _AppHost.cs_ 文件中，通过 `IResourceBuilder<T>` 上的 `WithHttpCommand` API 添加自定义 HTTP 命令，其中 `T` 为 `IResourceWithEndpoints`。示例如下：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddRedis("cache");
+
+var apiCacheInvalidationKey = builder.AddParameter("ApiCacheInvalidationKey", secret: true);
+
+var api = builder.AddDotnetProject("api", "../AspireApp.Api/AspireApp.Api.csproj")
+    .WithReference(cache)
+    .WaitFor(cache)
+    .WithEnvironment("ApiCacheInvalidationKey", apiCacheInvalidationKey)
+    .WithHttpCommand(
+        path: "/cache/invalidate",
+        displayName: "Invalidate cache",
+        commandOptions: new HttpCommandOptions()
+        {
+            Description = """
+                Invalidates the API cache. All cached values are cleared!
+                """,
+            PrepareRequest = (context) =>
+            {
+                var key = apiCacheInvalidationKey.Resource.GetValueAsync(context.CancellationToken);
+                context.Request.Headers.Add("X-CacheInvalidation-Key", $"Key: {key}");
+                return Task.CompletedTask;
+            },
+            IconName = "DocumentLightning",
+            IsHighlighted = true
+        });
+
+builder.Build().Run();
+```
+
+前面的代码：
+
+- 创建一个新的分布式应用程序生成器。
+- 向应用程序添加名为 `cache` 的 Redis 缓存。
+- 向应用程序添加名为 `ApiCacheInvalidationKey` 的参数。该参数被标记为机密，因此其值会被安全对待。
+- 向应用程序添加名为 `AspireApp_Api` 的项目。
+- 添加对 Redis 缓存的引用，并等待其就绪后再继续。
+- 为该项目的 HTTP 命令进行如下配置：
+  - `path`：指定 HTTP 命令的 URL 路径（`/cache/invalidate`）。
+  - `displayName`：设置命令在 UI 中显示的名称（`Invalidate cache`）。
+  - `commandOptions`：可选的 `HttpCommandOptions` 实例，用于配置命令在 UI 中的行为和外观：
+    - `Description`：提供在 UI 中显示的命令描述。
+    - `PrepareRequest`：在发送前配置 HTTP 请求的回调函数。在此例中，它添加一个自定义标头（`X-CacheInvalidation-Key`），其值为 `ApiCacheInvalidationKey` 参数的值。
+    - `ResultMode`：指定是否应把响应正文作为命令结果数据返回。有关详细信息，请参阅[返回 HTTP 响应正文](#返回-http-响应正文)。
+    - `IconName`：指定命令在 UI 中使用的图标（`DocumentLightning`）。
+    - `IsHighlighted`：指示是否应在 UI 中突出显示该命令。
+- 最后，构建并运行应用程序。
+
+<LearnMore>
+  如需查找自己的图标，可浏览 [Fluent UI：图标
+  目录](https://microsoft.github.io/fluentui-system-icons/?path=/docs/icons-catalog--docs)。
+</LearnMore>
+
+HTTP 终结点负责使缓存失效。执行命令时，它会使用配置的参数向指定路径（`/cache/invalidate`）发送 HTTP 请求。由于添加了安全措施，请求中包含值为 `ApiCacheInvalidationKey` 参数的 `X-CacheInvalidation-Key` 标头。这确保只有经过授权的请求才能触发缓存失效流程。
+
+### 示例 HTTP 终结点
+
+前面的 AppHost 代码片段定义了向 `/cache/invalidate` 终结点发送请求的自定义 HTTP 命令。ASP.NET Core 最小 API 项目定义了处理缓存失效请求的 HTTP 终结点。请看该项目 _Program.cs_ 文件中的代码片段：
+
+```csharp title="Program.cs"
+app.MapPost("/cache/invalidate", static async (
+    [FromHeader(Name = "X-CacheInvalidation-Key")] string? header,
+    ICacheService registry,
+    IConfiguration config) =>
+{
+    var hasValidHeader = config.GetValue<string>("ApiCacheInvalidationKey") is { } key
+        && header == $"Key: {key}";
+
+    if (hasValidHeader is false)
+    {
+        return Results.Unauthorized();
+    }
+
+    await registry.ClearAllAsync();
+
+    return Results.Ok();
+});
+```
+
+前面的代码：
+
+- 假设 `app` 变量是 `IApplicationBuilder` 实例，并且已配置为处理 HTTP 请求。
+- 在路径 `/cache/invalidate` 映射一个 HTTP POST 终结点。
+- 该终结点要求请求中包含名为 `X-CacheInvalidation-Key` 的标头。
+- 它从配置中获取 `ApiCacheInvalidationKey` 参数的值。
+- 如果标头值与预期密钥不匹配，则返回未授权响应。
+- 如果标头有效，则调用 `ICacheService` 上的 `ClearAllAsync` 方法清除所有缓存项。
+- 最后，返回 HTTP OK 响应。
+
+## 返回 HTTP 响应正文
+
+默认情况下，HTTP 命令使用 HTTP 状态码判断命令是否成功，并且不会把响应正文作为命令结果数据返回。设置 `HttpCommandOptions.ResultMode` 可选择从终结点返回非空响应正文。该正文会作为命令的结构化输出呈现，就像[自定义资源命令的结构化输出](/zh-cn/fundamentals/custom-resource-commands/#从命令返回结果)一样。
+
+下面的示例配置了一个返回 JSON 响应正文的 HTTP 命令：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithHttpCommand(
+        path: "/admin/sync",
+        displayName: "Sync now",
+        commandOptions: new HttpCommandOptions
+        {
+            Method = HttpMethod.Post,
+            ResultMode = HttpCommandResultMode.Auto
+        });
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder, HttpCommandResultMode } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder
+  .addNodeApp('api', './api', 'src/index.ts')
+  .withHttpCommand('/admin/sync', 'Sync now', {
+    methodName: 'POST',
+    resultMode: HttpCommandResultMode.Auto,
+  });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+终结点可以返回应展示给命令调用方的负载。例如，C# 最小 API 终结点可以使用 `MapPost`：
+
+```csharp title="Program.cs"
+app.MapPost("/admin/sync", () =>
+{
+    return Results.Json(new
+    {
+        status = "Completed",
+        itemsProcessed = 42
+    });
+});
+```
+
+TypeScript AppHost 示例中注册的 Node.js 应用可以用 Express 终结点返回同样的负载：
+
+```typescript title="src/index.ts"
+import express from 'express';
+
+const app = express();
+const port = process.env.PORT || 3000;
+
+app.post('/admin/sync', (_req, res) => {
+  res.json({
+    status: 'Completed',
+    itemsProcessed: 42,
+  });
+});
+
+app.listen(port, () => {
+  console.log(`API listening on port ${port}`);
+});
+```
+
+`HttpCommandResultMode` 控制默认 HTTP 命令结果处理程序如何解释响应正文：
+
+| 结果模式 | 行为 |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `None`      | 默认值。响应正文不会被捕获为命令结果数据。 |
+| `Auto`      | 根据响应的 `Content-Type` 推断结果格式。JSON 内容类型（例如 `application/json` 和 `application/*+json`）按 JSON 返回。类文本内容类型（例如 `text/*`、XML 和 `application/x-www-form-urlencoded`）按文本返回。其他内容类型不会被捕获。 |
+| `Json`      | 无论响应的 `Content-Type` 是什么，都把响应正文作为 JSON 命令结果数据返回。 |
+| `Text`      | 无论响应的 `Content-Type` 是什么，都把响应正文作为纯文本命令结果数据返回。 |
+
+如果终结点返回非成功状态码，命令会失败。当 `ResultMode` 捕获响应正文时，该正文会附加到失败结果中，以便调用方检查错误详情。只有在未设置 `HttpCommandOptions.GetCommandResult` 时才会使用 `ResultMode`；如果提供了 `GetCommandResult`，则由该回调控制命令的成功状态、消息和结果数据。
+
+### 仪表板体验示例
+
+示例 AppHost 和相应的 ASP.NET Core 最小 API 项目演示了 HTTP 命令实现的双方。运行 AppHost 后，仪表板的 **Resources** 页会把自定义 HTTP 命令显示为按钮。当你指定该命令应突出显示（`isHighlighted: true`）时，按钮会出现在 **Resources** 页的 **Actions** 列中。这样用户就能方便地从仪表板触发命令，如下图所示：
+
+<ThemeImage
+  dark={customHttpCommandHighlighted} light={customHttpCommandHighlightedLight}
+  alt="Aspire 仪表板：Resources 页显示一个突出显示的自定义 HTTP 命令。"
+/>
+
+如果省略 `isHighlighted` 参数，或将其设为 `false`，命令会嵌套在 **Resources** 页 **Actions** 列的水平省略号菜单（三个点）下。这样用户仍可访问命令，而不会因按钮过多而让 UI 显得杂乱。下图显示同一个命令出现在省略号菜单中：
+
+<ThemeImage
+  dark={customHttpCommand} light={customHttpCommandLight}
+  alt="Aspire 仪表板：Resources 页显示省略号菜单中的自定义 HTTP 命令。"
+/>
+
+用户选择按钮后，命令就会执行，HTTP 请求被发送到指定终结点。仪表板会提供命令执行状态的反馈，让用户监控结果。命令启动时会出现一个 toast 通知：
+
+<ThemeImage
+  dark={customHttpCommandStarting} light={customHttpCommandStartingLight}
+  alt="Aspire 仪表板：toast 通知显示自定义 HTTP 命令正在启动。"
+/>
+
+命令完成后，仪表板会更新状态，并反馈命令是成功还是失败。下图显示命令成功执行：
+
+<ThemeImage
+  dark={customHttpCommandSucceeded} light={customHttpCommandSucceededLight}
+  alt="Aspire 仪表板：toast 通知显示自定义 HTTP 命令已成功。"
+/>

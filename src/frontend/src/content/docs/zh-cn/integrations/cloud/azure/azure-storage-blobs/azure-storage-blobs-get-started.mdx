@@ -1,0 +1,91 @@
+---
+title: Azure Blob 存储集成入门
+description: 了解为什么要使用 Aspire Azure Blob 存储集成，以及它们如何在你的 Aspire AppHost 中协同工作。
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import storageIcon from '@assets/icons/azure-storagecontainer-icon.png';
+
+<Image
+  src={storageIcon}
+  alt="Azure Blob 存储徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Azure Blob 存储](https://learn.microsoft.com/azure/storage/blobs/)是 Microsoft 的云对象存储解决方案，经过优化，可用于存储海量非结构化数据，例如文本、二进制数据、图像和文档。使用 Aspire Azure Blob 存储集成，你可以在 AppHost 中将 Azure 存储帐户及其 Blob 资源建模为一等资源，然后将连接信息交给任何消费应用——无论使用哪种语言。
+
+## 为什么将 Azure Blob 存储与 Aspire 一起使用
+
+通过 Aspire 添加 Azure Blob 存储——而不是手动配置连接字符串和环境变量——可为你带来以下好处：
+
+- **零配置本地开发。** Aspire 使用 [Azurite](https://learn.microsoft.com/azure/storage/common/storage-use-azurite) 模拟器容器在本地运行 Azure 存储，因此无需有效的 Azure 订阅即可进行开发。
+- **跨语言一致的连接信息。** 一旦从消费应用引用 Blob 资源，Aspire 就会以可预测的格式将连接属性注入为环境变量，该格式适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **内置运行状况检查。** 托管集成会自动注册运行状况检查，以便仪表板和你的编排器能够判断存储服务何时就绪。
+- **仪表板可观测性。** 存储资源会与其他服务一起显示在 Aspire 仪表板中，并包含日志、状态和遥测。
+- **一流的 C# 客户端集成。** C# 应用可以使用 `Aspire.Azure.Storage.Blobs` 包实现依赖注入、运行状况检查和 OpenTelemetry，所有这些都通过同一资源名称接入。
+- **升级到 Azure 的路径。** 同一 AppHost 模型既可在本地通过 Azurite 运行，也可通过基于 Bicep 的预配部署到真实的 Azure 存储帐户。
+
+## 各部分如何协同工作
+
+Azure Blob 存储集成包含两个方面：一个**托管集成**，用于在 AppHost 中为存储帐户和 Blob 资源建模；以及一个供引用这些资源的消费应用使用的**连接方案**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service storage(aspire:azure-storage)[Azure Storage account] in apphost
+  service blobs(aspire:azure-storage-blobs)[Blob resource] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:storage
+  storage:R --> L:blobs
+  blobs:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，为 Azure 存储帐户和 Blob 资源建模。**客户端集成**位于每个消费应用中，使用 Aspire 注入的连接信息与 Blob 存储通信。
+
+实现这一目标需要两步：在 AppHost 中为 Azure 存储资源建模，然后从每个需要它的应用连接到 Blob 存储。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Azure Blob 存储建模
+
+    将 Azure 存储托管集成添加到 AppHost，然后声明一个存储帐户、添加 Blob 资源，并从需要访问的应用引用它们。[Azure Blob 存储托管集成](/zh-cn/integrations/cloud/azure/azure-storage-blobs/azure-storage-blobs-host/)一文介绍了每项功能——添加 Blob、Blob 容器、Azurite 模拟器配置、基于角色的访问和基础结构自定义——并提供了 C# 与 TypeScript 的并排示例。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-storage-blobs/azure-storage-blobs-host/'>
+        在 AppHost 中设置 Azure Blob 存储
+    </LinkButton>
+
+2. ### 从消费应用进行连接
+
+    当你从消费应用引用 Blob 资源时，Aspire 会将其连接信息作为环境变量注入。有关连接属性参考以及 C#、Go、Python 和 TypeScript 的分语言示例（包括完整的 C# 客户端集成），请参阅[连接到 Azure Blob 存储](/zh-cn/integrations/cloud/azure/azure-storage-blobs/azure-storage-blobs-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-storage-blobs/azure-storage-blobs-connect/'>
+        连接到 Azure Blob 存储
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Azure Blob 存储文档](https://learn.microsoft.com/azure/storage/blobs/)
+- [Azure 队列存储集成](/zh-cn/integrations/cloud/azure/azure-storage-queues/azure-storage-queues-get-started/)
+- [Azure 表存储集成](/zh-cn/integrations/cloud/azure/azure-storage-tables/azure-storage-tables-get-started/)

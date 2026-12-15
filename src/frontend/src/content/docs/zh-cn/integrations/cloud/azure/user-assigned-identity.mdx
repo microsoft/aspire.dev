@@ -1,0 +1,255 @@
+---
+title: 用户分配的托管标识
+description: 了解如何为 Aspire AppHost 资源配置用户分配的托管标识，以便已部署的应用在没有机密的情况下向 Azure 进行身份验证。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import azureIcon from '@assets/icons/azure-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={azureIcon}
+  alt="Azure 托管标识徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Azure 用户分配的托管标识（UMI）支持的参考。它列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中添加、引用用户分配的托管标识并为其分配角色的 AppHost API，并提供了 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 示例。
+
+用户分配的托管标识是一种独立的 Azure 资源，你可以将其分配给一个或多个 Azure 服务资源，从而显式控制标识管理和资源访问。
+
+## 添加用户分配的托管标识
+
+若要创建新的用户分配的托管标识，请使用 <ApiReference name="Aspire.Hosting.Azure.AzureUserAssignedIdentityExtensions.AddAzureUserAssignedIdentity" /> API：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sharedMi = builder.AddAzureUserAssignedIdentity("custom-umi");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const sharedMi = await builder.addAzureUserAssignedIdentity("custom-umi");
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddAzureUserAssignedIdentity("custom-umi")
+
+	// After adding all resources, run the app...
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+前面的代码创建了一个名为 `"custom-umi"` 的新托管标识，你可以将其与应用程序中的其他资源一起使用。
+
+<Aside type="caution">
+  调用 `AddAzureUserAssignedIdentity`（或 `addAzureUserAssignedIdentity`）
+  会隐式调用 <ApiReference name="Aspire.Hosting.AzureProvisionerExtensions.AddAzureProvisioning" />，后者添加在应用启动期间动态生成
+  Azure 资源的支持。应用必须配置相应的订阅和位置。有关详细信息，请参阅[本地预配：配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)。
+</Aside>
+
+## 引用现有托管标识
+
+如果已有一个托管标识，请使用 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.PublishAsExisting" /> 方法引用它。当你想要使用在 Aspire 项目外部创建的标识时，这很有用：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var miName = builder.AddParameter("miName");
+var miResourceGroup = builder.AddParameter("miResourceGroup");
+
+var sharedMi = builder.AddAzureUserAssignedIdentity("custom-umi")
+    .PublishAsExisting(miName, miResourceGroup);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const miName = await builder.addParameter("miName");
+const miResourceGroup = await builder.addParameter("miResourceGroup");
+
+const sharedMi = await builder.addAzureUserAssignedIdentity("custom-umi");
+await sharedMi.publishAsExisting(miName, miResourceGroup);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	miName := builder.AddParameter("miName")
+	miResourceGroup := builder.AddParameter("miResourceGroup")
+
+	sharedMi := builder.AddAzureUserAssignedIdentity("custom-umi")
+	sharedMi.PublishAsExisting(miName, aspire.PublishAsExistingResourceGroup(miResourceGroup))
+
+	// After adding all resources, run the app...
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+在前面的示例中，参数提供现有标识的名称和资源组，以便 AppHost 引用它而不是创建新标识。
+
+## 为托管标识分配角色
+
+使用 `WithRoleAssignments`（或 `withRoleAssignments`）API 为托管标识授予 Azure 角色，使该标识能够访问其他 Azure 资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sharedMi = builder.AddAzureUserAssignedIdentity("custom-umi");
+
+builder.AddAzureKeyVault("secrets")
+    .WithRoleAssignments(sharedMi, KeyVaultBuiltInRole.KeyVaultSecretsUser);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder, AzureKeyVaultRole } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const sharedMi = await builder.addAzureUserAssignedIdentity("custom-umi");
+
+const secrets = await builder.addAzureKeyVault("secrets");
+await sharedMi.withRoleAssignments(secrets, [AzureKeyVaultRole.KeyVaultSecretsUser]);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	sharedMi := builder.AddAzureUserAssignedIdentity("custom-umi")
+
+	secrets := builder.AddAzureKeyVault("secrets")
+	sharedMi.WithKeyVaultRoleAssignments(secrets, []aspire.AzureKeyVaultRole{aspire.AzureKeyVaultRoleKeyVaultSecretsUser})
+
+	// After adding all resources, run the app...
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+在前面的示例中，托管标识被授予 Key Vault 资源上的 `KeyVaultSecretsUser` 角色。
+
+## 另请参阅
+
+- [管理 Azure 角色分配](/zh-cn/integrations/cloud/azure/role-assignments/)
+- [将 Microsoft Entra ID 应用程序角色分配给托管标识](/zh-cn/integrations/security/microsoft-entra-id/app-roles/#将角色分配给托管标识)
+- [Aspire Azure 集成概述](/zh-cn/integrations/cloud/azure/overview/)
+- [本地预配](/zh-cn/integrations/cloud/azure/local-provisioning/)
+- [Azure 托管标识文档](https://learn.microsoft.com/azure/active-directory/managed-identities-azure-resources/overview)

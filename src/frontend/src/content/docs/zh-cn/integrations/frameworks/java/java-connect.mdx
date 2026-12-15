@@ -1,0 +1,357 @@
+---
+title: 连接到 Java 应用
+seoTitle: '在 Aspire 中连接到 Java 应用：URL 和配置'
+description: 了解其他应用如何通过 Aspire 调用你的 Java 应用，以及 Spring Boot、Quarkus 和普通 Java 应用如何读取 Aspire 注入的 URL 和连接详细信息。
+next: false
+---
+
+import { Image } from 'astro:assets';
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+import javaIcon from '@assets/icons/java-icon.png';
+
+<Image
+  src={javaIcon}
+  alt="Java 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文介绍 Aspire 解决方案中的 Java 应用如何与其他资源进行双向连接。当另一个资源引用某个 Java 应用时，Aspire 会将该 Java 应用的 URL 注入到那个资源中，因此用 C#、Go、Python、TypeScript 或 Java 编写的应用无需硬编码地址即可调用它。当 Java 应用引用其他资源（例如数据库、缓存或其他服务）时，Aspire 会将这些资源的 URL 和连接详细信息作为环境变量注入 JVM，Spring Boot、Quarkus 和普通 Java 应用可通过其标准配置机制读取这些变量。本文还介绍 Java 应用如何向 Aspire 仪表板发送遥测，以及如何信任开发证书。
+
+有关添加和配置 Java 应用的 AppHost API，请参阅[在 AppHost 中设置 Java 应用](/zh-cn/integrations/frameworks/java/java-host/)。如果你是初次接触 Java 集成，请从 [Java 集成入门](/zh-cn/integrations/frameworks/java/java-get-started/)开始。
+
+## 从 AppHost 进行连接
+
+本文中的示例使用以下 AppHost。`orders` Spring Boot 应用引用 PostgreSQL 数据库和 `catalog` Spring Boot 应用，而 Node.js `storefront` 应用引用 `orders`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const ordersDb = await postgres.addDatabase('ordersdb');
+
+const catalog = await builder.addSpringBootApp('catalog', '../catalog');
+
+const orders = await builder.addSpringBootApp('orders', '../orders');
+await orders.withReference(ordersDb);
+await orders.withReference(catalog);
+await orders.waitFor(ordersDb);
+await orders.waitFor(catalog);
+
+const storefront = await builder.addNodeApp('storefront', '../storefront', 'server.js');
+await storefront.withReference(orders);
+await storefront.waitFor(orders);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres");
+var ordersDb = postgres.AddDatabase("ordersdb");
+
+var catalog = builder.AddSpringBootApp("catalog", "../catalog");
+
+var orders = builder.AddSpringBootApp("orders", "../orders")
+    .WithReference(ordersDb)
+    .WithReference(catalog)
+    .WaitFor(ordersDb)
+    .WaitFor(catalog);
+
+builder.AddNodeApp("storefront", "../storefront", "server.js")
+    .WithReference(orders)
+    .WaitFor(orders);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 会将被引用资源的连接信息注入到引用方资源中，而 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitFor" /> 会推迟引用方资源，直到被引用资源正在运行（如果它包含运行状况检查，则为运行状况正常）。Java 应用可以位于引用的任一侧，无论另一方应用使用什么语言，环境变量都相同。
+
+## 连接属性
+
+Aspire 将连接信息作为环境变量传递给应用。Java 应用处于这一交换的两端：它公开其他应用调用的终结点，同时也接收自己的变量。
+
+### 引用 Java 应用的应用所接收的变量
+
+当某个资源引用 Java 应用时，Aspire 会注入该 Java 应用每个终结点的 URL。在前面的 AppHost 中，`storefront` 会收到以下针对 `orders` 应用的变量：
+
+| 环境变量                    | 描述                                                                     |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ORDERS_HTTP`               | `orders` 应用的 `http` 终结点的 URL，命名为 `{RESOURCE}_{ENDPOINT}`。对于不使用 .NET 服务发现的应用，请读取此变量。 |
+| `services__orders__http__0` | 同一 URL，采用 [.NET 服务发现](/zh-cn/fundamentals/service-discovery/)可读取的格式。 |
+
+<ApiReference name="Aspire.Hosting.JavaHostingExtensions.AddSpringBootApp" /> 和 <ApiReference name="Aspire.Hosting.JavaHostingExtensions.AddQuarkusApp" /> 将其终结点命名为 `http`。当你为 Java 应用添加名称不同的终结点时，变量会改用该名称，例如名为 `admin` 的终结点会生成 `ORDERS_ADMIN`。有关命名规则，请参阅[终结点 URL](/zh-cn/fundamentals/environment-variables/#终结点-url)和[服务发现变量](/zh-cn/fundamentals/environment-variables/#服务发现变量)。
+
+### Java 应用接收的变量
+
+Java 应用会接收其引用的每个资源的变量。在前面的 AppHost 中，`orders` 会收到针对 `catalog` 应用的 `CATALOG_HTTP` 和 `services__catalog__http__0`，以及 `ordersdb` 数据库的连接属性，其中包括：
+
+| 环境变量                        | 描述                                                                     |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `ORDERSDB_JDBCCONNECTIONSTRING` | JDBC URL，格式为 `jdbc:postgresql://{Host}:{Port}/{DatabaseName}`。它不包含凭据。 |
+| `ORDERSDB_USERNAME`             | 用于身份验证的用户名。 |
+| `ORDERSDB_PASSWORD`             | 用于身份验证的密码。 |
+| `ORDERSDB_HOST`                 | PostgreSQL 服务器的主机名。 |
+| `ORDERSDB_PORT`                 | PostgreSQL 服务器的端口。 |
+| `ORDERSDB_DATABASENAME`         | 数据库的名称。 |
+
+每种资源类型都会记录自己的连接属性，例如[连接到 PostgreSQL](/zh-cn/integrations/databases/postgres/postgres-connect/#连接属性)中的属性。有关命名规则，请参阅[资源属性](/zh-cn/fundamentals/environment-variables/#资源属性)。
+
+Java 集成还会在 Java 应用自身上设置以下变量：
+
+| 环境变量                                                                      | 设置于                                 | 描述                                                                                                                                                                                       |
+| ----------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SERVER_PORT`                                                                             | Spring Boot 应用                       | 应用必须为其 `http` 终结点侦听的端口。Spring Boot 将其读取为 `server.port` 设置。 |
+| `QUARKUS_HTTP_PORT`                                                                       | Quarkus 应用                           | 应用必须为其 `http` 终结点侦听的端口。Quarkus 将其读取为 `quarkus.http.port` 设置。 |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`、`OTEL_SERVICE_NAME` 及其他 `OTEL_*` 变量      | 所有 Java 资源                     | 在何处以及如何导出遥测。有关详细信息，请参阅 [OpenTelemetry 环境变量](/zh-cn/fundamentals/telemetry/#opentelemetry-环境变量)。 |
+| `QUARKUS_OTEL_EXPORTER_OTLP_ENDPOINT`、`QUARKUS_OTEL_SERVICE_NAME` 及类似变量 | 运行 AppHost 时的 Quarkus 应用 | 这些是 OpenTelemetry 设置的副本，其名称是 Quarkus OpenTelemetry 扩展所读取的名称。 |
+| `QUARKUS_PROFILE`、`QUARKUS_HTTP_HOST` 和 `QUARKUS_OBSERVABILITY_ENABLED`               | 运行 AppHost 时的 Quarkus 应用 | 开发模式设置。有关详细信息，请参阅[添加 Quarkus 应用](/zh-cn/integrations/frameworks/java/java-host/#添加-quarkus-应用)。 |
+| `JAVA_TOOL_OPTIONS`                                                                       | 需要 JVM 选项的 Java 资源   | 来自 <ApiReference name="Aspire.Hosting.JavaHostingExtensions.WithJvmArgs" /> 的选项、OpenTelemetry Java 代理的 `-javaagent` 选项，以及开发证书信任存储。 |
+
+对于使用 <ApiReference name="Aspire.Hosting.JavaHostingExtensions.AddJavaApp" /> 添加的应用，端口变量就是通过 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpEndpoint" /> 的 `env` 参数命名的变量。
+
+## 从其他应用调用 Java 应用
+
+应用通过 Aspire 注入的 URL 调用 Java 应用。每个示例都从前述 AppHost 中的 `storefront` 应用调用 `orders` 应用。只有语言不同。
+
+<Tabs syncKey="java-consuming-lang">
+<TabItem label="C#">
+
+在使用 Aspire 服务默认值的项目中，.NET 服务发现会从 `services__orders__http__0` 变量解析 `orders` 名称：
+
+```csharp title="Program.cs"
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddServiceDefaults();
+
+builder.Services.AddHttpClient("orders", client =>
+{
+    client.BaseAddress = new Uri("https+http://orders");
+});
+
+var app = builder.Build();
+
+app.MapGet("/orders", async (IHttpClientFactory factory) =>
+{
+    var client = factory.CreateClient("orders");
+
+    return await client.GetStringAsync("/orders");
+});
+
+app.Run();
+```
+
+`https+http` 方案首选 HTTPS 终结点，并回退到 HTTP。如果不使用服务发现，请改为从 `ORDERS_HTTP` 配置值读取 URL。
+
+</TabItem>
+<TabItem label="Go">
+
+```go title="main.go"
+package main
+
+import (
+    "fmt"
+    "io"
+    "net/http"
+    "os"
+)
+
+func main() {
+    ordersURL := os.Getenv("ORDERS_HTTP")
+
+    response, err := http.Get(ordersURL + "/orders")
+    if err != nil {
+        panic(err)
+    }
+    defer response.Body.Close()
+
+    body, err := io.ReadAll(response.Body)
+    if err != nil {
+        panic(err)
+    }
+
+    fmt.Println(string(body))
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python title="app.py"
+import os
+from urllib.request import urlopen
+
+orders_url = os.environ["ORDERS_HTTP"]
+
+with urlopen(f"{orders_url}/orders") as response:
+    print(response.read().decode())
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+```typescript title="server.ts"
+const ordersUrl = process.env.ORDERS_HTTP;
+
+const response = await fetch(`${ordersUrl}/orders`);
+
+console.log(await response.text());
+```
+
+</TabItem>
+</Tabs>
+
+## 在 Java 应用中读取 Aspire 配置
+
+没有适用于 Java 的 Aspire 客户端包。Java 应用通过其框架的标准配置机制读取 Aspire 注入的变量。每个示例都将前述 AppHost 中的 `orders` 应用配置为调用 `catalog` 应用并使用 `ordersdb` 数据库。只有框架不同。
+
+<Tabs syncKey="java-framework">
+<TabItem label="Spring Boot">
+
+Spring Boot 会解析 `${...}` 占位符中的环境变量，因此请将数据库变量映射到标准数据源属性：
+
+```properties title="src/main/resources/application.properties"
+spring.datasource.url=${ORDERSDB_JDBCCONNECTIONSTRING}
+spring.datasource.username=${ORDERSDB_USERNAME}
+spring.datasource.password=${ORDERSDB_PASSWORD}
+```
+
+在创建客户端的任何位置注入 `catalog` 应用的 URL：
+
+```java title="src/main/java/com/example/orders/CatalogClient.java"
+package com.example.orders;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+
+@Component
+public class CatalogClient {
+
+    private final RestClient restClient;
+
+    public CatalogClient(
+            RestClient.Builder builder,
+            @Value("${CATALOG_HTTP:http://localhost:8080}") String catalogUrl) {
+        this.restClient = builder.baseUrl(catalogUrl).build();
+    }
+
+    public String products() {
+        return restClient.get()
+                .uri("/products")
+                .retrieve()
+                .body(String.class);
+    }
+}
+```
+
+</TabItem>
+<TabItem label="Quarkus">
+
+Quarkus 会在 `${...}` 表达式中展开环境变量，因此请将这些变量映射到 REST 客户端和数据源属性：
+
+```properties title="src/main/resources/application.properties"
+quarkus.rest-client.catalog-api.url=${CATALOG_HTTP:http://localhost:8080}
+
+quarkus.datasource.jdbc.url=${ORDERSDB_JDBCCONNECTIONSTRING}
+quarkus.datasource.username=${ORDERSDB_USERNAME}
+quarkus.datasource.password=${ORDERSDB_PASSWORD}
+```
+
+REST 客户端通过其配置键获取 URL：
+
+```java title="src/main/java/com/example/orders/CatalogClient.java"
+package com.example.orders;
+
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.Path;
+
+import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;
+
+@RegisterRestClient(configKey = "catalog-api")
+@Path("/products")
+public interface CatalogClient {
+
+    @GET
+    String products();
+}
+```
+
+由于已配置数据源 URL，Quarkus 会连接到 Aspire 数据库，而不会为其启动 [Dev Services](https://quarkus.io/guides/dev-services) 容器。
+
+</TabItem>
+<TabItem label="纯 Java">
+
+使用 `System.getenv` 读取变量：
+
+```java title="src/main/java/com/example/orders/Main.java"
+package com.example.orders;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.sql.Connection;
+import java.sql.DriverManager;
+
+public class Main {
+
+    public static void main(String[] args) throws Exception {
+        var catalogUrl = System.getenv("CATALOG_HTTP");
+
+        var client = HttpClient.newHttpClient();
+        var request = HttpRequest.newBuilder(URI.create(catalogUrl + "/products")).build();
+        var products = client.send(request, HttpResponse.BodyHandlers.ofString()).body();
+
+        try (Connection connection = DriverManager.getConnection(
+                System.getenv("ORDERSDB_JDBCCONNECTIONSTRING"),
+                System.getenv("ORDERSDB_USERNAME"),
+                System.getenv("ORDERSDB_PASSWORD"))) {
+            // Use the connection.
+        }
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+占位符中冒号后面的默认值（例如 `CATALOG_HTTP` 的 `http://localhost:8080`）可使应用在 Aspire 外部保持可运行。没有默认值的占位符会导致应用在未设置该变量时启动失败。
+
+## 向仪表板发送遥测
+
+每个 Java 资源都会收到标准 OpenTelemetry 环境变量，但 JVM 本身不会导出遥测。请使用以下方式之一：
+
+- **OpenTelemetry Java 代理。** 该代理直接读取 `OTEL_*` 变量，并无需更改代码即可检测常用库和框架。若要附加该代理，请参阅[附加 OpenTelemetry Java 代理](/zh-cn/integrations/frameworks/java/java-host/#附加-opentelemetry-java-代理)。
+- **Quarkus OpenTelemetry 扩展。** 运行 AppHost 时，使用 `AddQuarkusApp` 添加的 Quarkus 应用会收到这些设置的副本，其名称是扩展所读取的 `QUARKUS_OTEL_*` 名称。已发布的应用需要在 `application.properties` 中进行映射，如[添加 Quarkus 应用](/zh-cn/integrations/frameworks/java/java-host/#添加-quarkus-应用)中所述。
+
+两者都不使用的应用不会向仪表板发送遥测，但其控制台输出仍会显示在仪表板的控制台日志中。
+
+## 信任开发证书
+
+Aspire 通过 `JAVA_TOOL_OPTIONS` 将每个 Java 资源的 JVM 指向一个信任存储，其中包含开发证书和系统的根证书。因此，使用 JVM 默认信任设置的 HTTP 客户端和数据库驱动程序（例如 `java.net.http.HttpClient`）无需任何代码更改即可信任使用开发证书的 HTTPS 终结点。从特定信任存储构建自己的 `SSLContext` 的代码不会使用 Aspire 的信任存储。有关详细信息，请参阅[配置证书信任](/zh-cn/integrations/frameworks/java/java-host/#配置证书信任)。
+
+## 另请参阅
+
+- [在 AppHost 中设置 Java 应用](/zh-cn/integrations/frameworks/java/java-host/)
+- [Java 集成入门](/zh-cn/integrations/frameworks/java/java-get-started/)
+- [Aspire 中的环境变量](/zh-cn/fundamentals/environment-variables/)
+- [服务发现](/zh-cn/fundamentals/service-discovery/)
+- [Spring Boot 外部化配置](https://docs.spring.io/spring-boot/reference/features/external-config.html)
+- [Quarkus 配置参考](https://quarkus.io/guides/config-reference)

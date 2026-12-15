@@ -1,0 +1,57 @@
+---
+title: Solr 集成入门
+description: 在 Aspire 容器中运行 Apache Solr，配置搜索核心与持久化存储，并把它的 HTTP 终结点传递给使用方应用。
+---
+
+import { Aside, Badge, Steps } from '@astrojs/starlight/components';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+[Apache Solr](https://solr.apache.org/) 是构建在 Apache Lucene 之上的搜索平台。[Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire) 托管集成会运行一个 Solr 容器、创建一个核心，并把该核心的 HTTP URL 提供给引用它的应用。
+
+## 为什么将 Solr 与 Aspire 一起使用
+
+- 启动本地搜索服务，其核心由 AppHost 配置。
+- 使用自定义 configset 定义核心的架构和搜索行为。
+- 使用卷或绑定挂载持久化索引和配置。
+- 在启动依赖应用之前检查核心的 ping 终结点。
+
+## 各部分如何协同工作
+
+在 AppHost 中安装 [📦 CommunityToolkit.Aspire.Hosting.Solr](https://nuget.org/packages/CommunityToolkit.Aspire.Hosting.Solr)。每个资源运行一个 Solr 容器，并在创建时选择一个核心。引用会把核心 URL、主机、端口和核心名称传递给使用方应用。
+
+```mermaid
+flowchart LR
+    AppHost@{ icon: "iconoir:network", form: "square", label: "AppHost hosting integration" } --> Solr@{ icon: "logos:solr", form: "square", label: "Solr container and core" }
+    AppHost -->|Core URL| App@{ icon: "iconoir:code", form: "square", label: "Consuming app" }
+    App -->|HTTP queries and updates| Solr
+```
+
+<Aside type="note">
+  此组中提供的是托管包，而不是 Community Toolkit 的 Solr 客户端包。请在使用方应用中使用 HTTP 客户端或 Solr 库。客户端依赖注入、重试和遥测仍属于应用程序自身的关注点。
+</Aside>
+
+## 先决条件
+
+- 完成 [Aspire 先决条件](/zh-cn/get-started/prerequisites/)。
+- 启动受支持的容器运行时。
+- 创建 AppHost 和一个使用方应用。.NET 演练使用由 AppHost 引用的、名为 `Api` 的 ASP.NET Core 项目。
+- 如果应用需要自定义架构，请准备有效的 Solr configset 目录。
+
+## 设置集成
+
+<Steps>
+
+1. 安装托管包并添加名为 `solr` 的资源。选择核心名称，然后在使用方应用中引用该资源并等待它。有关可运行的 AppHost 示例，请参阅 [Solr 托管集成](/zh-cn/integrations/databases/solr/solr-host/)。
+
+2. 在 .NET 中读取 `ConnectionStrings:solr`，在其他语言中读取 `ConnectionStrings__solr`。该值已包含 `/solr/{coreName}`。完整的 HTTP 示例请参阅[使用 Solr 集成进行连接](/zh-cn/integrations/databases/solr/solr-connect/)。
+
+3. 运行 `aspire run`。从仪表板打开 Solr HTTP 终结点以查看管理界面，然后从使用方应用查询该核心。
+
+</Steps>
+
+## 另请参阅
+
+- [Solr 参考指南](https://solr.apache.org/guide/solr/latest/)
+- [Solr 托管集成](/zh-cn/integrations/databases/solr/solr-host/)
+- [使用 Solr 集成进行连接](/zh-cn/integrations/databases/solr/solr-connect/)

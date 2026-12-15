@@ -1,0 +1,440 @@
+---
+title: 使用 Bicep 辅助方法编写 Azure 基础结构
+description: 使用 Aspire 的 Bicep 辅助方法编写部署时值、自定义 Azure 存储和 Key Vault，并将每个辅助方法映射到 Azure Provisioning SDK。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+在多语言 AppHost 中，在 Azure 基础结构回调内使用 `infrastructure.bicep()` 为资源构造字面量和部署时表达式。本参考中的示例使用 TypeScript。
+
+C# AppHost 不需要这些辅助方法：请直接使用 Azure Provisioning SDK。下面的 C# 示例和 SDK 映射展示了等效操作。
+
+本参考涵盖 Aspire 13.6 中可用的 32 个工厂方法，以及与其配合使用的字符串生成器和声明辅助方法。有关回调设置和资源发现的信息，请参阅[自定义 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)。
+
+:::caution[实验性 API]
+这些预配 API 是实验性的，会报告 `ASPIREAZUREPROVISIONING001`。下面的示例显示了每种 AppHost 语言需要添加的包。
+:::
+
+## 了解值的求值时机
+
+Bicep 表达式在部署期间求值，而不是在 AppHost 运行期间。例如，`await bicep.resourceGroup()` 表示生成的 Bicep 中的 `resourceGroup()`；它不会检索当前资源组。
+
+使用 `member`、`index` 和表达式运算符来组合部署时表达式。不要使用 JavaScript 属性访问、算术、字符串内插或 `if` 来对部署时值求值。JavaScript `if` 决定 AppHost 构建什么；Bicep `conditional` 决定部署使用哪个值。
+
+选择与目标类型匹配的字面量辅助方法。整数字面量不会自动成为字符串；当需要部署时字符串转换时，请使用 `asString`。
+
+## 为 Azure 存储账户命名并添加标记
+
+将存储预配包添加到 TypeScript AppHost：
+
+```bash title="Add Storage provisioning support"
+aspire add Aspire.Hosting.Azure.Provisioning.Storage
+```
+
+此包包含托管集成和共享的 Bicep 工厂。对于 C# 替代方案，请使用 `Aspire.Hosting.Azure.Storage`。
+
+此示例将固定前缀与部署时哈希组合、使用资源组的位置，并从参数和部署上下文添加标记。它还会导出账户的完整 Azure 资源 ID。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import {
+  createBuilder,
+  ProvisioningValueType,
+} from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const environment = await builder.addParameter('environment');
+const storage = await builder.addAzureStorage('storage');
+
+await storage.configureInfrastructure(async (infrastructure) => {
+  const bicep = await infrastructure.bicep();
+  const account = await infrastructure.getStorageAccount();
+  const group = await bicep.resourceGroup();
+  const groupId = await bicep.member(group, 'id');
+  const suffix = await bicep.uniqueString([
+    groupId,
+    await bicep.string('storage'),
+  ]);
+  const name = await bicep.concat([await bicep.string('st'), suffix]);
+  await account.name.set(await bicep.take(name, 24));
+  await account.location.set(await bicep.member(group, 'location'));
+
+  const environmentValue = await bicep.parameter(environment, {
+    bicepIdentifier: 'environment',
+  });
+  const tags = await account.tags.get();
+  await tags.set('Environment', await bicep.toLower(environmentValue));
+  await tags.set(
+    'Deployment',
+    await bicep.member(await bicep.deployment(), 'name')
+  );
+  await tags.set(
+    'Label',
+    await bicep.concat([await bicep.string('storage-'), environmentValue])
+  );
+
+  const output = await infrastructure.addBicepOutput(
+    'accountId',
+    ProvisioningValueType.String
+  );
+  await output.value.set(
+    await bicep.member(await bicep.resourceIdentifier(account), 'id')
+  );
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+using Azure.Provisioning;
+using Azure.Provisioning.Expressions;
+using Azure.Provisioning.Storage;
+
+var builder = DistributedApplication.CreateBuilder(args);
+var environment = builder.AddParameter("environment");
+var storage = builder.AddAzureStorage("storage");
+
+storage.ConfigureInfrastructure(infrastructure =>
+{
+    var account = infrastructure.GetProvisionableResources()
+        .OfType<StorageAccount>().Single();
+    var group = BicepFunction.GetResourceGroup();
+    account.Name = BicepFunction.Take(
+        BicepFunction.Concat("st", BicepFunction.GetUniqueString(group.Id, "storage")),
+        24);
+    account.Location = group.Location;
+
+    BicepValue<string> environmentValue =
+        environment.AsProvisioningParameter(infrastructure, "environment");
+    account.Tags["Environment"] = BicepFunction.ToLower(environmentValue);
+    account.Tags["Deployment"] = BicepFunction.GetDeployment().Name;
+    account.Tags["Label"] = BicepFunction.Concat("storage-", environmentValue);
+
+    infrastructure.Add(new ProvisioningOutput("accountId", typeof(string))
+    {
+        Value = account.Id
+    });
+});
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+存储账户名称必须包含 3–24 个小写字母或数字，并且必须全局唯一。固定的 `st` 前缀和 13 个字符的 `uniqueString` 结果满足字符和长度约束；`take` 将表达式限制为 24 个字符。对于相同的有序输入，该哈希是确定性的，但它不会保留名称或保证全局可用性。如果在同一资源组中创建多个账户，请使用不同的稳定判别符。
+
+下面显示了相应的 Bicep 摘录。省略了其他生成的属性、参数、标记和输出：
+
+```bicep title="Storage Bicep excerpt"
+param environment string
+
+resource storage 'Microsoft.Storage/storageAccounts@2024-01-01' = {
+  name: take(concat('st', uniqueString(resourceGroup().id, 'storage')), 24)
+  location: resourceGroup().location
+  // Other generated properties omitted.
+  tags: {
+    Environment: toLower(environment)
+    Deployment: deployment().name
+    Label: concat('storage-', environment)
+    // Other generated tags omitted.
+  }
+}
+
+output accountId string = storage.id
+```
+
+`resourceIdentifier(account)` 会生成资源的 Bicep 符号 `storage`，而不是其物理名称或 Azure 资源 ID。`member(..., 'id')` 调用生成 `storage.id`。请从回调中传递资源，而不是猜测子资源或伴随资源的符号。
+
+## 在部署时选择 Key Vault 保留期
+
+将 Key Vault 预配包添加到 TypeScript AppHost：
+
+```bash title="Add Key Vault provisioning support"
+aspire add Aspire.Hosting.Azure.Provisioning.KeyVault
+```
+
+对于 C# 替代方案，请使用 `Aspire.Hosting.Azure.KeyVault`。
+
+此示例使用包含数组的 JSON 对象、变量引用、相等运算符和条件表达式，为 `Production` 选择 90 天，否则选择 30 天。这两个值都在 [Key Vault 保留期范围 7–90 天](https://learn.microsoft.com/dotnet/api/azure.provisioning.keyvault.keyvaultproperties.softdeleteretentionindays?view=azure-dotnet) 内。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import {
+  BinaryBicepOperator,
+  createBuilder,
+  ProvisioningValueType,
+} from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const environment = await builder.addParameter('environment');
+const vault = await builder.addAzureKeyVault('vault');
+
+await vault.configureInfrastructure(async (infrastructure) => {
+  const bicep = await infrastructure.bicep();
+  const resource = await infrastructure.getKeyVaultService();
+  const properties = await resource.properties.get();
+  const environmentValue = await bicep.parameter(environment, {
+    bicepIdentifier: 'environment',
+  });
+  const settings = await infrastructure.addBicepVariable(
+    'retentionSettings',
+    ProvisioningValueType.Object
+  );
+  await settings.value.set(
+    await bicep.parseJson(await bicep.string('{"days":[30,90]}'))
+  );
+  const days = await bicep.member(
+    await bicep.identifier('retentionSettings'),
+    'days'
+  );
+  const isProduction = await bicep.binary(
+    environmentValue,
+    BinaryBicepOperator.Equal,
+    await bicep.string('Production')
+  );
+  const retention = await bicep.conditional(
+    isProduction,
+    await bicep.index(days, 1),
+    await bicep.index(days, 0)
+  );
+  await properties.softDeleteRetentionInDays.set(retention);
+  await properties.enableSoftDelete.set(true);
+  await properties.enablePurgeProtection.set(true);
+
+  const output = await infrastructure.addBicepOutput(
+    'retentionDays',
+    ProvisioningValueType.Integer
+  );
+  await output.value.set(retention);
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+using Azure.Provisioning;
+using Azure.Provisioning.Expressions;
+using Azure.Provisioning.KeyVault;
+
+var builder = DistributedApplication.CreateBuilder(args);
+var environment = builder.AddParameter("environment");
+var vault = builder.AddAzureKeyVault("vault");
+
+vault.ConfigureInfrastructure(infrastructure =>
+{
+    var resource = infrastructure.GetProvisionableResources()
+        .OfType<KeyVaultService>().Single();
+    BicepValue<string> environmentValue =
+        environment.AsProvisioningParameter(infrastructure, "environment");
+    infrastructure.Add(new ProvisioningVariable("retentionSettings", typeof(object))
+    {
+        Value = BicepFunction.ParseJson("{\"days\":[30,90]}")
+    });
+    var days = new MemberExpression(
+        new IdentifierExpression("retentionSettings"), "days");
+    var isProduction = new BinaryExpression(
+        environmentValue.Compile(), BinaryBicepOperator.Equal, "Production");
+    var retention = new ConditionalExpression(
+        isProduction, new IndexExpression(days, 1), new IndexExpression(days, 0));
+    resource.Properties.SoftDeleteRetentionInDays = retention;
+    resource.Properties.EnableSoftDelete = true;
+    resource.Properties.EnablePurgeProtection = true;
+    infrastructure.Add(new ProvisioningOutput("retentionDays", typeof(int))
+    {
+        Value = retention
+    });
+});
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+:::caution[保留期是创建时的选择]
+在创建保管库之前选择保留期；Azure 不允许之后更改保留期。启用清除保护后无法将其禁用。此示例保持 Aspire 的 RBAC 配置不变，不创建机密，也不授予额外权限。
+:::
+
+相应的 Bicep 摘录省略了生成的名称、位置、租户、SKU、授权设置和其他属性：
+
+```bicep title="Key Vault Bicep excerpt"
+param environment string
+
+var retentionSettings = json('{"days":[30,90]}')
+
+resource vault 'Microsoft.KeyVault/vaults@2024-11-01' = {
+  // Other generated properties omitted.
+  properties: {
+    // Other generated properties omitted.
+    enableSoftDelete: true
+    softDeleteRetentionInDays: (environment == 'Production') ? retentionSettings.days[1] : retentionSettings.days[0]
+    enablePurgeProtection: true
+  }
+}
+
+output retentionDays int = (environment == 'Production') ? retentionSettings.days[1] : retentionSettings.days[0]
+```
+
+## 工厂方法参考
+
+下表列出了 `infrastructure.bicep()` 返回的工厂上的每个方法。在 TypeScript 中等待这些调用。在表中，`v`、`a` 和 `b` 表示使用辅助方法创建的 Bicep 值，`values` 表示这些值的数组。除非方法显式接受 JavaScript 基元，否则请使用 `string` 或 `integer` 等字面量辅助方法来创建其参数。
+
+### 字面量值
+
+这些方法创建字面量值，而不是 Bicep 转换函数调用。C# 等效项使用 [BicepValue&lt;T&gt;](https://learn.microsoft.com/dotnet/api/azure.provisioning.bicepvalue-1?view=azure-dotnet)。
+
+| TypeScript 方法 | 参数和基础 C# 类型 | 生成的 Bicep |
+| ----------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `string(value)`   | JavaScript 字符串；`BicepValue<string>`                        | 转义的带引号字面量，例如 `'hello'` |
+| `integer(value)`  | .NET `Int32` 范围内的整数；`BicepValue<int>`           | 整数字面量，例如 `30` |
+| `boolean(value)`  | 布尔值；`BicepValue<bool>`                                    | `true` 或 `false` |
+| `double(value)`   | 数字；`BicepValue<double>`                                   | `Int32` 范围内的整数会生成整数；否则 SDK 会生成 `json('...')`，例如 `json('1.5')` |
+| `guid(value)`     | GUID 字符串；`BicepValue<Guid>`                                | 规范的带引号 GUID，而不是 `guid(...)` |
+| `uri(value)`      | URI 字符串；`BicepValue<Uri>`                                  | 带引号的绝对 URI（可能已规范化），而不是 `uri(base, relative)` |
+| `location(name)`  | 非空 Azure 位置字符串；`BicepValue<AzureLocation>`    | 带引号的 Azure 位置，例如 `'westus2'` |
+| `timeSpan(value)` | TypeScript 中以毫秒为单位的持续时间；`BicepValue<TimeSpan>` | 独立的 1 小时值会生成 `'01:00:00'`；资源属性的 SDK 序列化格式可能改为要求 ISO 8601 持续时间或数值单位 |
+
+Bicep 不会从这些辅助方法获得 `double`、`guid`、`uri`、`location` 或 `timeSpan` 声明类型。特别是，创建 `double` 字面量并不会使其对整数资源属性有效。请提供有限数值和有效的 GUID/URI 字符串。
+
+### 参数和符号
+
+| TypeScript 方法 | 用途和参数 | 基础 API 和 Bicep 映射 |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `parameter(parameter, { bicepIdentifier? })` | 将 Aspire 参数资源桥接到当前模块。标识符默认为其规范化资源名称。 | Aspire `AsProvisioningParameter` 创建或重用 C# `ProvisioningParameter`，并记录其 Aspire 输入绑定。返回字符串值引用，例如 `environment`；模块包含 `param environment string`。 |
+| `referenceExpression(expression, { bicepIdentifier?, isSecure? })` | 将 Aspire `ReferenceExpression`（而不是 JavaScript 模板字符串）桥接到模块输入。如果没有显式标识符，Aspire 会从清单表达式派生一个。 | Aspire `AsProvisioningParameter` 记录绑定并创建或重用字符串参数。生成参数标识符，而不是 Bicep 的 `reference(...)` 函数。 |
+| `identifier(bicepIdentifier)` | 引用已在此模块中声明的非空符号名称。 | C# `IdentifierExpression`；生成不带引号的符号。不会创建声明或输入绑定。 |
+| `resourceIdentifier(resource)` | 引用回调中的资源。 | 使用资源的 `BicepIdentifier` 的 C# `IdentifierExpression`。生成资源符号，而不是 Azure 资源 ID。 |
+
+为不同的输入使用不同的标识符。参数桥接按名称重用现有声明；它不是以不同类型或安全策略重新声明该参数的方法。对于跨模块值，请使用 Aspire 引用表达式及其输入绑定，而不是属于另一个模块的标识符。
+
+### 命名 Bicep 函数
+
+这些辅助方法调用 [Azure.Provisioning.Expressions.BicepFunction](https://learn.microsoft.com/dotnet/api/azure.provisioning.expressions.bicepfunction?view=azure-dotnet)。该表给出了实际的 C# 对应项，而不是假定 TypeScript 方法名与 Bicep 匹配。
+
+| TypeScript 方法 | 基础 C# 方法 | 生成的 Bicep 和结果 |
+| -------------------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `concat(values)` | `Concat` | `concat(a, b, ...)`；字符串串联。要求至少一个字符串兼容值；不公开数组串联。 |
+| `createGuid(values)` | `CreateGuid` | `guid(a, b, ...)`；确定性的 GUID 格式**字符串**。要求至少一个字符串兼容输入；输入顺序很重要。不是随机 GUID 生成器。 |
+| `uniqueString(values)` | `GetUniqueString` | `uniqueString(a, b, ...)`；确定性的 13 个字符哈希字符串。要求至少一个字符串兼容输入。 |
+| `subscriptionResourceId(values)` | `GetSubscriptionResourceId` | `subscriptionResourceId(...)`；Azure 订阅范围的资源 ID，包装为 `BicepValue<ResourceIdentifier>`。要求至少包含类型和名称，可选的前导订阅 ID 和额外名称段。 |
+| `take(value, count)` | `Take` | `take(value, count)`；字符串的前几个字符。`value` 接受字符串或 Bicep 值；`count` 接受整数或 Bicep 值。此辅助方法不是数组重载。 |
+| `toLower(v)` | `ToLower` | `toLower(v)`；小写字符串 |
+| `toUpper(v)` | `ToUpper` | `toUpper(v)`；大写字符串 |
+| `asString(v)` | `AsString` | `string(v)`；部署时转换为字符串，**不是**宿主语言强制转换 |
+| `parseJson(v)` | `ParseJson` | `json(v)`；将 JSON 字符串分析为其表示的值。返回对象类型的 SDK 值，可表示数组或其他 JSON 值。 |
+| `resourceGroup()` | `GetResourceGroup` | `resourceGroup()`；部署范围对象。对 `id` 和 `location` 等字段使用 `member`。 |
+| `subscription()` | `GetSubscription` | `subscription()`；订阅对象 |
+| `tenant()` | `GetTenant` | `tenant()`；租户对象 |
+| `deployment()` | `GetDeployment` | `deployment()`；当前部署对象 |
+
+有关参数约束和范围限制，请参阅 Bicep [字符串函数](https://learn.microsoft.com/azure/azure-resource-manager/bicep/bicep-functions-string)、[资源函数](https://learn.microsoft.com/azure/azure-resource-manager/bicep/bicep-functions-resource)和[范围函数](https://learn.microsoft.com/azure/azure-resource-manager/bicep/bicep-functions-scope)。例如，`resourceGroup()` 需要资源组部署上下文。
+
+### 常规表达式
+
+这些方法构造 [Azure Provisioning 表达式 AST 节点](https://learn.microsoft.com/dotnet/api/azure.provisioning.expressions?view=azure-dotnet)，而不是调用相应的 `BicepFunction` 方法。
+
+| TypeScript 方法 | 基础 C# 节点 | 生成的 Bicep 和参数 |
+| ----------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `function(name, args)` | 带有 `IdentifierExpression` 的 `FunctionCallExpression` | `name(a, b, ...)`。提供有效的函数名和 Bicep 值数组。这是逃生舱口，不提供签名或部署范围验证。 |
+| `member(v, member)` | `MemberExpression` | `v.member`；非空成员名 |
+| `index(v, index)` | `IndexExpression` | `v[index]`；索引是字符串、整数或 Bicep 值 |
+| `binary(a, operator, b)` | `BinaryExpression` | `(a operator b)`；使用 `BinaryBicepOperator`，而不是 JavaScript 运算符字符串 |
+| `unary(operator, v)` | `UnaryExpression` | `!v`、`-v` 或 `v!`；使用 `UnaryBicepOperator` |
+| `conditional(condition, consequent, alternate)` | `ConditionalExpression` | `condition ? consequent : alternate`；所有三个参数都是 Bicep 值 |
+
+泛型 `function` 辅助方法可以表达没有命名工厂辅助方法的 Bicep 函数，例如 `uri(base, relative)`。它不会公开其他 C# `BicepFunction` 重载，也不会检查其参数类型。不要使用 `identifier` 将整个表达式偷偷塞入符号名称。
+
+从 `./.aspire/modules/aspire.mjs` 导入运算符枚举。它们的完整映射如下：
+
+| `BinaryBicepOperator` 成员 | Bicep 运算符 | `BinaryBicepOperator` 成员 | Bicep 运算符 |
+| ---------------------------- | -------------- | ---------------------------- | -------------- |
+| `And`                        | `&&`           | `Or`                         | `\|\|`         |
+| `Coalesce`                   | `??`           | `Equal`                      | `==`           |
+| `EqualIgnoreCase`            | `=~`           | `NotEqual`                   | `!=`           |
+| `NotEqualIgnoreCase`         | `!~`           | `Greater`                    | `>`            |
+| `GreaterOrEqual`             | `>=`           | `Less`                       | `<`            |
+| `LessOrEqual`                | `<=`           | `Add`                        | `+`            |
+| `Subtract`                   | `-`            | `Multiply`                   | `*`            |
+| `Divide`                     | `/`            | `Modulo`                     | `%`            |
+
+| `UnaryBicepOperator` 成员 | Bicep 表达式 |
+| --------------------------- | ---------------- |
+| `Not`                       | `!value`         |
+| `Negate`                    | `-value`         |
+| `SuppressNull`              | `value!`         |
+
+Null 抑制会更改类型检查；它不提供回退值。请参阅 [Bicep 运算符参考](https://learn.microsoft.com/azure/azure-resource-manager/bicep/operators)。
+
+### 字符串内插
+
+使用 `createStringBuilder()` 将字面量文本和 Bicep 表达式组合为内插字符串。C# 等效项是 [BicepStringBuilder](https://learn.microsoft.com/dotnet/api/azure.provisioning.expressions.bicepstringbuilder?view=azure-dotnet)。
+
+:::caution[TypeScript SDK 限制]
+使用 TypeScript SDK 版本 `13.6.0-preview.1.26473.12` 进行的本地验证发现，在 `configureInfrastructure` 内调用此生成器的 `build()` 在 120 秒后超时。对于该版本，请在 TypeScript 基础结构回调中使用 `concat`，如存储示例所示。此观察结果不能确定更高版本 SDK 的行为。C# 可以使用 `BicepStringBuilder` 或 `BicepFunction.Interpolate`。
+:::
+
+| 生成器方法 | C# 对应项 | 行为 |
+| --------------------- | -------------------------------------------- | ----------------------------------------------- |
+| `appendLiteral(text)` | `BicepStringBuilder.Append(string)` | 添加字面量文本；返回同一生成器 |
+| `appendValue(v)` | `BicepStringBuilder.Append(BicepExpression)` | 添加 Bicep 值；返回同一生成器 |
+| `build()` | `BicepStringBuilder.Build()` | 返回内插的 Bicep 字符串表达式 |
+
+追加字面量 `storage-` 和参数表达式 `environment` 会生成 `'storage-${environment}'`。在 C# 中，`BicepFunction.Interpolate` 提供相应的内插字符串编写语法；工厂不公开单独的 `interpolate()` 方法。
+
+### 数组和对象
+
+工厂没有 `array()`、`object()` 或 `null()` 方法。对于 JSON 兼容的常量数据，请使用 `parseJson(await bicep.string(jsonText))`，然后使用 `member` 或 `index` 访问其部署时内容，如保留期示例所示。这会生成 `json('...')`，而不是字面量 Bicep 对象或数组 AST 节点。
+
+对于资源属性，请使用其集合方法：例如，`await account.tags.get()` 返回一个字典，其 `set(key, value)` 操作填充 Bicep 对象。列表属性同样提供集合操作。C# SDK 还具有 `ArrayExpression` 和 `ObjectExpression` 类；没有相应的工厂方法。
+
+## 声明参数、变量和输出
+
+这些配套方法位于 `infrastructure` 上，**而不是** Bicep 工厂上：
+
+| 基础结构方法 | 基础 C# SDK 类型 | Bicep 声明 |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `addBicepParameter(name, type, { isSecure? })` | [ProvisioningParameter](https://learn.microsoft.com/dotnet/api/azure.provisioning.provisioningparameter?view=azure-dotnet) | `param name type`；设置 `value` 会添加默认表达式 |
+| `addBicepVariable(name, type)` | [ProvisioningVariable](https://learn.microsoft.com/dotnet/api/azure.provisioning.provisioningvariable?view=azure-dotnet)   | `var name = expression`；类型约束所赋的值，但不会生成变量类型批注 |
+| `addBicepOutput(name, type)` | [ProvisioningOutput](https://learn.microsoft.com/dotnet/api/azure.provisioning.provisioningoutput?view=azure-dotnet)       | `output name type = expression` |
+
+传递 `ProvisioningValueType.String`、`Boolean`、`Integer`、`Object` 或 `Guid`；它们分别映射到 C# `string`、`bool`、`int`、`object` 和 `Guid`，以及 Bicep `string`、`bool`、`int`、`object` 和 `string`。没有 `Array`、`Double` 或 `TimeSpan` 声明选项。
+
+等待声明，然后使用 `await declaration.value.set(value)` 分配表达式。必须提供变量和输出值。若要按名称引用变量，请如保留期示例所示使用 `bicep.identifier(name)`；读取声明的 `value` 会返回其分配的字面量或表达式，而不是对该变量的引用。
+
+与 `bicep.parameter` 不同，`addBicepParameter` 不会将 Aspire 参数资源绑定到新输入。当值应来自 Aspire 参数时使用桥接；当你控制其默认值或外部模块输入时，使用独立声明。
+
+### 保留安全值
+
+`bicep.parameter` 在创建其 Bicep 声明时使用 Aspire 参数的 `secret` 标志。`referenceExpression` 接受显式 `isSecure` 选项；不要假定它会从每个嵌入引用推断机密性。独立声明在创建时以及通过参数的 `isSecure.set(...)` 支持 `isSecure`。
+
+只有字符串、对象和 GUID 参数声明可以是安全的；GUID 映射到 Bicep 字符串。布尔和整数安全声明会被拒绝。安全参数会在其 `param` 声明上方生成 `@secure()`。
+
+Bicep 值提供 `kind.get()` 和 `isSecure.get()` 来检查其种类和安全标志。表达式组合（包括运算符、成员/索引访问、函数调用和字符串生成）会保留其输入的安全标志。裸 `identifier` 或 `resourceIdentifier` 不会从符号名称推断该标志。
+
+:::caution[安全元数据不是加密]
+保留该标志不会使硬编码的字面量成为机密、不会隐藏生成的文件，也不会使标记成为安全的目标。在本文使用的 SDK 版本中，`ProvisioningOutput` 不会根据此元数据生成安全输出修饰器。不要将机密放入标记、名称、输出或参数默认值中。请改用[安全参数输入](https://learn.microsoft.com/azure/azure-resource-manager/bicep/parameters#secure-parameters)。
+:::
+
+## 参考版本
+
+上面的工厂映射已对照 Aspire 13.6 的 [Bicep 辅助方法](https://github.com/microsoft/aspire/blob/43496a2a306c81c862c947b11b4f4e5494b6fe08/src/Aspire.Hosting.Azure.Provisioning/BicepValueFactory.cs)、13.6 TypeScript SDK 以及 Azure.Provisioning **1.6.0** 的官方 C# SDK 参考进行了检查。资源示例使用 Azure.Provisioning.Storage **1.1.2** 和 Azure.Provisioning.KeyVault **1.1.0**。
+
+Microsoft Learn 会分别链接稳定版和预览版源版本。稳定的 [BicepFunction 实现](https://github.com/Azure/azure-sdk-for-net/blob/4d32854480515e716c762be7925660bce6da251a/sdk/provisioning/Azure.Provisioning/src/Expressions/BicepFunction.cs)和[字面量类型映射](https://github.com/Azure/azure-sdk-for-net/blob/4d32854480515e716c762be7925660bce6da251a/sdk/provisioning/Azure.Provisioning/src/Expressions/BicepTypeMapping.cs)确立了映射，包括数值和持续时间序列化。不要从更新的上游 SDK 参考推断新的 Aspire 工厂方法。
+
+## 另请参阅
+
+- [自定义 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)
+- [Azure 存储账户 C# SDK 参考](https://learn.microsoft.com/dotnet/api/azure.provisioning.storage.storageaccount?view=azure-dotnet)
+- [Key Vault 属性 C# SDK 参考](https://learn.microsoft.com/dotnet/api/azure.provisioning.keyvault.keyvaultproperties?view=azure-dotnet)
+- [Azure 资源命名规则](https://learn.microsoft.com/azure/azure-resource-manager/management/resource-name-rules)

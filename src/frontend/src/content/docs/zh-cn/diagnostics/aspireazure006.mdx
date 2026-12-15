@@ -1,0 +1,78 @@
+---
+title: 编译器错误 ASPIREAZURE006
+seoTitle: "ASPIREAZURE006：托管标识要求为实验性"
+description: 了解导致 Aspire 编译器错误 ASPIREAZURE006 的原因，以及在你使用实验性 ManagedIdentityRequiredAnnotation 类型时如何抑制它。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 17.0"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> 'Aspire.Hosting.Azure.ManagedIdentityRequiredAnnotation' is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+`ManagedIdentityRequiredAnnotation` 注解标记在发布到 Azure 时需要用户分配的托管标识的计算资源，即使该资源没有 Azure 角色分配。例如，资源可能需要一个标识，以便 Microsoft Entra ID 应用注册可以信任它。
+
+当 Aspire 为发布准备 Azure 资源时，它会为带有该注解的资源创建用户分配的托管标识，或复用你通过 `WithAzureUserAssignedIdentity` 添加的标识。完成此步骤后，可从资源的 `AppIdentityAnnotation` 获取该标识。不支持托管标识的计算环境不会创建标识。
+
+此注解为实验性，可能会在未来版本中发生变化。当你的代码使用它时，C# 编译器会报告 `ASPIREAZURE006`。
+
+## 示例
+
+以下代码会生成 `ASPIREAZURE006`：
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureContainerAppEnvironment("env");
+
+// Using ManagedIdentityRequiredAnnotation generates ASPIREAZURE006
+builder.AddProject<Projects.Api>("api")
+    .WithAnnotation(new ManagedIdentityRequiredAnnotation());
+
+builder.Build().Run();
+```
+
+TypeScript AppHost 无法使用此注解，因此不会报告此诊断。
+
+## 更正此错误
+
+可通过以下任一方法抑制此错误：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREAZURE006.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREAZURE006</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 将以下属性指令添加到基于文件的 AppHost：
+
+  ```csharp title="AppHost.cs"
+  #:property NoWarn=ASPIREAZURE006
+  ```
+
+- 在代码中使用 `#pragma warning disable ASPIREAZURE006` 指令抑制：
+
+  ```csharp title="Suppressing the error"
+  #pragma warning disable ASPIREAZURE006
+  builder.AddProject<Projects.Api>("api")
+      .WithAnnotation(new ManagedIdentityRequiredAnnotation());
+  #pragma warning restore ASPIREAZURE006
+  ```
