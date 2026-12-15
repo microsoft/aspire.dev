@@ -445,7 +445,7 @@ For JSON configuration:
 
 ### Example secrets in code samples
 
-Every literal fake secret in docs (passwords, API keys, access keys, account keys, tokens, master keys) **must** start with `placeholder-`. Push-time secret scanning blocks fake credentials that look real; the [documented remediation](https://learn.microsoft.com/azure/devops/repos/security/github-advanced-security-secret-scanning#what-to-do-if-your-push-was-blocked) is to prepend `Placeholder` to example secrets.
+Every literal fake secret in docs (passwords, API keys, access keys, account keys, tokens, master keys) **must** start with `placeholder-`. This repo's content is also pushed to Azure Repos, where GitHub Advanced Security for Azure DevOps push protection rejects any push containing realistic-looking credentials, even fake ones in docs. Its [documented remediation for example secrets](https://learn.microsoft.com/azure/devops/repos/security/github-advanced-security-secret-scanning#what-to-do-if-your-push-was-blocked) is to prepend `Placeholder`, so the prefix keeps those pushes from being blocked.
 
 - Connection strings: `Password=placeholder-p@ssw0rd1`
 - URIs: `postgresql://postgres:placeholder-p%40ssw0rd1@localhost:5432`
