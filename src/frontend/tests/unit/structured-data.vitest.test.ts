@@ -279,13 +279,20 @@ describe('getStructuredData', () => {
         '',
         'Aspire is a **code-first** tool.',
         '',
-        '<LearnMore>[Docs](/docs/)</LearnMore>',
+        '<LearnMore>',
+        '[Build your first Aspire',
+        'app](/get-started/first-app/)',
+        '</LearnMore>',
+        '',
+        'It works across languages.',
         '',
         '</FaqItem>',
         '',
         '<FaqItem question=\'What does "agent-ready" mean?\'>',
         '',
         '- **CLI**: Machine-readable.',
+        '',
+        '<LearnMore>[Docs](/docs/)</LearnMore>',
         '',
         '</FaqItem>',
       ].join('\n');
@@ -307,10 +314,35 @@ describe('getStructuredData', () => {
         'What does "agent-ready" mean?',
       ]);
       expect((mainEntity[0].acceptedAnswer as Record<string, unknown>).text).toBe(
-        'Aspire is a code-first tool.'
+        'Aspire is a code-first tool.\n\nIt works across languages.'
       );
       expect((mainEntity[1].acceptedAnswer as Record<string, unknown>).text).toBe(
         'CLI: Machine-readable.'
+      );
+    });
+
+    it('preserves telemetry variable names inside inline code', () => {
+      const body = [
+        '<FaqItem question="How do I disable telemetry?">',
+        '',
+        '- **CLI**: Set `ASPIRE_CLI_TELEMETRY_OPTOUT` to `true`.',
+        '- **Dashboard**: Set **`ASPIRE_DASHBOARD_TELEMETRY_OPTOUT`** to `true`.',
+        '',
+        '</FaqItem>',
+      ].join('\n');
+      const route = createRoute({
+        entryId: 'get-started/faq.mdx',
+        title: 'FAQ',
+        description: 'Frequently asked questions.',
+        body,
+      });
+
+      const json = parse(
+        getStructuredData(route, new URL('https://aspire.dev/get-started/faq/'), site)
+      );
+      const mainEntity = json.mainEntity as Array<Record<string, unknown>>;
+      expect((mainEntity[0].acceptedAnswer as Record<string, unknown>).text).toBe(
+        'CLI: Set ASPIRE_CLI_TELEMETRY_OPTOUT to true.\nDashboard: Set ASPIRE_DASHBOARD_TELEMETRY_OPTOUT to true.'
       );
     });
 

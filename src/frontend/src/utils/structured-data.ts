@@ -409,6 +409,7 @@ function appendFaqEntry(
 function cleanFaqAnswer(answerLines: string[]): string {
   const cleanedLines: string[] = [];
   let inCodeBlock = false;
+  let inLearnMore = false;
   let previousWasBlank = false;
 
   for (const line of answerLines) {
@@ -419,7 +420,12 @@ function cleanFaqAnswer(answerLines: string[]): string {
       continue;
     }
 
-    if (inCodeBlock || trimmed.startsWith('Learn more:') || trimmed.startsWith('<LearnMore')) {
+    if (inCodeBlock || trimmed.startsWith('Learn more:')) {
+      continue;
+    }
+
+    if (inLearnMore || /^<LearnMore\b/.test(trimmed)) {
+      inLearnMore = !trimmed.includes('</LearnMore>');
       continue;
     }
 
@@ -431,10 +437,12 @@ function cleanFaqAnswer(answerLines: string[]): string {
       continue;
     }
 
-    const cleanedLine = cleanInlineMarkdown(trimmed)
-      .replace(/^#{3,6}\s+/, '')
-      .replace(/^\d+\.\s+/, '')
-      .replace(/^[-*]\s+/, '');
+    const cleanedLine = cleanInlineMarkdown(
+      trimmed
+        .replace(/^#{3,6}\s+/, '')
+        .replace(/^\d+\.\s+/, '')
+        .replace(/^[-*]\s+/, '')
+    );
 
     if (!cleanedLine) {
       continue;
@@ -452,17 +460,20 @@ function cleanFaqAnswer(answerLines: string[]): string {
 }
 
 function cleanInlineMarkdown(value: string): string {
+  const codeSpans: string[] = [];
+  // Protect code spans while stripping formatting around them.
   return value
+    .replace(/`([^`]+)`/g, (_match, code: string) => `\uE000${codeSpans.push(code) - 1}\uE001`)
     .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/`([^`]+)`/g, '$1')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/__([^_]+)__/g, '$1')
     .replace(/\*([^*]+)\*/g, '$1')
     .replace(/_([^_]+)_/g, '$1')
     .replace(/<[^>]+>/g, ' ')
     .replace(/\s+/g, ' ')
-    .trim();
+    .trim()
+    .replace(/\uE000(\d+)\uE001/g, (match, index: string) => codeSpans[Number(index)] ?? match);
 }
 
 function getReleaseVersion(contentBasePath: string): string | undefined {
