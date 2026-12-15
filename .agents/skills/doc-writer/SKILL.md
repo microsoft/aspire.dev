@@ -13,6 +13,8 @@ When linking or referring to any other resource, follow the rules in the [Cross-
 
 When drafting or editing documentation for an Aspire integration, use the file locations and documentation structures in the [Integration Documentation reference](./references/integration-documentation.md).
 
+Every literal fake secret (password, key, token) in a doc must start with `placeholder-`; follow the rules in [Example secrets in code samples](#example-secrets-in-code-samples).
+
 Before finishing any draft, check it against the [Prose Patterns skill reference](./references/prose-patterns.md).
 
 Before finishing any draft, test it as described in the [Testing Your Documentation reference](./references/testing-your-documentation.md).
