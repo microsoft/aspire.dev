@@ -12,7 +12,7 @@ Aspire has two levels of watch behavior:
 1. **AppHost watch** - watches the AppHost itself so changes to the application model restart the AppHost-managed application.
 2. **Resource watch and hot reload** - depend on the application or framework backing each resource.
 
-Aspire's CLI watch support is centered on the AppHost. Aspire supports two AppHost languages, C# and TypeScript, and `defaultWatchEnabled` applies to the AppHost-managed application regardless of which AppHost language you use.
+Aspire's CLI watch support is centered on the AppHost. The `defaultWatchEnabled` setting applies to the AppHost-managed application for C# and TypeScript AppHosts. Go AppHosts don't support watch mode.
 
 When watch mode is enabled, Aspire owns the file-watching loop for the AppHost-managed application. File changes cause Aspire to restart the application topology so the updated AppHost model and resources are applied.
 
@@ -47,7 +47,7 @@ To see the current value and available feature flags, run:
 aspire config list --all
 ```
 
-Watch mode is useful when you want Aspire to restart the AppHost-managed application for you after AppHost changes. It supports both C# and TypeScript AppHosts and is a restart-based workflow, not the same experience as runtime-specific or IDE-specific hot reload.
+Watch mode is useful when you want Aspire to restart the AppHost-managed application for you after AppHost changes. It supports C# and TypeScript AppHosts, but not Go AppHosts, and is a restart-based workflow, not the same experience as runtime-specific or IDE-specific hot reload.
 
 ## AppHost language guidance
 
@@ -87,6 +87,18 @@ Use this workflow when changes affect:
 aspire config set features.defaultWatchEnabled true
 aspire run
 ```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+Go AppHosts don't support watch mode. If `defaultWatchEnabled` is set to `true`, Aspire still runs a Go AppHost once with `go run .`, and changes to `apphost.go` don't restart it.
+
+After you change `apphost.go`, restart the AppHost manually:
+
+- For `aspire run`, stop the process with <Kbd windows="Ctrl+C" mac="⌃+C" />, and then run `aspire run` again.
+- For `aspire start`, run `aspire start` again.
+
+For changes inside individual resources, keep the AppHost running and use resource-specific watch, reload, restart, or rebuild workflows.
 
 </TabItem>
 </Tabs>
@@ -159,12 +171,13 @@ Use these workflows based on what you're editing:
 | Run the whole distributed app once                      | `aspire run`                                                                               |
 | Run the whole distributed app in the background         | `aspire start`                                                                             |
 | Watch a C# or TypeScript AppHost from the CLI           | `aspire config set features.defaultWatchEnabled true`, then `aspire run` or `aspire start` |
+| Apply changes to a Go AppHost                           | Stop and rerun `aspire run`, or run `aspire start` again                                   |
 | Watch C# project resources through Aspire               | `aspire config set features.defaultWatchEnabled true`, then `aspire run` or `aspire start` |
 | Restart one resource                                    | `aspire resource <resource-name> stop`, then `aspire resource <resource-name> start`       |
 | Rebuild one C# project resource                         | `aspire resource <resource-name> rebuild`                                                  |
 | Use a runtime-specific hot reload loop for one resource | The resource's native watch, reload, or development-server command                         |
 
-Aspire CLI doesn't currently provide a single hot reload command that applies every runtime's hot reload semantics across an AppHost-managed distributed application. Aspire default watch supports both AppHost languages by restarting the AppHost-managed application after AppHost changes. C# project resources are also controlled by this setting today. For other resources, keep the AppHost running and use the resource's framework, runtime, CLI action, or dashboard action for resource-specific reloads, restarts, and rebuilds.
+Aspire CLI doesn't currently provide a single hot reload command that applies every runtime's hot reload semantics across an AppHost-managed distributed application. Aspire default watch restarts the AppHost-managed application after AppHost changes. It supports C# and TypeScript AppHosts, but not Go AppHosts. C# project resources are also controlled by this setting today. For other resources, keep the AppHost running and use the resource's framework, runtime, CLI action, or dashboard action for resource-specific reloads, restarts, and rebuilds.
 
 ## IDE hot reload and debugging
 
