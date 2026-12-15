@@ -68,4 +68,10 @@ export const licenseTitles = {
   vitest: 'MIT: https://github.com/vitest-dev/vitest/blob/main/LICENSE',
   prettier: 'MIT: https://github.com/prettier/prettier/blob/main/LICENSE',
   twoslash: 'MIT: https://github.com/twoslashes/twoslash/blob/main/LICENSE',
+  ollamaSharp: 'MIT: https://github.com/awaescher/OllamaSharp/blob/main/LICENSE',
+  extensionsAi: 'MIT: https://github.com/dotnet/extensions/blob/main/LICENSE',
+  openAiDotnet: 'MIT: https://github.com/openai/openai-dotnet/blob/main/LICENSE',
+  agentSkills: 'Apache-2.0: https://github.com/agentskills/agentskills/blob/main/LICENSE',
+  openCode: 'MIT: https://github.com/anomalyco/opencode/blob/dev/LICENSE',
+  squad: 'MIT: https://github.com/bradygaster/squad/blob/dev/LICENSE',
 } as const;
