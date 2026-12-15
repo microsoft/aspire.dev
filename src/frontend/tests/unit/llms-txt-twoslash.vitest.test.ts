@@ -45,6 +45,9 @@ const REMOVE_SELECTORS = [
   '.twoslash-custom-box',
 ];
 
+/** Non-twoslash cleanup selectors that share the same `customSelectors.all` list. */
+const LLMS_CLEANUP_SELECTORS = ['.sl-anchor-link', 'img', 'pre.mermaid'];
+
 const testsDir = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(testsDir, '..', '..');
 const patchedPluginRoot = path.join(frontendRoot, 'node_modules', 'starlight-llms-txt');
@@ -143,7 +146,7 @@ describe('starlight-llms-txt customSelectors wiring sentinel', () => {
     expect(
       configured,
       'astro.config.mjs customSelectors.all must match the list under test (update both together when adding twoslash classes)',
-    ).toEqual([...REMOVE_SELECTORS].sort());
+    ).toEqual([...REMOVE_SELECTORS, ...LLMS_CLEANUP_SELECTORS].sort());
   });
 });
 
