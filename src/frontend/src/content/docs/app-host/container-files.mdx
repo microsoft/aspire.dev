@@ -64,8 +64,35 @@ builder.Build().Run();
 ```
 </TabItem>
 <TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addContainer("myapp", "myapp:latest")
+    .withContainerFilesCallback("/app/config", async (context) => {
+        const appSettings = await context.createFile("appsettings.json", {
+            contents: JSON.stringify(
+                { Logging: { LogLevel: { Default: "Information" } } },
+                null,
+                4
+            ),
+        });
+
+        const initScript = await context.createFile("init.sh", {
+            contents: "#!/bin/bash\necho 'Initializing...'",
+            mode: 0o700, // Owner: read, write, execute
+        });
+        const scripts = await context.createDirectory("scripts", [initScript]);
+
+        return [appSettings, scripts];
+    });
+
+await builder.build().run();
+```
+
 :::note
-The `withContainerFiles` API is not yet available in the TypeScript AppHost SDK.
+TypeScript AppHosts can't pass a list of entries directly. Instead, use `withContainerFilesCallback` and create the entries with the `createFile`, `createDirectory`, and `createCertificateFile` methods on the callback context.
 :::
 </TabItem>
 </Tabs>
@@ -91,16 +118,13 @@ builder.Build().Run();
 ```
 </TabItem>
 <TabItem id='typescript' label='TypeScript'>
-```typescript title="apphost.mts"
+```typescript title="apphost.mts" twoslash
 import { createBuilder } from './.aspire/modules/aspire.mjs';
 
 const builder = await createBuilder();
 
-const frontend = await builder.addViteApp("frontend", "../frontend");
-await frontend.withContainerFilesSource("/app/dist");
-
-const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
-await api.publishWithContainerFiles(frontend, "./wwwroot");
+await builder.addContainer("myapp", "myapp:latest")
+    .withContainerFiles("/app/config", "./config-files");
 
 await builder.build().run();
 ```
@@ -142,9 +166,28 @@ builder.Build().Run();
 ```
 </TabItem>
 <TabItem id='typescript' label='TypeScript'>
-:::note
-The `withContainerFiles` API is not yet available in the TypeScript AppHost SDK.
-:::
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+import { hostname } from 'node:os';
+
+const builder = await createBuilder();
+
+await builder.addContainer("worker", "worker:latest")
+    .withContainerFilesCallback("/app/config", async (context) => {
+        const config = {
+            MachineName: hostname(),
+            Timestamp: new Date().toISOString(),
+        };
+
+        return [
+            await context.createFile("runtime-config.json", {
+                contents: JSON.stringify(config),
+            }),
+        ];
+    });
+
+await builder.build().run();
+```
 </TabItem>
 </Tabs>
 
@@ -245,9 +288,23 @@ builder.AddContainer("myapp", "myapp:latest")
 ```
 </TabItem>
 <TabItem id='typescript' label='TypeScript'>
-:::note
-The `withContainerFiles` API is not yet available in the TypeScript AppHost SDK.
-:::
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+import { readFile } from 'node:fs/promises';
+
+const builder = await createBuilder();
+
+const pemCertificate = await readFile("/path/to/ca-cert.pem", "utf8");
+
+await builder.addContainer("myapp", "myapp:latest")
+    .withContainerFilesCallback("/certs", async (context) => [
+        await context.createCertificateFile("ca-cert.pem", {
+            contents: pemCertificate,
+        }),
+    ]);
+
+await builder.build().run();
+```
 </TabItem>
 </Tabs>
 
@@ -283,9 +340,32 @@ builder.AddContainer("myapp", "myapp:latest")
 ```
 </TabItem>
 <TabItem id='typescript' label='TypeScript'>
-:::note
-The `withContainerFiles` API is not yet available in the TypeScript AppHost SDK.
-:::
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addContainer("myapp", "myapp:latest")
+    .withContainerFilesCallback(
+        "/app/data",
+        async (context) => [
+            await context.createFile("shared.txt", {
+                contents: "shared data",
+            }),
+            await context.createFile("user-only.txt", {
+                contents: "private data",
+                owner: 1000,
+                group: 1000,
+            }),
+        ],
+        {
+            defaultOwner: 33, // www-data
+            defaultGroup: 33,
+        }
+    );
+
+await builder.build().run();
+```
 </TabItem>
 </Tabs>
 
@@ -326,9 +406,25 @@ builder.AddContainer("myapp", "myapp:latest")
 ```
 </TabItem>
 <TabItem id='typescript' label='TypeScript'>
-:::note
-The `withContainerFiles` API is not yet available in the TypeScript AppHost SDK.
-:::
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addContainer("myapp", "myapp:latest")
+    .withContainerFilesCallback(
+        "/app/scripts",
+        async (context) => [
+            await context.createFile("run.sh", {
+                contents: "#!/bin/bash\necho 'Running'",
+                mode: 0o700, // Owner: read, write, execute
+            }),
+        ],
+        { umask: 0o007 } // Remove all permissions for others
+    );
+
+await builder.build().run();
+```
 </TabItem>
 </Tabs>
 
@@ -431,9 +527,19 @@ var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
 ```
 </TabItem>
 <TabItem id='typescript' label='TypeScript'>
-:::note
-The `withContainerFiles` API is not yet available in the TypeScript AppHost SDK.
-:::
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const frontend = await builder.addViteApp("frontend", "../frontend")
+    .withContainerFilesSource("/app/dist");
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj")
+    .publishWithContainerFiles(frontend, "./wwwroot");
+
+await builder.build().run();
+```
 </TabItem>
 </Tabs>
 
