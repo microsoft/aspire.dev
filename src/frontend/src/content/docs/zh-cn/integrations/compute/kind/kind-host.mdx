@@ -1,0 +1,715 @@
+---
+title: Kind 托管集成
+description: 安装并配置 Aspire Community Toolkit Kind 托管集成，以管理本地群集、Helm 图表、Kubernetes 清单和 Kind 计算环境。
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+使用 Aspire Community Toolkit 中的 Kind 托管集成来建模本地 [Kind](https://kind.sigs.k8s.io/) 群集，将图表和清单部署到其中，并将其 kubeconfig 传递给 AppHost 资源。有关简介和先决条件，请参阅 [Kind 集成入门](/zh-cn/integrations/compute/kind/kind-get-started/)。
+
+## 安装
+
+在 AppHost 中安装 [📦 CommunityToolkit.Aspire.Hosting.Kind](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.Kind) 包：
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.Kind" />
+
+本地群集需要容器运行时和 Kind CLI。对于清单和 Helm 图表资源，请安装 `kubectl`。对于图表资源和由 Kind 支持的部署工作流，请安装 Helm。
+
+## 添加 Kind 群集资源
+
+将群集添加到 AppHost。默认情况下，Kind 使用其配置的 Kubernetes 版本，并创建一个不带工作节点的控制平面节点。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cluster = await builder.addKindCluster('mycluster');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cluster = builder.AddKindCluster("mycluster");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+群集在 AppHost 启动时创建，并表示为 Aspire 资源。该集成会注册生命周期清理，在正常关闭或释放生命周期挂钩期间尝试删除会话群集。
+
+## 配置群集
+
+### Kubernetes 版本和节点镜像
+
+固定 Kubernetes 版本以使用相应的 Kind 节点镜像：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cluster = await builder
+  .addKindCluster('mycluster')
+  .withKubernetesVersion('v1.32.2');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cluster = builder.AddKindCluster("mycluster")
+    .WithKubernetesVersion("v1.32.2");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+当需要指定完整的映像名称（例如专用注册表映像）时，请使用 `WithNodeImage`。请勿在同一群集上同时配置 Kubernetes 版本和节点镜像。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cluster = await builder
+  .addKindCluster('mycluster')
+  .withNodeImage('registry.example.com/kindest/node:v1.32.2');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cluster = builder.AddKindCluster("mycluster")
+    .WithNodeImage("registry.example.com/kindest/node:v1.32.2");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+### 工作节点
+
+`WithWorkerNodes` 在控制平面节点之外添加请求数量的工作节点。默认值为零个工作节点。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cluster = await builder.addKindCluster('mycluster').withWorkerNodes(2);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cluster = builder.AddKindCluster("mycluster")
+    .WithWorkerNodes(2);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+### 将主机内容装载到群集节点
+
+使用 `WithNodeMount` 使主机路径在每个 Kind 节点内可用。相对主机路径基于 AppHost 项目目录进行解析。此操作配置节点装载；它不会安装图表，也不会使工作负载使用已装载的内容。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cluster = await builder
+  .addKindCluster('mycluster')
+  .withNodeMount('./charts', '/var/local/charts', true);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cluster = builder.AddKindCluster("mycluster")
+    .WithNodeMount("./charts", "/var/local/charts", readOnly: true);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+### 群集生存期
+
+默认情况下，群集使用 `ClusterLifetime.Session`。该集成会在正常关闭期间或释放其生命周期挂钩时尝试删除群集。将生存期设置为 `Persistent` 可保留群集，并在下次启动 AppHost 时重用它。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder, ClusterLifetime } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cluster = await builder
+  .addKindCluster('mycluster')
+  .withClusterLifetime(ClusterLifetime.Persistent);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cluster = builder.AddKindCluster("mycluster")
+    .WithClusterLifetime(ClusterLifetime.Persistent);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+| 生存期                       | 行为                                                |
+| ---------------------------- | --------------------------------------------------- |
+| `ClusterLifetime.Session`    | 默认值。在关闭或释放生命周期挂钩时尝试删除群集。    |
+| `ClusterLifetime.Persistent` | 在 AppHost 重启之间保留群集，并在下次启动时重用它。 |
+
+## 网络和引用
+
+Kind 节点使用容器运行时的 `kind` 网络。由 Aspire 管理的容器通常使用不同的网络，而在 Kubernetes 中运行的工作负载使用群集的 Pod 网络和服务网络。将容器连接到 Kind 网络可使其具有通往 Kind 节点容器的路由，但其本身不会公开 Kubernetes Pod 网络或服务网络。
+
+从非容器资源引用群集，以注入主机 kubeconfig 路径和群集名称。从容器引用群集，以装载容器兼容的 kubeconfig、设置环境变量，并将容器连接到 Kind 网络。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cluster = await builder.addKindCluster('mycluster');
+
+const operator = await builder
+  .addContainer('operator', 'myregistry/my-operator')
+  .withKindContainerReference(cluster);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cluster = builder.AddKindCluster("mycluster");
+
+var operatorContainer = builder.AddContainer("operator", "myregistry/my-operator")
+    .WithReference(cluster);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+容器引用将 `KUBECONFIG` 设置为 `/etc/kubeconfig/config`，以只读方式在该路径装载容器兼容的 kubeconfig，并将 `K8S_CLUSTER_NAME` 设置为群集资源名称。其 kubeconfig 使用 Kind 控制平面容器名称而不是 `127.0.0.1`。
+
+对于在主机上运行的项目或可执行文件，请使用非容器引用的重载：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cluster = await builder.addKindCluster('mycluster');
+
+const operator = await builder
+  .addDotnetProject('operator', '../Operator/Operator.csproj')
+  .withKindClusterReference(cluster);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cluster = builder.AddKindCluster("mycluster");
+
+var operatorApp = builder.AddDotnetProject("operator", "../Operator/Operator.csproj")
+    .WithReference(cluster);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+对于非容器资源，`KUBECONFIG` 包含主机 kubeconfig 路径。两种引用重载都会将 `K8S_CLUSTER_NAME` 设置为群集资源名称。
+
+<Aside type="caution">
+  `WithReference` 将容器连接到 Kind 容器网络，而不是
+  Kubernetes Pod 网络或服务网络。当容器需要访问工作负载时，
+  请使用 NodePort 或 HostPort 等 Kubernetes 机制公开该工作负载。
+</Aside>
+
+注册 Kind 群集以初始化网络服务，然后使用 `WithKindNetwork` 连接容器，而无需在该容器上配置群集引用：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addKindCluster('mycluster');
+const toolbox = await builder
+  .addContainer('toolbox', 'myregistry/kubectl')
+  .withKindNetwork();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddKindCluster("mycluster");
+var toolbox = builder.AddContainer("toolbox", "myregistry/kubectl")
+    .WithKindNetwork();
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Helm 图表
+
+使用 `AddHelmChart` 在 Kind 群集正常运行后部署图表。该资源使用 `helm upgrade --install`；发布名称默认为资源名称。将为该发布创建配置的命名空间。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cluster = await builder.addKindCluster('mycluster');
+const redis = await cluster
+  .addHelmChart('redis', 'oci://registry-1.docker.io/bitnamicharts/redis')
+  .withChartVersion('20.0.0')
+  .withHelmValue('replica.replicaCount', '0')
+  .withHelmStringValue('auth.password', '000123')
+  .withNamespace('cache');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cluster = builder.AddKindCluster("mycluster");
+
+var redis = cluster.AddHelmChart("redis", "oci://registry-1.docker.io/bitnamicharts/redis")
+    .WithChartVersion("20.0.0")
+    .WithHelmValue("replica.replicaCount", "0")
+    .WithHelmStringValue("auth.password", "000123")
+    .WithNamespace("cache");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+对于类似数字或布尔值但必须保持为字符串的值（例如密码），请使用 `WithHelmStringValue`。使用 `WithHelmValuesFile` 添加值文件。
+
+## 应用 Kubernetes 清单
+
+使用 `AddManifest` 在群集正常运行后应用本地清单文件、目录或 Kustomize 覆盖。清单路径必须是绝对路径，以便已发布的 AppHost 不依赖于原始项目目录。不支持从 URL 获取。请在生成步骤中下载远程清单，并改用本地路径。
+
+以下示例从 AppHost 目录解析清单路径，并使用服务器端应用：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+import { fileURLToPath } from 'node:url';
+
+const builder = await createBuilder();
+
+const cluster = await builder.addKindCluster('mycluster');
+const manifestPath = fileURLToPath(
+  new URL('./manifests/platform.yaml', import.meta.url)
+);
+
+const platform = await cluster
+  .addManifest('platform', manifestPath)
+  .withServerSideApply()
+  .withFieldManager('aspire-apphost');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cluster = builder.AddKindCluster("mycluster");
+var manifestPath = Path.Combine(builder.AppHostDirectory, "manifests", "platform.yaml");
+
+var platform = cluster.AddManifest("platform", manifestPath)
+    .WithServerSideApply()
+    .WithFieldManager("aspire-apphost");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+使用 `AddManifestFromContent` 通过 `kubectl apply -f -` 应用内联清单文本。例如：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cluster = await builder.addKindCluster('mycluster');
+const demoNamespace = await cluster.addManifestFromContent(
+  'demo-namespace',
+  `
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aspire-demo
+`
+);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cluster = builder.AddKindCluster("mycluster");
+var demoNamespace = cluster.AddManifestFromContent("demo-namespace", """
+    apiVersion: v1
+    kind: Namespace
+    metadata:
+      name: aspire-demo
+    """);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+使用 `WithRecursive`、`WithNamespace`、`WithApplyTimeout` 和 `WithClusterReadyTimeout` 配置清单应用。`WithNamespace` 将命名空间传递给 `kubectl apply`，但不会创建该命名空间。`WithApplyTimeout` 设置 `kubectl apply` 的最长持续时间；`WithClusterReadyTimeout` 设置应用清单之前等待 Kubernetes API 的时间。包含 Kustomize 标记文件的目录使用 `kubectl apply -k` 应用；`WithRecursive` 不适用于 Kustomize 覆盖。
+
+<Aside type="caution">
+  清单应用使用群集 kubeconfig，对于本地 Kind 群集，该 kubeconfig 通常具有
+  cluster-admin 权限。请仅应用你信任的清单。
+  `WithServerSideApply(forceConflicts: true)` 可以替代其他控制器持有的
+  字段所有权。
+</Aside>
+
+## 等待已部署的资源
+
+使用 Aspire 的 `WaitFor` 依赖项阻止另一个资源启动，直到图表或清单完成部署并通过其适用的运行状况检查：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+import { fileURLToPath } from 'node:url';
+
+const builder = await createBuilder();
+
+const cluster = await builder.addKindCluster('mycluster');
+const manifestPath = fileURLToPath(
+  new URL('./manifests/crds.yaml', import.meta.url)
+);
+const crds = await cluster.addManifest('crds', manifestPath);
+
+const operator = await builder
+  .addContainer('operator', 'myregistry/my-operator')
+  .withKindContainerReference(cluster);
+await operator.waitFor(crds);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cluster = builder.AddKindCluster("mycluster");
+var manifestPath = Path.Combine(builder.AppHostDirectory, "manifests", "crds.yaml");
+var crds = cluster.AddManifest("crds", manifestPath);
+
+var operatorContainer = builder.AddContainer("operator", "myregistry/my-operator")
+    .WithReference(cluster)
+    .WaitFor(crds);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+清单成功应用后，该集成会检查直接应用的 CRD，并等待它们达到 Kubernetes `Established` 条件。此检查是应用后检查，而不是重复性的运行状况探测。它不会检查其他对象类型或稍后由控制器创建的 CRD 的就绪情况。
+
+默认的 CRD 等待超时为五分钟。默认情况下，检查失败会阻止资源达到 `Running`，因此依赖资源将保持被阻止状态。仅在可以接受在未验证 CRD 就绪性的情况下继续时，才将 `FailureBehavior` 设置为 `BestEffort`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder, CrdWaitBehavior } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cluster = await builder.addKindCluster('mycluster');
+const manifest = await cluster.addManifestFromContent(
+  'demo-namespace',
+  `
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aspire-demo
+`
+);
+
+await manifest.withCrdWait(async (options) => {
+  await options.timeout.set(120_000);
+  await options.failureBehavior.set(CrdWaitBehavior.BestEffort);
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cluster = builder.AddKindCluster("mycluster");
+var manifest = cluster.AddManifestFromContent("demo-namespace", """
+    apiVersion: v1
+    kind: Namespace
+    metadata:
+      name: aspire-demo
+    """);
+
+manifest.WithCrdWait(options =>
+{
+    options.Timeout = TimeSpan.FromMinutes(2);
+    options.FailureBehavior = CrdWaitBehavior.BestEffort;
+});
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+生成的 TypeScript AppHost SDK 支持 TypeScript 回调形式，并且该集成的 TypeScript AppHost 测试会验证该形式。
+
+对于 Helm 图表，该集成会在成功安装前后比较 CRD，并等待新观察到的 CRD 变为已建立状态。安装完成后，单独的工作负载运行状况检查会继续执行。因此，如果其跟踪的工作负载运行状况检查失败，成功安装的资源可能处于 `Running` 但 `Unhealthy` 状态。
+
+## 将 Kind 用作计算环境
+
+使用 `.WithKind()` 配置 Aspire Kubernetes 环境，以将本地 Kind 群集用作 `aspire publish` 和 `aspire deploy` 的目标：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const k8s = await builder
+  .addKubernetesEnvironment('k8s')
+  .withKind()
+  .withKubernetesVersion('v1.32.2');
+
+await builder.addContainer('redis', 'redis:7');
+await builder.addDotnetProject('api', '../Api/Api.csproj');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddKubernetesEnvironment("k8s")
+    .WithKind()
+    .WithKubernetesVersion("v1.32.2");
+
+builder.AddContainer("redis", "redis", "7");
+builder.AddDotnetProject("api", "../Api/Api.csproj");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+运行 `aspire publish --output-path ./charts` 生成 Helm 图表。运行 `aspire deploy` 创建 Kind 群集、生成并加载应用程序映像，以及安装生成的图表。进行部署时，请确保 Kind 和 Helm CLI 以及 Docker 或 Podman 可用。
+
+## 完整导出的 AppHost API
+
+包生成的 API 导出包含以下特定于 Kind 的方法。所列方法对 TypeScript AppHost 可用，除非标记为“仅限 C#”。TypeScript 名称使用 camelCase。
+
+| API                                                               | 用途                                       |
+| ----------------------------------------------------------------- | ------------------------------------------ |
+| `AddKindCluster(name)` | 添加受管理的 Kind 群集资源。 |
+| `WithKubernetesVersion(version)` | 固定用于群集节点的 Kubernetes 版本。 |
+| `WithNodeImage(image)` | 指定完整的节点映像名称而不是版本。 |
+| `WithWorkerNodes(count)` | 将工作节点添加到控制平面节点。 |
+| `WithNodeMount(hostPath, containerPath, readOnly)` | 在每个节点中装载主机路径。 |
+| `WithClusterLifetime(lifetime)` | 选择 `Session` 或 `Persistent` 群集生存期。 |
+| `WithReference(kind)`（用于非容器资源） | 向支持环境的项目、可执行文件或其他资源提供主机 kubeconfig 路径和群集名称。TypeScript 名称：`withKindClusterReference`。 |
+| `WithReference(kind)`（用于容器） | 装载容器兼容的 kubeconfig、设置群集环境变量，并连接到 Kind 网络。TypeScript 名称：`withKindContainerReference`。 |
+| `WithKindNetwork()` | 将容器资源连接到 Kind 容器网络。 |
+| `WithKindConfig(configure)` | 使用 `KindConfigModel` 配置 Kind 群集。**仅限 C#：** 操作回调与 TypeScript 不兼容。 |
+| `AddHelmChart(name, chartRef)` | 添加 Helm 图表资源。 |
+| `WithChartVersion(version)` | 固定图表版本。 |
+| `WithHelmValue(key, value)` | 设置 Helm 值。 |
+| `WithHelmStringValue(key, value)` | 将 Helm 值设置为字符串。 |
+| `WithHelmValuesFile(path)` | 添加 Helm 值文件。 |
+| `WithNamespace(namespace)` | 设置图表或清单资源的命名空间。 |
+| `AddManifest(name, manifestPath)` | 应用本地清单文件或目录。 |
+| `AddManifestFromContent(name, content)` | 应用内联清单内容。 |
+| `WithRecursive()` | 递归应用目录中的清单文件。 |
+| `WithServerSideApply(forceConflicts)` | 启用服务器端应用，可选择强制解决冲突。 |
+| `WithFieldManager(fieldManager)` | 设置 `kubectl apply` 字段管理器名称。 |
+| `WithApplyTimeout(timeout)` | 设置 `kubectl apply` 超时。 |
+| `WithClusterReadyTimeout(timeout)` | 设置应用清单之前 Kubernetes API 变为可访问的允许时间。 |
+| `WithCrdWait(configure)` | 为图表或清单配置 CRD `Established` 等待超时和失败行为。 |
+| `WithCrdWaitTimeout(timeout)` 和 `WithCrdWaitBehavior(behavior)` | 已过时的清单专用兼容性 API。建议改用 `WithCrdWait`。 |
+| `AddKubernetesEnvironment(name).WithKind()` | 配置 Kubernetes 环境以将 Kind 用于发布和部署工作流。 |
+
+导出的 API 还包含以下公共类型：
+
+| 类型                                               | 成员或用途                                                |
+| -------------------------------------------------- | --------------------------------------------------------- |
+| `ClusterLifetime` | `Session` 和 `Persistent` 群集生存期值。 |
+| `CrdWaitBehavior` | 用于失败的 CRD 就绪性检查的 `Fail` 和 `BestEffort` 策略。 |
+| `CrdWaitOptions` | 由 `WithCrdWait` 配置的 `Timeout` 和 `FailureBehavior` 值。 |
+| `IKindResource` | 公开 `KubeconfigPath` 的资源接口。 |
+| `KindConfigModel` | Kind 配置，包含 `ApiVersion`、`Kind`、`Nodes`、`Networking`、`RuntimeConfig`、`FeatureGates`、`ContainerdConfigPatches` 和 `KubeadmConfigPatches`。使用仅限 C# 的 `WithKindConfig` 回调进行配置。 |
+| `KindNetworkingModel` | Kind API 服务器地址和端口、CNI 设置、IP 系列、kube-proxy 模式以及 Pod 和服务子网。 |
+| `KindNodeModel` | 节点角色和映像、标签、kubeadm 补丁、额外装载和端口映射。 |
+| `KindMountModel` | 节点装载的主机和容器路径、只读模式、传播以及 SELinux 重新标记选项。 |
+| `KindPortMappingModel` | 节点端口映射的容器端口和主机端口、侦听地址和协议。 |
+| `KindClusterResource` 与 `KindEnvironmentResource` | 公开其 kubeconfig 路径的群集资源；群集资源还会公开其容器兼容的 kubeconfig 路径。 |
+| `KindHelmChartResource` | 图表引用、发布名称、值、字符串值、值文件、版本和命名空间。 |
+| `K8sManifestResource` | 清单路径或内联内容、命名空间、应用和群集就绪超时、递归和服务器端应用选项、字段管理器以及 Kustomize 状态。 |
+| `KindDeployedResource` | 图表和清单资源共享的父群集和命名空间。 |
+
+## 另请参阅
+
+- [Kind 集成入门](/zh-cn/integrations/compute/kind/kind-get-started/)
+- [Kind 文档](https://kind.sigs.k8s.io/)
+- [Aspire Kubernetes 部署](https://learn.microsoft.com/dotnet/aspire/deployment/kubernetes/)
+- [CommunityToolkit.Aspire.Hosting.Kind README](https://github.com/CommunityToolkit/Aspire/blob/main/src/CommunityToolkit.Aspire.Hosting.Kind/README.md)

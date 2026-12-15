@@ -1,0 +1,267 @@
+---
+title: 在 Aspire AppHost 中设置 LavinMQ
+description: 安装 Community Toolkit LavinMQ 托管集成，配置代理端口，持久化数据，并打开管理终结点。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import lavinmqIcon from '@assets/icons/lavinmq-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ 社区工具包" variant="tip" size="large" />
+
+<Image
+  src={lavinmqIcon}
+  alt="LavinMQ 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本章是 [📦 CommunityToolkit.Aspire.Hosting.LavinMQ](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.LavinMQ) 包的 AppHost API 参考。请从 [LavinMQ 与 Aspire 入门](../lavinmq-get-started/) 开始了解集成工作流，或参阅[将 Aspire 应用连接到 LavinMQ](../lavinmq-connect/) 查看客户端示例。
+
+## 安装
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.LavinMQ
+```
+
+或手动添加包：
+
+```csharp title="AppHost.cs"
+#:package CommunityToolkit.Aspire.Hosting.LavinMQ@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="CommunityToolkit.Aspire.Hosting.LavinMQ" Version="*" />
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.LavinMQ
+```
+
+这会将包添加到 `aspire.config.json`。执行 `aspire restore` 后，`.aspire/modules/aspire.mjs` 将包含 <ApiReference name="Aspire.Hosting.LavinMQHostingExtension.AddLavinMQ" />、持久化 API 以及导出的终结点属性。
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 和
+  [`aspire restore`](/zh-cn/reference/cli/commands/aspire-restore/)。
+</LearnMore>
+
+## 添加 LavinMQ 资源
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var lavinmq = builder.AddLavinMQ("lavinmq");
+
+builder.AddDotnetProject("worker", "../Worker/Worker.csproj")
+    .WithReference(lavinmq);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const lavinmq = await builder.addLavinMQ('lavinmq');
+
+await builder
+  .addNodeApp('worker', './worker', 'index.js')
+  .withReference(lavinmq);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+该集成运行 `docker.io/cloudamqp/lavinmq:2.1.0`。AMQP 终结点使用容器端口 `5672`，管理终结点使用 `15672`。默认用户名和密码均为 `guest`。
+
+<Aside type="caution">
+  默认 `guest` 凭据旨在用于本地开发。请勿
+  在不受信任的网络中使用这些凭据公开代理。
+</Aside>
+
+## 配置主机端口
+
+当另一个进程需要稳定的终结点时，请传递固定的主机端口：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var lavinmq = builder.AddLavinMQ(
+    "lavinmq",
+    amqpPort: 5672,
+    managementPort: 15672);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const lavinmq = await builder.addLavinMQ('lavinmq', {
+  amqpPort: 5672,
+  managementPort: 15672,
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+如果省略这些参数，该集成会绑定主机端口 `5672` 和
+`15672`。当其中任一端口已被占用时，请传递其他值。
+
+## 在卷中持久化数据
+
+<ApiReference name="Aspire.Hosting.LavinMQHostingExtension.WithDataVolume" /> 需要卷名称，并将其装载到 `/var/lib/lavinmq`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var lavinmq = builder.AddLavinMQ("lavinmq")
+    .WithDataVolume("lavinmq-data");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const lavinmq = await builder.addLavinMQ('lavinmq');
+await lavinmq.withDataVolume('lavinmq-data');
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+## 在绑定装载中持久化数据
+
+当你需要直接访问主机上的代理文件时，请使用绑定装载：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var lavinmq = builder.AddLavinMQ("lavinmq")
+    .WithDataBindMount(@"C:\LavinMQ\Data");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const lavinmq = await builder.addLavinMQ('lavinmq');
+await lavinmq.withDataBindMount('./lavinmq-data');
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+两种持久化方法都接受可选的 `isReadOnly` 值。只读装载不适合需要写入数据的代理。
+
+## 使用终结点属性
+
+该资源导出其 AMQP 终结点和连接表达式，以便在自定义 AppHost 表达式中使用：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var lavinmq = builder.AddLavinMQ("lavinmq");
+var primaryEndpoint = lavinmq.Resource.PrimaryEndpoint;
+var host = lavinmq.Resource.Host;
+var port = lavinmq.Resource.Port;
+var uri = lavinmq.Resource.UriExpression;
+var connectionString = lavinmq.Resource.ConnectionStringExpression;
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const lavinmq = await builder.addLavinMQ('lavinmq');
+const primaryEndpoint = await lavinmq.primaryEndpoint();
+const host = await lavinmq.host();
+const port = await lavinmq.port();
+const uri = await lavinmq.uriExpression();
+const connectionString = await lavinmq.connectionStringExpression();
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+## 管理 UI
+
+管理终结点会自动添加。从 Aspire 仪表板打开 `management` HTTP 终结点，然后使用代理凭据登录。
+
+## 托管集成运行状况检查
+
+托管集成会针对 AMQP 终结点注册一个 RabbitMQ 兼容的运行状况检查。客户端连接成功后，仪表板会将该资源报告为运行正常。
+
+## 另请参阅
+
+- [将 Aspire 应用连接到 LavinMQ](../lavinmq-connect/)
+- [LavinMQ 文档](https://lavinmq.com/documentation)
+- [使用卷持久化数据](/zh-cn/fundamentals/persist-data-volumes/)
+- [📦 CommunityToolkit.Aspire.Hosting.LavinMQ](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.LavinMQ)

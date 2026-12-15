@@ -1,0 +1,139 @@
+---
+title: 使用 Aspire 连接到 SFTP 服务器
+description: 注册 Community Toolkit SFTP 客户端，配置连接字符串和身份验证，并在使用方应用中使用键控 SSH.NET 客户端。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+Community Toolkit SFTP 客户端在依赖注入中注册 SSH.NET 的 `SftpClient`。从使用方应用引用 SFTP 资源以提供其连接字符串。有关服务器配置，请参阅[使用 Aspire 集成设置 SFTP](../sftp-host/)。
+
+## 安装客户端集成
+
+在使用方项目中安装 [📦 CommunityToolkit.Aspire.Sftp](https://www.nuget.org/packages/CommunityToolkit.Aspire.Sftp) 包：
+
+<InstallDotNetPackage packageName="CommunityToolkit.Aspire.Sftp" />
+
+## 添加 SFTP 客户端
+
+使用 AppHost 中的连接名称调用 `AddSftpClient`。提供用户名和一种身份验证方法：
+
+```csharp title="Program.cs"
+builder.AddSftpClient(
+    "sftp",
+    settings =>
+    {
+        settings.Username = "fileuser";
+        settings.Password = builder.Configuration["Sftp:Password"];
+    });
+```
+
+连接名称必须与 AppHost 中的 SFTP 资源名称匹配。将 `SftpClient` 注入到服务中以传输文件：
+
+```csharp title="FileTransferService.cs"
+using Renci.SshNet;
+
+public sealed class FileTransferService(SftpClient client)
+{
+    public void Upload(string localPath, string remotePath)
+    {
+        if (!client.IsConnected)
+        {
+            client.Connect();
+        }
+
+        using var stream = File.OpenRead(localPath);
+        client.UploadFile(stream, remotePath);
+    }
+}
+```
+
+该集成将 `SftpClient` 注册为单一实例。应用程序关闭时，依赖注入会释放它。
+
+## 添加键控 SFTP 客户端
+
+注册键控客户端以连接到多个 SFTP 服务器：
+
+```csharp title="Program.cs"
+builder.AddKeyedSftpClient(
+    "archive",
+    settings =>
+    {
+        settings.Username = "archive-user";
+        settings.PrivateKeyFile = builder.Configuration["Sftp:ArchivePrivateKeyFile"];
+    });
+```
+
+尽管 `SftpSettings` 包含 `PrivateKeyPassphrase`，但客户端工厂仅使用路径创建 `PrivateKeyFile`。请为 `SftpClient` 使用未加密的私钥。运行状况检查使用通行短语，因此即使客户端创建失败，使用加密密钥时该检查也可能成功。
+
+使用依赖注入解析键控客户端：
+
+```csharp title="ArchiveService.cs"
+using Renci.SshNet;
+
+public sealed class ArchiveService([FromKeyedServices("archive")] SftpClient client)
+{
+}
+```
+
+有关详细信息，请参阅 [.NET 依赖注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+## 配置客户端
+
+### 连接字符串
+
+AppHost 资源公开连接 URI `sftp://host:port`。对于独立应用，请设置名为 `sftp` 的连接字符串：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "sftp": "sftp://localhost:22"
+  }
+}
+```
+
+### 配置提供程序
+
+客户端从 `Aspire:Sftp:Client` 节加载 `SftpSettings`。通过机密或部署配置提供程序提供密码或私钥路径：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Sftp": {
+      "Client": {
+        "ConnectionString": "sftp://localhost:22",
+        "Username": "fileuser",
+        "PrivateKeyFile": "/path/to/private/key",
+        "DisableHealthChecks": false,
+        "DisableTracing": false
+      }
+    }
+  }
+}
+```
+
+客户端需要连接字符串和用户名，还需要密码或私钥。运行状况检查默认启用，用于验证 SFTP 服务器是否接受连接。将 `DisableHealthChecks` 设置为 `true` 可退出该检查。
+
+### 内联委托
+
+传递 `Action<SftpSettings>` 以在代码中配置设置：
+
+```csharp title="Program.cs"
+builder.AddSftpClient(
+    "sftp",
+    settings =>
+    {
+        settings.Username = "fileuser";
+        settings.PrivateKeyFile = builder.Configuration["Sftp:PrivateKeyFile"];
+        settings.DisableTracing = true;
+    });
+```
+
+## 另请参阅
+
+- [SFTP 集成入门](../sftp-get-started/)
+- [使用 Aspire 集成设置 SFTP](../sftp-host/)
+- [SSH.NET 文档](https://github.com/sshnet/SSH.NET)
+- [CommunityToolkit.Aspire.Sftp 源代码和测试](https://github.com/CommunityToolkit/Aspire/tree/main/src/CommunityToolkit.Aspire.Sftp)

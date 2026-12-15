@@ -83,6 +83,7 @@ import { brandAssets, brandColors, brandGradients, brandAccents, brandLicenseUrl
 import daTranslations from '../../src/content/i18n/da.json';
 import deTranslations from '../../src/content/i18n/de.json';
 import enTranslations from '../../src/content/i18n/en.json';
+import zhCNTranslations from '../../src/content/i18n/zh-CN.json';
 import esTranslations from '../../src/content/i18n/es.json';
 import frTranslations from '../../src/content/i18n/fr.json';
 import hiTranslations from '../../src/content/i18n/hi.json';
@@ -1865,7 +1866,9 @@ describe('custom Astro component render coverage', () => {
   });
 
   it('renders the custom not-found recovery surface', async () => {
-    const html = normalizeHtml(await renderComponent(NotFoundPage));
+    const html = normalizeHtml(await renderComponent(NotFoundPage, {
+      locals: { t: createTestTranslator(enTranslations) },
+    }));
 
     expect(html).toContain('404 / Not found');
     expect(html).toContain('>Wrong <span');
@@ -1873,6 +1876,20 @@ describe('custom Astro component render coverage', () => {
     expect(html).toContain('not-found-map.webp');
     expect(html).toContain('Go home');
     expect(html).toContain('Go back');
+    expect(html).toContain('href="/"');
+  });
+
+  it('localizes the not-found page from locale strings and links to the locale home', async () => {
+    const html = normalizeHtml(await renderComponent(NotFoundPage, {
+      requestUrl: 'https://aspire.dev/zh-cn/404/',
+      locals: { t: createTestTranslator(zhCNTranslations) },
+    }));
+
+    expect(html).toContain(zhCNTranslations['404'].eyebrow);
+    expect(html).toContain(`>${zhCNTranslations['404'].titleLead}<span`);
+    expect(html).toContain(zhCNTranslations['404'].goHome);
+    expect(html).toContain('href="/zh-cn/"');
+    expect(html).not.toContain('Wrong ');
   });
 
   it('renders current sample metadata from repository data without throwing', async () => {

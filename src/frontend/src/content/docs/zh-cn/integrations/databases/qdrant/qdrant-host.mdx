@@ -1,0 +1,370 @@
+---
+title: 在 AppHost 中设置 Qdrant
+seoTitle: "在 Aspire AppHost 中设置 Qdrant：托管集成"
+description: 了解如何使用 Aspire Qdrant 托管集成在 Aspire 解决方案中协调和配置 Qdrant 向量数据库。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import ContainerImages from '@components/ContainerImages.astro';
+import LearnMore from '@components/LearnMore.astro';
+import qdrantIcon from '@assets/icons/qdrant-icon.svg';
+
+<Image
+  src={qdrantIcon}
+  alt="Qdrant 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Qdrant 托管集成的参考文档。文中列出的 AppHost API（附 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 示例）用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Qdrant 资源建模。
+
+如果你是 Qdrant 集成的新手，请从 [Qdrant 集成入门](/zh-cn/integrations/databases/qdrant/qdrant-get-started/)指南开始。关于使用方应用如何读取本页公开的连接信息，请参阅[连接到 Qdrant](../qdrant-connect/)。
+
+## 安装
+
+要开始构建使用 Qdrant 的 Aspire 应用，请安装 [📦 Aspire.Hosting.Qdrant](https://www.nuget.org/packages/Aspire.Hosting.Qdrant) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add qdrant
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Qdrant@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Qdrant" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add qdrant
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Qdrant 托管集成包添加到你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Qdrant": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add qdrant
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Qdrant 托管集成包添加到你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Qdrant": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Qdrant 资源
+
+在 AppHost 项目中安装托管集成后，即可按以下示例添加 Qdrant 资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var qdrant = builder.AddQdrant("qdrant")
+    .WithLifetime(ContainerLifetime.Persistent);
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(qdrant)
+    .WaitFor(qdrant);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder, ContainerLifetime } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const qdrant = await builder.addQdrant("qdrant");
+await qdrant.withLifetime(ContainerLifetime.Persistent);
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(qdrant)
+    .waitFor(qdrant);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+qdrant := builder.AddQdrant("qdrant").
+	WithLifetime(aspire.ContainerLifetimePersistent)
+
+builder.AddGoApp("api", "./api").
+	WithReference(qdrant).
+	WaitFor(qdrant)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 当 Aspire 向 AppHost 添加容器映像时（如前面示例中使用 `qdrant/qdrant` 映像所示），它会在你的本地计算机上创建一个新的 Qdrant 实例。
+
+1. Qdrant 资源默认配置有随机生成的 API 密钥。若要设置显式 API 密钥，请参阅[使用 API 密钥参数添加 Qdrant 资源](#使用-api-密钥参数添加-qdrant-资源)。
+
+1. AppHost 的引用调用会在使用方项目中配置一个以所引用 Qdrant 资源命名的连接，例如前面示例中的 `qdrant`。
+
+</Steps>
+
+<Aside type="note">
+    Qdrant 容器启动可能较慢，因此建议使用持久生存期以避免不必要的重启。有关详细信息，请参阅[容器资源生存期](/zh-cn/architecture/resource-model/#内置资源与生命周期)。
+</Aside>
+
+<Aside type="note">
+    当你从 AppHost 引用 Qdrant 资源时，Aspire 会让使用方项目可以使用多个属性，包括 REST 和 gRPC 终结点、主机名、端口号以及 API 密钥。有关这些属性的完整列表以及各语言的连接示例，请参阅[连接到 Qdrant](../qdrant-connect/)。
+</Aside>
+
+<ContainerImages package="Aspire.Hosting.Qdrant" />
+
+## 使用 API 密钥参数添加 Qdrant 资源
+
+Qdrant 资源默认包含随机生成的 API 密钥。若要提供显式 API 密钥，请将其作为参数传递：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var apiKey = builder.AddParameter("apiKey", secret: true);
+
+var qdrant = builder.AddQdrant("qdrant", apiKey)
+    .WithLifetime(ContainerLifetime.Persistent);
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(qdrant)
+    .WaitFor(qdrant);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder, ContainerLifetime } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const apiKey = await builder.addParameter("apiKey", { secret: true });
+
+const qdrant = await builder.addQdrant("qdrant", { apiKey });
+await qdrant.withLifetime(ContainerLifetime.Persistent);
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(qdrant)
+    .waitFor(qdrant);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+apiKey := builder.AddParameter("apiKey", aspire.AddParameterSecret(true))
+
+qdrant := builder.AddQdrant("qdrant", aspire.AddQdrantApiKey(apiKey)).
+	WithLifetime(aspire.ContainerLifetimePersistent)
+
+builder.AddGoApp("api", "./api").
+	WithReference(qdrant).
+	WaitFor(qdrant)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+`apiKey` 参数通常指定为用户机密：
+
+```json title="secrets.json"
+{
+  "Parameters": {
+    "apiKey": "your-secure-api-key"
+  }
+}
+```
+
+有关详细信息，请参阅[外部参数](/zh-cn/get-started/resources/)。
+
+## 使用数据卷添加 Qdrant 资源
+
+按以下示例向 Qdrant 资源添加数据卷：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var qdrant = builder.AddQdrant("qdrant")
+    .WithDataVolume()
+    .WithLifetime(ContainerLifetime.Persistent);
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(qdrant)
+    .WaitFor(qdrant);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder, ContainerLifetime } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const qdrant = await builder.addQdrant("qdrant");
+await qdrant.withDataVolume();
+await qdrant.withLifetime(ContainerLifetime.Persistent);
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(qdrant)
+    .waitFor(qdrant);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+qdrant := builder.AddQdrant("qdrant").
+	WithDataVolume().
+	WithLifetime(aspire.ContainerLifetimePersistent)
+
+builder.AddGoApp("api", "./api").
+	WithReference(qdrant).
+	WaitFor(qdrant)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+数据卷用于在容器生存期之外持久保存 Qdrant 数据。数据卷装载在 Qdrant 容器中的 `/qdrant/storage` 路径，如果未提供 `name` 参数，名称将随机生成。有关数据卷的详细信息以及为什么首选数据卷而非[绑定装载](#使用数据绑定装载添加-qdrant-资源)的说明，请参阅 [Docker 文档：卷](https://docs.docker.com/engine/storage/volumes)。
+
+## 使用数据绑定装载添加 Qdrant 资源
+
+按以下示例向 Qdrant 资源添加数据绑定装载：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var qdrant = builder.AddQdrant("qdrant")
+    .WithDataBindMount(source: @"C:\Qdrant\Data")
+    .WithLifetime(ContainerLifetime.Persistent);
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(qdrant)
+    .WaitFor(qdrant);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder, ContainerLifetime } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const qdrant = await builder.addQdrant("qdrant");
+await qdrant.withDataBindMount("C:\\Qdrant\\Data");
+await qdrant.withLifetime(ContainerLifetime.Persistent);
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(qdrant)
+    .waitFor(qdrant);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+qdrant := builder.AddQdrant("qdrant").
+	WithDataBindMount(`C:\Qdrant\Data`).
+	WithLifetime(aspire.ContainerLifetimePersistent)
+
+builder.AddGoApp("api", "./api").
+	WithReference(qdrant).
+	WaitFor(qdrant)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+    与[卷](https://docs.docker.com/engine/storage/volumes/)相比，数据[绑定装载](https://docs.docker.com/engine/storage/bind-mounts/)的功能有限；卷提供更好的性能、可移植性和安全性，因而更适合生产环境。不过，绑定装载允许直接访问和修改主机系统上的文件，非常适合需要实时更改的开发和测试。
+</Aside>
+
+数据绑定装载依赖主机的文件系统，在容器重启后仍持久保存 Qdrant 数据。数据绑定装载在 Qdrant 容器中装载到主机上的 `C:\Qdrant\Data`（Windows）或 `/Qdrant/Data`（Unix）路径。有关数据绑定装载的详细信息，请参阅 [Docker 文档：绑定装载](https://docs.docker.com/engine/storage/bind-mounts)。
+
+## 连接属性
+
+有关 Qdrant 连接属性的完整参考——以及 C#、TypeScript、Python 和 Go 使用方应用如何读取这些属性——请参阅[连接到 Qdrant](../qdrant-connect/)。
+
+## 托管集成运行状况检查
+
+Qdrant 托管集成会自动为 Qdrant 资源添加运行状况检查。该运行状况检查会验证 Qdrant 服务器是否正在运行，以及能否与其建立连接。

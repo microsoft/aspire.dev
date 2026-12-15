@@ -1,0 +1,715 @@
+---
+title: 从 Docker Compose 迁移到 Aspire
+description: 比较 Aspire 与 Docker Compose 在本地开发、服务发现和可观测性方面的差异。将 Compose 服务和依赖项映射到 TypeScript 或 C# AppHost。
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+Docker Compose 和 Aspire 都能描述并运行多服务应用程序。本指南比较两者的本地开发工作流，并将 Compose 服务、依赖项和配置映射到使用 TypeScript 或 C# 编写的 Aspire AppHost。
+
+## 了解差异
+
+当以容器为中心的 YAML 工作流满足你的需求时，请继续使用 Docker Compose。当你想把容器与直接在主机上运行的进程组合起来、在代码中管理服务引用，并同时检查应用程序遥测数据和资源运行状况时，请考虑使用 Aspire。
+
+### Docker Compose 与 Aspire
+
+| 功能 | Docker Compose | Aspire |
+| ------- | -------------- | ------ |
+| **主要用途** | 定义并运行多容器应用程序 | 为开发和部署组合应用程序资源 |
+| **范围** | 容器 | 容器、Python 和 Node.js 应用、.NET 项目、可执行文件和云资源 |
+| **配置** | 声明式 YAML | 强类型 TypeScript 或 C# AppHost |
+| **目标环境** | Docker 环境 | 通过发布集成（包括 Docker Compose）进行本地开发和部署 |
+| **服务发现** | Compose 网络上的服务名称和 DNS | 传递给资源的服务引用和连接信息 |
+| **本地可观测性** | 容器日志和运行状况检查；添加 OpenTelemetry 工具以获取应用程序遥测数据 | 集成的资源运行状况、控制台日志和 OpenTelemetry 仪表板；仍需要对应用程序进行检测 |
+
+### 关键概念转变
+
+从 Docker Compose 迁移到 Aspire 时，请考虑以下概念差异：
+
+- **从 YAML 到 AppHost**——用强类型 TypeScript 或 C# 代码表达配置
+- **从容器到资源**——将容器与本地应用程序进程、参数和云资源组合起来
+- **从容器 DNS 到资源引用**——将服务终结点和连接信息传递给依赖资源
+- **从分散的工具到共享仪表板**——一起检查资源运行状况和已检测应用程序的日志、跟踪与指标
+- **启动编排方式不同**——Compose 的 `depends_on` 支持启动顺序和运行状况条件；Aspire 引用提供连接信息，而等待关系控制启动依赖项
+
+你不需要仅仅为了查看 OpenTelemetry 就迁移编排。将已检测的 Compose 服务指向[独立 Aspire 仪表板](/zh-cn/dashboard/standalone/)即可检查日志、跟踪和指标，包括通过[编码代理 CLI 或 MCP 工作流](/zh-cn/dashboard/ai-coding-agents/#独立模式)。独立模式不会向 Compose 添加 AppHost 资源控制。
+
+<LearnMore>
+有关详细的 API 映射，请参阅 [Docker Compose 到 Aspire AppHost API 参考](/zh-cn/app-host/docker-compose-to-apphost-reference/)。
+</LearnMore>
+
+## 常见迁移模式
+
+本节演示从 Docker Compose 迁移到 Aspire 时可能遇到的实用迁移场景。每个模式都会展示一个完整的 Docker Compose 示例及其准确的 Aspire 等效配置。
+
+### 多服务 Web 应用程序
+
+此示例展示了一个典型的三层应用程序，包含前端、API 和数据库。
+
+**Docker Compose 示例：**
+
+```yaml title="compose.yaml"
+version: '3.8'
+services:
+  frontend:
+    build: ./frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      - API_URL=http://api:5000
+
+  api:
+    build: ./api
+    ports:
+      - "5000:5000"
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      - ConnectionStrings__DefaultConnection=Host=database;Database=myapp;Username=postgres;Password=secret
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  database:
+    image: postgres:15
+    environment:
+      - POSTGRES_DB=myapp
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=secret
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+volumes:
+  postgres_data:
+```
+
+**Aspire 等效配置：**
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add PostgreSQL with explicit version and persistent storage
+var database = builder.AddPostgres("postgres")
+    .WithImageTag("15")
+    .WithDataVolume()
+    .AddDatabase("myapp");
+
+// Add the API project with proper dependencies
+var api = builder.AddDotnetProject("api", "../MyApp.Api/MyApp.Api.csproj")
+    .WithHttpEndpoint(port: 5000)
+    .WithHttpHealthCheck("/health")
+    .WithReference(database, "DefaultConnection")
+    .WaitFor(database);
+
+// Add the frontend project with dependencies
+var frontend = builder.AddDotnetProject("frontend", "../MyApp.Frontend/MyApp.Frontend.csproj")
+    .WithHttpEndpoint(port: 3000)
+    .WithReference(api)
+    .WithEnvironment("API_URL", api.GetEndpoint("http"))
+    .WaitFor(api);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Add PostgreSQL with explicit version and persistent storage
+const database = (await builder.addPostgres("postgres")
+    .withImageTag("15")
+    .withDataVolume())
+    .addDatabase("myapp");
+
+// Add the API project with proper dependencies
+const api = await builder.addDotnetProject("api", "./MyApp.Api/MyApp.Api.csproj")
+    .withHttpEndpoint({ port: 5000 })
+    .withHttpHealthCheck("/health")
+    .withReference(database, "DefaultConnection")
+    .waitFor(database);
+
+// Add the frontend project with dependencies
+const frontend = await builder.addDotnetProject("frontend", "./MyApp.Frontend/MyApp.Frontend.csproj")
+    .withHttpEndpoint({ port: 3000 })
+    .withReference(api)
+    .withEnvironment("API_URL", api.getEndpoint("http"))
+    .waitFor(api);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+<Aside type="note" title="build: 服务会变为项目或 Dockerfile 资源">
+在 Docker Compose 中，`build:` 指令会从 Dockerfile 创建容器映像。在 Aspire 中，.NET 服务通过项目路径直接使用 <ApiReference name="Aspire.Hosting.DotnetProjectHostingExtensions.AddDotnetProject" /> 添加，从而提供更好的调试、热重载和遥测集成。对于仍要从 Dockerfile 构建的服务，请对现有 Dockerfile 使用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.AddDockerfile" />，或在 AppHost 应以编程方式生成 Dockerfile 时使用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.AddDockerfileBuilder" />。
+</Aside>
+
+**关键差异说明：**
+
+- **生成与项目**——Docker Compose 的 `build:` 服务对于 .NET 应用会变为 `AddDotnetProject` 资源，从而直接运行它们而不是在容器中运行
+- **端口**——两个示例都显式映射端口（3000 和 5000）
+- **启动顺序**——Docker Compose 使用带运行状况条件的 `depends_on`；Aspire 使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitFor" /> 控制启动顺序
+- **服务发现**——<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 仅配置服务发现和连接字符串；它不控制启动顺序
+- **连接字符串**——默认情况下，`WithReference(database)` 使用 <ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.AddDatabase" /> 中的资源名称提供 `ConnectionStrings__myapp`。要匹配 `DefaultConnection` 等其他名称，请使用具名引用：`.WithReference(database, "DefaultConnection")`
+- **卷**——必须显式调用 <ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.WithDataVolume" /> 才能添加持久存储；它不是自动的
+- **映像版本**——`WithImageTag("15")` 将 PostgreSQL 固定为版本 15
+
+### 基于容器的服务
+
+此示例展示混合编排现有容器映像和由 Dockerfile 构建的服务。
+
+**Docker Compose 示例：**
+
+```yaml title="compose.yaml"
+version: '3.8'
+services:
+  web:
+    build: .
+    ports:
+      - "8080:8080"
+    depends_on:
+      redis:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - DATABASE_URL=postgresql://postgres:secret@postgres:5432/main
+
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_PASSWORD: secret
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready"]
+      interval: 10s
+
+volumes:
+  postgres_data:
+```
+
+**Aspire 等效配置：**
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add backing services with explicit versions
+var redis = builder.AddRedis("redis")
+    .WithImageTag("7")
+    .WithHostPort(6379);
+
+var postgres = builder.AddPostgres("postgres")
+    .WithImageTag("15")
+    .WithDataVolume()
+    .AddDatabase("main");
+
+// Build the web app from a Dockerfile (matches Docker Compose "build: .")
+var web = builder.AddDockerfile("web", ".")
+    .WithHttpEndpoint(port: 8080, targetPort: 8080)
+    .WithReference(redis)
+    .WithReference(postgres)
+    .WaitFor(redis)
+    .WaitFor(postgres);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Add backing services with explicit versions
+const redis = await builder.addRedis("redis")
+    .withImageTag("7")
+    .withHostPort(6379);
+
+const postgres = (await builder.addPostgres("postgres")
+    .withImageTag("15")
+    .withDataVolume())
+    .addDatabase("main");
+
+// Build the web app from a Dockerfile (matches Docker Compose "build: .")
+const web = await builder.addDockerfile("web", ".")
+    .withHttpEndpoint({ port: 8080, targetPort: 8080 })
+    .withReference(redis)
+    .withReference(postgres)
+    .waitFor(redis)
+    .waitFor(postgres);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+<Aside type="caution" title="连接字符串格式的差异">
+Aspire 生成 .NET 格式的连接字符串，这与 Docker Compose 的 URL 格式不同：
+
+- Docker Compose：`REDIS_URL=redis://redis:6379`
+- Aspire：`ConnectionStrings__redis=localhost:54321`
+
+- Docker Compose：`DATABASE_URL=postgresql://postgres:secret@postgres:5432/main`
+- Aspire：`ConnectionStrings__main=Host=localhost;Port=12345;Username=postgres;Password=<generated>;Database=main`
+
+如果你的应用程序需要 URL 格式的环境变量，请使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 手动构造它们。有关详细信息，请参阅[环境变量和配置](#环境变量和配置)。
+</Aside>
+
+**关键差异说明：**
+
+- **映像版本**——通过 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithImageTag" /> 显式指定，以匹配 Docker Compose
+- **Dockerfile 生成**——Docker Compose 的 `build: .` 映射到 `AddDockerfile("web", ".")`，它会从 Dockerfile 生成容器映像。对于在 Docker Compose 中使用 `image:` 的预制映像，请使用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.AddContainer" />
+- **端口**——`WithHostPort()` 映射到静态主机端口；不使用它时，Aspire 会分配随机端口
+- **卷**——必须显式调用 `WithDataVolume()` 才能添加持久存储
+- **启动顺序**——`WaitFor()` 控制启动顺序，类似于 Docker Compose 中带条件的 `depends_on`
+- **连接字符串**——`WithReference()` 提供 Aspire 格式的连接字符串（`ConnectionStrings__*`），而不是 URL 格式的变量
+
+### 环境变量和配置
+
+此示例展示配置管理的不同方法。
+
+**Docker Compose 方法：**
+
+```yaml title="compose.yaml"
+services:
+  app:
+    image: myapp:latest
+    environment:
+      - DATABASE_URL=postgresql://user:pass@db:5432/myapp
+      - REDIS_URL=redis://cache:6379
+      - API_KEY=${API_KEY}
+      - LOG_LEVEL=info
+```
+
+**Aspire 方法：**
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add external parameter for secrets
+var apiKey = builder.AddParameter("apiKey", secret: true);
+
+var database = builder.AddPostgres("db")
+    .AddDatabase("myapp");
+
+var cache = builder.AddRedis("cache");
+
+var app = builder.AddContainer("app", "myapp", "latest")
+    .WithReference(database)
+    .WithReference(cache)
+    .WithEnvironment("API_KEY", apiKey)
+    .WithEnvironment("LOG_LEVEL", "info");
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Add external parameter for secrets
+const apiKey = builder.addParameter("apiKey", { secret: true });
+
+const database = (await builder.addPostgres("db"))
+    .addDatabase("myapp");
+
+const cache = await builder.addRedis("cache");
+
+const app = await builder.addContainer("app", { image: "myapp", tag: "latest" })
+    .withReference(database)
+    .withReference(cache)
+    .withEnvironment("API_KEY", apiKey)
+    .withEnvironment("LOG_LEVEL", "info");
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+<Aside type="caution" title="Aspire 连接字符串不同于 Docker Compose URL">
+`WithReference()` 提供 .NET 格式的连接字符串，而不是 URL 格式：
+
+- `ConnectionStrings__myapp=Host=localhost;Port=12345;Username=postgres;Password=<generated>;Database=myapp`
+- `ConnectionStrings__cache=localhost:54321`
+
+如果你的应用程序需要 `DATABASE_URL` 或 `REDIS_URL` 等 URL 格式的变量，请使用 `WithEnvironment` 回调手动构造它们：
+</Aside>
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var dbPassword = builder.AddParameter("dbPassword", secret: true);
+
+var db = builder.AddPostgres("db", password: dbPassword)
+    .AddDatabase("myapp");
+
+var app = builder.AddContainer("app", "myapp", "latest")
+    .WithReference(db)
+    .WithEnvironment(context =>
+    {
+        context.EnvironmentVariables["DATABASE_URL"] =
+            ReferenceExpression.Create(
+                $"postgresql://postgres:{dbPassword}@db:5432/myapp");
+        context.EnvironmentVariables["REDIS_URL"] = "redis://cache:6379";
+    });
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const dbPassword = builder.addParameter("dbPassword", { secret: true });
+
+const db = (await builder.addPostgres("db", { password: dbPassword }))
+    .addDatabase("myapp");
+
+const app = await builder.addContainer("app", "myapp:latest")
+    .withReference(db)
+    .withEnvironment("DATABASE_URL",
+        builder.createReferenceExpression`postgresql://postgres:${dbPassword}@db:5432/myapp`)
+    .withEnvironment("REDIS_URL", "redis://cache:6379");
+```
+</TabItem>
+</Tabs>
+
+### 自定义卷和绑定挂载
+
+**Docker Compose 示例：**
+
+```yaml title="compose.yaml"
+version: '3.8'
+services:
+  app:
+    image: myapp:latest
+    volumes:
+      - app_data:/data
+      - ./config:/app/config:ro
+
+  worker:
+    image: myworker:latest
+    volumes:
+      - app_data:/shared
+
+volumes:
+  app_data:
+```
+
+**Aspire 等效配置：**
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Create a named volume for sharing data
+var appData = builder.AddVolume("app-data");
+
+var app = builder.AddContainer("app", "myapp", "latest")
+    .WithVolume(appData, "/data")
+    .WithBindMount("./config", "/app/config", isReadOnly: true);
+
+var worker = builder.AddContainer("worker", "myworker", "latest")
+    .WithVolume(appData, "/shared");
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const app = await builder.addContainer("app", { image: "myapp", tag: "latest" })
+    .withVolume("/data", { name: "app-data", isReadOnly: true })
+    .withBindMount("./config", "/app/config", { isReadOnly: true });
+
+const worker = await builder.addContainer("worker", { image: "myworker", tag: "latest" })
+    .withVolume("/shared", { name: "app-data" });
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+**关键差异：**
+
+- **命名卷**——使用 `AddVolume()` 创建，并在容器之间共享
+- **绑定挂载**——使用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithBindMount" /> 访问主机目录
+
+### 网络
+
+Docker Compose 支持自定义网络，以将服务组彼此隔离：
+
+```yaml title="compose.yaml"
+services:
+  proxy:
+    build: ./proxy
+    networks:
+      - frontend
+  app:
+    build: ./app
+    networks:
+      - frontend
+      - backend
+  db:
+    image: postgres
+    networks:
+      - backend
+
+networks:
+  frontend:
+  backend:
+```
+
+Aspire 没有自定义网络隔离的等效功能。取而代之的是，Aspire 会自动为所有容器资源创建一个共享容器网络，并使用服务发现来管理服务间通信。Aspire AppHost 中的所有容器都可以按资源名称相互访问。.NET 项目和可执行文件在主机上运行，并通过注入的主机/端口终结点访问容器。
+
+<Aside type="note">
+如果你的 Docker Compose 配置依赖网络隔离（例如阻止前端服务直接访问数据库），Aspire 不提供直接等效的功能。请考虑在部署环境中使用应用程序级访问控制或防火墙规则。
+</Aside>
+
+## 迁移策略
+
+要成功地从 Docker Compose 迁移到 Aspire，需要采用系统化的方法。
+
+<Steps>
+
+1. ### 评估当前设置
+
+   迁移之前，请盘点 Docker Compose 设置：
+
+   - **服务**——识别所有服务，包括数据库、缓存、API 和 Web 应用程序
+   - **依赖项**——根据 `depends_on` 声明梳理服务依赖关系
+   - **数据持久化**——编录用于数据存储的所有卷和绑定挂载
+   - **环境变量**——列出所有配置变量和机密
+   - **运行状况检查**——记录所有自定义运行状况检查命令
+   - **映像版本**——记下生产环境中使用的特定版本
+
+2. ### 创建 Aspire AppHost
+
+   首先创建一个新的 Aspire 项目：
+
+   ```bash
+   aspire new aspire-starter -o MyApp
+   ```
+
+3. ### 逐步迁移服务
+
+   逐个迁移服务，从支持性服务开始：
+
+   - **添加支持性服务**，如 PostgreSQL、Redis，并使用 `WithImageTag()` 指定特定版本
+   - **添加持久存储**，在需要的地方使用 `WithDataVolume()`
+   - **转换 .NET 应用程序**为 `AddDotnetProject` 资源，以获得更好的集成
+   - **转换由 Dockerfile 生成的容器**，使用 `AddDockerfile()` 以匹配 `build:` 指令
+   - **转换预制映像**，使用 `AddContainer()` 以匹配 `image:` 指令
+   - **配置依赖项**，使用 `WithReference()` 实现服务发现
+   - **添加启动顺序**，使用 `WaitFor()` 以匹配 `depends_on` 行为
+   - **设置环境变量**——注意连接字符串格式会有所不同
+   - **迁移运行状况检查**——对自定义检查使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpHealthCheck" /> 或 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHealthCheck" />
+
+4. ### 处理数据迁移
+
+   对于持久数据：
+
+   - 使用 `WithDataVolume()` 通过集成实现自动卷管理
+   - 对需要保留数据的命名卷使用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithVolume" />
+   - 当你需要直接访问主机文件时，使用 `WithBindMount()` 挂载主机目录
+
+5. ### 测试并验证
+
+   - 启动 Aspire AppHost 并验证所有服务正常启动
+   - 检查仪表板以确认服务运行状况和连接状态
+   - 验证服务间通信按预期工作
+   - **验证连接字符串**——如果你的应用需要特定的 URL 格式，可能需要调整环境变量
+
+</Steps>
+
+## 迁移故障排除
+
+### 常见问题与解决方案
+
+#### 连接字符串格式不匹配
+
+Aspire 生成 .NET 样式的连接字符串（`ConnectionStrings__*`），而不是 `postgresql://` 或 `redis://` 等 URL 格式。
+
+**解决方案**：如果你的应用程序需要特定的 URL 格式，请使用 `WithEnvironment()` 手动构造它们：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var dbPassword = builder.AddParameter("dbPassword", secret: true);
+
+var postgres = builder.AddPostgres("db", password: dbPassword)
+    .AddDatabase("myapp");
+
+var app = builder.AddContainer("app", "myapp", "latest")
+    .WithReference(postgres)
+    .WithEnvironment(context =>
+    {
+        context.EnvironmentVariables["DATABASE_URL"] =
+            ReferenceExpression.Create(
+                $"postgresql://postgres:{dbPassword}@db:5432/myapp");
+    });
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const dbPassword = builder.addParameter("dbPassword", { secret: true });
+
+const postgres = (await builder.addPostgres("db", { password: dbPassword }))
+    .addDatabase("myapp");
+
+const app = await builder.addContainer("app", "myapp:latest")
+    .withReference(postgres)
+    .withEnvironment("DATABASE_URL",
+        builder.createReferenceExpression`postgresql://postgres:${dbPassword}@db:5432/myapp`);
+```
+</TabItem>
+</Tabs>
+
+#### 服务启动顺序问题
+
+`WithReference()` 只配置服务发现，不配置启动顺序。
+
+**解决方案**：使用 `WaitFor()` 确保依赖项已就绪：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(database)  // Service discovery
+    .WaitFor(database);       // Startup ordering
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const api = await builder.addDotnetProject("api", "./Api/Api.csproj", { launchProfileName: "https" })
+    .withReference(database)  // Service discovery
+    .waitFor(database);       // Startup ordering
+```
+</TabItem>
+</Tabs>
+
+#### 卷挂载问题
+
+- 对绑定挂载使用绝对路径，以避免路径解析问题
+- 确保主机目录存在并具有适当的权限
+- 对数据库集成使用 `WithDataVolume()`——必须显式调用
+
+#### 端口冲突
+
+Aspire 默认会自动分配随机端口。
+
+**解决方案**：使用 `WithHostPort()` 或 `WithHttpEndpoint(port:)` 进行静态端口映射：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var redis = builder.AddRedis("cache")
+    .WithHostPort(6379);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const redis = await builder.addRedis("cache")
+    .withHostPort(6379);
+```
+</TabItem>
+</Tabs>
+
+#### 运行状况检查迁移
+
+Docker Compose 运行状况检查使用 shell 命令。Aspire 集成（如 PostgreSQL 和 Redis）会自动包含内置运行状况检查。对于自定义运行状况检查，Aspire 会根据资源类型提供不同的方法。
+
+**解决方案**：对于具有 HTTP 终结点的资源，请使用 `WithHttpHealthCheck()`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithHttpHealthCheck("/health");
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const api = await builder.addDotnetProject("api", "./Api/Api.csproj", { launchProfileName: "https" })
+    .withHttpHealthCheck("/health");
+```
+</TabItem>
+</Tabs>
+
+对于需要 shell 命令的自定义容器运行状况检查（如 RabbitMQ），请注册自定义运行状况检查并将其与资源关联：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+builder.Services.AddHealthChecks()
+    .AddCheck("rabbitmq-health", () =>
+    {
+        // Implement your custom health check logic here,
+        // for example, attempting a TCP connection to the service
+        return HealthCheckResult.Healthy();
+    });
+
+var rabbit = builder.AddContainer("rabbitmq", "rabbitmq", "4.1.4-management-alpine")
+    .WithHealthCheck("rabbitmq-health");
+
+// WaitFor uses the registered health check to determine readiness
+var app = builder.AddDotnetProject("app", "../App/App.csproj")
+    .WaitFor(rabbit);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const rabbit = await builder.addContainer("rabbitmq", "rabbitmq", "4.1.4-management-alpine")
+    .withHealthCheck("rabbitmq-health");
+
+// WaitFor uses the registered health check to determine readiness
+const app = await builder.addDotnetProject("app", "./App/App.csproj", { launchProfileName: "https" })
+    .waitFor(rabbit);
+```
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+Aspire 集成包（如 `Aspire.Hosting.PostgreSQL` 或 `Aspire.Hosting.Redis`）包含内置运行状况检查。你无需为这些服务定义自定义运行状况检查——`WaitFor()` 会自动等待内置运行状况检查通过。
+</Aside>
+
+## 后续步骤
+
+迁移到 Aspire 之后：
+
+- 探索 [Aspire 集成](/zh-cn/integrations/overview/)，以替换自定义容器配置
+- 设置[运行状况检查](/zh-cn/fundamentals/health-checks/)，以实现更好的监视
+- 了解[部署选项](/zh-cn/deployment/deploy-with-aspire/)，用于生产环境
+- 考虑[测试](/zh-cn/testing/overview/)你的分布式应用
+- 查看[遥测配置](/zh-cn/fundamentals/telemetry/)，以实现可观测性

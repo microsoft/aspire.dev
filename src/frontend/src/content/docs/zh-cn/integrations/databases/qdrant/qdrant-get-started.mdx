@@ -1,0 +1,89 @@
+---
+title: Qdrant 集成入门
+seoTitle: Aspire Qdrant 集成入门（.NET）
+description: 了解 Aspire Qdrant 集成如何托管 Qdrant 向量数据库资源，并连接 .NET 客户端以支持语义搜索工作负载。
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import qdrantIcon from '@assets/icons/qdrant-icon.svg';
+
+<Image
+  src={qdrantIcon}
+  alt="Qdrant 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Qdrant](https://qdrant.tech/) 是一个开源向量数据库，专为高性能相似度搜索和检索增强生成 (RAG) 工作负载而设计。Aspire Qdrant 集成让你能够在 AppHost 中将 Qdrant 服务器建模为一等资源，然后将连接信息交给任何使用方应用——无论使用哪种语言。
+
+## 为什么将 Qdrant 与 Aspire 一起使用
+
+通过 Aspire 添加 Qdrant——而不是手动配置容器和连接字符串——可为你带来以下优势：
+
+- **零配置本地开发。** Aspire 从 [`qdrant/qdrant`](https://hub.docker.com/r/qdrant/qdrant) 容器映像运行 Qdrant，并自动生成随机 API 密钥。
+- **跨语言一致的连接信息。** 从使用方应用引用 Qdrant 资源后，Aspire 会以可预测的格式将连接属性作为环境变量注入，适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **REST 和 gRPC 终结点。** Qdrant 同时公开 REST API（端口 6333）和 gRPC API（端口 6334）。Aspire 会注入这两个终结点属性，以便使用方应用选择其首选协议。
+- **内置运行状况检查。** 托管集成会自动注册运行状况检查，以便仪表板和你的编排器能够判断 Qdrant 何时准备就绪。
+- **仪表板可观测性。** Qdrant 资源会与其他服务一起显示在 Aspire 仪表板中，并附带日志、状态和遥测。
+- **一流的 C# 客户端集成。** C# 应用可以使用 `Aspire.Qdrant.Client` 包实现依赖注入、运行状况检查和 OpenTelemetry，所有这些都通过同一资源名称进行配置。
+
+## 各部分如何协同工作
+
+Qdrant 集成包含两个方面：你在 AppHost 中用于为 Qdrant 资源建模的**托管集成**，以及引用该资源的应用所对应的**连接方案**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service qdrant(logos:qdrant-icon)[Qdrant server] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:qdrant
+  qdrant:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，将 Qdrant 服务器建模为资源。**客户端集成**位于每个使用方应用中，使用 Aspire 注入的连接信息与 Qdrant 通信。
+
+实现这一目标分为两步：在 AppHost 中为 Qdrant 资源建模，然后从每个需要它的应用连接到该资源。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Qdrant 建模
+
+   将 Qdrant 托管集成添加到 AppHost，然后声明一个 Qdrant 资源，并从需要使用该向量数据库的应用中引用它。[Qdrant 托管集成](/zh-cn/integrations/databases/qdrant/qdrant-host/) 一文介绍了所有功能——API 密钥参数、数据卷、数据绑定挂载等——并提供了 C# 和 TypeScript 并排示例。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/databases/qdrant/qdrant-host/'>
+        在 AppHost 中设置 Qdrant
+    </LinkButton>
+
+2. ### 从使用方应用进行连接
+
+   当从使用方应用引用 Qdrant 资源时，Aspire 会将其连接信息作为环境变量注入。有关连接属性参考以及 C#、Go、Python 和 TypeScript 的分语言示例（包括完整的 C# 客户端集成），请参阅[连接到 Qdrant](/zh-cn/integrations/databases/qdrant/qdrant-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/databases/qdrant/qdrant-connect/'>
+        连接到 Qdrant
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Qdrant 文档](https://qdrant.tech/documentation/)
+- [Qdrant .NET 客户端](https://github.com/qdrant/qdrant-dotnet/)

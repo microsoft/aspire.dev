@@ -1,0 +1,78 @@
+---
+title: 资源发布
+seoTitle: 从 AppHost 发布 Aspire 资源清单
+description: 了解 Aspire 如何将资源清单发布为 JSON 以供部署工具使用，包括清单注解、值提供程序和结构化字段表达式。
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+Aspire 提供了一种灵活的资源清单发布机制，可与各种部署环境无缝集成。资源会序列化为 JSON 格式，供部署工具使用。
+
+发布 JSON 清单条目的自定义资源必须：
+
+<Steps>
+
+1. **注册回调**：在构造函数中使用 `ManifestPublishingCallbackAnnotation`。
+1. **实现回调**：通过 `ManifestPublishingContext.Writer` 写入 JSON。
+1. **使用值对象**（`IManifestExpressionProvider`）表示结构化字段。
+
+</Steps>
+
+资源可以通过在 `IResourceBuilder<T>` 上调用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.ExcludeFromManifest" /> 扩展方法，完全选择不加入发布清单。以这种方式标记的资源在生成发布产物（如 Docker Compose 文件或 Kubernetes 清单）时会被省略。
+
+## 注册回调
+
+以下示例展示了一个将其参数发布到清单的自定义 Azure Bicep 资源：
+
+```csharp title="AzureBicepResource.cs"
+public class AzureBicepResource : Resource, IAzureResource
+{
+    public AzureBicepResource(string name, ...) : base(name)
+    {
+        Annotations.Add(new ManifestPublishingCallbackAnnotation(WriteToManifest));
+    }
+}
+```
+
+## 写入清单
+
+作为示例，`WriteToManifest` 方法将资源的参数序列化为 JSON 对象。该方法在清单发布阶段被调用：
+
+```csharp
+public virtual void WriteToManifest(ManifestPublishingContext context)
+{
+    context.Writer.WriteString("type", "azure.bicep.v0");
+    context.Writer.WriteString("path", context.GetManifestRelativePath(path));
+
+    context.Writer.WriteStartObject("params");
+    foreach (var kv in Parameters)
+    {
+        context.Writer.WritePropertyName(kv.Key);
+        var v = kv.Value is IManifestExpressionProvider p ? p.ValueExpression : kv.Value?.ToString();
+        context.Writer.WriteString(kv.Key, v ?? "");
+        context.TryAddDependentResources(kv.Value);
+    }
+    context.Writer.WriteEndObject();
+}
+```
+
+## 摘要表
+
+下表汇总了发布资源的关键步骤和约定：
+
+| 步骤 | API / 调用 | 用途 |
+|--|--|--|
+| 注册回调 | `Annotations.Add(new ManifestPublishingCallbackAnnotation(WriteToManifest))` | 挂接自定义 JSON 写入器 |
+| 实现 `WriteToManifest` | 使用 `context.Writer` 输出 JSON 属性 | 定义资源清单表示形式 |
+| 结构化字段 | `IManifestExpressionProvider.ValueExpression` | 确保发布时占位符得以保留 |
+
+## 关键约定
+
+| 约定 | 理由 |
+|--|--|
+| 仅含数据的资源类 | 将数据模型与行为分离 |
+| `*BuilderExtensions` 类 | 按集成对全部 API 方法分组 |
+| 公共注解 | 允许在运行时动态添加/移除 |
+| `[ResourceName]` 特性 | 在编译时强制实施有效的资源命名 |
+| 保留参数/值对象 | 确保机密和输出的延迟计算 |

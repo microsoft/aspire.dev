@@ -1,0 +1,86 @@
+---
+title: 编译器错误 ASPIREAZURE007
+seoTitle: "ASPIREAZURE007：租户范围的注解是实验性的"
+description: 了解 Aspire 编译器错误 ASPIREAZURE007 的成因，以及在使用实验性 TenantScopedResourceAnnotation 类型时如何抑制它。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 17.0"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> 'Aspire.Hosting.Azure.TenantScopedResourceAnnotation' is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+`TenantScopedResourceAnnotation` 注解用于标识一种 Azure 资源：其 Bicep 模块在 Azure Resource Manager (ARM) 之外创建租户范围的资源，例如 Microsoft Graph 对象。它的构造函数接受一个字典，将每种资源类型映射到标识所创建资源的 Bicep 输出名称。只应包含用于标识资源的输出，切勿包含机密。
+
+带注解的资源会参与租户资源后缀配置、预配、部署取消和本地状态管理。对于这些资源，Aspire 会跳过 ARM 检查、重新定位、删除和漂移探测。删除资源组时，Aspire 会保留租户范围的资源并将其报告出来，以便你使用提供商自身的工具清理它们。
+
+此注解是实验性的，在未来的版本中可能会发生变化。当你的代码使用此注解时，C# 编译器会报告 `ASPIREAZURE007`。
+
+## 示例
+
+以下代码会生成 `ASPIREAZURE007`：
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var app = builder.AddAzureInfrastructure("graph-app", infrastructure =>
+{
+    // Define the Microsoft Graph resources and outputs here.
+});
+
+// Using TenantScopedResourceAnnotation generates ASPIREAZURE007
+app.WithAnnotation(new TenantScopedResourceAnnotation(new Dictionary<string, string>
+{
+    ["Microsoft.Graph/applications"] = "objectId",
+    ["Microsoft.Graph/servicePrincipals"] = "servicePrincipalId"
+}));
+
+builder.Build().Run();
+```
+
+TypeScript AppHost 无法使用此注解，因此不会报告此诊断。
+
+## 更正此错误
+
+可通过以下任一方法抑制此错误：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREAZURE007.severity = none
+  ```
+
+  有关编辑器配置文件的详细信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREAZURE007</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 将以下属性指令添加到基于文件的 AppHost：
+
+  ```csharp title="AppHost.cs"
+  #:property NoWarn=ASPIREAZURE007
+  ```
+
+- 在代码中使用 `#pragma warning disable ASPIREAZURE007` 指令抑制：
+
+  ```csharp title="Suppressing the error"
+  #pragma warning disable ASPIREAZURE007
+  app.WithAnnotation(new TenantScopedResourceAnnotation(new Dictionary<string, string>
+  {
+      ["Microsoft.Graph/applications"] = "objectId"
+  }));
+  #pragma warning restore ASPIREAZURE007
+  ```

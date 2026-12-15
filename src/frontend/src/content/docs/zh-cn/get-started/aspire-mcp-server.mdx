@@ -1,0 +1,322 @@
+---
+title: 用于应用程序可观测性的 Aspire MCP 服务器
+description: 为编码代理提供用于应用程序日志、分布式跟踪和资源运行状况的 MCP 工具。在 Aspire CLI 技能之外配置可选的运行时访问。
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+import LearnMore from '@components/LearnMore.astro';
+
+:::note
+以前内置于 Aspire 仪表板的 MCP 服务器已被移除。[`aspire agent mcp`](/zh-cn/reference/cli/commands/aspire-agent-mcp/) CLI 命令现在是启动 Aspire MCP 服务器的方式。
+:::
+
+Aspire <abbr title="Model Context Protocol" data-tooltip-placement="top">MCP</abbr> 服务器向 AI 编码代理公开应用程序可观测性。代理可以查询资源状态和运行状况、读取应用程序日志、检查分布式跟踪，并执行资源命令。它们使用的运行时证据与你从 [Aspire 仪表板](/zh-cn/dashboard/overview/)中检查的相同，而不是仅从源代码推断应用程序行为。
+
+:::tip[首选 Aspire 技能]
+对于大多数 AI 编码代理工作流，请先安装 [Aspire 技能](/zh-cn/get-started/aspire-skills/)。技能会教会代理 Aspire CLI 命令、工作流以及 TypeScript 或 C# AppHost 约定，包括如何查询实时运行时数据。如果你更希望通过 MCP 工具公开这些数据，请添加可选的 MCP 服务器。
+:::
+
+<LearnMore>
+  若要为 AI 编码代理设置项目，请参阅[使用 AI 编码代理](/zh-cn/get-started/ai-coding-agents/)。
+  有关请求级别的调查，请参阅[使用 AI 编码代理调试应用程序故障](/zh-cn/dashboard/ai-coding-agents/)。
+</LearnMore>
+
+## 配置
+
+当你选择 **安装 Aspire MCP 服务器** 时，`aspire agent init` 命令会为你检测到的 AI 环境创建 MCP 服务器配置文件：
+
+<Tabs syncKey='ai-ide'>
+  <TabItem label="VS Code" id="vscode">
+    创建或更新 `.vscode/mcp.json`：
+
+    ```json title=".vscode/mcp.json"
+    {
+      "servers": {
+        "aspire": {
+          "type": "stdio",
+          "command": "aspire",
+          "args": [
+            "agent",
+            "mcp"
+          ]
+        }
+      }
+    }
+    ```
+  </TabItem>
+  <TabItem label="Claude Code" id="claude">
+    创建或更新 `.mcp.json`：
+
+    ```json title=".mcp.json"
+    {
+      "mcpServers": {
+        "aspire": {
+          "command": "aspire",
+          "args": [
+            "agent",
+            "mcp"
+          ]
+        }
+      }
+    }
+    ```
+  </TabItem>
+  <TabItem label="Copilot CLI" id="copilot-cli">
+    创建或更新 `~/.copilot/mcp-config.json`：
+
+    ```json title="~/.copilot/mcp-config.json"
+    {
+      "mcpServers": {
+        "aspire": {
+          "type": "local",
+          "command": "aspire",
+          "args": [
+            "agent",
+            "mcp"
+          ]
+        }
+      }
+    }
+    ```
+  </TabItem>
+  <TabItem label="OpenCode" id="opencode">
+    创建或更新 `opencode.jsonc`：
+
+    ```jsonc title="opencode.jsonc"
+    {
+      "mcp": {
+        "aspire": {
+          "type": "local",
+          "command": [
+            "aspire",
+            "agent",
+            "mcp"
+          ],
+          "enabled": true
+        }
+      }
+    }
+    ```
+  </TabItem>
+</Tabs>
+
+## 工具
+
+Aspire MCP 服务器向 AI 代理提供以下工具：
+
+| 工具 | 描述 |
+|------|-------------|
+| `list_resources` | 列出所有资源，包括状态、运行状况、源、终结点和命令 |
+| `list_console_logs` | 列出资源的控制台日志 |
+| `list_structured_logs` | 列出结构化日志，可选择按资源名称筛选 |
+| `list_traces` | 列出分布式跟踪，可选择按资源名称筛选 |
+| `list_trace_structured_logs` | 列出特定跟踪的结构化日志 |
+| `execute_resource_command` | 执行资源命令（启动、停止、重启） |
+| `list_apphosts` | 列出检测到的 AppHost 连接及其作用域 |
+| `select_apphost` | 当多个 AppHost 正在运行时，选择要使用哪一个 |
+| `list_integrations` | 列出可用的 Aspire 宿主集成包 |
+| `get_integration_docs` | 获取特定集成包的文档 |
+| `list_docs` | 列出 aspire.dev 上所有可用的文档页面 |
+| `search_docs` | 使用基于关键字的搜索搜索 aspire.dev 文档 |
+| `get_doc` | 按 slug 检索文档页面的完整内容 |
+| `doctor` | 诊断 Aspire 环境问题并验证设置 |
+| `refresh_tools` | 请求服务器重新发出其工具列表，以便客户端重新获取 |
+
+### 从 MCP 中排除资源
+
+默认情况下，所有资源、控制台日志和遥测都可以通过 MCP 服务器访问。你可以使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.ExcludeFromMcp" /> 对特定资源及其关联的遥测进行注解，从而排除它们：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var apiservice = builder.AddDotnetProject("apiservice", "../AspireApp.ApiService/AspireApp.ApiService.csproj")
+    .ExcludeFromMcp();
+
+builder.AddDotnetProject("webfrontend", "../AspireApp.Web/AspireApp.Web.csproj")
+    .WithExternalHttpEndpoints()
+    .WithReference(apiservice);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const apiservice = await builder
+  .addDotnetProject("apiservice", "./api/ApiService.csproj")
+  .excludeFromMcp();
+
+await builder
+  .addDotnetProject("webfrontend", "./web/Web.csproj")
+  .withExternalHttpEndpoints()
+  .withReference(apiservice);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+## 安全性
+
+Aspire MCP 服务器是专为本地使用而设计的开发时工具。
+
+### 工作原理
+
+当通过 `aspire agent mcp` 启动时，MCP 服务器使用 **STDIO 传输协议**：
+
+- MCP 服务器作为由你的 AI 助手生成的**本地子进程**运行。
+- 通信通过**标准输入/输出（STDIO）管道**进行。
+- **没有开放的网口** — 服务器不会监听任何网络接口。
+- 只有父进程（你的 AI 助手）可以与 MCP 服务器通信。
+
+<Aside type="tip">
+由于 STDIO 传输使用管道而不是网络套接字，因此不存在网络攻击面。只有启动它的 AI 助手进程可以访问 MCP 服务器。
+</Aside>
+
+### 可访问哪些数据
+
+MCP 服务器提供对以下内容的访问：
+
+- **资源元数据** — 名称、类型、状态、运行状况、终结点和命令
+- **控制台日志** — 标准输出和错误流
+- **结构化日志** — 通过 OpenTelemetry 的日志条目
+- **分布式跟踪** — 跨资源的请求流
+- **集成目录** — 可用的宿主集成包
+- **产品文档** — 基于 LLMS.txt 的官方 `aspire.dev` 内容
+
+MCP 服务器**不会**公开：
+
+- 源代码或文件系统内容
+- 环境变量值或机密
+- 网络流量或原始请求/响应负载
+- 对 Aspire AppHost 进程之外的主机机器的访问
+
+### 身份验证
+
+使用 STDIO 传输（默认）时，不需要额外的身份验证 — 通信仅限于本地进程管道。
+
+### 企业注意事项
+
+对于评估 Aspire MCP 服务器的团队：
+
+- **仅在开发时** — 不包含在已发布或已部署的应用程序中
+- **无外部网络访问** — 使用 STDIO 传输时没有网络监听器
+- **数据保留在本地** — 遥测数据保留在开发人员的机器上。与 AI 助手共享的数据受该助手自身的数据策略约束
+- **细粒度访问控制** — 从 MCP 访问中排除敏感资源及其遥测
+- **无持久存储** — 所有数据在会话期间保存在内存中
+- **开放规范** — 实现 [模型上下文协议规范](https://modelcontextprotocol.io/)
+
+## 部署注意事项
+
+MCP 服务器是 Aspire CLI 工具的一部分，与你的 AppHost 分开运行 — 它不需要从部署中显式排除。
+
+如果你的 AppHost 包含仅开发用的资源，请使用 `ExecutionContext.IsRunMode` 将它们从生产中排除：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj");
+
+if (builder.ExecutionContext.IsRunMode)
+{
+    // Only available during local development
+    builder.AddContainer("dev-tool", "some-dev-image");
+}
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder
+  .addDotnetProject("api", "./api/Api.csproj");
+
+if (await builder.executionContext.isRunMode()) {
+    // Only available during local development
+    await builder.addContainer("dev-tool", { image: "some-dev-image", tag: "latest" });
+}
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+## 限制
+
+AI 模型对它们可以处理的数据量有限制。Aspire MCP 服务器可能会限制工具返回的数据：
+
+- 大型数据字段（例如长堆栈跟踪）可能会被截断
+- 大量遥测数据可能会通过省略较早的项而被缩短
+
+## 疑难解答
+
+如果遇到问题，请查看 [GitHub 上未解决的 MCP 问题](https://github.com/microsoft/aspire/issues?q=is%3Aissue+is%3Aopen+label%3Aarea-mcp)。
+
+### AppHost 检测
+
+MCP 服务器会在工作目录作用域内自动检测正在运行的 AppHost：
+
+- 它会持续监视 AppHost 的更改 — 无需重启
+- 使用 `list_apphosts` 查看检测到的 AppHost
+- 使用 `select_apphost` 在多个正在运行的 AppHost 之间切换
+
+<Aside type="note">
+如果你的 AI 助手未检测到你的 AppHost，请使用 `aspire start` 验证它正在运行，并确认该助手是从同一工作区目录启动的。
+</Aside>
+
+### 如果你的代理无法连接
+
+<Steps>
+
+1. 验证是否安装了 Aspire CLI：
+
+   ```bash title="Aspire CLI"
+   aspire --version
+   ```
+
+1. 确认你的 AppHost 正在运行：
+
+   ```bash title="Aspire CLI"
+   aspire start
+   ```
+
+1. 直接测试 MCP 服务器：
+
+   ```bash title="Aspire CLI"
+   aspire agent mcp
+   ```
+
+   如果它能无错误地启动，则问题出在你的 AI 助手的配置中。
+
+1. 重新生成配置并选择 **安装 Aspire MCP 服务器**：
+
+   ```bash title="Aspire CLI"
+   aspire agent init
+   ```
+
+</Steps>
+
+### Claude Code 问题
+
+- 确保项目根目录中存在 `.mcp.json` — 运行 `aspire agent init` 并选择 **安装 Aspire MCP 服务器** 以重新生成
+- 在 Windows 上，`npx` 等命令需要 `cmd.exe /c` 前缀
+- 重新启动 Claude Code 以重新建立过期的 MCP 连接
+
+## 另请参阅
+
+- [使用 AI 编码代理](/zh-cn/get-started/ai-coding-agents/) — 为 AI 代理设置你的项目
+- [Aspire 技能](/zh-cn/get-started/aspire-skills/) — 面向 AI 编码代理的项目本地指导
+- [aspire agent mcp 命令](/zh-cn/reference/cli/commands/aspire-agent-mcp/)
+- [仪表板安全注意事项](/zh-cn/dashboard/security-considerations/)

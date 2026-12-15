@@ -1,0 +1,190 @@
+---
+title: 使用 Solr 集成进行连接
+description: 使用注入的 core URL，通过 .NET、TypeScript、Python 和 Go HTTP 客户端从 Aspire 应用查询 Apache Solr core。
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+Solr 托管集成会向引用其资源的应用提供连接信息。如 [Solr 托管集成](/zh-cn/integrations/databases/solr/solr-host/#添加-solr-资源)所示添加容器和引用。示例使用名为 `solr` 的资源，其 core 名为 `documents`。
+
+此组中没有 Community Toolkit Solr 客户端包。请使用 core 的 HTTP API 或 Solr 客户端库。下面的示例使用标准 HTTP 客户端，不需要任何 .NET 集成包。
+
+## 连接属性
+
+该资源的连接字符串是一个裸 core URL：
+
+```text title="Solr connection-string format"
+http://{host}:{port}/solr/{coreName}
+```
+
+Aspire 将其作为 `ConnectionStrings__solr` 注入。.NET 配置从 `ConnectionStrings:solr` 读取该值。
+
+| 属性   | 环境变量 | 值                                        |
+| ---------- | -------------------- | -------------------------------------------- |
+| `Host`     | `SOLR_HOST`          | 分配的服务器主机。                       |
+| `Port`     | `SOLR_PORT`          | 分配的 HTTP 端口。                         |
+| `CoreName` | `SOLR_CORENAME`      | 所选的 core 名称，例如 `documents`。 |
+| `Uri`      | `SOLR_URI`           | 与连接字符串相同的 core URL。  |
+
+<Aside type="tip">
+  该 URL 已包含 `/solr/{coreName}`。请向其追加处理程序，例如
+  `/select` 或 `/update`。再次追加 `/solr/{coreName}`，或
+  从服务器根解析 `/select`，都会指向错误的路径。
+</Aside>
+
+## 在 .NET 中添加 HTTP 客户端
+
+使用 `IHttpClientFactory` 配置命名客户端。以下完整的 ASP.NET Core 示例查询 core 中的所有文档并返回 Solr 的 JSON 响应：
+
+```csharp title="Program.cs"
+var builder = WebApplication.CreateBuilder(args);
+var coreUrl = builder.Configuration.GetConnectionString("solr")
+    ?? throw new InvalidOperationException("ConnectionStrings:solr is required");
+
+builder.Services.AddHttpClient("solr", client =>
+{
+    client.BaseAddress = new Uri(coreUrl.TrimEnd('/') + "/");
+    client.Timeout = TimeSpan.FromSeconds(10);
+});
+
+var app = builder.Build();
+app.MapGet("/search", async (IHttpClientFactory factory) =>
+{
+    var client = factory.CreateClient("solr");
+    var json = await client.GetStringAsync("select?q=*%3A*&wt=json");
+    return Results.Content(json, "application/json");
+});
+app.Run();
+```
+
+连接名称默认为所引用的 AppHost 资源名称。如果 AppHost 在调用 `WithReference` 时设置了自定义连接名称，请改读该名称。`BaseAddress` 上的尾部斜杠会在解析相对 `select` 请求时保留 core 路径。
+
+新建的 core 可能会返回空结果集。请通过 Solr 的更新 API 为文档编制索引，并在添加特定于字段的查询之前为应用程序特定的字段配置架构。
+
+## 配置
+
+在 AppHost 业务流程之外，使用 .NET 配置提供程序提供 core URL：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "solr": "http://localhost:8983/solr/documents"
+  }
+}
+```
+
+对于业务流程之外的 TypeScript、Python 或 Go 应用，请将相同的 URL 提供为 `ConnectionStrings__solr` 或 `SOLR_URI`。
+
+通过 HTTP 客户端配置 HTTP 超时和处理程序，如上面的 .NET 委托所示。托管包不会定义使用方应用设置、重试策略、键控 Solr 客户端注册或 `Aspire:Solr:Client` 配置节。
+
+<Aside type="caution">
+  本地托管示例不会配置身份验证或 TLS。不要将该开发
+  服务器公开对外。在连接到受保护的部署之前，请配置 Solr 安全性
+  和使用方 HTTP 客户端的凭据。
+</Aside>
+
+## 从其他语言连接
+
+这些示例使用注入的 `SOLR_URI` 查询同一个 `select` 处理程序。
+
+<Tabs syncKey="solr-client-lang">
+<TabItem label="TypeScript">
+
+使用 Node.js 及其内置的 `fetch`。使用 TypeScript 运行器运行该文件，或将其编译为 Node.js：
+
+```typescript title="index.ts"
+const coreUrl = process.env.SOLR_URI;
+if (!coreUrl) {
+  throw new Error('SOLR_URI is required');
+}
+
+const url = new URL(coreUrl.replace(/\/$/, '') + '/select');
+url.searchParams.set('q', '*:*');
+url.searchParams.set('wt', 'json');
+
+const response = await fetch(url);
+if (!response.ok) {
+  throw new Error(`Solr query failed: ${response.status}`);
+}
+console.log(await response.json());
+
+export {};
+```
+
+</TabItem>
+<TabItem label="Python">
+
+使用 Python 的标准库：
+
+```python title="app.py"
+import json
+import os
+from urllib.parse import urlencode
+from urllib.request import urlopen
+
+core_url = os.environ["SOLR_URI"].rstrip("/")
+query = urlencode({"q": "*:*", "wt": "json"})
+
+with urlopen(f"{core_url}/select?{query}", timeout=10) as response:
+    print(json.load(response))
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用 Go 的标准库：
+
+```go title="main.go"
+package main
+
+import (
+    "fmt"
+    "io"
+    "net/http"
+    "net/url"
+    "os"
+    "strings"
+    "time"
+)
+
+func main() {
+    coreURL := os.Getenv("SOLR_URI")
+    if coreURL == "" {
+        panic("SOLR_URI is required")
+    }
+    query := url.Values{"q": {"*:*"}, "wt": {"json"}}
+    endpoint := strings.TrimRight(coreURL, "/") + "/select?" + query.Encode()
+    client := &http.Client{Timeout: 10 * time.Second}
+    response, err := client.Get(endpoint)
+    if err != nil {
+        panic(err)
+    }
+    defer response.Body.Close()
+    if response.StatusCode != http.StatusOK {
+        panic(response.Status)
+    }
+    body, err := io.ReadAll(response.Body)
+    if err != nil {
+        panic(err)
+    }
+    fmt.Println(string(body))
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 运行状况检查和遥测
+
+[托管运行状况检查](/zh-cn/integrations/databases/solr/solr-host/#托管集成运行状况检查)会验证所选 core 的 `/admin/ping` 终结点。它不会在使用方应用内注册运行状况检查。
+
+如果应用必须报告 Solr 可用性，请添加使用方应用的运行状况检查。通过应用的可观测性设置配置 HTTP 客户端跟踪和导出器。对于 .NET，[服务默认值](/zh-cn/get-started/csharp-service-defaults/)会配置 HTTP 检测和运行状况终结点。Solr 托管包不会添加客户端跟踪、指标、日志记录或服务器 OpenTelemetry 导出。
+
+## 另请参阅
+
+- [Solr 托管集成](/zh-cn/integrations/databases/solr/solr-host/)
+- [Solr 查询指南](https://solr.apache.org/guide/solr/latest/query-guide/)
+- [Solr 索引指南](https://solr.apache.org/guide/solr/latest/indexing-guide/)
+- [IHttpClientFactory](https://learn.microsoft.com/dotnet/core/extensions/httpclient-factory)

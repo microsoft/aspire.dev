@@ -1,0 +1,80 @@
+---
+title: 编译器警告 ASPIRE012
+seoTitle: 'ASPIRE012：Aspire.AppHost.Sdk 已过时 · Aspire'
+description: 了解 Aspire.AppHost.Sdk 为何在 Aspire 17 中报告警告 ASPIRE012、如何将 C# AppHost 迁移到 Microsoft.NET.Sdk，以及如何抑制该警告。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 17.0"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> '[ProjectName]' uses the Aspire.AppHost.Sdk, which is obsolete but remains available for staged migration. Switch the project's Sdk attribute to Microsoft.NET.Sdk, add explicit PackageReference items for Aspire.Hosting.AppHost and Aspire.Hosting.Dotnet, and migrate C# resource ProjectReference items to AddDotnetProject calls. See https://aka.ms/aspire/diagnostics/aspire012 for migration guidance.
+
+当 C# AppHost 使用 `Aspire.AppHost.Sdk` 时会报告此诊断警告，无论是在项目文件的 `Sdk` 特性中，还是在基于文件的应用的 `#:sdk` 指令中。该 SDK 仍然可用，包括 AppHost 项目引用和 `AddProject` 资源，因此你可以分阶段迁移。
+
+C# AppHost 现在使用 `Microsoft.NET.Sdk` 以及显式的 `Aspire.Hosting.AppHost` 和 `Aspire.Hosting.Dotnet` 包，并通过 `AddDotnetProject` 添加 .NET 项目。运行 `aspire update` 不会为你移除该 SDK。
+
+## 示例
+
+以下项目文件会产生 `ASPIRE012`：
+
+```xml title="MyApp.AppHost.csproj"
+<Project Sdk="Aspire.AppHost.Sdk/%ASPIRE_VERSION%">
+```
+
+以下基于文件的 AppHost 指令也会产生 `ASPIRE012`：
+
+```csharp title="apphost.cs"
+#:sdk Aspire.AppHost.Sdk@%ASPIRE_VERSION%
+```
+
+## 更正此警告
+
+用 `Microsoft.NET.Sdk` 和显式的包引用替换该 SDK：
+
+```xml title="MyApp.AppHost.csproj"
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Keep your existing PropertyGroup -->
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" Version="%ASPIRE_VERSION%" />
+    <PackageReference Include="Aspire.Hosting.Dotnet" Version="%ASPIRE_VERSION%" />
+  </ItemGroup>
+
+</Project>
+```
+
+在基于文件的 AppHost 中，用包指令替换 `#:sdk` 指令：
+
+```csharp title="apphost.cs"
+#:package Aspire.Hosting.AppHost@%ASPIRE_VERSION%
+#:package Aspire.Hosting.Dotnet@%ASPIRE_VERSION%
+```
+
+然后检查 AppHost 的项目引用。没有该 SDK 后，项目引用不再自动生成 `Projects.*` 元数据。将资源迁移到 `AddDotnetProject`，或标记旧版 API 仍然需要的引用。有关完整步骤，请参阅[移除过时的 AppHost SDK](/zh-cn/integrations/dotnet/migrate-dotnet-project-resource/#移除过时的-apphost-sdk)。
+
+## 抑制警告
+
+仅在迁移期间临时抑制 `ASPIRE012`。在 AppHost 项目文件中设置以下属性：
+
+```xml title="MyApp.AppHost.csproj"
+<PropertyGroup>
+  <SuppressAspireAppHostSdkObsoleteWarning>true</SuppressAspireAppHostSdkObsoleteWarning>
+</PropertyGroup>
+```
+
+或者，将 `ASPIRE012` 添加到 `NoWarn`：
+
+```xml title="MyApp.AppHost.csproj"
+<PropertyGroup>
+  <NoWarn>$(NoWarn);ASPIRE012</NoWarn>
+</PropertyGroup>
+```
+
+抑制 `ASPIRE012` 不会抑制诸如 `AddProject` 等过时资源 API 的 `CS0618` 警告，也不会移除 [Aspire CLI 捆绑包要求](/zh-cn/diagnostics/aspire013/)。

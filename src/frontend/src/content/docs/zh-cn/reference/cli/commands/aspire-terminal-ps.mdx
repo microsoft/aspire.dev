@@ -1,0 +1,100 @@
+---
+title: aspire terminal ps 命令
+seoTitle: Aspire CLI 的 aspire terminal ps 命令参考
+description: 了解 aspire terminal ps 命令，它列出连接的 AppHost 中每个启用了 WithTerminal 的资源，并显示网格大小、已连接的对等方以及每个副本的运行状况。
+sidebar:
+  badge: Preview
+---
+
+import Include from '@components/Include.astro';
+
+## 名称
+
+`aspire terminal ps` - 列出连接的 AppHost 中的交互式终端会话。
+
+## 语法
+
+```bash title="Aspire CLI"
+aspire terminal ps [options]
+```
+
+## 描述
+
+`aspire terminal ps` 命令列出连接的 AppHost 中所有使用 [`WithTerminal()`](/zh-cn/app-host/with-terminal/) 注册的资源。对于每个终端，它会报告当前的网格大小、已连接对等方的数量以及每个副本的运行状况，以便你在运行 [`aspire terminal attach`](/zh-cn/reference/cli/commands/aspire-terminal-attach/) 之前了解有哪些可用。
+
+终端主机不可达的资源仍会连同表明其不可用的状态一起列出，而不是被静默丢弃。
+
+连接的 AppHost 必须通告 `terminals.v1` 能力（Aspire.Hosting 13.4 或更高版本）。
+
+默认输出是包含以下列的人类可读表格：
+
+| 列 | 描述 |
+| ---------- | ------------------------------------------------------------------------- |
+| `Resource` | 启用终端的资源的显示名称。 |
+| `Replica` | 从 0 开始的副本索引（每个副本一行）。 |
+| `Status` | 副本是 `alive`、`exited (<code>)` 还是 `host unreachable`。 |
+| `Size` | 当前终端网格大小（`columns`x`rows`）。 |
+| `Peers` | 当前连接到该副本的对等方数量。 |
+| `Restarts` | 副本的终端主机重启的次数。 |
+
+## 选项
+
+以下选项可用：
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-project.md" />
+
+- **`--format <json|text>`**
+
+  输出格式。`text`（默认）渲染表格；`json` 输出供脚本使用的结构化输出。JSON 输出是一个终端条目数组，包含 `resourceName`、`displayName`、`configuredColumns`、`configuredRows`、`isHostReachable` 以及 `replicas` 数组。每个副本包含 `replicaIndex`、`isAlive`、`exitCode`、`producerConnected`、`restartCount`、`currentColumns`、`currentRows` 和 `attachedPeerCount`。设置 `--verbose` 时，每个副本还包含由 `{ peerId, displayName }` 组成的 `peers` 数组。
+
+- **`-v, --verbose`**
+
+  包含每个已连接查看器的对等方详细信息（对等方 ID 和显示名称）。
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-help.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-log-level.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-non-interactive.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-nologo.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-banner.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-wait.md" />
+
+## 示例
+
+- 列出正在运行的 AppHost 中的终端会话：
+
+  ```bash title="Aspire CLI"
+  aspire terminal ps
+  ```
+
+  示例输出：
+
+  ```text title="Output"
+  Resource  Replica  Status  Size    Peers  Restarts
+  agent     0        alive   120x30  1      0
+  ```
+
+- 包含每个对等方的详细信息：
+
+  ```bash title="Aspire CLI"
+  aspire terminal ps --verbose
+  ```
+
+- 输出 JSON 供脚本使用并管道传递给 `jq`：
+
+  ```bash title="Aspire CLI"
+  aspire terminal ps --format json | jq -c '.[] | { resourceName, isHostReachable }'
+  ```
+
+## 另请参阅
+
+- [使用 WithTerminal 测试 TUI 和 shell 应用](/zh-cn/app-host/with-terminal/)
+- [aspire terminal 命令](/zh-cn/reference/cli/commands/aspire-terminal/)
+- [aspire terminal attach 命令](/zh-cn/reference/cli/commands/aspire-terminal-attach/)
+- [aspire terminal tape play 命令](/zh-cn/reference/cli/commands/aspire-terminal-tape-play/)
+- [使用 tape 文件自动操作资源终端](/zh-cn/dashboard/terminal-tape-playback/)
+- [仪表板终端](/zh-cn/dashboard/terminals/)

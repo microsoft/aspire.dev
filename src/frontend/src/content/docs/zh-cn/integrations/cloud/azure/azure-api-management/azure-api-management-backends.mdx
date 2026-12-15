@@ -1,0 +1,375 @@
+---
+title: Azure API Management 后端与池
+description: 将 HTTP、SOAP、Azure OpenAI、Foundry 和 Blob Storage 后端添加到 Azure API Management，并将它们分组为基于权重或优先级的池。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Azure API Management (APIM) 中的后端是对网关将请求转发到的服务的可重用定义。后端池将多个后端组合在一起，以便 APIM 在它们之间进行负载均衡。Aspire Azure API Management 托管集成将这些建模为服务的 `AzureApiManagementBackendResource` 和 `AzureApiManagementBackendPoolResource` 子资源，API 使用 `WithBackend` 选择其中之一。
+
+使用 `AddApi` 路由 Aspire 工作负载时无需添加后端，因为该重载会为你创建后端。当 API 转发到其他目标时，请使用本页介绍的 API。
+
+本页假定你已按照 [Azure API Management 入门](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-get-started/#添加服务并路由工作负载)所述拥有 `apim` 资源。
+
+## 添加后端
+
+调用 `AddBackend` 并传入延迟计算的 URI。在 C# 中使用 `ReferenceExpression.Create` 创建 URI。在 TypeScript 中使用 `refExpr` 标记模板。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { refExpr } from './.aspire/modules/aspire.mjs';
+
+const backend = await apim.addBackend("orders-backend", refExpr`https://orders.example.com`);
+
+const ordersApi = await apim.addApiWithoutTarget("orders-api", "orders");
+await ordersApi.withApiBackend(backend);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var backend = apim.AddBackend(
+    "orders-backend",
+    ReferenceExpression.Create($"https://orders.example.com"));
+
+apim.AddApi("orders-api", path: "orders")
+    .WithBackend(backend);
+```
+
+</TabItem>
+</Tabs>
+
+### 后端选项
+
+向 `AddBackend` 传递选项对象，以配置协议、TLS 验证、托管标识身份验证和断路器。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { AzureApiManagementBackendProtocol, refExpr } from './.aspire/modules/aspire.mjs';
+
+const backend = await apim.addBackend(
+    "custom-backend",
+    refExpr`https://backend.example.com`,
+    {
+        options: {
+            protocol: AzureApiManagementBackendProtocol.Soap,
+            managedIdentityResource: "api://backend",
+            validateCertificateName: false,
+            circuitBreaker: {
+                name: "serverErrors",
+                failureCount: 3,
+                failureIntervalSeconds: 30,
+                tripDurationSeconds: 60,
+                statusCodeRanges: [{ minimum: 500, maximum: 599 }],
+            },
+        },
+    });
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+var backend = apim.AddBackend(
+    "custom-backend",
+    ReferenceExpression.Create($"https://backend.example.com"),
+    new AzureApiManagementBackendOptions
+    {
+        Protocol = AzureApiManagementBackendProtocol.Soap,
+        ManagedIdentityResource = "api://backend",
+        ValidateCertificateName = false,
+        CircuitBreaker = new AzureApiManagementCircuitBreakerOptions
+        {
+            Name = "serverErrors",
+            FailureCount = 3,
+            FailureIntervalSeconds = 30,
+            TripDurationSeconds = 60,
+            StatusCodeRanges = [new(500, 599)],
+        },
+    });
+```
+
+</TabItem>
+</Tabs>
+
+后端选项具有以下属性：
+
+| 选项 | 默认值 | 描述 |
+| ------ | ------- | ----------- |
+| `Title` | 资源名称 | 后端显示标题。长度为 1 到 300 个字符。 |
+| `Protocol` | `Http` | 到后端的协议：`Http` 表示 HTTP 或 HTTPS，或 `Soap`。 |
+| `ValidateCertificateChain` | `true` | APIM 是否验证后端证书链。 |
+| `ValidateCertificateName` | `true` | APIM 是否验证后端证书主机名。 |
+| `ManagedIdentityResource` | 无 | APIM 请求令牌所用的 Microsoft Entra 资源 URI，例如 `https://storage.azure.com/`。对于匿名身份验证或由策略定义的身份验证，请保持未设置。 |
+| `CircuitBreaker` | 无 | 断路器规则。 |
+
+`AddBackend` 方法还接受 `backendName`，用于设置 APIM 中的物理后端标识符。它默认为资源名称，最多 80 个字符，不能包含 `*`、`#`、`&`、`+`、`:`、`<`、`>` 或 `?`，并且必须在服务的所有后端和后端池中唯一。
+
+TLS 证书链和主机名验证默认开启。仅对无法提供有效证书的特定后端关闭它们。
+
+### 使用托管标识进行身份验证
+
+设置 `ManagedIdentityResource` 后，生成的 API 策略会包含针对该资源 URI 的 `authentication-managed-identity` 语句。它通过客户端 ID 显式选择 APIM 的用户分配托管标识，因为 APIM 否则默认使用系统分配标识。
+
+通用后端不会推断 Azure 角色分配，因为所需角色取决于目标服务。你需要自行授予 APIM 标识对目标的访问权限。在 C# 中，标识可通过 `apim.Resource.Identity` 获取，其主体 ID 可通过 `apim.Resource.PrincipalId` 获取。有关该标识的详细信息，请参阅[服务配置](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-service/#托管标识)。
+
+### 配置断路器
+
+断路器可阻止 APIM 向发生故障的后端发送请求。Consumption 层级不支持断路器。
+
+| 选项 | 默认值 | 描述 |
+| ------ | ------- | ----------- |
+| `Name` | `default` | 规则名称。 |
+| `FailureCount` | `1` | 在间隔内打开电路的失败次数。最小值为 1。 |
+| `FailureIntervalSeconds` | `10` | 统计失败次数的时间间隔（秒）。最小值为 1。 |
+| `StatusCodeRanges` | 无 | 计为失败的包含式 HTTP 状态码范围。每个最小值为 200 到 599，每个最大值至少为其最小值且不超过 599，一个规则最多包含 10 个范围。 |
+| `TripDurationSeconds` | `10` | 电路保持打开状态的时长（秒）。最小值为 1。 |
+| `AcceptRetryAfter` | `false` | APIM 是否遵循后端的 `Retry-After` 响应头。 |
+
+## 为 Azure 服务添加后端
+
+专用方法为已建模的 Azure 资源创建后端。每个方法都会设置 URL、托管标识资源 URI 以及 APIM 标识所需的角色分配。
+
+| 方法 | 目标 | 托管标识资源 | 授予 APIM 标识的角色 | 断路器 |
+| ------ | ------ | ------------------------- | --------------------------------- | --------------- |
+| `AddAzureOpenAIBackend` | Azure OpenAI 部署 | `https://cognitiveservices.azure.com` | 账户上的 Cognitive Services OpenAI User | 在 HTTP 429 时打开并遵循 `Retry-After` |
+| `AddFoundryBackend` | 使用 OpenAI 格式的 Foundry 部署 | `https://cognitiveservices.azure.com` | 账户上的 Cognitive Services User | 在 HTTP 429 时打开并遵循 `Retry-After` |
+| `AddBlobStorageBackend` | Azure Blob Storage 资源 | `https://storage.azure.com/` | 存储账户上的 Storage Blob Data Reader | 无 |
+
+Azure OpenAI 和 Foundry 后端使用部署 URL `{account endpoint}openai/deployments/{deployment name}`。它们不支持 Consumption 层级，对于不使用 OpenAI 格式的部署，`AddFoundryBackend` 会引发 `InvalidOperationException`。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const openai = await builder.addAzureOpenAI("openai");
+const chat = await openai.addDeployment("chat", "gpt-4o", "2024-08-06");
+
+const openAIBackend = await apim.addAzureOpenAIBackend("openai-backend", chat);
+
+const storage = await builder.addAzureStorage("storage");
+const blobs = await storage.addBlobs("blobs");
+
+const blobBackend = await apim.addBlobStorageBackend("blob-backend", blobs);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var openai = builder.AddAzureOpenAI("openai");
+var chat = openai.AddDeployment("chat", "gpt-4o", "2024-08-06");
+
+var openAIBackend = apim.AddAzureOpenAIBackend("openai-backend", chat);
+
+var storage = builder.AddAzureStorage("storage");
+var blobs = storage.AddBlobs("blobs");
+
+var blobBackend = apim.AddBlobStorageBackend("blob-backend", blobs);
+```
+
+</TabItem>
+</Tabs>
+
+运行 `aspire deploy` 的主体需要对每个目标账户具有 `Microsoft.Authorization/roleAssignments/write` 权限，例如通过 User Access Administrator 或 Owner 角色获得。有关角色分配的详细信息，请参阅 [Azure 角色分配](/zh-cn/integrations/cloud/azure/role-assignments/)。
+
+## 添加后端池
+
+后端池是一种在其成员之间进行负载均衡的后端。使用 `AddBackendPool` 创建池，然后通过 C# 中的 `WithBackend` 或 TypeScript 中的 `addBackendPoolMember` 添加成员。通过 C# 中的 `WithBackend` 或 TypeScript 中的 `withApiBackendPool` 将池附加到 API。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { refExpr } from './.aspire/modules/aspire.mjs';
+
+const primary = await apim.addBackend("primary", refExpr`https://primary.example.com`);
+const secondary = await apim.addBackend("secondary", refExpr`https://secondary.example.com`);
+
+const pool = await apim.addBackendPool("backend-pool");
+await pool.addBackendPoolMember(primary, { priority: 1, weight: 3 });
+await pool.addBackendPoolMember(secondary, { priority: 1, weight: 1 });
+
+const pooledApi = await apim.addApiWithoutTarget("pooled-api", "pooled");
+await pooledApi.withApiBackendPool(pool);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var primary = apim.AddBackend(
+    "primary",
+    ReferenceExpression.Create($"https://primary.example.com"));
+var secondary = apim.AddBackend(
+    "secondary",
+    ReferenceExpression.Create($"https://secondary.example.com"));
+
+var pool = apim.AddBackendPool("backend-pool")
+    .WithBackend(primary, priority: 1, weight: 3)
+    .WithBackend(secondary, priority: 1, weight: 1);
+
+apim.AddApi("pooled-api", path: "pooled")
+    .WithBackend(pool);
+```
+
+</TabItem>
+</Tabs>
+
+相同优先级的成员根据其权重分担流量，因此该示例将约四分之三的请求发送到 `primary`。优先级数值越低越优先。当首选组中的每个成员的电路都处于打开状态时，APIM 会使用下一优先级的成员。
+
+Aspire 对池强制实施以下规则：
+
+- 优先级和权重均为 0 到 100，默认值均为 1。
+- 一个池最多有 30 个成员，且一个后端只能添加到一个池一次。
+- 池及其成员属于同一个 APIM 服务。
+- 所有成员使用相同的 `ManagedIdentityResource` 值。使用该池的 API 使用该受众进行身份验证。
+- 部署时池至少包含一个后端。
+- 物理池名称遵循与后端名称相同的规则，并且 `displayName` 长度为 1 到 300 个字符。
+
+API 既可以接受单个后端，也可以接受池。Azure OpenAI 和 Foundry 后端默认包含断路器。对于通用后端，如果希望 APIM 将故障成员从轮换中移除，请设置 `CircuitBreaker`。
+
+### 对 OpenAI 部署进行负载均衡
+
+以下示例在两个 Foundry 账户之间对 OpenAI 兼容的 API 进行负载均衡。每个后端使用 APIM 的托管标识，并且每个后端都有针对 HTTP 429 响应的断路器。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const primaryFoundry = await builder.addFoundry("foundry-primary");
+const primaryChat = await primaryFoundry.addDeployment("chat-primary", {
+    name: "gpt-5-mini",
+    version: "2025-08-07",
+    format: "OpenAI",
+});
+
+const secondaryFoundry = await builder.addFoundry("foundry-secondary");
+const secondaryChat = await secondaryFoundry.addDeployment("chat-secondary", {
+    name: "gpt-5-mini",
+    version: "2025-08-07",
+    format: "OpenAI",
+});
+
+const primaryBackend = await apim.addFoundryBackend("primary-backend", primaryChat);
+const secondaryBackend = await apim.addFoundryBackend("secondary-backend", secondaryChat);
+
+const pool = await apim.addBackendPool("openai-pool");
+await pool.addBackendPoolMember(primaryBackend, { priority: 1, weight: 3 });
+await pool.addBackendPoolMember(secondaryBackend, { priority: 1, weight: 1 });
+
+const openAIApi = await apim.addOpenAIApi("openai-api", "openai", {
+    subscriptionRequired: false,
+});
+await openAIApi.withApiBackendPool(pool);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Foundry;
+
+var primaryFoundry = builder.AddFoundry("foundry-primary");
+var primaryChat = primaryFoundry.AddDeployment(
+    "chat-primary",
+    FoundryModel.OpenAI.Gpt5Mini);
+
+var secondaryFoundry = builder.AddFoundry("foundry-secondary");
+var secondaryChat = secondaryFoundry.AddDeployment(
+    "chat-secondary",
+    FoundryModel.OpenAI.Gpt5Mini);
+
+var primaryBackend = apim.AddFoundryBackend("primary-backend", primaryChat);
+var secondaryBackend = apim.AddFoundryBackend("secondary-backend", secondaryChat);
+
+var pool = apim.AddBackendPool("openai-pool")
+    .WithBackend(primaryBackend, priority: 1, weight: 3)
+    .WithBackend(secondaryBackend, priority: 1, weight: 1);
+
+apim.AddOpenAIApi(
+        "openai-api",
+        path: "openai",
+        subscriptionRequired: false)
+    .WithBackend(pool);
+```
+
+</TabItem>
+</Tabs>
+
+通过网关的请求会映射到所选的部署。例如，如下请求：
+
+```text
+POST https://<gateway>.azure-api.net/openai/chat/completions?api-version=<version>
+```
+
+会转发到所选账户的以下地址：
+
+```text
+POST https://<account>/openai/deployments/<deployment>/chat/completions?api-version=<version>
+```
+
+### 对 Blob Storage 账户进行负载均衡
+
+相同的池模型也适用于其他服务。此示例在两个 Blob Storage 账户之间分担流量，并添加 Blob Storage REST API 所需的 `x-ms-version` 标头：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const primaryStorage = await builder.addAzureStorage("storage-primary");
+const primaryBlobs = await primaryStorage.addBlobs("blobs-primary");
+const secondaryStorage = await builder.addAzureStorage("storage-secondary");
+const secondaryBlobs = await secondaryStorage.addBlobs("blobs-secondary");
+
+const primaryBackend = await apim.addBlobStorageBackend("blob-primary", primaryBlobs);
+const secondaryBackend = await apim.addBlobStorageBackend("blob-secondary", secondaryBlobs);
+
+const pool = await apim.addBackendPool("blob-pool");
+await pool.addBackendPoolMember(primaryBackend, { weight: 3 });
+await pool.addBackendPoolMember(secondaryBackend);
+
+const blobApi = await apim.addApiWithoutTarget("blob-api", "blobs");
+await blobApi.withApiBackendPool(pool);
+await blobApi.withInboundPolicy(
+    '<set-header name="x-ms-version" exists-action="override"><value>2023-11-03</value></set-header>');
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var primaryBlobs = builder.AddAzureStorage("storage-primary").AddBlobs("blobs-primary");
+var secondaryBlobs = builder.AddAzureStorage("storage-secondary").AddBlobs("blobs-secondary");
+
+var primaryBackend = apim.AddBlobStorageBackend("blob-primary", primaryBlobs);
+var secondaryBackend = apim.AddBlobStorageBackend("blob-secondary", secondaryBlobs);
+
+var pool = apim.AddBackendPool("blob-pool")
+    .WithBackend(primaryBackend, weight: 3)
+    .WithBackend(secondaryBackend);
+
+apim.AddApi("blob-api", path: "blobs")
+    .WithBackend(pool)
+    .WithInboundPolicy(
+        """<set-header name="x-ms-version" exists-action="override"><value>2023-11-03</value></set-header>""");
+```
+
+</TabItem>
+</Tabs>
+
+## 另请参阅
+
+- [API 与操作](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-apis/)
+- [策略和命名值](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-policies/)
+- [Microsoft Foundry 集成](/zh-cn/integrations/ai/foundry/foundry-get-started/)
+- [Azure OpenAI 集成](/zh-cn/integrations/cloud/azure/azure-openai/azure-openai-get-started/)
+- [Azure Storage Blobs 集成](/zh-cn/integrations/cloud/azure/azure-storage-blobs/azure-storage-blobs-get-started/)
+- [Azure API Management 中的后端](https://learn.microsoft.com/azure/api-management/backends)

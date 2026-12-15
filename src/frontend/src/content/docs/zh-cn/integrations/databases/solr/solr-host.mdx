@@ -1,0 +1,227 @@
+---
+title: Solr 托管集成
+description: 在 Aspire AppHost 中配置 Apache Solr，包括搜索核心、自定义配置集、持久数据挂载和核心 ping 运行状况检查。
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+
+<Badge text="⭐ 社区工具包" variant="tip" size="large" />
+
+Solr 托管集成会添加一个 `SolrResource`，表示容器及其选定的核心。有关体系结构，请参阅 [Solr 集成入门](/zh-cn/integrations/databases/solr/solr-get-started/)；有关使用方应用示例，请参阅[使用 Solr 集成进行连接](/zh-cn/integrations/databases/solr/solr-connect/)。
+
+## 安装
+
+在 AppHost 中安装 [📦 CommunityToolkit.Aspire.Hosting.Solr](https://nuget.org/packages/CommunityToolkit.Aspire.Hosting.Solr)：
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.Solr" />
+
+该包具有稳定版本。需要固定版本时，请使用版本 `13.6.1`。
+
+对于 TypeScript AppHost，请将该包添加到配置中以生成其绑定：
+
+```json title="aspire.config.json"
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.Solr": "13.6.1"
+  }
+}
+```
+
+## 添加 Solr 资源
+
+添加一个名为 `solr` 的资源，其核心名为 `documents`。从名为 `Api` 的 ASP.NET Core 项目中引用它。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const solr = await builder.addSolr('solr', { coreName: 'documents' });
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(solr);
+await api.waitFor(solr);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var solr = builder.AddSolr("solr", coreName: "documents");
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(solr)
+    .WaitFor(solr);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+默认镜像为 `docker.io/library/solr:10.0.0`。`http` 终结点目标为容器端口 `8983`；主机端口是动态分配的。默认核心名称为 `solr`，与资源名称无关。
+
+如果没有自定义配置集，容器会运行 `solr-precreate {coreName}`。连接字符串包含所选核心的路径。
+
+## 配置固定端口和数据卷
+
+使用命名卷可在容器生命周期之外保留索引和配置。可以选择为本地工具指定主机端口：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const solr = await builder.addSolr('solr', {
+  port: 8983,
+  coreName: 'documents',
+});
+await solr.withDataVolume({ name: 'solr-data' });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddSolr("solr", port: 8983, coreName: "documents")
+    .WithDataVolume("solr-data");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+该卷挂载到 `/var/solr`。省略 `name` 会根据应用程序和资源名称生成卷名称。可选的 `isReadOnly` 参数默认为 `false`。
+
+### 使用数据绑定挂载
+
+准备一个 Solr 容器进程可以写入的主机目录，该进程使用 UID `8983`。优先设置目录所有权或授予适当的访问权限，而不是让目录对所有用户可写。
+
+以下示例假定 `solr-data` 已存在于 AppHost 旁边并具有合适的权限：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { fileURLToPath } from 'node:url';
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const dataDirectory = fileURLToPath(new URL('./solr-data/', import.meta.url));
+const solr = await builder.addSolr('solr', { coreName: 'documents' });
+await solr.withDataBindMount(dataDirectory);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+var dataDirectory = Path.Combine(builder.AppHostDirectory, "solr-data");
+
+builder.AddSolr("solr", coreName: "documents")
+    .WithDataBindMount(dataDirectory);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+绑定挂载的目标为 `/var/solr`，并且还接受 `isReadOnly`（默认为 `false`）。不要在该目标同时挂载数据卷和绑定挂载。
+
+<Aside type="caution">
+  Solr 通常需要对 `/var/solr` 的写入权限，以进行核心创建和索引更新。只读挂载不会配置只读搜索服务，并且可能会阻止启动。
+</Aside>
+
+## 使用自定义配置集
+
+在 AppHost 旁边的 `configsets/documents` 处准备一个有效的配置集目录（包括其 `conf` 目录）。将其添加到资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { fileURLToPath } from 'node:url';
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const configSetPath = fileURLToPath(
+  new URL('./configsets/documents/', import.meta.url)
+);
+const solr = await builder.addSolr('solr', { coreName: 'documents' });
+await solr.withConfigset('documents-config', configSetPath);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+var configSetPath = Path.Combine(
+    builder.AppHostDirectory, "configsets", "documents");
+
+builder.AddSolr("solr", coreName: "documents")
+    .WithConfigset("documents-config", configSetPath);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+必需的参数：
+
+- `configSetName`：`/opt/solr/server/solr/configsets` 内的名称。
+- `configSetPath`：配置集目录的主机路径。使用绝对路径以避免工作目录歧义。
+
+该帮助程序会添加 `SolrConfigSetAnnotation`，并在 `/opt/solr/server/solr/configsets/{configSetName}` 处添加绑定挂载。启动时使用 `solr-create -c {coreName} -d {configSetName}` 而不是 `solr-precreate`。如果添加了多个配置集批注，启动时会选择最后一个。
+
+## 托管集成运行状况检查
+
+该集成注册 `{resourceName}_check`。它请求 `/solr/{coreName}/admin/ping` 并期望返回 HTTP `200`。该检查验证所选核心是否响应 ping。提供自定义配置集时，请配置其 ping 处理程序。
+
+在本地编排期间，对依赖应用使用 `WaitFor` 来等待此运行状况检查。仅靠资源引用不会延迟应用启动。
+
+## AppHost API 表面
+
+| C# API                                            | TypeScript API                                | 行为                                                                                              |
+| ------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `AddSolr(name, port = null, coreName = null)`     | `addSolr(name, { port, coreName })`           | 添加容器。`name` 是必需的；主机端口会自动分配，省略时核心名称为 `solr`。                            |
+| `WithConfigset(configSetName, configSetPath)`     | `withConfigset(configSetName, configSetPath)` | 挂载必需的配置集目录，并将其选用于核心创建。                                                       |
+| `WithDataVolume(name = null, isReadOnly = false)` | `withDataVolume({ name, isReadOnly })`        | 在 `/var/solr` 挂载命名卷。                                                                        |
+| `WithDataBindMount(source, isReadOnly = false)`   | `withDataBindMount(source, { isReadOnly })`   | 在 `/var/solr` 挂载必需的主机数据目录。                                                             |
+
+`SolrResource` 公开 `PrimaryEndpoint`、`Host`、`Port`、`CoreName`、`ConnectionStringExpression` 和 `UriExpression`。TypeScript 将终结点和表达式 getter 公开为 `primaryEndpoint()`、`host()`、`port()`、`connectionStringExpression()` 和 `uriExpression()`。导出的可变核心属性使用 `coreName.get()` 和 `coreName.set(value)`。
+
+在添加资源时设置核心名称，而不是之后修改该属性。启动参数和运行状况检查路径会捕获原始名称，而连接表达式读取 `CoreName`。
+
+## 连接属性
+
+连接字符串和 `Uri` 属性为 `http://{host}:{port}/solr/{coreName}`。引用还会提供 `Host`、`Port` 和 `CoreName`。有关确切的变量名称，请参阅 [Solr 连接属性](/zh-cn/integrations/databases/solr/solr-connect/#连接属性)。
+
+## 另请参阅
+
+- [使用 Solr 集成进行连接](/zh-cn/integrations/databases/solr/solr-connect/)
+- [Solr 配置集](https://solr.apache.org/guide/solr/latest/configuration-guide/config-sets.html)
+- [Solr 托管源代码](https://github.com/CommunityToolkit/Aspire/tree/main/src/CommunityToolkit.Aspire.Hosting.Solr)

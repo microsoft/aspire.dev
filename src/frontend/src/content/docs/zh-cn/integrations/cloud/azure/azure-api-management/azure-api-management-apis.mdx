@@ -1,0 +1,224 @@
+---
+title: Azure API Management API 与操作
+description: 在 AppHost 中将 Aspire 工作负载和其他后端发布为 Azure API Management API，定义显式操作，并添加与 OpenAI 兼容的 API。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Azure API Management (APIM) 中的 API 是在网关的某个路径上发布的一组操作。Aspire Azure API Management 托管集成将每个 API 建模为服务的 `AzureApiManagementApiResource` 子资源。本页假定你已按照 [Azure API Management 入门](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-get-started/#添加服务并路由工作负载)所述拥有 `apim` 资源和 `catalog` 工作负载。
+
+## 路由 Aspire 工作负载
+
+调用 `AddApi` 并传入计算资源，以通过网关发布该工作负载。该计算资源必须公开 HTTP 或 HTTPS 终结点，并具有 Azure 计算环境，例如 Azure Container Apps 环境。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+await apim.addApi("catalog-api", catalog, "catalog", {
+    displayName: "Catalog API",
+    subscriptionRequired: true,
+    apiName: "catalog-v1",
+});
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+apim.AddApi(
+    "catalog-api",
+    catalog,
+    path: "catalog",
+    displayName: "Catalog API",
+    subscriptionRequired: true,
+    apiName: "catalog-v1");
+```
+
+</TabItem>
+</Tabs>
+
+对于每个以计算资源为目标的 API，Aspire 会部署：
+
+- 一个在指定路径上接受 HTTPS 请求的 API。
+- 一个可复用的 APIM 后端，其 URL 为该工作负载的已部署终结点，并且启用了 TLS 证书链和主机名验证。
+- 将该请求转发到该后端的全部捕获（catch-all）操作。有关详细信息，请参阅[生成的代理操作](#生成的代理操作)。
+- 一个继承父策略并设置后端服务的 API 策略。
+
+`AddApi` 方法具有以下参数：
+
+| 参数 | 必需 | 描述 |
+| --------- | -------- | ----------- |
+| `name` | 是 | Aspire 资源名称。它也是默认的物理 API 名称。 |
+| `target` | 仅以计算资源为目标时 | 要路由到的计算资源。 |
+| `path` | 是 | 网关主机名之下的公共路径。两端的斜杠会被去除。 |
+| `displayName` | 否 | API 显示名称。默认为资源名称。 |
+| `subscriptionRequired` | 否 | 调用方是否必须发送 APIM 订阅密钥。默认为 `true`。 |
+| `apiName` | 否 | APIM 中的物理 API 标识符。默认为资源名称。 |
+
+添加 API 时，Aspire 会验证以下值：
+
+- 物理 API 名称最多 256 个字符，且不能包含 `*`、`#`、`&`、`+`、`:`、`<`、`>` 或 `?`。
+- 路径在去除两端空白后不能为空，且最多 400 个字符。
+- 显示名称长度为 1 到 300 个字符。
+- 物理 API 名称和路径在服务内均必须唯一（忽略大小写）。
+
+### 选择工作负载终结点
+
+APIM 会选择工作负载的第一个外部 HTTP 或 HTTPS 终结点；如果没有外部终结点，则选择第一个 HTTP 或 HTTPS 终结点。如果工作负载未公开任何 HTTP 或 HTTPS 终结点，发布将失败并报错 `Resource 'catalog' does not have an HTTP or HTTPS endpoint.`
+
+仅公开内部终结点的工作负载，只有在 APIM 服务具有虚拟网络连接时才可访问。有关详细信息，请参阅[虚拟网络](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-networking/#路由到专用-container-apps-环境)。
+
+## 路由到由你配置的后端
+
+当 API 需要转发到不是 Aspire 计算资源的后端（例如外部服务）时，请使用不带计算目标的重载。然后使用 `WithBackend` 附加后端或后端池。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { refExpr } from './.aspire/modules/aspire.mjs';
+
+const backend = await apim.addBackend("legacy-backend", refExpr`https://legacy.example.com`);
+
+const legacyApi = await apim.addApiWithoutTarget("legacy-api", "legacy");
+await legacyApi.withApiBackend(backend);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var backend = apim.AddBackend(
+    "legacy-backend",
+    ReferenceExpression.Create($"https://legacy.example.com"));
+
+apim.AddApi("legacy-api", path: "legacy")
+    .WithBackend(backend);
+```
+
+</TabItem>
+</Tabs>
+
+在 TypeScript 中，不带目标的重载是 `addApiWithoutTarget`。部署时，不带计算目标的 API 必须恰好有一个后端或后端池。如果 API 没有后端、已有后端、以计算资源为目标，或者后端属于不同的 APIM 服务，Aspire 会抛出 `InvalidOperationException`。
+
+有关后端选项、后端池和托管标识身份验证的信息，请参阅[后端和后端池](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-backends/)。
+
+## 生成的代理操作
+
+APIM 需要操作来调度请求。当 API 没有导入 OpenAPI 时，Aspire 会为八种受支持的 HTTP 方法分别生成一个根操作和一个 catch-all 操作：
+
+| 操作名称 | URL 模板 | 匹配 |
+| -------------- | ------------ | ------- |
+| `proxy-{method}-root` | `/` | API 路径本身，例如 `/catalog`。 |
+| `proxy-{method}` | `/{*path}` | 任何子代路径，例如 `/catalog/products/1`。 |
+
+这些方法是 `DELETE`、`GET`、`HEAD`、`OPTIONS`、`PATCH`、`POST`、`PUT` 和 `TRACE`。APIM 无法可靠地调度使用通配符方法的操作，因此 Aspire 为每种方法创建一个具体操作。通配符路由不匹配 API 路径本身，这就是 Aspire 还生成根操作的原因。
+
+导入 OpenAPI 文档后，导入的操作会替换生成的代理操作。有关详细信息，请参阅 [OpenAPI 导入](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-openapi/)。
+
+## 添加显式操作
+
+调用 `AddOperation` 可显式建模操作，例如将策略附加到特定路由。显式操作会与生成的代理操作或导入的操作一起预配。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const catalogApi = await apim.addApi("catalog-api", catalog, "catalog");
+
+await catalogApi.addOperation("get-product", "GET", "/products/{id}", {
+    displayName: "Get product",
+});
+await catalogApi.addOperation("create-product", "POST", "/products");
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var catalogApi = apim.AddApi("catalog-api", catalog, path: "catalog");
+
+catalogApi.AddOperation(
+    "get-product",
+    method: "GET",
+    urlTemplate: "/products/{id}",
+    displayName: "Get product");
+
+catalogApi.AddOperation("create-product", "POST", "/products");
+```
+
+</TabItem>
+</Tabs>
+
+URL 模板中的每个占位符（例如 `{id}`）都会成为必需的字符串模板参数。`AddOperation` 方法具有以下参数：
+
+| 参数 | 必需 | 描述 |
+| --------- | -------- | ----------- |
+| `name` | 是 | Aspire 资源名称。它也是默认的物理操作名称。 |
+| `method` | 是 | 具体的 HTTP 方法。Aspire 会将其转换为大写。不允许使用通配符 `*`。 |
+| `urlTemplate` | 是 | 相对于 API 路径的 URL 模板。最多 1,000 个字符。 |
+| `displayName` | 否 | 操作显示名称。默认为资源名称。 |
+| `operationName` | 否 | APIM 中的物理操作标识符。默认为资源名称。最多 80 个字符。 |
+
+Aspire 会强制执行以下规则：
+
+- 物理操作名称在 API 内唯一。
+- HTTP 方法和 URL 模板在 API 内唯一。仅在参数名称上不同的模板（例如 `/products/{id}` 和 `/products/{productId}`）视为同一路由。
+- 名称 `proxy`、`proxy-{method}` 和 `proxy-{method}-root` 保留用于生成的操作。
+- 路由 `/` 和 `/{*path}` 保留用于生成的代理操作。只有在 API 导入了 OpenAPI 时才能使用它们，无论 `WithOpenApiDocument` 是在 `AddOperation` 之前还是之后调用。
+
+操作支持操作级策略。有关详细信息，请参阅[策略和命名值](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-policies/)。
+
+## 添加与 OpenAI 兼容的 API
+
+调用 `AddOpenAIApi` 可发布一个将 OpenAI 风格请求转发到后端池的 API。该方法会创建一个 API，其中包含生成的代理操作以及一个名为 `chat-completions` 的显式 `POST /chat/completions` 操作。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const foundry = await builder.addFoundry("foundry");
+const chat = await foundry.addDeployment("chat", {
+    name: "gpt-5-mini",
+    version: "2025-08-07",
+    format: "OpenAI",
+});
+
+const backend = await apim.addFoundryBackend("foundry-backend", chat);
+
+const openAIApi = await apim.addOpenAIApi("openai-api", "openai", {
+    subscriptionRequired: false,
+});
+await openAIApi.withApiBackend(backend);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Foundry;
+
+var foundry = builder.AddFoundry("foundry");
+var chat = foundry.AddDeployment("chat", FoundryModel.OpenAI.Gpt5Mini);
+
+var backend = apim.AddFoundryBackend("foundry-backend", chat);
+
+apim.AddOpenAIApi(
+        "openai-api",
+        path: "openai",
+        subscriptionRequired: false)
+    .WithBackend(backend);
+```
+
+</TabItem>
+</Tabs>
+
+API 路径下的请求会追加到所选后端的 URI 中。你可以附加单个后端（如上例所示），也可以附加对多个部署进行负载均衡的后端池。使用 `AddAzureOpenAIBackend` 或 `AddFoundryBackend` 创建后端。有关后端池示例，请参阅[对 OpenAI 部署进行负载均衡](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-backends/#对-openai-部署进行负载均衡)。
+
+## 另请参阅
+
+- [Azure API Management 入门](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-get-started/)
+- [导入 OpenAPI 定义](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-openapi/)
+- [后端和后端池](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-backends/)
+- [API Management 关键概念](https://learn.microsoft.com/azure/api-management/api-management-key-concepts)

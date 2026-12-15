@@ -1,0 +1,88 @@
+---
+title: LavinMQ 与 Aspire 入门
+description: 了解 Aspire 如何托管 LavinMQ，并让 C#、TypeScript、Python 和 Go 应用通过兼容 RabbitMQ 的 AMQP 0-9-1 客户端进行连接。
+prev: false
+---
+
+import { Image } from 'astro:assets';
+import { Badge, LinkButton, Steps } from '@astrojs/starlight/components';
+import lavinmqIcon from '@assets/icons/lavinmq-icon.png';
+
+<Badge text="⭐ 社区工具包" variant="tip" size="large" />
+
+<Image
+  src={lavinmqIcon}
+  alt="LavinMQ 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[LavinMQ](https://lavinmq.com/) 是一种实现 AMQP 0-9-1 并与 RabbitMQ 在网络层面兼容的消息代理。Aspire 托管集成将 LavinMQ 作为容器运行，并向消费应用公开其 AMQP 连接属性。
+
+## 为什么将 LavinMQ 与 Aspire 一起使用
+
+- **容器编排。** Aspire 运行 `docker.io/cloudamqp/lavinmq`，并公开 AMQP 和管理终结点。
+- **连接属性注入。** 引用该资源会向应用提供主机、端口、凭据和 AMQP URI。
+- **持久存储选项。** 将代理数据存储在命名卷或主机绑定装载中。
+- **内置运行状况检查。** 托管集成通过兼容 RabbitMQ 的连接检查代理。
+- **多语言客户端。** C#、TypeScript、Python 和 Go 可以使用成熟的兼容 RabbitMQ 的 AMQP 0-9-1 库。
+
+LavinMQ 没有专用的社区工具包客户端包。对于 C#，请使用 Aspire RabbitMQ 客户端集成；对于你的语言，请使用兼容 RabbitMQ 的客户端。
+
+## 各部分如何协同工作
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service lavinmq(aspire:lavinmq)[LavinMQ broker] in apphost
+  service client(iconoir:server-connection)[AMQP client] in consumer
+  service app(iconoir:code)[Application] in consumer
+
+  hosting:R --> L:lavinmq
+  lavinmq:R --> L:client
+  client:R --> L:app
+```
+
+<Steps>
+
+1. ### 在 AppHost 中为 LavinMQ 建模
+
+   安装托管集成，添加代理资源，并配置端口或持久存储。
+
+   <LinkButton
+     variant="secondary"
+     iconPlacement="end"
+     icon="right-arrow"
+     href="/zh-cn/integrations/messaging/lavinmq/lavinmq-host/"
+   >
+     设置 LavinMQ
+   </LinkButton>
+
+2. ### 从应用进行连接
+
+   从应用中引用代理，并使用注入的 AMQP URI 与兼容 RabbitMQ 的客户端进行连接。
+
+   <LinkButton
+     variant="secondary"
+     iconPlacement="end"
+     icon="right-arrow"
+     href="/zh-cn/integrations/messaging/lavinmq/lavinmq-connect/"
+   >
+     连接到 LavinMQ
+   </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [LavinMQ 文档](https://lavinmq.com/documentation)
+- [AMQP 0-9-1 模型](https://www.rabbitmq.com/tutorials/amqp-concepts/)
+- [RabbitMQ 集成](/zh-cn/integrations/messaging/rabbitmq/rabbitmq-get-started/)
+- [Aspire 社区工具包](https://github.com/CommunityToolkit/Aspire)

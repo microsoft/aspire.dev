@@ -1,0 +1,90 @@
+---
+title: Milvus 集成入门
+seoTitle: Aspire Milvus 集成入门（.NET）
+description: 了解 Aspire Milvus 集成如何预配 Milvus 向量数据库资源，并为相似性搜索连接 .NET 客户端。
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import milvusIcon from '@assets/icons/milvus-icon.png';
+
+<Image
+  src={milvusIcon}
+  alt="Milvus 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Milvus](https://milvus.io/) 是专为 AI 和机器学习工作负载构建的开源向量数据库。它可高效地存储、索引和搜索大规模向量嵌入，因此成为相似性搜索、推荐引擎和检索增强生成（RAG）管道的常见选择。Aspire Milvus 集成让你在 AppHost 中将 Milvus 服务器及其数据库建模为一等资源，然后把连接信息交给任何使用方应用——无论使用哪种语言。
+
+## 为什么将 Milvus 与 Aspire 一起使用
+
+通过 Aspire 添加 Milvus——而不是手动装配容器和连接字符串——可为你带来：
+
+- **零配置本地开发。** Aspire 从 [`milvusdb/milvus`](https://hub.docker.com/r/milvusdb/milvus) 容器映像运行 Milvus，并自动为你生成凭据。
+- **跨语言一致的连接信息。** 一旦你从使用方应用引用该数据库，Aspire 就会以可预测的格式将连接属性作为环境变量注入，这些属性可用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **内置运行状况检查。** 托管集成会自动注册运行状况检查，以便仪表板和你的编排器判断服务器何时就绪。
+- **仪表板可观测性。** 数据库资源会与其他服务一起显示在 Aspire 仪表板中，并带有日志、状态和遥测。
+- **一流的 C# 客户端集成。** C# 应用可以使用 `Aspire.Milvus.Client` 包实现依赖注入和运行状况检查，这些功能都通过同一个资源名称连接。
+- **可选的 Attu 管理 UI。** 只需在 AppHost 中调用一个方法，即可在 Milvus 服务器旁边启动 [Attu](https://zilliz.com/attu) GUI。
+
+## 各部分如何协同工作
+
+Milvus 集成有两个方面：你在 AppHost 中用来为数据库资源建模的**托管集成**，以及引用该资源的使用方应用的**连接方案**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service milvus(logos:milvus-icon)[Milvus server] in apphost
+  service db(database)[milvusdb] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:milvus
+  milvus:R --> L:db
+  db:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，将 Milvus 服务器和数据库建模为资源。**客户端集成**位于每个使用方应用中，使用 Aspire 注入的连接信息与数据库通信。
+
+达成目标需要两个步骤：在 AppHost 中为 Milvus 资源建模，然后从每个需要它的应用连接到数据库。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Milvus 建模
+
+   将 Milvus 托管集成添加到你的 AppHost，然后声明一个 Milvus 服务器、一个或多个数据库，并从需要与该数据库通信的应用中引用它们。[Milvus 托管集成](/zh-cn/integrations/databases/milvus/milvus-host/)一文通过并排的 C# 和 TypeScript 示例介绍了每一项能力——添加数据库、Attu GUI、数据卷、API 密钥参数等。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/databases/milvus/milvus-host/'>
+        在 AppHost 中设置 Milvus
+    </LinkButton>
+
+2. ### 从使用方应用连接
+
+   当你从使用方应用引用 Milvus 数据库时，Aspire 会将其连接信息作为环境变量注入。请参阅[连接到 Milvus](/zh-cn/integrations/databases/milvus/milvus-connect/)，了解连接属性参考以及 C#、Go、Python 和 TypeScript 的分语言示例——包括完整的 C# 客户端集成。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/databases/milvus/milvus-connect/'>
+        连接到 Milvus
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Milvus 文档](https://milvus.io/docs)

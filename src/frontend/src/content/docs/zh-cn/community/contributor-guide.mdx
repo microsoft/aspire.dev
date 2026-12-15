@@ -1,0 +1,887 @@
+---
+title: aspire.dev 贡献者指南
+description: "了解如何为 aspire.dev 做贡献：克隆仓库、在本地运行文档站点、编写 Starlight MDX、遵循写作风格指南并提交拉取请求。"
+tableOfContents:
+  minHeadingLevel: 2
+  maxHeadingLevel: 3
+---
+
+import LearnMore from '@components/LearnMore.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+import CodespacesButton from '@components/CodespacesButton.astro';
+import { Aside, Code, Steps, LinkButton } from '@astrojs/starlight/components';
+import editPage from '@assets/community/edit-page.png';
+import editPageLight from '@assets/community/edit-page-light.png';
+
+感谢你有兴趣为 `aspire.dev` 做贡献！无论你是在修正拼写错误、添加新内容，还是在改进现有页面，本指南都能帮助你入门，我们也非常感谢你的贡献。
+
+## 🚀 关于本站
+
+本文档站点使用 [Starlight](https://starlight.astro.build/) 构建，这是一个构建在 [Astro](https://astro.build/) 之上的功能完备的文档主题。Starlight 提供了快速、无障碍且对 SEO 友好的基础，而 Astro 基于组件的架构让内容的创建和维护变得轻松。
+
+## 🤔 贡献方式
+
+有多种方式可以为 `aspire.dev` 做贡献：
+
+- **小修正** - 修正错别字、语法错误或格式问题。
+- **内容补充** - 添加新的文档页面或章节，以覆盖缺失的主题。
+- **内容改进** - 用更清晰的解释、更新的信息或更多示例来增强现有文档。
+- **代码贡献** - 改进站点代码库、修复 bug 或添加新功能。
+
+贡献的方法也不止一种：可以在任意文档页面底部选择 **编辑页面** 按钮，也可以使用 [GitHub Codespaces](/zh-cn/get-started/github-codespaces/) 获得完全配置好的开发环境，或者在自己的机器上搭建本地开发环境。
+
+### 点击编辑
+
+在任意文档页面底部选择 **编辑页面** 按钮，会跳转到 GitHub 仓库中对应的文件。你可以在那里直接通过 GitHub 网页界面进行修改并提交拉取请求。这种方式最适合小修正或少量内容补充。
+
+:::tip
+如果你之前没注意到 **编辑页面** 按钮，滚动到本页底部就能看到它：
+
+<ThemeImage dark={editPage} light={editPageLight} alt="文档页面底部的编辑页面按钮" />
+:::
+
+### Codespaces
+
+如果不想在本地搭建环境，可以使用 [GitHub Codespaces](/zh-cn/get-started/github-codespaces/) 在云端获得完全配置好的开发环境。这非常适合较大的贡献，或者你不愿配置本地环境的情况。
+
+<CodespacesButton owner='microsoft' repo='aspire.dev' />
+
+:::note
+如果你选择使用 Codespaces，也请继续阅读本指南的其余部分，了解写作风格、代码质量和贡献流程方面的信息。请从下方的[写作风格部分](#writing-style-guide)继续阅读。
+:::
+
+### 本地开发
+
+如果你更喜欢在本地工作，可以在自己的机器上搭建开发环境。请按照下面的说明开始。
+
+## 📋 先决条件
+
+开始之前，请确保已安装以下内容：
+
+- [Node.js](https://nodejs.org/en/download)（建议使用 LTS 版本）- 用于运行开发服务器
+- [Bun](https://bun.sh/docs/installation) - 快速的 JavaScript 运行时和包管理器，用于安装依赖、运行脚本并构建站点
+- [Visual Studio Code](https://code.visualstudio.com/) - 推荐的代码编辑器
+- [Git](https://git-scm.com/downloads) - 用于版本控制
+
+## ⚙️ 本地开发环境搭建
+
+<Steps>
+
+1. 克隆 `aspire.dev` 仓库。
+
+    ```bash
+    git clone https://github.com/microsoft/aspire.dev.git
+    ```
+
+1. 进入 `aspire.dev` 目录。
+
+    ```bash
+    cd aspire.dev
+    ```
+
+1. 安装依赖
+
+    ```bash
+    bun install
+    ```
+
+    :::note
+    本仓库使用 [Bun](https://bun.sh/docs/installation) 安装依赖并运行脚本。其他包管理器不会使用仓库的 `bun.lock`，也不会应用其中的依赖补丁。
+    :::
+
+1. 运行开发服务器
+
+    ```bash
+    bun run dev
+    ```
+
+    这会启动前端的 Vite 开发服务器，并提供热重载能力。
+
+1. 在本地查看站点
+
+    打开浏览器访问 `http://localhost:4321`（或终端中显示的端口）
+
+    :::tip
+    在本地开发期间，站点的搜索功能处于禁用状态。这是正常行为，因为搜索索引是在生产构建过程中生成的。要测试搜索功能，可以在本地运行生产构建 `bun run build`，然后使用 `bun run preview` 预览。
+    :::
+
+</Steps>
+
+### 已知的格式限制
+
+我们在 `package.json` 中提供了 `lint` 和 `format` 脚本，用于帮助保持代码质量与一致性。你并不需要手动运行它们。不过，无论是否运行这些脚本，处理 MDX 文件时都要注意以下已知限制。
+
+<Aside type="caution">
+
+**Prettier 与 Steps 组件**
+
+在格式化包含 `Steps` 组件的 MDX 文件时，Prettier 格式化器存在一个已知限制。Prettier 会错误地把所有有序列表（`ol`）转换成单行，导致步骤渲染出错。
+
+**变通方法：** 始终确保 `Steps` 组件中每个步骤项之间留有一个空行。例如：
+
+```md
+<Steps>
+
+1. First step with content
+
+1. Second step with content
+
+1. Third step with content
+
+</Steps>
+```
+
+如果步骤之间没有空行，内部内容就无法正确渲染。如果你在运行 `bun run format` 后发现步骤显示异常，请在提交前手动把空行加回去。
+
+</Aside>
+
+## ➡️ Git 工作流
+
+<Steps>
+
+1. 从 issue 开始（或从最终会形成 issue 的讨论开始）
+1. Fork 仓库
+
+    如本地开发环境搭建一节所述，首先将 `aspire.dev` 仓库 Fork 到你自己的 GitHub 账号
+
+1. 为你的修改创建一个新分支
+
+    ```bash
+    git checkout -b feature/your-feature-name
+    ```
+
+1. 进行修改，并参照写作风格指南
+1. 使用描述性的提交信息提交
+1. 推送到你的 Fork
+1. 创建拉取请求，并始终遵守[行为准则](https://github.com/microsoft/aspire.dev/blob/main/CODE_OF_CONDUCT.md)
+
+</Steps>
+
+## 🧩 添加新的框架集成
+
+如果你构建了新的 Community Toolkit 托管集成（例如 `CommunityToolkit.Aspire.Hosting.<Framework>`），并希望在 `aspire.dev` 上为其编写文档，则需要改动多个文件。下面以 Perl 集成为例，概述具体步骤：
+
+<Steps>
+
+1. **创建文档页面**
+
+    在 `src/frontend/src/content/docs/integrations/frameworks/<framework>.mdx` 添加一个新的 MDX 文件。可参考现有的框架页面（例如 `python.mdx` 或 `java.mdx`）作为模板。添加包含 `title` 的 frontmatter、所需组件的 import，以及表明它是 Community Toolkit 集成的 `Badge`。
+
+1. **添加图标资源**
+
+    将框架的 SVG 图标放到 `src/frontend/src/assets/icons/`。在 MDX 页面中通过 import 的 `Image` 组件引用它。
+
+1. **注册侧边栏条目**
+
+    在 `src/frontend/config/sidebar/integrations.topics.ts` 中，把框架添加到框架列表中（保持字母顺序）：
+
+    ```ts
+    { label: '<Framework>', slug: 'integrations/frameworks/<framework>' },
+    ```
+
+1. **添加 NuGet 包名称**
+
+    在 `src/frontend/src/data/aspire-integration-names.json` 中添加集成的完整 NuGet 包名称（保持字母顺序）：
+
+    ```json
+    "CommunityToolkit.Aspire.Hosting.<Framework>",
+    ```
+
+1. **添加许可证归属信息**
+
+    如果你的集成使用了带有特定许可证的资源或技术，请在 `src/frontend/src/data/thanks-license-titles.ts` 中添加条目：
+
+    ```ts
+    '<key>': '<License>: <URL>',
+    ```
+
+</Steps>
+
+完成这些修改后，在本地运行 `bun run dev`（或 `aspire start`）验证页面能否正确渲染、侧边栏导航是否正常、图标是否按预期显示。
+
+## ✍️ 写作风格指南
+
+<span id="writing-style-guide"></span>
+
+为 `aspire.dev` 做贡献时，请遵循以下写作准则，以确保一致性和清晰度：
+
+- **使用清晰简洁的语言** - 力求简单。除非必要，避免使用行话；技术术语首次出现时应加以解释。
+- **保持一致** - 遵循现有的术语、格式和结构约定。可参考其他文档页面中的示例。
+- **使用主动语态** - 使用主动语态可以让说明和解释更直接、更有吸引力。
+- **使用句首大写** - 在标题、侧边栏和目录中，仅首字母大写和专有名词大写。
+- **保持包容** - 使用尊重所有读者的包容性语言。避免带有性别倾向的措辞和刻板印象。
+- **提供示例** - 在适用的情况下，包含代码片段或示例来说明概念。
+- **注意语法和拼写** - 校对你的贡献内容，确保没有错误和错别字。
+- **合理安排内容结构** - 使用标题、副标题和列表组织信息，让读者易于跟进。
+- **链接到相关资源** - 提到概念、工具或相关文档时，提供链接帮助读者获得更多信息。
+- **遵循格式约定** - 对代码片段、命令和技术术语使用一致的格式。可参考本指南中的示例。
+- **审阅现有内容** - 在添加新内容之前，先审阅现有文档，避免重复并确保内容连贯。
+
+### 第三方链接
+
+当第三方链接有助于读者完成任务或理解主题时，使用它们是恰当的。以下标准既适用于人工撰写的内容，也适用于生成的内容：
+
+- **谨慎使用链接** - 仅在直接相关时才包含第三方链接。如果 Aspire 文档覆盖了相同信息，请优先使用 Aspire 文档。
+- **中立地呈现资源** - 客观地描述第三方资源。避免背书、营销宣传、带推广性质的对比，以及引导购买或注册的号召。
+- **避免推广** - 不要添加以宣传第三方产品或将其定位为 Aspire 首选替代品为主要目的的链接或周边内容。
+- **选择有实质内容的链接目标** - 链接到技术文档或其他有实质内容的资源。除下述例外情况外，不要链接到产品页、定价页、线索收集页或销售页。
+- **允许必要的例外** - 允许链接到先决条件下载页或账号注册页、成本规划所需的定价或计费说明，以及归属与致谢页面上的项目说明或链接。每个例外都应限制在使其成为必要的上下文之内。
+- **披露关联关系** - 在拉取请求描述的 **第三方链接与关联关系** 一节中，披露与被链接组织之间任何实质性的关联，例如雇佣、赞助或所有权关系。有关联关系并不会自动使链接失效，但该链接及其周边内容必须符合同样的编辑标准。
+- **审阅生成的内容** - 自动更新和自动生成的目录也不豁免。当目录的明确目的就是如此时，它们可以复制上游元数据，但负责审查的维护者必须对周边内容和链接目标应用同样的编辑标准。
+
+### AppHost 专用的 TypeScript 与 C# 内容
+
+在编写会在 TypeScript 和 C# 之间变化的 AppHost 专用内容时，请使用带 `syncKey='aspire-lang'` 的同步 `Tabs` 与 `TabItem` 块。把 TypeScript 放在前面，这样对于没有保存过偏好的读者，`apphost.mts` 会成为默认选项。每个代码片段都应拥有自己的 TypeScript 和 C# 选择器，共享的同步键会让选中的语言在整页中保持一致。
+
+对于包管理器、部署目标、IDE 或 CLI 变体等其他选项，请使用 `Tabs`。
+
+如果某项功能目前只在 C# AppHost 中可用，请只展示 C# 示例，并添加一条说明。不要为单语言示例添加语言选择器。
+
+为了让 **本页内容** 目录稳定地收录某个标题，请把标题定义在 `Pivot` 和 `Tabs` 之外。这些组件内部的标题经常被遗漏，或者在生成的目录中产生不完整的结果。
+
+## 📝 编写 Markdown
+
+下面是一些常见的 Markdown 格式示例，可帮助你编写文档：
+
+### Frontmatter
+
+你可以通过在页面 frontmatter 中设置值来自定义 `aspire.dev` 上的各个页面。
+Frontmatter 位于文件顶部，以 `---` 分隔符包裹：
+
+```md title="src/content/docs/example.md"
+---
+title: My page title
+---
+
+Page content follows the second `---`.
+```
+
+每个页面至少必须包含 `title`。所有可用字段以及如何添加自定义字段的说明，请参阅 [frontmatter 参考](https://starlight.astro.build/reference/frontmatter/)。
+
+#### 社交卡片元数据（Open Graph）
+
+Aspire 会在构建时自动为每个页面生成 Open Graph 图片。每张卡片都以站点范围的 `og-image.png` 作为满版背景，并在其上叠加主题胶囊标签（图标与主题侧边栏中所见的一致）、页面 `title`，以及页面描述（如果有）。过长的标题和描述会用省略号截断，以便预览在小尺寸社交卡片上仍然清晰可读。生成的图片位于 `/og/<slug>.png`，由页面的 `og:image` 和 `twitter:image` 元标签引用，因此在 Discord、Slack、Twitter/X、LinkedIn 及其他平台上分享的链接都会呈现独一无二的预览。
+
+要为特定页面自定义社交卡片，请设置以下可选 frontmatter 字段之一：
+
+```md title="src/content/docs/example.mdx"
+---
+title: My page title
+description: A short summary rendered on the card and shown next to the
+  social-card image on most platforms.
+# Use a custom image instead of the auto-generated one. Accepts an absolute URL
+# or a site-relative path.
+ogImage: /img/custom-card.png
+# Or opt out of dynamic image generation entirely and fall back to the
+# site-wide og-image.png.
+og: false
+---
+```
+
+生成的图片 URL 和站点相对路径的 `ogImage` 覆盖值会使用 `astro.config.mjs` 中的 `site` URL。绝对路径的 `ogImage` URL 会原样使用。
+
+有意不设置描述的页面（例如主页或启动式落地页）会回退到站点范围的营销描述。已翻译页面复用站点范围的 `og-image.png`，以便在各语言区域中展示相同的图像。
+
+[支持策略页面](/zh-cn/support/) 使用数据驱动的卡片，而不是通用卡片。它的 `ogImage` frontmatter 指向 `/og/support.png`，由 `src/pages/og/support.png.ts` 在构建时根据页面上的表格渲染。该卡片会显示受支持的版本、其最新补丁、支持结束时间、最新的已停止支持版本，以及「最后更新」日期。由于卡片直接读取 `support.mdx`，因此不存在需要更新的第二份日期副本。
+
+请保持「支持的版本」和「已停止支持的版本」标题、表格列名以及「最后更新：月 日, 年」徽标可被识别。`src/utils/support-lifecycle.ts` 中的 `parseSupportLifecycle` 会据此进行匹配，一旦页面无法被解析，`tests/unit/support-lifecycle.vitest.test.ts` 就会失败。
+
+### 标题
+
+使用 `#` 符号创建标题。`#` 符号越多，标题层级越小：
+
+```md title="src/content/docs/example.md"
+## Heading 2
+### Heading 3
+#### Heading 4
+```
+
+标题会自动生成为书签（可分享的深层链接），便于导航。
+
+<Aside type="note">
+  避免在内容中使用一级标题（`#`），它被保留用于 frontmatter 中定义的页面标题。
+</Aside>
+
+<Aside type="tip">
+  要配置哪些标题显示在 **本页内容** 侧边栏中，请使用 `tableOfContents` frontmatter 字段。详见 [tableOfContents 参考](https://starlight.astro.build/reference/frontmatter/#tableofcontents)。
+</Aside>
+
+### 文本格式
+
+**粗体文本** 使用双星号创建：
+
+```md title="src/content/docs/example.md"
+**Bold text**
+```
+
+_斜体文本_ 使用 `_`（或单个星号 `*`——虽然同样有效，但为了保持一致，我们建议使用 `_`）创建：
+
+```md title="src/content/docs/example.md"
+_Italic text_
+```
+
+`行内代码` 使用反引号创建：
+
+```md title="src/content/docs/example.md"
+`Inline code`
+```
+
+### 链接
+
+链接使用方括号和圆括号创建：
+
+```md title="src/content/docs/example.md"
+[David Pine](https://davidpine.net)
+```
+
+渲染结果如下：
+
+[David Pine](https://davidpine.net)
+
+此外，链接到 `aspire.dev` 内的其他页面时，请使用站点相对路径：
+
+```md title="src/content/docs/example.md"
+[Build your first Aspire app](/get-started/first-app/)
+```
+
+渲染结果如下：
+
+[构建你的第一个 Aspire 应用](/zh-cn/get-started/first-app/)
+
+:::note
+站点相对链接应始终以斜杠 `/` 结尾，以确保导航正确。
+<LearnMore>
+这是 `aspire.dev` 的默认配置，更多信息请参阅 [Astro 文档：trailingSlash](https://docs.astro.build/en/reference/configuration-reference/#trailingslash)。
+</LearnMore>
+:::
+
+### 列表
+
+无序列表使用 `-`（或 `*`——虽然同样有效，但为了保持一致，我们建议使用 `-`）：
+
+```md title="src/content/docs/example.md"
+- First item
+- Second item
+- Third item
+```
+
+渲染结果如下：
+
+- 第一项
+- 第二项
+- 第三项
+
+有序列表使用数字：
+
+```md title="src/content/docs/example.md"
+1. First step
+2. Second step
+3. Third step
+```
+
+渲染结果如下：
+
+1. 第一步
+2. 第二步
+3. 第三步
+
+### 代码块
+
+使用三个反引号并加上语言标识，以获得语法高亮：
+
+````md title="src/content/docs/example.md"
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+builder.AddDotnetProject("apiservice", "../ApiService/ApiService.csproj");
+```
+````
+
+渲染结果如下：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+builder.AddDotnetProject("apiservice", "../ApiService/ApiService.csproj");
+```
+
+要为代码块添加标题，请使用以下语法：
+
+````md title="src/content/docs/example.md"
+```csharp title="Program.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+builder.AddDotnetProject("apiservice", "../ApiService/ApiService.csproj");
+```
+````
+
+渲染结果如下：
+
+```csharp title="Program.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+builder.AddDotnetProject("apiservice", "../ApiService/ApiService.csproj");
+```
+
+### 引用块
+
+使用 `>` 创建引用块：
+
+```md title="src/content/docs/example.md"
+> This is a note or important callout.
+```
+
+渲染结果如下：
+
+> 这是一段提示或重要说明。
+
+### 表格
+
+使用竖线 `|` 和连字符 `-` 创建表格。表格前后保留一个空行，为每个表头提供一个分隔单元格，并在每个分隔单元格中至少使用三个连字符：
+
+```md title="src/content/docs/example.md"
+| Feature | Description | Status |
+| ------- | ----------- | ------ |
+| Dashboard | Web-based monitoring | Available |
+| Telemetry | OpenTelemetry support | Available |
+| Deployment | Kubernetes deployment | Preview |
+```
+
+渲染结果如下：
+
+| 功能 | 描述 | 状态 |
+| ------- | ----------- | ------ |
+| 仪表板 | 基于 Web 的监视 | 可用 |
+| 遥测 | OpenTelemetry 支持 | 可用 |
+| 部署 | Kubernetes 部署 | 预览 |
+
+<Aside type="tip">
+  可以用冒号对齐各列：`| :--- |` 左对齐、`| :---: |` 居中、`| ---: |` 右对齐。
+</Aside>
+
+### 水平线
+
+使用三个或更多连字符、星号或下划线创建水平线：
+
+```md title="src/content/docs/example.md"
+---
+```
+
+渲染结果如下：
+
+---
+
+### 删除线
+
+使用双波浪号创建删除线文本：
+
+```md title="src/content/docs/example.md"
+~~This text is crossed out~~
+```
+
+渲染结果如下：
+
+~~这段文本被划掉了~~
+
+### 任务列表
+
+在 Markdown 中创建交互式任务列表：
+
+```md
+- [x] Add Aspire to your project
+- [x] Configure service defaults
+- [ ] Deploy to Azure
+- [ ] Set up monitoring
+```
+
+渲染结果如下：
+
+- [x] 将 Aspire 添加到你的项目
+- [x] 配置服务默认值
+- [ ] 部署到 Azure
+- [ ] 设置监视
+
+### 嵌套列表
+
+通过缩进两个空格来嵌套列表：
+
+```md
+- Aspire components
+  - Databases
+    - PostgreSQL
+    - Redis
+  - Messaging
+    - RabbitMQ
+    - Azure Service Bus
+```
+
+渲染结果如下：
+
+- Aspire 组件
+  - 数据库
+    - PostgreSQL
+    - Redis
+  - 消息传递
+    - RabbitMQ
+    - Azure Service Bus
+
+### 转义字符
+
+使用反斜杠 `\` 转义特殊的 Markdown 字符：
+
+```md
+\*This text is not italic\*
+\[This is not a link\]
+```
+
+渲染结果如下：
+
+\*This text is not italic\*
+\[This is not a link\]
+
+### 换行
+
+在行末用两个或更多空格创建换行：
+
+```md
+First line with two spaces at the end  
+Second line
+```
+
+或者使用空行来创建段落分隔。
+
+## ➕ Markdown 扩展
+
+`aspire.dev` 站点支持多种 Markdown 扩展，可增强你的文档：
+
+### Mermaid 图
+
+你可以用代码块编写 Mermaid 图。Pele 在生成页面时会把这些图渲染为 SVG，其颜色会跟随所选站点主题，而无需在浏览器端重新渲染。架构图支持 `logos`、`iconoir` 和自定义 `aspire` 图标包。
+
+为具名资源使用技术专属图标，例如 `logos:redis`、`logos:postgresql` 或 `logos:rabbitmq-icon`。为与语言无关的概念使用角色图标：AppHost 使用 `iconoir:network`，托管集成使用 `iconoir:puzzle`，客户端集成使用 `iconoir:server-connection`，应用程序使用 `iconoir:code`。对于未指明的基础设施，或没有合适内置徽标的技术，请保留 `server` 和 `database` 等内置图标。
+
+当 `logos` 包中没有合适的徽标时，可通过本地 `aspire` 图标包复用 `src/assets/icons/` 中已有的产品图案，例如 `aspire:microsoft-foundry` 或 `aspire:azure-key-vault`。渲染器会内嵌这些资源并保持其宽高比，在有浅色和深色变体时同样如此。按含义选择概念性图标：AI 模型和部署使用 `iconoir:sparks`，机密使用 `iconoir:key`，工作区使用 `iconoir:folder`。在标签中使用当前的产品名称，但不要改动 API 或包标识符。
+
+````md title="src/content/docs/example.md"
+```mermaid
+graph TD
+    A[build-apiservice] --> C[push-apiservice]
+    B[provision-container-registry] --> C
+    C --> D[deploy-apiservice]
+    E[provision-cosmosdb] --> D
+    F[provision-identity] --> D
+```
+````
+
+渲染结果如下：
+
+```mermaid
+graph TD
+    A[build-apiservice] --> C[push-apiservice]
+    B[provision-container-registry] --> C
+    C --> D[deploy-apiservice]
+    E[provision-cosmosdb] --> D
+    F[provision-identity] --> D
+```
+
+### 旁注
+
+[旁注](https://starlight.astro.build/components/asides/)（又译 "admonition"、"callout" 或 "alert"）是用于突出重要信息、提示、警告或说明的特殊高亮块。
+
+在 Markdown 和 [MDX](#write-mdx) 中，`:::` 语法可创建类型为 `note`、`tip`、`caution` 或 `danger` 的旁注：
+
+在 `aspire.dev` 文档（包括 `.mdx` 页面）中，请将 `:::` 语法作为默认模式。只有当你确实需要围栏式提示块无法清晰表达的纯 JSX 组合模式时，才优先使用 `Aside` 组件。
+
+````md title="src/content/docs/example.md"
+:::note
+Some content in an aside.
+:::
+
+:::caution
+Some cautionary content.
+:::
+
+:::tip
+
+Other content is also supported in asides.
+
+```js
+// A code snippet, for example.
+```
+
+:::
+
+:::danger
+Do not give your password to anyone.
+:::
+````
+
+渲染结果如下：
+
+:::note
+旁注中的一些内容。
+:::
+
+:::caution
+一些需要注意的内容。
+:::
+
+:::tip
+
+旁注中也支持其他内容。
+
+```js
+// A code snippet, for example.
+```
+
+:::
+
+:::danger
+不要把你的密码告诉任何人。
+:::
+
+此外，`aspire.dev` 通过 [社区插件](https://starlight-github-alerts.netlify.app/getting-started/) 支持 [GitHub 提醒](https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax#alerts)语法：
+
+例如，你可以这样写：
+
+#### 说明
+
+```md title="src/content/docs/example.md"
+> [!NOTE]
+> Useful information that users should know, even when skimming content.
+```
+
+渲染结果如下：
+
+> [!NOTE]
+> Useful information that users should know, even when skimming content.
+
+完整演示请见：[Starlight：GitHub 提醒](https://starlight-github-alerts.netlify.app/demo/)。
+
+<LearnMore>
+如果你需要纯 JSX 的替代方案，请参阅下方的 [Aside 组件](#aside-组件) 一节。
+</LearnMore>
+
+## ☑️ 编写 MDX
+
+<p id="write-mdx"></p>
+
+MDX 文件使用 `.mdx` 扩展名，把标准 Markdown 与 JSX 的能力结合在一起。这意味着你可以在同一个文件里编写内容并无缝嵌入交互式组件。
+
+<LearnMore>
+[进一步了解 MDX](https://mdxjs.com/docs/what-is-mdx/)。
+</LearnMore>
+
+借助 Astro 组件的能力，你可以用交互式元素、自定义布局和动态内容来增强文档。要使用 `aspire.dev` 中可用的任意 Starlight 内置组件或自定义组件，只需在 MDX 文件顶部导入它们，然后像普通 JSX 组件一样使用即可。
+
+### LinkButton 组件
+
+```mdx title="src/content/docs/example.mdx"
+---
+title: Example MDX Page
+---
+
+import { LinkButton } from '@astrojs/starlight/components';
+
+Here's an example of an MDX page with a custom button:
+
+<LinkButton href="https://aspire.dev" variant="primary">
+  Visit aspire.dev
+</LinkButton>
+```
+
+渲染结果如下：
+
+下面是一个带自定义按钮的 MDX 页面示例：
+
+<LinkButton href="https://aspire.dev" variant="primary">
+  访问 aspire.dev
+</LinkButton>
+
+<LearnMore>
+如需查看所有可用组件，请参阅：[Starlight：组件](https://starlight.astro.build/components/using-components/)。
+</LearnMore>
+
+### FileTree 组件
+
+使用 `starlight-plugin-icons` 中的 `FileTree` 组件，让文件和文件夹条目以图标形式渲染：
+
+````mdx title="src/content/docs/example.mdx"
+---
+title: Example MDX Page
+---
+
+import FileTree from 'starlight-plugin-icons/components/FileTree.astro';
+
+<FileTree>
+- src/
+  - components/
+    - Example.astro
+  - content/
+    - docs/
+      - example.mdx
+</FileTree>
+````
+
+### Aside 组件
+
+对于新的文档内容，请优先使用 `:::` 提示块。Starlight 的 `Aside` 组件是在需要在提示块内部进行 JSX 组合时的备用方案：
+
+````mdx title="src/content/docs/example.mdx"
+---
+title: Example MDX Page
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside>Some content in an aside.</Aside>
+
+<Aside type="caution">Some cautionary content.</Aside>
+
+<Aside type="tip">
+
+  Other content is also supported in asides.
+
+  ```js
+  // A code snippet, for example.
+  ```
+
+</Aside>
+
+<Aside type="danger">Do not give your password to anyone.</Aside>
+````
+
+渲染结果如下：
+
+<Aside>旁注中的一些内容。</Aside>
+
+<Aside type="caution">一些需要注意的内容。</Aside>
+
+<Aside type="tip">
+
+  旁注中也支持其他内容。
+
+```js
+// A code snippet, for example.
+```
+
+</Aside>
+
+<Aside type="danger">不要把你的密码告诉任何人。</Aside>
+
+### 使用自定义组件
+
+import tsConfig from "../../../../../tsconfig.json?raw";
+
+要使用 `aspire.dev` 中可用的自定义组件，请在 MDX 文件顶部导入它们。自定义组件的导入依赖已配置的别名——更多信息请查看 `tsconfig.json` 文件：
+
+<Code code={tsConfig} lang="json" title="tsconfig.json" mark={8} />
+
+通过 `@components` 别名，你可以轻松地从 `frontend/src/components/` 目录导入任意自定义组件。例如，要导入本指南中使用的 `LearnMore` 组件：
+
+```mdx title="src/content/docs/example.mdx"
+---
+title: Example MDX Page
+---
+
+import LearnMore from '@components/LearnMore.astro';
+
+Here's an example of using the `LearnMore` component:
+
+<LearnMore>
+  Please give our [repository a star on GitHub! ⭐](https://github.com/microsoft/aspire.dev)
+</LearnMore>
+```
+
+### Aspire 语言选择器
+
+对于在 TypeScript 和 C# 之间切换的 AppHost 内容，请使用同步的 `Tabs` 与 `TabItem` 块。把 TypeScript 放在前面，这样 `apphost.mts` 标签页会出现在左侧并默认选中。每个 AppHost 代码片段都应拥有自己的选择器，页面上的所有 AppHost 语言选择器都应共享 `syncKey='aspire-lang'`，让读者的语言选择适用于整页。
+
+把共享的章节标题放在标签页之外。例如，在 `Tabs` 块之前写 `## Add a Redis resource`，然后在 `csharp` 和 `typescript` 标签项中放置各语言专属的代码。这样有助于让 **本页内容** 导航保持准确。
+
+````mdx title="src/content/docs/example.mdx"
+---
+title: Example MDX Page
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addRedis("cache");
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withReference(cache);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddRedis("cache");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(cache);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+````
+
+如果差异并不涉及 AppHost 语言，请继续使用普通的 `Tabs`。
+
+同一条目录规则也适用于 `Tabs`：如果某个标题应当出现在 **本页内容** 中，请把该标题放在组件之外，只在内部放置各变体专属的正文内容。
+
+渲染结果如下：
+
+下面是使用 `LearnMore` 组件的示例：
+
+<LearnMore>
+  请给我们的 [GitHub 仓库加个星标！⭐](https://github.com/microsoft/aspire.dev)
+</LearnMore>
+
+## Dev Hub 内容
+
+[Dev Hub](/hub/) 中展示的内容位于 `src/data/dev-hub.ts`（相对于 `src/frontend`）。请复用现有的文档、示例 ID 和共享数据，而不要维护一份单独的资源目录。
+
+术语表定义和示例位于 `src/content/glossary/`。请以现有术语为模板，保持文件名（术语 ID）稳定，并保留 `legacyAnchors`，以确保现有链接继续有效。
+
+要刷新 Browse 使用的官方博客存档，请在 `src/frontend` 下运行 `bun run update:blogs`。Hub 的精选文章仍单独在 `src/data/dev-hub.ts` 中维护。
+
+修改交互式搜索组件时，请复用 `SearchField` 和共享的搜索样式，而不要为每个页面单独覆盖输入框高度、排版、颜色或清除图标。保留上下文相关布局，但使用同样的全尺寸输入框处理方式；紧凑的导航控件可以使用共享的小尺寸变体。
+
+页面内的 `.search-empty` 面板保持虚线边框，与搜索区域的左边缘对齐，并限制宽度，使文案和装饰性的 Aspire 机器人保持在一起，同时避免过大的侧边留白。请把内容组织在 `.search-empty-content` 容器中。使用简短的标题，把查询内容放在 `.search-empty-query` 中，并将引导说明、生效中的筛选器和唯一的带轻微边框的恢复按钮放在该容器内。在标题、辅助文本和恢复操作之间留出呼吸空间。共享样式会在右侧为机器人预留空间，并在移动端缩小它的尺寸。该图案不会出现在屏幕阅读器的播报中，也会被排除在紧凑的侧边栏筛选器之外。
+
+Pagefind 内置的清除操作不会触发 `input` 事件。在结果刷新期间也要让对话框的 API 快捷链接 URL 保持同步。
+
+空状态下的恢复操作应保留有用的搜索意图：如果能通过清除筛选器恢复该查询的匹配结果，就清除筛选器；否则，如果所选筛选器仍有结果，就清除查询。只有当单独改动任一者都无法恢复结果时，才同时重置两者。请使用现有的匹配规则和分面默认值，保留排序，并把不可用数据与零匹配区分开来。
+
+空状态下只显示一个恢复操作，不要出现与之竞争的工具栏重置链接。当有结果时，只显示一个工具栏操作：如果只有筛选器，显示 **清除筛选器**；如果查询与筛选器同时存在，显示 **重置全部**。只有查询时，只需要输入框的清除图标。在所有状态下都要保持各筛选控件可编辑。
+
+除了直接加载页面，还要通过客户端导航测试 Hub 控件。选择不同的资源结果页面时，在导航稳定后平滑滚动到面包屑，并使用站点固定页头的滚动偏移量，同时保留分页焦点。遵循减少动态效果的首选项，改用即时滚动。选择当前页面是无操作；搜索、筛选和浏览器历史的滚动行为保持不变。Astro 会从传入页面中移除 `noscript` 元素，因此延迟加载的资源图片使用惰性模板，并配有独立的无 JavaScript 标记。保留路由器拥有的历史状态，并在离开页面时释放监听器。
+
+## 响应式组件设计
+
+请使用 `src/styles/aspire-brand.css` 中共享的 Aspire 排版、图标和控件令牌。正文副本和可编辑字段使用 `--aspire-text-body`，次要标签使用 `--aspire-text-small`，紧凑控件使用 `--aspire-text-control`，非交互元数据使用 `--aspire-text-meta`。导航字形使用 `--aspire-icon-size`；插图图案可以使用自己的尺寸。
+
+所有颜色同样来自 `aspire-brand.css`。优先使用能感知主题的语义令牌（`--aspire-surface-*`、`--aspire-text`、`--aspire-text-muted`、`--aspire-text-subtle`、`--aspire-border*`、`--aspire-accent*`、`--aspire-action-*`）；只有在没有合适语义角色时，才回退到基础层级（`--aspire-purple-*`、`--aspire-ink-*`、`--aspire-gray-*` 或某个强调色相）。对于半透明变体，请混合某个令牌而不是添加字面值，例如 `color-mix(in srgb, var(--aspire-accent) 18%, transparent)`。`design-tokens` 单元测试会在 `src/` 下其他任何位置出现原始十六进制、`rgb()` 或 `hsl()` 值时失败，并会检查两种主题下语义文本与表面配对的 WCAG 对比度。
+
+紧凑的移动端控件使用 `--aspire-touch-target`（默认字号下为 34px），与 **本页内容** 的视觉尺度相匹配。主要行动号召可以更大。行内正文链接保持行内，代码复制字形的大小应独立于其按钮。让长标签纵向增长，而不是被裁剪。对于应按驼峰命名或标点边界换行且不改变文本的标识符，请使用 `ReadableText`，并使用 Starlight 现有的 50em 和 72rem 断点。
+
+通过共享的移动端菜单保持重要目标可达。面包屑以可换行的层级轨迹显示，上级链接带下划线，当前页面以纯文本显示。请让该导航与 **本页内容** 目录保持区分。当折叠筛选器或其他控件时，请把隐藏的控件从 Tab 键顺序中移除，而不是裁剪其容器。
+
+请在 320px、手机横屏、平板和桌面宽度下，以及两种主题中检查新组件。验证键盘焦点、触摸交互、放大的文本大小与间距，以及客户端导航。代码块和二维表格可以在各自带标签的区域内滚动；整个页面不应出现水平滚动。
+
+## 🆘 获取帮助
+
+- **Issues** - 通过 [GitHub Issues](https://github.com/microsoft/aspire.dev/issues) 报告 bug 或请求功能
+- **Discussions** - 加入 [GitHub Discussions](https://github.com/microsoft/aspire.dev/discussions) 中的讨论
+- **Discord** - 在 [Aspire Discord](https://discord.com/invite/raNPcaaSj8) 上与社区交流

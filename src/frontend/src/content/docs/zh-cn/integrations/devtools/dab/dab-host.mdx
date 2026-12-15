@@ -1,0 +1,269 @@
+---
+title: 在 AppHost 中设置 Data API Builder
+description: 安装 Data API Builder 托管集成、挂载配置文件、引用数据库、自定义映像并检查运行状况。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import dabIcon from '@assets/icons/data-api-builder-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<Image
+  src={dabIcon}
+  alt="Data API Builder 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 [📦 CommunityToolkit.Aspire.Hosting.Azure.DataApiBuilder](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.Azure.DataApiBuilder) 包的 AppHost API 参考。集成工作流请从 [Data API Builder 入门](../dab-get-started/) 开始；使用方应用示例请参阅 [将 Aspire 应用连接到 Data API Builder](../dab-connect/)。
+
+## 安装
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.Azure.DataApiBuilder
+```
+
+或者手动添加包：
+
+```csharp title="AppHost.cs"
+#:package CommunityToolkit.Aspire.Hosting.Azure.DataApiBuilder@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="CommunityToolkit.Aspire.Hosting.Azure.DataApiBuilder" Version="*" />
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.Azure.DataApiBuilder
+```
+
+这会将包添加到 `aspire.config.json`。执行 `aspire restore` 后，`.aspire/modules/aspire.mjs` 会包含 <ApiReference name="Aspire.Hosting.DataApiBuilderHostingExtension.AddDataAPIBuilder" /> 以及导出的资源属性。
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 和
+  [`aspire restore`](/zh-cn/reference/cli/commands/aspire-restore/)。
+</LearnMore>
+
+## 添加 Data API Builder 资源
+
+该集成默认使用 `dab-config.json`。此文件必须在 AppHost 生成应用程序模型时存在。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var database = builder.AddSqlServer("sql")
+    .AddDatabase("catalog");
+
+var dab = builder.AddDataAPIBuilder("dab")
+    .WithReference(database);
+
+builder.AddDotnetProject("web", "../Web/Web.csproj")
+    .WithReference(dab);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const sql = await builder.addSqlServer('sql');
+const database = await sql.addDatabase('catalog');
+
+const dab = await builder.addDataAPIBuilder('dab').withReference(database);
+
+await builder.addNodeApp('web', './web', 'index.js').withReference(dab);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+该集成运行 `mcr.microsoft.com/azure-databases/data-api-builder:1.6.77`，将容器的端口 `5000` 映射到由 Aspire 托管的 HTTP 终结点，启用 OTLP 导出，并检查 `/health`。
+
+<Aside type="note">
+  通过此集成，Data API Builder 仅公开 HTTP。源代码中定义了 HTTPS
+  常量，但并未注册 HTTPS 终结点。
+</Aside>
+
+## 配置数据库连接
+
+从 DAB 引用每个数据库资源，然后在 `dab-config.json` 中读取由 Aspire 注入的连接字符串。对于名为 `catalog` 的数据库资源，请使用 `ConnectionStrings__catalog`：
+
+```json title="dab-config.json"
+{
+  "$schema": "https://github.com/Azure/data-api-builder/releases/download/v1.6.77/dab.draft.schema.json",
+  "data-source": {
+    "database-type": "mssql",
+    "connection-string": "@env('ConnectionStrings__catalog')"
+  },
+  "runtime": {
+    "rest": {
+      "enabled": true,
+      "path": "/api"
+    },
+    "graphql": {
+      "enabled": true,
+      "path": "/graphql"
+    }
+  },
+  "entities": {
+    "Product": {
+      "source": "dbo.Products",
+      "permissions": [
+        {
+          "role": "anonymous",
+          "actions": ["read"]
+        }
+      ]
+    }
+  }
+}
+```
+
+此实体的 REST 路由为 `/api/Product`；GraphQL 请求使用 `/graphql`。
+
+## 挂载多个配置文件
+
+将每个配置路径传递给 `AddDataAPIBuilder` 或 `addDataAPIBuilder`。每个文件都以只读方式挂载到容器中的 `/App` 下。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var dab = builder.AddDataAPIBuilder(
+    "dab",
+    ["dab-config.json", "dab-config.admin.json"]);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const dab = await builder.addDataAPIBuilder('dab', {
+  configFilePaths: ['./dab-config.json', './dab-config.admin.json'],
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+## 自定义容器映像
+
+DAB 资源是标准容器资源，因此你可以替换注册表、映像或标记：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var dab = builder.AddDataAPIBuilder("dab")
+    .WithImageRegistry("myregistry.azurecr.io")
+    .WithImage("custom-dab")
+    .WithImageTag("1.0.0");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const dab = await builder.addDataAPIBuilder('dab');
+await dab.withImageRegistry('myregistry.azurecr.io');
+await dab.withImage('custom-dab');
+await dab.withImageTag('1.0.0');
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+## 使用终结点属性
+
+该资源导出其主要终结点、主机、端口和 URI 表达式，以便在自定义 AppHost 表达式中使用：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var dab = builder.AddDataAPIBuilder("dab");
+var primaryEndpoint = dab.Resource.PrimaryEndpoint;
+var host = dab.Resource.Host;
+var port = dab.Resource.Port;
+var uri = dab.Resource.UriExpression;
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const dab = await builder.addDataAPIBuilder('dab');
+const primaryEndpoint = await dab.primaryEndpoint();
+const host = await dab.host();
+const port = await dab.port();
+const uri = await dab.uriExpression();
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+## 托管集成运行状况检查
+
+托管集成会自动为 `/health` 添加 HTTP 运行状况检查。Aspire 使用它来报告 DAB 资源何时就绪。
+
+## 另请参阅
+
+- [将 Aspire 应用连接到 Data API Builder](../dab-connect/)
+- [Data API Builder 配置](https://learn.microsoft.com/azure/data-api-builder/configuration/)
+- [Data API Builder 中的 REST API](https://learn.microsoft.com/azure/data-api-builder/concept/rest/overview)
+- [Data API Builder 中的 GraphQL](https://learn.microsoft.com/azure/data-api-builder/concept/graphql/overview)

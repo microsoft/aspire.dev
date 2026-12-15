@@ -1,0 +1,378 @@
+---
+title: Go AppHost 入门
+seoTitle: Aspire Go AppHost 与生成的 SDK 入门
+description: 使用 Aspire CLI 创建 Aspire Go AppHost，了解项目布局和生成的 SDK、添加集成，并编排其他语言的应用。
+---
+
+import FileTree from 'starlight-plugin-icons/components/FileTree.astro';
+import LearnMore from '@components/LearnMore.astro';
+
+Go AppHost 是一个 Go 程序，用于定义应用程序中的资源及其连接方式。它通过 Aspire CLI 根据你安装的托管集成生成的 Go SDK，使用与 C# AppHost 相同的应用模型。
+
+## 先决条件
+
+- [Go](https://go.dev/dl/) 1.26 或更高版本，并且 `go` 位于 `PATH` 上
+- [Aspire CLI](/zh-cn/get-started/install-cli/)
+- [Node.js](https://nodejs.org/)，用于起始模板的 React 前端
+- 如果起始模板中包含可选的 Redis 缓存，则需要容器运行时。有关受支持的选项，请参阅 [Aspire 先决条件](/zh-cn/get-started/prerequisites/)。
+
+## 创建 Go AppHost
+
+从 Go 起始模板创建新应用：
+
+```bash title="Aspire CLI"
+aspire new aspire-go-starter -n aspire-app -o aspire-app
+```
+
+该模板会创建一个 Go AppHost（`apphost.go`）、一个 Go API（`api/`）、一个 Vite 和 React 前端（`frontend/`）以及生成的 SDK。前端会等待 API 并把 `/api` 请求代理到它，并在启动时加载 `/api/weatherforecast`。发布时，前端的生成输出会被复制到 Go API 容器中，并从 `./static` 提供服务，因此部署后的应用使用单一来源。Redis 是可选的：`aspire new` 会以交互方式询问（默认是），非交互运行会跳过它，除非你传入 `--use-redis-cache true`。要从支持 Go 的模板中选择，请改为运行 `aspire new --language go`。
+
+<LearnMore>
+  有关所有选项，请参阅 [`aspire new` 命令参考](/zh-cn/reference/cli/commands/aspire-new/)。
+</LearnMore>
+
+项目具有以下结构：
+
+<FileTree>
+
+- aspire-app/
+  - .aspire/modules/  Generated Go SDK (do not edit)
+    - aspire.go
+    - base.go
+    - go.mod
+    - transport.go
+  - .vscode/
+    - extensions.json  Recommended VS Code extensions
+  - api/  Go API that the AppHost runs
+    - go.mod
+    - main.go
+    - telemetry.go
+  - frontend/  Vite and React frontend
+    - public/
+    - src/
+    - index.html
+    - package.json
+    - package-lock.json
+    - vite.config.ts
+    - ...
+  - .gitignore  Keeps the generated .aspire/ directory out of source control
+  - apphost.go  Your AppHost entry point
+  - aspire.config.json  Aspire configuration
+  - go.mod  Go module for the AppHost
+
+</FileTree>
+
+## 运行 AppHost
+
+在项目目录中，使用 Aspire CLI 启动 AppHost：
+
+```bash title="Aspire CLI"
+aspire run
+```
+
+当 `packages` 列表发生变化时，CLI 会重新生成 SDK，使用 `go run .` 启动 AppHost，并输出仪表板 URL。打开仪表板即可查看 `app` Go API 和 `frontend` 资源及其日志、跟踪和指标。如果你包含了 Redis，仪表板还会显示 `cache` 资源。打开 `frontend` 终结点即可使用 React 应用。
+
+:::note
+请始终使用 `aspire run` 启动 AppHost。CLI 会设置 SDK 用于连接 AppHost 服务器的环境变量，因此单独运行 `go run .` 会失败，并报 `REMOTE_APP_HOST_SOCKET_PATH environment variable not set`。
+:::
+
+## apphost.go
+
+AppHost 是一个 `package main` 的 Go 程序。以下示例展示了启用 Redis 的起始模板。它定义了一个 Go API、一个引用并等待该 API 的 Vite 前端以及一个 Redis 缓存：
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	// A Redis cache the API will use for read-through caching.
+	cache := builder.AddRedis("cache")
+
+	// Keep Go modules current and send traces, metrics, and logs to the dashboard.
+	api := builder.AddGoApp("app", "./api").
+		WithModTidy().
+		WithReference(cache).
+		WaitFor(cache).
+		WithHttpEndpoint(aspire.HttpEndpointEnv("PORT")).
+		WithHttpHealthCheck(aspire.HttpHealthCheckPath("/health")).
+		WithExternalHttpEndpoints().
+		WithOtlpExporter()
+
+	// Reference the app for Vite proxying and wait until it is healthy.
+	frontend := builder.AddViteApp("frontend", "./frontend").
+		WithReference(api).
+		WaitFor(api)
+
+	// Bundle the frontend into the app container for same-origin production serving.
+	api.PublishWithContainerFiles(frontend, "./static")
+
+	application, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := application.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+`PublishWithContainerFiles` 会在你发布时把前端的生成输出复制到 Go API 容器中的 `./static`。API 会从与其 API 终结点相同的来源提供这些文件。
+
+如果你省略 Redis，生成的 AppHost 就不会有 `AddRedis` 调用、`WithReference(cache)` 或 `WaitFor(cache)`。前端和发布配置保持不变。
+
+该程序包含三个部分：
+
+1. `aspire.CreateBuilder()` 连接到 CLI 启动的 AppHost 服务器并返回生成器。
+2. `AddGoApp`、`AddViteApp` 以及可选的 `AddRedis` 添加资源。每次调用都返回一个句柄，因此 `WithReference`、`WaitFor` 和其他配置方法可以链式调用。
+3. `builder.Build()` 创建应用程序，`application.Run()` 会阻塞直到 AppHost 停止。两者都会返回错误。你无需检查每个资源：`Add` 和 `With` 调用产生的错误会被收集起来，并在你调用 `Build` 时一起报告。有关错误的报告和格式化方式，请参阅 [Go AppHost API 约定](/zh-cn/app-host/go-apphost-conventions/#错误)。
+
+有关发布和部署选项，请参阅[部署 Go 应用](/zh-cn/deployment/go-apps/)。
+
+## aspire.config.json
+
+`aspire.config.json` 文件是 AppHost 的中心配置。此示例包含可选的 Redis 集成：
+
+```json title="aspire.config.json"
+{
+  "appHost": {
+    "path": "apphost.go",
+    "language": "go"
+  },
+  "packages": {
+    "Aspire.Hosting.Go": "%ASPIRE_VERSION%",
+    "Aspire.Hosting.JavaScript": "%ASPIRE_VERSION%",
+    "Aspire.Hosting.Redis": "%ASPIRE_VERSION%"
+  },
+  "profiles": {
+    "https": {
+      "applicationUrl": "https://localhost:17127;http://localhost:15118",
+      "environmentVariables": {
+        "ASPIRE_DASHBOARD_OTLP_ENDPOINT_URL": "https://localhost:21169",
+        "ASPIRE_RESOURCE_SERVICE_ENDPOINT_URL": "https://localhost:22260"
+      }
+    },
+    "http": {
+      "applicationUrl": "http://localhost:15118",
+      "environmentVariables": {
+        "ASPIRE_DASHBOARD_OTLP_ENDPOINT_URL": "http://localhost:19001",
+        "ASPIRE_RESOURCE_SERVICE_ENDPOINT_URL": "http://localhost:20115",
+        "ASPIRE_ALLOW_UNSECURED_TRANSPORT": "true"
+      }
+    }
+  }
+}
+```
+
+如果你省略 Redis，`packages` 部分只包含 `Aspire.Hosting.Go` 和 `Aspire.Hosting.JavaScript`。
+
+### 关键部分
+
+| 部分 | 说明 |
+|---------|-------------|
+| `appHost.path` | AppHost 入口点（`apphost.go`）的路径 |
+| `appHost.language` | AppHost 语言（`go`） |
+| `packages` | 托管集成包及其版本。`aspire add` 会更新此部分。 |
+| `profiles` | 包含仪表板 URL 和环境变量的启动配置文件 |
+
+## 生成的 SDK
+
+`.aspire/modules/` 目录存放 CLI 根据 `aspire.config.json` 中的包生成的 Go SDK。该目录由 CLI 创建和更新，因此请勿编辑这些文件。
+
+| 文件 | 用途 |
+|------|---------|
+| `aspire.go` | 已安装集成的类型化 API |
+| `base.go` | 句柄、选项和错误基础结构 |
+| `transport.go` | 到 AppHost 服务器的 JSON-RPC 传输 |
+
+SDK 是所有集成共用的一个 Go 包。AppHost 的 `go.mod` 文件把 `apphost/modules/aspire` 导入路径映射到 `.aspire/modules/` 目录，因此 `apphost.go` 可以像导入其他包一样导入它：
+
+```text title="go.mod"
+module apphost
+
+go 1.26
+
+require apphost/modules/aspire v0.0.0
+
+replace apphost/modules/aspire => ./.aspire/modules
+```
+
+SDK 会在以下情况重新生成：
+
+- 你运行 `aspire add` 添加或更新集成时
+- 你运行 `aspire run` 或 `aspire start` 且包列表已更改时
+- 你运行 `aspire restore` 时
+
+:::tip
+起始模板的 `.gitignore` 已列出 `.aspire/`。该目录包含 CLI 会从 `aspire.config.json` 重新生成的生成文件，因此请让它保持在源代码管理之外。
+:::
+
+### SDK 中的文档
+
+生成的 `aspire.go` 包含 godoc 注释，因此 `go doc` 和编辑器悬停提示（gopls）会显示每个 API 的摘要、参数和返回值。过时的 API 带有 `Deprecated:` 说明，gopls 和 staticcheck 会对此发出警告，实验性 API 则用 **Experimental** 标题标记。
+
+### 还原 SDK
+
+运行 `aspire restore` 可在不启动 AppHost 的情况下重新生成 SDK：
+
+```bash title="Aspire CLI"
+aspire restore --apphost apphost.go
+```
+
+在你克隆存储库、切换分支或手动编辑 `packages` 部分之后执行还原。在 CI 中，请在任何编译 AppHost 的步骤（例如 `go build` 或 `go vet`）之前执行还原。
+
+## 添加集成
+
+在 AppHost 目录中使用 `aspire add` 添加托管集成。CLI 会把该包添加到 `aspire.config.json`，并重新生成 `.aspire/modules/` 中的 Go SDK：
+
+```bash title="Aspire CLI"
+aspire add postgresql
+```
+
+`packages` 部分现在会列出 PostgreSQL 集成：
+
+```json title="aspire.config.json" ins={6}
+{
+  "packages": {
+    "Aspire.Hosting.Go": "%ASPIRE_VERSION%",
+    "Aspire.Hosting.JavaScript": "%ASPIRE_VERSION%",
+    "Aspire.Hosting.Redis": "%ASPIRE_VERSION%",
+    "Aspire.Hosting.PostgreSQL": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+重新生成的 SDK 具有 `AddPostgres` 方法。此 AppHost 会添加一个带单个数据库的 PostgreSQL 服务器，并让 API 访问它，同时保留起始模板的前端和发布配置。与上一个示例一样，如果你没有包含 Redis，请省略 Redis 包和缓存配置：
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	cache := builder.AddRedis("cache")
+	db := builder.AddPostgres("postgres").AddDatabase("postgresdb")
+
+	api := builder.AddGoApp("app", "./api").
+		WithModTidy().
+		WithReference(cache).
+		WithReference(db).
+		WaitFor(cache).
+		WaitFor(db).
+		WithHttpEndpoint(aspire.HttpEndpointEnv("PORT")).
+		WithExternalHttpEndpoints().
+		WithOtlpExporter()
+
+	frontend := builder.AddViteApp("frontend", "./frontend").
+		WithReference(api).
+		WaitFor(api)
+
+	api.PublishWithContainerFiles(frontend, "./static")
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+- `AddPostgres` 添加 PostgreSQL 服务器，`AddDatabase` 返回该服务器上某个数据库的句柄。
+- `WithReference(db)` 把连接详细信息以按资源命名的环境变量（例如 `POSTGRESDB_URI`）传递给 API。有关读取这些值的 Go 示例，请参阅[连接到 PostgreSQL](/zh-cn/integrations/databases/postgres/postgres-connect/)。
+- `WaitFor(db)` 会在数据库就绪后启动 API。
+- 这些调用产生的任何错误都会在你调用 `Build` 时报告。
+
+## 编排使用其他语言的应用
+
+Go AppHost 可以在你的 Go 应用旁边运行用其他语言编写的资源。请为使用的每种语言添加相应的集成。还必须安装 Python 和 Node.js，因为这些资源在你的计算机上运行：
+
+```bash title="Aspire CLI"
+aspire add python
+aspire add javascript
+```
+
+此 AppHost 运行一个共享 Redis 缓存的 Go API 和一个 Python 推荐服务，以及一个调用两者的 Vite 前端：
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	cache := builder.AddRedis("cache")
+
+	api := builder.AddGoApp("api", "./api").
+		WithReference(cache).
+		WaitFor(cache).
+		WithHttpEndpoint(aspire.HttpEndpointEnv("PORT"))
+
+	recommender := builder.AddUvicornApp("recommender", "./recommender", "main:app").
+		WithReference(cache).
+		WaitFor(cache)
+
+	builder.AddViteApp("web", "./web").
+		WithReference(api).
+		WithReference(recommender).
+		WaitFor(api)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+- `AddUvicornApp` 运行一个 Python ASGI 应用。`main:app` 参数指定 Python 模块和其中的应用程序对象。
+- `AddViteApp` 运行 Vite 前端。`AddUvicornApp` 和 `AddViteApp` 已经注册了从 `PORT` 读取端口的 `http` 终结点，因此只有 Go API 调用 `WithHttpEndpoint`。
+- `WithReference` 和 `WaitFor` 对每种资源类型的工作方式都相同。前端会收到 API 和推荐服务的终结点，并在 API 就绪后启动。
+
+<LearnMore>
+  有关每个集成的选项，请参阅[在 AppHost 中设置 JavaScript 应用](/zh-cn/integrations/frameworks/javascript/)和 [Python 集成](/zh-cn/integrations/frameworks/python/)。
+</LearnMore>
+
+## 调试 Go AppHost
+
+{/* PLACEHOLDER: replace the link below with the Go AppHost debugging guide when it is published. */}
+
+要在 Visual Studio Code 中调试 AppHost 及其资源，请参阅[运行、调试和部署](/zh-cn/get-started/aspire-vscode-extension/#运行调试和部署)。
+
+## 另请参阅
+
+- [Go AppHost API 约定](/zh-cn/app-host/go-apphost-conventions/)
+- [Go API 参考](/zh-cn/reference/api/go/)
+- [在 AppHost 中设置 Go 应用](/zh-cn/integrations/frameworks/go/go-host/)
+- [多语言体系结构](/zh-cn/architecture/multi-language-architecture/)
+- [aspire new 命令](/zh-cn/reference/cli/commands/aspire-new/)
+- [aspire run 命令](/zh-cn/reference/cli/commands/aspire-run/)
+- [aspire restore 命令](/zh-cn/reference/cli/commands/aspire-restore/)

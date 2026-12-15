@@ -1,0 +1,46 @@
+---
+title: 编译器错误 ASPIREEXPORT003
+seoTitle: "ASPIREEXPORT003：[AspireExport] 方法的返回类型"
+description: 了解导致 Aspire 编译器错误 ASPIREEXPORT003 的原因——[AspireExport] 方法的返回类型与 ATS 不兼容。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 13.2"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> Method '{0}' has return type '{1}' which is not ATS-compatible. Use void, Task, Task&lt;T&gt;, or a supported Aspire type.
+
+当使用 `[AspireExport]` 修饰的方法具有无法通过 Aspire 类型规范（ATS）跨语言边界表示的返回类型时，会报告此诊断错误。ATS 兼容的返回类型包括 `void`、`Task`、`Task<T>`（其中 `T` 为 ATS 兼容类型），以及 `IResourceBuilder<T>` 等受支持的 Aspire 类型。
+
+## 示例
+
+以下代码会生成 `ASPIREEXPORT003`：
+
+```csharp title="Integration.cs"
+[AspireExport("getConnectionString")]
+public static Func<string> GetConnectionString(
+    IResourceBuilder<IResourceWithConnectionString> builder)
+{
+    return () => builder.Resource.ConnectionStringExpression.ValueExpression;
+}
+```
+
+## 更正此错误
+
+将返回类型更改为 ATS 兼容的类型。请使用 `void`、`Task`、`Task<T>`，或 `IResourceBuilder<T>` 等受支持的 Aspire 类型：
+
+```csharp title="Integration.cs"
+[AspireExport("withEnvironment")]
+public static IResourceBuilder<IResourceWithEnvironment> WithEnvironment(
+    IResourceBuilder<IResourceWithEnvironment> builder,
+    string name,
+    string value)
+{
+    return builder.WithEnvironment(name, value);
+}
+```

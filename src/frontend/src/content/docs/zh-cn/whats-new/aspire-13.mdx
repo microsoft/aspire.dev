@@ -1,0 +1,1775 @@
+---
+title: "Aspire 13 新增功能"
+resourceImage:
+  light: ~/assets/get-started/python-starter-light.png
+  dark: ~/assets/get-started/python-starter-dark.png
+description: "探索 Aspire 13.0：多语言应用开发，提供一流的 Python 和 JavaScript 支持、基于容器的构建、aspire do 管道以及 VS Code 扩展。"
+sidebar:
+  label: Aspire 13.0
+  order: 2
+tableOfContents:
+  minHeadingLevel: 2
+  maxHeadingLevel: 2
+publishDate: 2025-11-11
+---
+
+import { Image } from 'astro:assets';
+import LearnMore from '@components/LearnMore.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+import { Code, Steps } from '@astrojs/starlight/components';
+import { Kbd } from 'starlight-kbd/components';
+import OsAwareTabs from '@components/OsAwareTabs.astro';
+import ReleaseCommunity from '@components/ReleaseCommunity.astro';
+import mcpDialog from '@assets/whats-new/mcp-dialog.png';
+import interactionService from '@assets/whats-new/interaction-service.png';
+import languageIcons from '@assets/whats-new/language-icons.png';
+import colorTweaks from '@assets/whats-new/color-tweaks.png';
+import healthChecksLastRun from '@assets/whats-new/health-checks-last-run.png';
+import resourcesParametersView from '@assets/whats-new/resources-parameters-view.png';
+import genaiVisualizerTooldefinitions from '@assets/whats-new/genai-visualizer-tooldefinitions.png';
+import ApiReference from '@components/ApiReference.astro';
+
+📢 Aspire 13 是 Aspire 产品线的一个重要里程碑。
+
+该产品现已更名为 Aspire，去掉了之前的 .NET 前缀。Aspire 是一个多语言应用平台，继续为 .NET 应用程序提供业界一流的支持，同时让 Python 和 JavaScript 成为一等公民，并为应用程序的运行、调试和部署提供全面支持。
+
+此版本引入了以下内容：
+
+- Python 支持包括模块、Uvicorn 部署、使用 uv、pip 或 venv 的灵活包管理，以及自动生成生产 Dockerfile。
+- JavaScript 支持包括 Vite 和基于 npm 的应用、包管理器自动检测、调试以及基于容器的构建管道。
+- 多语言基础设施提供 URI、JDBC 和单独的连接属性，以及跨语言和容器的证书信任。
+- 容器文件可用作构建产物，因此构建输出是容器而非文件夹，从而实现可重复、隔离且可移植的构建。
+- `aspire do` 提供构建、发布和部署管道，支持并行执行、依赖跟踪和可扩展的工作流。
+- 现代 CLI 增加了适用于现有应用的 `aspire init`，以及可跨多次运行记住配置的部署状态管理。
+- VS Code 扩展简化了项目创建、集成管理、多语言调试和部署。
+
+除了品牌重塑之外，Aspire 现在还有了新家 [aspire.dev](https://aspire.dev)，它是文档、入门指南和社区资源的中心枢纽。
+
+Aspire 13 需要 .NET 10 SDK 或更高版本。
+
+import { Aside, Icon } from '@astrojs/starlight/components';
+
+如果你有反馈、疑问，或想为 Aspire 做出贡献，请在 [<Icon name="github" class='d-inline' /> GitHub](https://github.com/microsoft/aspire) 上与我们协作，或加入我们新的 [<Icon name="discord" class='d-inline' /> Discord](https://aka.ms/aspire-discord)，与团队及其他社区成员交流。
+
+## 🆙 升级到 Aspire 13.0
+
+<Aside type="caution">
+  Aspire 13.0 是包含破坏性变更的主要版本发布。升级前请查看
+  [破坏性变更](#️-破坏性变更)部分。
+</Aside>
+
+升级到 Aspire 13.0 最简单的方法是使用 `aspire update` 命令：
+
+1. 将 Aspire CLI 更新到最新版本：
+
+   <OsAwareTabs syncKey="terminal">
+     <Code
+       slot="unix"
+       lang="bash"
+       code="curl -sSL https://aspire.dev/install.sh | bash"
+     />
+     <Code
+       slot="windows"
+       lang="powershell"
+       code="irm https://aspire.dev/install.ps1 | iex"
+     />
+   </OsAwareTabs>
+
+2. 使用 [`aspire update` 命令](/zh-cn/reference/cli/commands/aspire-update/)更新你的 Aspire 项目：
+
+   ```bash title="Aspire CLI — Update all Aspire packages"
+   aspire update
+   ```
+
+   此命令将：
+   - 更新 AppHost 项目中的 `Aspire.AppHost.Sdk` 版本。
+   - 将所有 Aspire NuGet 包更新到 13.0 版。
+   - 自动处理依赖项解析。
+   - 同时支持常规项目和中央包管理（CPM）。
+
+3. 更新 Aspire 模板：
+
+   ```bash
+   dotnet new install Aspire.ProjectTemplates
+   ```
+
+<Aside type="note">
+  如果你要从 Aspire 8.x 升级，请先按照[升级指南](/zh-cn/whats-new/upgrade-aspire/)升级到 9.x，然后再升级到 13.0。
+</Aside>
+
+## 🧩 AppHost 模板更新
+
+Aspire 13.0 引入了简化的 AppHost 项目模板结构。SDK 现在封装了 `Aspire.Hosting.AppHost` 包，因此项目文件更加简洁。
+
+**之前（9.x）：**
+
+```xml {1,3,7,19-20}
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Sdk Name="Aspire.AppHost.Sdk" Version="9.5.2" />
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UserSecretsId>1bf2ca25-7be4-4963-8782-c53a74e10ad9</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MyApp.ApiService\MyApp.ApiService.csproj" />
+    <ProjectReference Include="..\MyApp.Web\MyApp.Web.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" Version="9.5.2" />
+    <PackageReference Include="Aspire.Hosting.Redis" Version="9.5.2" />
+  </ItemGroup>
+
+</Project>
+```
+
+**之后（13.0）：**
+
+```xml {1,5,17}
+<Project Sdk="Aspire.AppHost.Sdk/13.0.0">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UserSecretsId>1bf2ca25-7be4-4963-8782-c53a74e10ad9</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MyApp.ApiService\MyApp.ApiService.csproj" />
+    <ProjectReference Include="..\MyApp.Web\MyApp.Web.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.Redis" Version="13.0.0" />
+  </ItemGroup>
+
+</Project>
+```
+
+关键变更包括：
+
+- SDK 通过 `<Project>` 标签及其版本直接指定：`Sdk="Aspire.AppHost.Sdk/13.0.0"`。
+- SDK 会自动包含 `Aspire.Hosting.AppHost`，因此不再需要显式的包引用。
+- 移除了单独的 `<Sdk Name="..." />` 元素和 `Microsoft.NET.Sdk` 基础 SDK。
+- 目标框架从 `net9.0` 更新为 `net10.0`。
+
+从 9.x 升级到 13.0 时，`aspire update` 命令会自动处理此迁移。
+
+> [!TIP]
+> 如果需要更简单的设置，Aspire 13.0 还支持[单文件 AppHost](#单文件-apphost-支持)，完全不需要项目文件。单文件 AppHost 非常适合快速原型和学习场景。
+>
+> 同一项目作为基于文件的 AppHost：
+>
+> ```csharp
+> // apphost.cs
+> #:sdk Aspire.AppHost.Sdk@13.0.0
+> #:package Aspire.Hosting.Redis@13.0.0
+>
+> var builder = DistributedApplication.CreateBuilder(args);
+>
+> var cache = builder.AddRedis("cache");
+> var api = builder.AddProject("apiservice", "../MyApi")
+>                  .WithReference(cache);
+>
+> builder.Build().Run();
+> ```
+>
+> 无需项目文件，只需一个 `.cs` 文件，并使用 `#:package` 指令声明包引用。
+
+## 🌐 Aspire 作为多语言平台
+
+Aspire 13.0 标志着从以 .NET 为中心的编排工具向多语言应用平台的转变。Python 和 JavaScript 现在与 .NET 一样成为一等公民，并在开发、调试和部署工作流方面获得全面支持。
+
+### Python 作为一等公民
+
+Aspire 13.0 引入了全面的 Python 支持，让与其他服务一起构建、调试和部署 Python 应用程序变得轻松自如。
+
+#### 灵活的 Python 应用模型
+
+Aspire 提供三种运行 Python 代码的方式，每种方式适合不同的用例：
+
+```csharp title="Flexible Python application models"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Run a Python script directly
+var etl = builder.AddPythonApp("etl-job", "../etl", "process_data.py");
+
+// Run a Python module (python -m celery)
+var worker = builder.AddPythonModule("celery-worker", "../worker", "celery")
+    .WithArgs("worker", "-A", "tasks", "--loglevel=info");
+
+// Run an executable from the virtual environment (e.g., gunicorn)
+var api = builder.AddPythonExecutable("api", "../api", "gunicorn")
+    .WithArgs("app:app", "--bind", "0.0.0.0:8000");
+```
+
+#### 面向 ASGI 应用的 Uvicorn 集成
+
+对于使用 FastAPI、Starlette 或 Quart 等 ASGI 框架的 Python Web 应用，Aspire 提供专门的 <ApiReference name="Aspire.Hosting.PythonAppResourceBuilderExtensions.AddUvicornApp" /> 支持：
+
+```csharp title="Uvicorn integration"
+var api = builder.AddUvicornApp("api", "./api", "main:app")
+    .WithExternalHttpEndpoints()
+    .WithHttpHealthCheck("/health");
+```
+
+`AddUvicornApp` 方法会自动：
+
+- 配置 HTTP 终结点。
+- 设置适当的 Uvicorn 命令行参数。
+- 支持开发期间的热重载。
+- 与 Aspire 的健康检查系统集成。
+
+#### Python 包管理
+
+Aspire 13.0 通过自动检测提供灵活的 Python 包管理。
+
+添加 Python 应用时，Aspire 会自动检测并配置包管理：
+
+```csharp title="Automatic package detection"
+// If pyproject.toml or requirements.txt exists → automatically uses pip
+// If neither exists → creates a virtual environment (.venv)
+var api = builder.AddUvicornApp("api", "./api", "main:app");
+```
+
+在大多数情况下，你无需显式配置包管理，因为 Aspire 会自动检测。
+
+对于使用 [uv](https://github.com/astral-sh/uv) 的现代 Python 项目，可通过 <ApiReference name="Aspire.Hosting.PythonAppResourceBuilderExtensions.WithUv" /> 显式启用：
+
+```csharp title="Using uv for package management"
+builder.AddUvicornApp("api", "./api", "main:app")
+    .WithUv();  // Use uv for package management
+```
+
+使用 `WithUv()` 时，Aspire 会：
+
+- 自动运行 `uv sync`，从 `pyproject.toml` 安装依赖项。
+- 为每个项目创建独立的虚拟环境。
+- 利用 uv 的性能优势（比 pip 快 10-100 倍）。
+- 从项目配置自动检测 Python 版本。
+
+要显式配置 pip 行为，请使用 <ApiReference name="Aspire.Hosting.PythonAppResourceBuilderExtensions.WithPip" />：
+
+```csharp title="Using pip for package management"
+builder.AddUvicornApp("api", "./api", "main:app")
+    .WithPip();  // Explicitly use pip for package management
+```
+
+使用 `WithPip()` 时，Aspire 会：
+
+- 自动从 `requirements.txt` 或 `pyproject.toml` 安装依赖项（pip 两者都支持）。
+- 通过向上遍历父目录来检测虚拟环境（`.venv`）。
+- 如果虚拟环境不存在，则创建一个。
+
+默认情况下，Aspire 使用应用目录中的 `.venv` 作为虚拟环境路径。使用 <ApiReference name="Aspire.Hosting.PythonAppResourceBuilderExtensions.WithVirtualEnvironment" /> 指定自定义路径或控制自动创建：
+
+```csharp title="Configuring virtual environment path"
+// Use a custom venv path
+builder.AddPythonApp("api", "./api", "main.py")
+    .WithVirtualEnvironment("myenv");
+
+// Use existing venv without auto-creation
+builder.AddPythonApp("worker", "./worker", "worker.py")
+    .WithVirtualEnvironment(".venv", createIfNotExists: false);
+```
+
+默认情况下，`createIfNotExists` 为 `true`，因此如果虚拟环境不存在，Aspire 会创建它。将其设置为 `false` 可要求虚拟环境必须已存在。
+
+#### VS Code 调试支持
+
+Python 应用程序可以直接在 VS Code 中调试，并完全支持断点。Aspire 13.0 会自动为所有 Python 资源启用调试基础设施，无需额外配置。有关详细信息，请参阅 [Visual Studio Code 扩展](#visual-studio-code-扩展)。
+
+支持的调试场景包括：
+
+- 调试通过 <ApiReference name="Aspire.Hosting.PythonAppResourceBuilderExtensions.AddPythonApp" /> 添加的 Python 脚本，包括断点和变量检查。
+- 调试通过 <ApiReference name="Aspire.Hosting.PythonAppResourceBuilderExtensions.AddPythonModule" /> 添加的 Python 模块，包括模块解析。
+- 调试支持自动重载的 Flask 应用。
+- 调试支持 async 和 await 的 Uvicorn 和 FastAPI ASGI 应用。
+
+Python 资源的调试会自动启用，并且 Aspire VS Code 扩展会自动生成 VS Code 启动配置。
+
+#### 自动生成 Dockerfile
+
+发布时，Aspire 会自动为 Python 应用程序生成可用于生产的 Dockerfile：
+
+```csharp title="Automatic Dockerfile generation"
+// With uv (recommended)
+builder.AddUvicornApp("api", "./api", "main:app")
+    .WithUv();
+
+// Or with pip
+builder.AddUvicornApp("api", "./api", "main:app")
+    .WithPip();
+```
+
+生成的 Dockerfile 会根据你选择的包管理器自动调整：
+
+- 使用 uv 时，Dockerfile 使用 uv 从 `pyproject.toml` 快速安装依赖项。
+- 使用 pip 时，Dockerfile 从 `requirements.txt` 安装依赖项。
+
+两种方法都使用适当的 Python 基础映像，并遵循容器最佳实践。
+
+#### Python 版本检测
+
+Aspire 会从多个来源自动检测用于生成 Dockerfile 的 Python 版本（按优先级顺序）：
+
+<Steps>
+
+1. `.python-version` 文件的优先级最高。
+2. 其次是 `pyproject.toml` 中的 `requires-python` 字段。
+3. 虚拟环境的 `python --version` 提供回退值。
+
+</Steps>
+
+检测到的版本会选择用于 Docker 发布的相应 Python 基础映像。
+
+<span id="starter-template-vite--fastapi"></span>
+
+#### 入门模板：Vite + FastAPI
+
+Aspire 13.0 包含一个新的 `aspire-py-starter` 模板，用于演示全栈 Python 应用程序：
+
+```bash title="Create Python starter template"
+aspire new aspire-py-starter
+```
+
+此模板包括：
+
+- 一个 FastAPI 后端，使用 Uvicorn 作为 Python ASGI 应用运行。
+- 一个 Vite 和 React 前端，使用 TypeScript。
+- OpenTelemetry 集成提供分布式跟踪、日志和指标。
+- 可选的 Redis 缓存提供跨请求的分布式缓存。
+- 容器文件让 Python 后端提供前端的静态文件。
+
+快速构建全栈多语言应用——Python 后端 + JavaScript 前端。使用 `aspire new aspire-py-starter` 生成它，然后浏览 [Python 集成](/zh-cn/integrations/frameworks/python/)和 [JavaScript 集成](/zh-cn/integrations/frameworks/javascript/)指南。
+
+React 前端通过 HTTP 终结点与 FastAPI 后端通信，展示了在单个 Aspire 应用程序中两种语言之间的无缝集成。新模板拥有现代化的用户体验：
+
+import pythonStarterDarkPng from '@assets/get-started/python-starter-dark.png';
+import pythonStarterLightPng from '@assets/get-started/python-starter-light.png';
+
+<ThemeImage
+  light={pythonStarterLightPng}
+  dark={pythonStarterDarkPng}
+  alt="在 Docker Compose 中运行的已部署 Python/React 应用程序"
+/>
+
+### JavaScript 作为一等公民
+
+Aspire 13.0 重构并扩展了 JavaScript 支持。在早期版本中，`Aspire.Hosting.NodeJs` 集成用于启用 JavaScript 应用程序。在 Aspire 13.0 中，该集成已重命名为 `Aspire.Hosting.JavaScript`，并引入了 <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddJavaScriptApp" /> 作为所有 JavaScript 应用程序的基础方法。
+
+#### 统一的 JavaScript 应用模型
+
+新的 `AddJavaScriptApp` 方法取代了较早的 `AddNpmApp`（已移除），并提供了一种一致的方式来添加 JavaScript 应用程序：
+
+```csharp title="Unified JavaScript application model"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add a JavaScript application - runs "npm run dev" by default
+var frontend = builder.AddJavaScriptApp("frontend", "./frontend");
+
+// Use a different package manager
+var admin = builder.AddJavaScriptApp("admin", "./admin")
+    .WithYarn();
+```
+
+默认情况下，`AddJavaScriptApp` 会：
+
+- 自动从 `package.json` 检测 npm。
+- 在本地开发期间运行 "dev" 脚本。
+- 发布时运行 "build" 脚本以创建生产资产。
+- 自动生成 Dockerfile 以构建生产资产。
+
+#### 包管理器灵活性
+
+Aspire 会自动检测并支持多种 JavaScript 包管理器，并为开发和生产场景提供智能默认值。
+
+从 Aspire 13.0 开始，包管理器默认安装依赖项（`install = true`）。这可确保开发和生产期间依赖项保持最新。
+
+发布时（生产模式），Aspire 会根据锁文件是否存在自动使用确定性安装命令：
+
+- npm 在存在 `package-lock.json` 时使用 `npm ci`；否则使用 `npm install`。
+- Yarn 在存在 `yarn.lock` 且检测到 Yarn 2 或更高版本时使用 `yarn install --immutable`。否则，在存在 `yarn.lock` 时使用 `yarn install --frozen-lockfile`，在没有锁文件时使用 `yarn install`。
+- pnpm 在存在 `pnpm-lock.yaml` 时使用 `pnpm install --frozen-lockfile`；否则使用 `pnpm install`。
+
+这可确保 CI/CD 和生产环境中的可重复构建，同时在开发期间保持灵活性。
+
+你还可以自定义包管理器行为：
+
+```csharp title="Customizing package managers"
+// Customize npm with additional flags
+var app = builder.AddJavaScriptApp("app", "./app")
+    .WithNpm(installCommand: "ci", installArgs: ["--legacy-peer-deps"]);
+
+// Or use different package managers
+var yarnApp = builder.AddJavaScriptApp("yarn-app", "./yarn-app")
+    .WithYarn(installArgs: ["--immutable"]);
+```
+
+#### 自定义脚本
+
+你可以自定义在开发和构建期间运行哪些脚本：
+
+```csharp title="Customizing scripts"
+// Use different script names
+var app = builder.AddJavaScriptApp("app", "./app")
+    .WithRunScript("start")      // Run "npm run start" during development instead of "dev"
+    .WithBuildScript("prod");     // Run "npm run prod" during publish instead of "build"
+```
+
+#### 将参数传递给脚本
+
+与已弃用的 `AddNpmApp` API 不同，`AddJavaScriptApp` 不支持通过 `args` 构造函数参数将命令行参数直接传递给脚本。传递参数有两种选择：
+
+选项 1 使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithArgs" /> 直接传递参数：
+
+```csharp title="Pass arguments using WithArgs"
+// Before (Aspire 9.x with AddNpmApp)
+// builder.AddNpmApp("hasura-console", "../Web/ClientApp",
+//     scriptName: "hasura:console",
+//     args: ["--no-browser"])
+
+// After (Aspire 13.0 with AddJavaScriptApp)
+builder.AddJavaScriptApp("hasura-console", "../Web/ClientApp")
+    .WithRunScript("hasura:console")
+    .WithArgs("--no-browser");
+```
+
+选项 2 在 `package.json` 中定义带参数的自定义脚本：
+
+```json title="package.json — Define custom scripts with arguments"
+{
+  "scripts": {
+    "dev": "vite",
+    "hasura:console": "hasura console --no-browser"
+  }
+}
+```
+
+```csharp title="Reference custom script"
+// Before (Aspire 9.x with AddNpmApp)
+// builder.AddNpmApp("hasura-console", "../Web/ClientApp",
+//     scriptName: "hasura:console",
+//     args: ["--no-browser"])
+
+// After (Aspire 13.0 with AddJavaScriptApp)
+builder.AddJavaScriptApp("hasura-console", "../Web/ClientApp")
+    .WithRunScript("hasura:console");
+```
+
+选项 2 将所有脚本配置保留在 `package.json` 中，使脚本更易于发现，也更容易在 Aspire 之外运行（例如 `npm run hasura:console`）。
+
+#### Vite 支持
+
+<ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddViteApp" /> 现在是 `AddJavaScriptApp` 的一种专用变体，并带有 Vite 特定的优化：
+
+```csharp title="Vite support"
+var frontend = builder.AddViteApp("frontend", "./frontend")
+    .WithReference(api);
+```
+
+Vite 应用程序会获得：
+
+- 自动端口绑定配置。
+- 热模块替换（HMR）支持。
+- 针对生产环境优化的构建脚本。
+- 自动生成 Dockerfile。
+
+#### 动态生成 Dockerfile
+
+发布时，JavaScript 应用程序会自动生成 Dockerfile，并根据包管理器提供智能默认值：
+
+```csharp title="Dynamic Dockerfile generation"
+var app = builder.AddJavaScriptApp("app", "./app");
+```
+
+生成的 Dockerfile 会：
+
+- 从 `.nvmrc`、`.node-version`、`package.json` 或 `.tool-versions` 检测 Node.js 版本。
+- 使用多阶段构建以减小映像大小。
+- 在单独的层中安装依赖项，以获得更好的缓存效果。
+- 运行你的构建脚本以创建生产资产。
+- 如果未指定版本，则默认为 `node:22-slim`。
+
+有关在其他容器中使用 JavaScript 构建产物的信息，请参阅[容器文件作为构建产物](#容器文件作为构建产物)。
+
+#### Node 支持
+
+<ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddNodeApp" /> 现已重构，以与其他语言集成保持一致。
+
+```csharp title="Node support"
+var app = builder.AddNodeApp("frontend", "./frontend", "app.js")
+    .WithReference(api);
+```
+
+Node.js 应用程序会获得：
+
+- 当存在 `package.json` 时默认为 npm。
+- 允许自定义包管理器以及构建/运行脚本。
+- 自动生成 Dockerfile，并使用多阶段构建以减小映像大小（如果未指定版本，则默认为 `node:22-alpine`）。
+
+### 多语言基础设施
+
+除了特定于语言的支持之外，Aspire 13.0 还引入了可跨所有语言工作的基础设施功能。
+
+#### 多语言连接属性
+
+数据库资源现在会自动公开多种连接字符串格式，使从任何语言进行连接都变得轻松：
+
+```csharp title="Multi-language connection properties"
+var postgres = builder.AddPostgres("db").AddDatabase("mydb");
+
+// .NET app uses the "ConnectionStrings" configuration section
+var dotnetApi = builder.AddProject<Projects.Api>()
+    .WithReference(postgres);
+
+// Python app can use URI format
+var pythonWorker = builder.AddPythonModule("worker", "./worker", "worker.main")
+    .WithEnvironment("DATABASE_URL", postgres.Resource.UriExpression);
+
+// Java app can use JDBC format
+var javaApp = builder.AddExecutable("java-app", "java", "./app", ["-jar", "app.jar"])
+    .WithEnvironment("DB_JDBC", postgres.Resource.JdbcConnectionStringExpression);
+```
+
+使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 引用数据库资源时，Aspire 会自动将多个连接属性公开为环境变量。例如，名为 `db` 的 PostgreSQL 资源会公开：
+
+- `DB_URI` - PostgreSQL URI 格式：`postgresql://user:pass@host:port/dbname`。
+- `DB_JDBCCONNECTIONSTRING` - JDBC 格式：`jdbc:postgresql://host:port/dbname`。
+- `DB_HOST`、`DB_PORT`、`DB_USERNAME`、`DB_PASSWORD`、`DB_DATABASENAME` - 单独的属性。
+
+出于安全最佳实践，JDBC 连接字符串不包含凭据。请使用单独的 `DB_USERNAME` 和 `DB_PASSWORD` 环境变量进行身份验证，或配置 JDBC 驱动程序以使用这些属性。
+
+此模式适用于所有受支持的数据库（PostgreSQL、SQL Server、Oracle、MySQL、MongoDB 等），并为每种数据库使用相应的 URI 和 JDBC 格式。
+
+> [!NOTE]
+> 这些新的连接属性约定在内置的 Aspire 数据库集成（PostgreSQL、SQL Server、Oracle、MySQL、MongoDB 等）中提供。如果你有自定义或社区集成，它们可能需要更新才能公开这些属性。有关在你自己的集成中实现这些约定的指导，请参阅[连接属性代理文档](https://github.com/microsoft/aspire/blob/main/.github/agents/connectionproperties.agent.md)。
+
+#### 跨语言的证书信任
+
+Aspire 13.0 会自动为 Python、Node.js 和容器化应用程序配置 ASP.NET 开发证书信任，无需任何额外配置：
+
+```csharp title="Certificate trust across languages"
+// Python applications automatically trust development certificates
+var pythonApi = builder.AddUvicornApp("api", "./api", "main:app");
+
+// Node.js applications automatically trust development certificates
+var nodeApi = builder.AddJavaScriptApp("frontend", "./frontend");
+
+// Containerized applications automatically trust development certificates
+var container = builder.AddContainer("service", "myimage");
+```
+
+Aspire 会自动：
+
+- Python 资源接收 `SSL_CERT_FILE` 和 `REQUESTS_CA_BUNDLE` 环境变量。
+- Node.js 资源接收 `NODE_EXTRA_CA_CERTS` 环境变量。
+- 容器挂载证书捆绑包并接收相应的环境变量。
+- Aspire 在所有平台上生成和管理开发证书，无需手动干预。
+
+这样便可在本地开发期间跨所有语言和容器化服务进行安全的 HTTPS 通信。
+
+#### 简化的服务 URL 环境变量
+
+Aspire 13.0 引入了多语言友好的环境变量，使直接使用环境变量的应用更容易进行服务发现。
+
+```csharp title="Simplified service URL environment variables"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddProject<Projects.Api>("api");
+
+// Python app gets simple environment variables
+var pythonApp = builder.AddPythonModule("worker", "./worker", "worker.main")
+    .WithReference(api); // Sets API and API_HTTPS env vars
+
+await builder.Build().RunAsync();
+```
+
+这些应用会收到简单的环境变量，而不是复杂的服务发现格式：
+
+- `API_HTTP=http://localhost:5000`—HTTP 终结点。
+- `API_HTTPS=https://localhost:5001`—HTTPS 终结点。
+
+此功能让任何编程语言都能使用 Aspire 的服务发现机制，而不仅限于带有服务发现库的 .NET 应用程序。
+
+## 🛠️ CLI 与工具
+
+<span id="cli-and-tooling"></span>
+
+### aspire init 命令
+
+新的 `aspire init` 命令提供了简化的交互式体验，用于初始化 Aspire 解决方案，并完成全面的项目设置和配置。
+
+<LearnMore>
+在 [aspire init 文档](/zh-cn/reference/cli/commands/aspire-init/)中详细了解 `aspire init` 命令。
+</LearnMore>
+
+```bash title="Initialize new Aspire solution"
+# Initialize a new Aspire solution - interactive prompts guide you through setup
+aspire init
+```
+
+运行 `aspire init` 时，CLI 会：
+
+- 查找并更新当前目录中的现有解决方案文件。
+- 当不存在解决方案时，创建一个用于快速入门的单文件 AppHost。
+- 提示你向 AppHost 添加项目。
+- 自动配置对服务默认值的引用。
+- 在 `NuGet.config` 中为 Aspire 包创建包源映射。
+- 提示你选择适当的模板版本。
+
+init 命令通过交互式工作流简化了初始项目设置，确保团队成员之间配置一致。
+
+> [!NOTE]
+> `aspire init` 命令会设置 Aspire 项目结构和配置，但不会自动向 AppHost 添加资源（数据库、缓存、消息队列等）。你需要使用 <ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.AddPostgres" />、<ApiReference name="Aspire.Hosting.RedisBuilderExtensions.AddRedis" />、<ApiReference name="Aspire.Hosting.RabbitMQBuilderExtensions.AddRabbitMQ" /> 等方法手动向 AppHost 代码添加资源定义。
+
+### aspire new：精选入门模板
+
+Aspire 13.0 将 `aspire new` 重新聚焦于展示不同应用程序模式的精选入门模板。该命令现在提供交互式体验，旨在帮助你通过可直接运行的示例快速入门。
+
+```bash
+aspire new
+```
+
+运行该命令时，你会看到一个交互式菜单，用于选择入门模板：
+
+```
+Select a template:
+
+> Blazor & Minimal API starter
+  React (Vite) & FastAPI starter
+  Empty AppHost
+
+(Type to search)
+```
+
+可用的入门模板包括：
+
+- [Blazor 和 Minimal API 入门模板](/zh-cn/get-started/first-app/?lang=csharp)是一个全栈 .NET 应用程序，包含 Blazor 前端和 ASP.NET Core API。
+- [React（Vite）和 FastAPI 入门模板](#入门模板vite--fastapi)演示了 Python 和 JavaScript 集成。
+- Empty AppHost 是一个用于自定义应用程序的最小单文件 AppHost。
+
+入门模板集合设计为可扩展的，并将随着时间的推移不断增长，以展示不同的架构模式和技术组合。这种方式让你更容易探索 Aspire 的功能并从可运行的示例中学习。
+
+<LearnMore>
+有关命令参考资料，请参阅 [aspire new 文档](/zh-cn/reference/cli/commands/aspire-new/)。
+</LearnMore>
+
+### Aspire 更新改进
+
+`aspire update` 命令在 Aspire 13.0 中获得了重大改进，包括用于更新 CLI 自身的新 `--self` 标志：
+
+```bash title="Aspire update commands"
+# Update all Aspire packages in the current project
+aspire update
+
+# Update the Aspire CLI itself (new in 13.0)
+aspire update --self
+
+# Update a specific project
+aspire update --project ./src/MyApp.AppHost
+```
+
+Aspire 13.0 新增了：
+
+- `--self` 标志，可在不重新安装的情况下更新 Aspire CLI。
+- 针对依赖项解析边缘情况的可靠性修复。
+- 更新失败时更清晰的错误消息。
+- 更快的包检测和更新操作。
+
+`aspire update` 命令继续支持：
+- 中央包管理（CPM）解决方案。
+- 菱形依赖项解析。
+- 单文件应用主机。
+- 针对无法解析的 AppHost SDK 的 XML 回退解析。
+- 增强的视觉呈现，带有彩色输出。
+- 通道感知（稳定版、预览版、暂存版）。
+
+<LearnMore>
+有关详细的命令参考，请参阅 [aspire update](/zh-cn/reference/cli/commands/aspire-update/)。
+</LearnMore>
+
+### Visual Studio Code 扩展
+
+Aspire 13.0 包含一个新的 Aspire VS Code 扩展，它将 Aspire CLI 功能引入 VS Code。它提供命令，可直接从命令面板创建和调试项目、添加集成、配置启动设置以及管理部署。
+
+> [!NOTE]
+> 要使用大多数扩展功能，必须安装 Aspire 13.0 CLI 并使其在用户的 `PATH` 中可用。你可以在 VS Code 终端中运行 `aspire --version` 来验证。有关安装步骤，请参阅[升级到 Aspire 13.0](#-升级到-aspire-130)。
+
+主要功能包括：
+
+- 在 VS Code 中使用 Aspire 调试器启动和调试 Python 和 C# 资源。
+- 使用 `Aspire: New Aspire project` 从模板创建项目。
+- 使用 `Aspire: Add an integration` 向 AppHost 添加 Aspire 集成。
+- 使用 `Aspire: Configure launch.json` 自动设置 VS Code 启动配置。
+- 使用 `Aspire: Manage configuration settings` 配置 Aspire CLI 设置。
+- 使用预览版 `Aspire: Publish deployment artifacts` 和 `Aspire: Deploy app` 命令进行发布和部署。
+
+要开始使用：
+
+<Steps>
+
+1. 从 [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=microsoft-aspire.aspire-vscode) 安装扩展。
+1. 打开命令面板（<Kbd windows="Ctrl+Shift+P" mac="Command+Shift+P" />）。
+1. 键入 "Aspire" 以查看所有可用命令。
+1. 使用 `Aspire: Configure launch.json` 为 AppHost 设置调试。
+
+</Steps>
+
+该扩展要求安装 Aspire CLI 并使其在 PATH 中可用。所有命令都分组在命令面板的 Aspire 类别下，便于发现。
+
+### 单文件 AppHost 支持
+
+Aspire 13.0 引入了对单文件应用主机的全面支持，允许你在单个 `.cs` 文件中定义整个分布式应用，而无需项目文件。
+
+```csharp title="Single-file AppHost"
+// apphost.cs
+#:sdk Aspire.AppHost.Sdk@13.0.0
+#:package Aspire.Hosting.PostgreSQL@13.0.0
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var database = builder.AddPostgres("postgres");
+
+builder.AddProject<Projects.Api>("api")
+    .WithReference(database);
+
+await builder.Build().RunAsync();
+```
+
+单文件应用主机支持包括：
+
+- `aspire-apphost-singlefile` 模板，可通过 `aspire new` 使用。
+- 与 `aspire run`、`aspire deploy`、`aspire publish`、`aspire add` 和 `aspire update` 集成。
+- 完整的调试和启动配置支持。
+
+> [!NOTE]
+> 单文件应用主机需要 .NET 10.0 SDK 或更高版本。
+
+### 自动安装 .NET SDK（预览版）
+
+Aspire CLI 包含一个预览功能，可在缺少所需的 .NET SDK 版本时自动安装它们。
+
+> [!IMPORTANT]
+> 这是一个预览功能，**默认未启用**。要使用自动 SDK 安装，请使用以下命令启用：
+> ```bash
+> aspire config set features.dotnetSdkInstallationEnabled true
+> ```
+
+启用后，CLI 将自动安装缺少的 SDK：
+
+```bash
+# With the feature enabled, the CLI will automatically install the required SDK
+aspire run
+
+# Installing .NET SDK 10.0.100...
+# ✅ SDK installation complete
+# Running AppHost...
+```
+
+自动 SDK 安装功能提供：
+
+- 支持 Windows、macOS 和 Linux。
+- 自动检测所需的 SDK 版本。
+- 自动安装失败时的替代安装选项。
+
+启用后，此预览功能可以改善新团队成员和 CI/CD 环境的入门体验。
+
+### 面向 CI/CD 的非交互模式
+
+`--non-interactive` 标志针对 CI/CD 场景禁用提示和交互式进度指示器。CLI 会自动检测常见的 CI 环境并启用此模式。你也可以设置 `ASPIRE_NON_INTERACTIVE=true` 或显式使用 `--non-interactive`。
+
+> [!NOTE]
+> 并非所有命令都支持非交互模式。如果设置了 `--non-interactive` 标志且未通过其他方式提供所需值，需要用户输入的命令将失败。
+
+---
+
+有关高级部署工作流，请参阅 [aspire do](#aspire-do)，它引入了用于协调构建、部署和发布操作的全面管道系统。
+
+## ⭐ 主要新功能
+
+### aspire do
+
+Aspire 13.0 引入了 `aspire do`——一个用于协调构建、部署和发布操作的全面系统。这一新架构为编排复杂部署工作流提供了基础，内置支持步骤依赖项、并行执行和详细的进度报告。
+
+`aspire do` 系统以更灵活、可扩展的模型取代了以前的发布基础设施，该模型允许将特定于资源的部署逻辑去中心化，并组合到更大的工作流中。
+
+> [!IMPORTANT]
+> 🧪 **早期预览版**：管道 API 处于早期预览阶段，并标记为实验性。有关详细信息，请参阅 [aspire do 命令参考](/zh-cn/reference/cli/commands/aspire-do/)。
+
+有关基本 CLI 命令和工具，请参阅 [CLI 与工具](#️-cli-与工具)，其中介绍了 [aspire init](#aspire-init-命令)、[aspire update](#aspire-更新改进)以及[非交互模式](#面向-cicd-的非交互模式)。
+
+以下示例添加了一个自定义管道步骤：
+
+Aspire AppHost 在 `DistributedApplicationBuilder` 上定义了一个全局 `DistributedApplicationPipeline` 实例，可用于在顶层向管道注册步骤。
+
+```csharp title="Custom pipeline step"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.Pipeline.AddStep("validate", (context) =>
+{
+    context.Logger.LogInformation("Running validation checks...");
+    // Your custom validation logic
+    return Task.CompletedTask;
+}, requiredBy: WellKnownPipelineSteps.Build);
+```
+
+管道中注册的步骤可以通过 CLI 运行：
+
+```bash title="Run custom pipeline step"
+aspire do validate
+```
+
+管道系统支持全局步骤、特定于资源的步骤、依赖项配置、并行执行和内置日志记录。资源可以通过 <ApiReference name="Aspire.Hosting.Pipelines.PipelineStepFactoryExtensions.WithPipelineStepFactory" /> 贡献自己的步骤，并使用 <ApiReference name="Aspire.Hosting.Pipelines.PipelineStepFactoryExtensions.WithPipelineConfiguration" /> 控制顺序。
+
+#### 运行管道步骤
+
+使用 `aspire do` 执行管道步骤。该命令会自动解析依赖项并按正确顺序执行步骤：
+
+```bash title="Running pipeline steps"
+aspire do deploy                              # Runs all steps necessary to deploy the app
+aspire do publish --output-path ./artifacts   # Custom output path
+aspire do deploy --environment Production     # Target specific environment
+aspire do deploy --pipeline-log-level debug            # Verbose logging for troubleshooting
+```
+
+### 容器文件作为构建产物
+
+Aspire 13.0 可以在构建过程中从一个资源的容器中提取文件，并将其复制到另一个资源的容器中。这支持诸如在一个容器中构建前端、并在另一个容器中由后端提供该前端的模式。
+
+```csharp title="Container files as build artifacts"
+var frontend = builder.AddViteApp("frontend", "./frontend");
+var api = builder.AddUvicornApp("api", "./api", "main:app");
+
+// Extract files FROM the frontend container and copy TO the 'static' folder
+// in the api container
+api.PublishWithContainerFiles(frontend, "./static");
+```
+
+该过程分为四个步骤：
+
+1. `frontend` 资源在其容器内构建，生成输出文件。
+2. Aspire 从 `frontend` 容器中提取这些文件。
+3. 将这些文件复制到 `api` 容器中的 `./static` 目录。
+4. 最终的 `api` 容器同时包含 API 代码和前端静态文件。
+
+例如，FastAPI 应用可以提供静态文件：
+
+```python title="Serving frontend from backend"
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+
+app = FastAPI()
+
+# API endpoints
+@app.get("/api/data")
+def get_data():
+    return {"message": "Hello from API"}
+
+# Serve the frontend static files
+app.mount("/", StaticFiles(directory="static", html=True), name="static")
+```
+
+此模式适用于任何资源类型（C#、Python、JavaScript），并与 `aspire do` 无缝集成，以实现依赖项跟踪、并行执行和增量构建。
+
+### Dockerfile 生成器 API（实验性）
+
+Aspire 13.0 引入了实验性的编程式 Dockerfile 生成 API，允许你使用 C# 代码通过可组合、类型安全的 API 定义 Dockerfile。
+
+> [!IMPORTANT]
+> 🧪 **实验性功能**：Dockerfile Builder API 处于实验阶段，在正式发布之前可能会发生变化。
+
+```csharp
+var app = builder.AddContainer("app", "app")
+    .PublishAsDockerFile(publish =>
+    {
+        publish.WithDockerfileBuilder("/path/to/app", context =>
+        {
+            var buildStage = context.Builder
+                .From("golang:1.23", "builder")
+                .WorkDir("/build")
+                .Copy(".", "./")
+                .Run("go build -o /app/server .");
+
+            context.Builder
+                .From("alpine:latest")
+                .CopyFrom(buildStage.StageName!, "/app/server", "/app/server")
+                .Entrypoint(["/app/server"]);
+        });
+    });
+```
+
+该 API 提供多阶段构建、流畅的方法链（`WorkDir`、`Copy`、`Run`、`Env`、`User`、`Entrypoint`）、注释和格式设置以及 BuildKit 功能。
+
+### 证书管理
+
+Aspire 13.0 引入了用于自定义证书颁发机构和开发证书信任的证书管理：
+
+```csharp
+// Add custom certificate collections
+var certs = builder.AddCertificateAuthorityCollection("custom-certs")
+    .WithCertificatesFromFile("./certs/my-ca.pem")
+    .WithCertificatesFromStore(StoreName.CertificateAuthority, StoreLocation.LocalMachine);
+
+var gateway = builder.AddYarp("gateway")
+    .WithCertificateAuthorityCollection(certs)
+    .WithDeveloperCertificateTrust(trust: true);
+```
+
+功能包括从 PEM 文件或证书存储加载、灵活的信任范围、可自定义的容器路径以及自动开发证书信任配置。
+
+## 📦 集成
+
+Aspire 13.0 引入了新的集成包，扩展了平台支持。
+
+### .NET MAUI 集成
+
+Aspire 13.0 引入了新的 `Aspire.Hosting.Maui` 包，可用于将 .NET MAUI 移动应用与云服务一起编排。
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddProject<Projects.Api>("api");
+
+// To easily reach your local API project from the
+// emulator/Simulator/physical device, you can use the Dev Tunnels integration
+var publicDevTunnel = builder.AddDevTunnel("devtunnel-public")
+    .WithAnonymousAccess()
+    .WithReference(api.GetEndpoint("https"));
+
+// Add the .NET MAUI project resource
+var mauiapp = builder.AddMauiProject("myapp", @"../MyApp/MyApp.csproj");
+
+// Add MAUI app for Windows
+mauiapp.AddWindowsDevice()
+    .WithReference(api);
+
+// Add MAUI app for Mac Catalyst
+mauiapp.AddMacCatalystDevice()
+    .WithReference(api);
+
+// Add MAUI app for iOS running on the iOS Simulator (starts
+// a random one, or uses the currently started one)
+mauiapp.AddiOSSimulator()
+    .WithOtlpDevTunnel() // Needed to get the OpenTelemetry data to "localhost"
+    .WithReference(api, publicDevTunnel); // Needs a dev tunnel to reach "localhost"
+
+// Add MAUI app for Android running on the emulator with
+// default emulator (uses running or default emulator, needs to be started)
+mauiapp.AddAndroidEmulator()
+    .WithOtlpDevTunnel() // Needed to get the OpenTelemetry data to "localhost"
+    .WithReference(api, publicDevTunnel); // Needs a dev tunnel to reach "localhost"
+
+builder.Build().Run();
+```
+
+MAUI 集成功能：
+
+- 该集成支持 Windows、Mac Catalyst、Android 和 iOS。
+- 你可以注册多个设备实例以进行测试。
+- Aspire 检测主机操作系统兼容性，并在需要时将资源标记为不受支持。
+- MAUI 应用参与服务发现，并可引用后端服务。
+
+这带来了完整的移动 + 云开发体验，你可以在单个 Aspire 项目中与后端服务一起运行和调试移动应用。
+
+## 📊 仪表板增强功能
+
+### Aspire <abbr title="Model Context Protocol" data-tooltip-placement="top">MCP</abbr> 服务器
+
+[仪表板现在包含一个 MCP 服务器](/zh-cn/get-started/aspire-mcp-server/)，可将 Aspire 集成到你的 AI 开发生态系统中。MCP 服务器使 AI 助手能够查询资源、访问遥测数据，并直接在开发环境中执行命令。
+
+要开始使用：
+
+1. 运行你的 Aspire 应用并打开仪表板。
+2. 单击右上角的 MCP 按钮。
+3. 按照说明配置 AI 助手（Claude Code、GitHub Copilot CLI、Cursor、VS Code 等）。
+
+MCP 服务器使用带 API 密钥身份验证的可流式 HTTP，以实现安全访问。配置需要：
+- `url`：Aspire MCP 终结点地址。
+- `type`：设置为 "http"，用于可流式 HTTP MCP 服务器。
+- `x-mcp-api-key`：用于身份验证的 HTTP 标头。
+
+可用的工具包括：
+
+- `list_resources`—检索所有资源及其状态、终结点、环境变量和元数据。
+- `list_console_logs`—访问资源控制台输出。
+- `list_structured_logs`—检索遥测数据，可选按资源筛选。
+- `list_traces`—访问分布式跟踪信息。
+- `list_trace_structured_logs`—查看与特定跟踪关联的日志。
+- `execute_resource_command`—在资源上执行命令。
+
+这使 AI 助手能够直接与 Aspire 应用程序交互、实时分析遥测数据，并在开发期间提供智能见解。
+
+<Image src={mcpDialog} alt="MCP 对话框" title="MCP 对话框" />
+
+### 交互服务动态输入和组合框
+
+交互服务刚刚获得重大升级：
+
+- 💫 下拉列表现在可以接受文本——也就是 ComboBox 输入。有关详细信息，请参阅[交互服务自定义选项](#交互服务自定义选项)。
+- 🔄 支持级联下拉列表的动态数据加载。有关详细信息，请参阅[交互服务动态输入](#交互服务动态输入)。
+
+你可以在仪表板中通过 Azure 预配对话框查看新交互服务功能的示例。🚀
+
+<Image src={interactionService} alt="Azure 预配对话框中的新交互服务功能" title="Azure 预配对话框中的新交互服务功能" />
+### 多语言图标
+
+Aspire 正在走向多语言，为 JavaScript ☕ 和 Python 🐍 应用提供强大支持。仪表板为应用资源提供了新的编程语言图标。这包括 .NET 项目（C#、F#、VB.NET）以及 JavaScript 和 Python 应用。
+
+<Image src={languageIcons} alt="多语言图标" title="多语言图标" />
+
+### 改进的强调色
+
+仪表板中的资源具有强调色，用于为其图标和遥测数据着色。现在强调色更偏向 FluentUI 风格（饱和度++），并针对浅色和深色主题进行了自定义调整。
+
+深蓝色强调色在深色背景上不再几乎不可见！
+
+<Image src={colorTweaks} alt="强调色调整" title="强调色调整" />
+
+### 健康检查上次运行时间
+
+仪表板让查看资源健康状态变得轻松。Aspire 13 的新功能是在每个资源的当前状态旁显示上次运行时间。这有助于你判断不健康的资源是否仍在检查中并朝着健康状态推进。
+
+<Image src={healthChecksLastRun} alt="健康检查上次运行时间" title="健康检查上次运行时间" />
+
+## 🖥️ 应用模型增强功能
+
+<span id="-app-model-enhancements"></span>
+
+### C# 基于文件的应用支持
+
+Aspire 13.0 增加了对 C# 基于文件的应用程序的一流支持，使你能够向分布式应用添加无需完整项目文件的 C# 应用。
+
+```csharp
+// apphost.cs
+#:sdk Aspire.AppHost.Sdk@13.0.0
+#:package Aspire.Hosting.Redis@13.0.0
+
+// Type is for evaluation purposes only and is subject to change or
+// removal in future updates. Suppress this diagnostic to proceed.
+#pragma warning disable ASPIRECSHARPAPPS001
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddRedis("cache");
+
+builder.AddCSharpApp("worker", "../worker/Program.cs")
+    .WithReference(cache);
+
+builder.Build().Run();
+```
+
+这与 .NET 10 SDK 的基于文件的应用程序支持无缝配合。C# 基于文件的应用可以使用服务发现、访问引用的资源，并像常规项目一样在 VS Code 中调试。
+
+### 网络标识符
+
+Aspire 13.0 引入了 `NetworkIdentifier`，用于在终结点解析中提供更好的网络上下文感知。
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddProject<Projects.Api>("api");
+
+// Get endpoint with specific network context
+var localhostEndpoint = api.GetEndpoint("http", KnownNetworkIdentifiers.LocalhostNetwork);
+var containerEndpoint = api.GetEndpoint("http", KnownNetworkIdentifiers.DefaultAspireContainerNetwork);
+
+await builder.Build().RunAsync();
+```
+
+网络标识符功能：
+
+- 基于网络上下文（例如主机网络或容器网络）解析终结点。
+- 为常见场景使用预定义标识符：`LocalhostNetwork`、`DefaultAspireContainerNetwork` 和 `PublicInternet`。
+- 终结点现在包含其 `NetworkID`，而不是容器主机地址。
+- 改进了容器到容器通信。
+
+### 交互服务动态输入
+
+交互服务已改进，支持动态输入。此功能允许输入根据其他输入值加载选项，从而实现级联下拉列表和依赖参数提示。
+
+> [!NOTE]
+> 这是一个实验性功能，使用 `[Experimental("ASPIREINTERACTION001")]` 标记。
+
+```csharp
+var inputs = new List<InteractionInput>
+{
+    // First input - static options
+    new InteractionInput
+    {
+        Name = "DatabaseType",
+        InputType = InputType.Choice,
+        Label = "Database Type",
+        Required = true,
+        Options =
+        [
+            KeyValuePair.Create("postgres", "PostgreSQL"),
+            KeyValuePair.Create("mysql", "MySQL"),
+            KeyValuePair.Create("sqlserver", "SQL Server")
+        ]
+    },
+
+    // Second input - loads dynamically based on DatabaseType
+    new InteractionInput
+    {
+        Name = "DatabaseVersion",
+        InputType = InputType.Choice,
+        Label = "Database Version",
+        Required = true,
+        DynamicLoading = new InputLoadOptions
+        {
+            LoadCallback = async (context) =>
+            {
+                var dbType = context.AllInputs["DatabaseType"].Value;
+                context.Input.Options = await GetAvailableVersionsAsync(dbType);
+            },
+            DependsOnInputs = ["DatabaseType"]
+        }
+    }
+};
+```
+
+功能包括基于回调的加载（`LoadCallback`）、依赖项跟踪（`DependsOnInputs`）、访问其他输入值（`context.AllInputs`）以及从 API 或数据库进行加载的异步支持。
+
+### 交互服务自定义选项
+
+通过将 `AllowCustomChoice` 设置为 `true`，可将选项输入配置为接受自定义选项。在仪表板中，这些输入[显示为组合框](https://wikipedia.org/wiki/Combo_box)。
+
+```csharp
+var input = new InteractionInput
+{
+    Name = "AllowCustomInput",
+    Label = "Favorite food?",
+    InputType = InputType.Choice,
+    Options = [KeyValuePair.Create("pizza", "Pizza"), KeyValuePair.Create("burger", "Burger")],
+    AllowCustomChoice = true
+};
+
+var result = await interactionService.PromptInputAsync("What is your favorite food?", "Select your favorite food.", input);
+```
+
+### 引用和连接改进
+
+#### 命名引用
+
+使用显式名称引用资源以控制环境变量前缀：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var primaryDb = builder.AddPostgres("postgres-primary")
+    .AddDatabase("customers");
+
+var replicaDb = builder.AddPostgres("postgres-replica")
+    .AddDatabase("customers");
+
+var api = builder.AddProject<Projects.Api>("api")
+    .WithReference(primaryDb, "primary")
+    .WithReference(replicaDb, "replica");
+```
+
+以下环境变量将注入到 `api` 中：
+```bash
+# From primaryDb with "primary" name
+ConnectionStrings__primary=Host=postgres-primary;...
+
+# From replicaDb with "replica" name
+ConnectionStrings__replica=Host=postgres-replica;...
+```
+
+这使应用程序能够使用自定义名称区分多个数据库连接。
+
+#### 连接属性
+
+访问单独的连接字符串组件，以构建自定义连接字符串或配置：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres").AddDatabase("mydb");
+var redis = builder.AddRedis("cache");
+
+var worker = builder.AddProject<Projects.Worker>("worker")
+    .WithEnvironment("DB_HOST", postgres.Resource.GetConnectionProperty("Host"))
+    .WithEnvironment("DB_PORT", postgres.Resource.GetConnectionProperty("Port"))
+    .WithEnvironment("DB_NAME", postgres.Resource.DatabaseName)
+    .WithEnvironment("CACHE_HOST", redis.Resource.GetConnectionProperty("Host"))
+    .WithEnvironment("CACHE_PORT", redis.Resource.GetConnectionProperty("Port"));
+```
+
+以下环境变量将注入到 `worker` 中：
+```bash
+DB_HOST=postgres
+DB_PORT=5432
+DB_NAME=mydb
+CACHE_HOST=cache
+CACHE_PORT=6379
+```
+
+当应用程序需要单独的连接组件而不是完整的连接字符串，或者需要以 Aspire 原生不提供的格式构建连接字符串时，这非常有用。
+
+#### 终结点引用增强功能
+
+使用网络感知的终结点引用控制服务 URL 的解析和注入方式：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddProject<Projects.Api>("api")
+    .WithExternalHttpEndpoints();
+
+var frontend = builder.AddJavaScriptApp("frontend", "./frontend")
+    .WithEnvironment("API_URL", api.GetEndpoint("https"));
+```
+
+以下环境变量将注入到 `frontend` 中：
+```bash
+# Default behavior - uses the external endpoint URL
+API_URL=https://localhost:7123
+```
+
+对于高级场景，你可以指定网络上下文：
+
+```csharp
+var worker = builder.AddProject<Projects.Worker>("worker")
+    .WithEnvironment("API_URL",
+        api.GetEndpoint("http",
+            KnownNetworkIdentifiers.DefaultAspireContainerNetwork));
+```
+
+以下环境变量将注入到 `worker` 中：
+```bash
+# Container network context - uses internal container address
+API_URL=http://api:8080
+```
+
+这样便可实现正确的服务间通信，无论使用者运行在主机上还是容器中。
+
+### 其他应用模型改进
+
+- <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithComputeEnvironment" /> API 现已**稳定**，因此你可以将资源部署到特定的计算环境，而不会出现实验性警告。
+- <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.ExcludeFromMcp" /> 扩展控制哪些资源对 AI 助手和 MCP 客户端可见。
+- <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReferenceEnvironment" /> 和 `ReferenceEnvironmentInjectionFlags` 提供对引用如何注入环境变量的精细控制。
+- `TryCreateResourceBuilder` 会安全地尝试创建资源构建器，并在创建失败时返回 `false` 而不是引发异常。
+
+## 🚀 部署改进
+
+### 部署管道重新实现
+
+Aspire 13.0 在 [aspire do](#aspire-do) 之上完全重新实现了部署工作流。这一架构变更将部署从单一整体操作转变为可组合的离散、可并行化步骤集合。
+
+新的部署管道会自动并行化独立操作，从而大幅缩短部署时间。当依赖关系允许时，先决条件、构建和预配等步骤会并发运行。
+
+使用 `aspire do` 执行单个部署阶段：
+
+```bash
+aspire do build                           # Build all containers
+aspire deploy                             # Complete deployment
+aspire do deploy --pipeline-log-level debug        # Deploy with verbose logging
+```
+
+这支持增量部署、调试特定步骤以及拆分 CI/CD 管道。使用 `--pipeline-log-level debug` 获取详细的故障排除输出。
+
+使用 `--list-steps` 标志（在 `aspire deploy`、`aspire publish`、`aspire destroy` 和 `aspire do` 上可用）检查将为给定命令运行的管道——包括步骤顺序、依赖关系以及每个步骤面向的资源——而无需实际执行。
+
+基于管道的部署提供依赖项跟踪、实时进度报告、故障隔离、选择性执行、可扩展性和内置诊断功能。
+
+有关详细信息，请参阅 [aspire do](#aspire-do)。
+
+### 部署状态管理
+
+Aspire 13.0 引入了部署状态管理，可跨运行自动将部署信息持久化到本地。当部署到 Azure 时，Aspire 现在会记住你的选择以及会话之间的部署状态。
+
+Aspire 在本地存储以下信息：
+
+- Azure 订阅、资源组、位置和租户选择。
+- 之前部署的参数值。
+- 已部署资源及其位置的记录。
+
+```bash
+# First deployment - you're prompted for configuration, assumes "Production" environment
+aspire deploy
+# Select Azure subscription, resource group, location, tenant...
+
+# Subsequent deployments - no prompts, uses saved state
+aspire deploy
+# Uses previous selections automatically
+
+# First deployment to a different environment -- prompted again
+aspire deploy --environment staging
+```
+
+这样就消除了重复的提示，使迭代部署更快。你的部署配置存储在本地（不存储在源代码管理中），因此每个开发者都可以拥有自己的 Azure 配置而不会发生冲突。
+
+例如：
+
+<Steps>
+
+1. 首次：选择订阅 "My Subscription"、资源组 "my-rg"、位置 "eastus"
+2. 部署完成，状态保存在本地
+3. 进行代码更改
+4. 再次运行 `aspire deploy`——将自动使用 "My Subscription"、"my-rg"、"eastus"
+5. 无需重新输入配置
+
+</Steps>
+
+状态存储在本地用户配置文件中的以下位置：
+
+- 在 Windows 上：`%USERPROFILE%\.aspire\deployments\<project-hash>\<environment>.json`
+- 在 macOS 和 Linux 上：`$HOME/.aspire/deployments/<project-hash>/<environment>.json`
+
+`<project-hash>` 是 AppHost 项目路径的 SHA256 哈希值，允许不同项目维护各自的状态。`<environment>` 对应部署环境（例如 `production`、`development`）。
+
+按设计，此位置不受源代码管理，因此每个开发者都可以拥有自己的 Azure 配置而不会发生冲突。
+
+如果需要重置部署状态（例如，更改订阅或重新开始），请使用 `--clear-cache` 标志：
+
+```bash
+aspire deploy --clear-cache
+# Clears saved state and prompts for configuration again
+```
+
+这会删除所有保存的部署状态，包括 Azure 配置、参数值和部署上下文。下一次部署将提示你输入所有配置值，就像首次部署一样。
+
+## ☁️ Azure
+
+<span id="-azure"></span>
+
+### Azure 租户选择
+
+Aspire 13.0 在 Azure 预配期间引入了交互式租户选择，修复了多租户场景（工作账户和个人账户）的问题。
+
+在预配 Azure 资源时，如果有多个租户可用，CLI 将提示你选择适当的租户。租户选择会与你的订阅、位置和资源组选择一起存储，以实现一致的部署。
+
+```bash
+aspire deploy
+
+# If you have multiple tenants, you'll be prompted:
+# Select Azure tenant:
+#   > work@company.com (Default Directory)
+#     personal@outlook.com (Personal Account)
+```
+
+### Azure App Service 增强功能
+
+Aspire 13.0 为 Azure App Service 部署带来了重大改进，使在生产环境中部署和监视应用程序变得更加容易。
+
+#### App Service 中的 Aspire 仪表板
+
+现在部署到 Azure App Service 时默认包含 Aspire 仪表板，使你能够了解已部署的应用程序：
+
+```csharp
+builder.AddAzureAppServiceEnvironment("env");
+// Dashboard is included by default at https://[prefix]-aspiredashboard-[unique string].azurewebsites.net
+```
+
+已部署的仪表板提供与本地开发相同的体验：查看生产环境的日志、跟踪、指标和应用程序拓扑。
+
+要禁用仪表板：
+
+```csharp
+builder.AddAzureAppServiceEnvironment("env")
+    .WithDashboard(enable: false);
+```
+
+#### Application Insights 集成
+
+启用 Azure Application Insights 以实现全面的监视和遥测：
+
+```csharp
+builder.AddAzureAppServiceEnvironment("env")
+    .WithAzureApplicationInsights();
+```
+
+启用后，Aspire 会自动：
+- 创建 Log Analytics 工作区。
+- 创建 Application Insights 资源。
+- 使用连接字符串配置所有 App Service Web 应用。
+- 将 `APPLICATIONINSIGHTS_CONNECTION_STRING` 注入到你的应用程序中。
+
+你还可以引用现有的 Application Insights 资源：
+
+```csharp
+var insights = builder.AddAzureApplicationInsights("insights");
+
+builder.AddAzureAppServiceEnvironment("env")
+    .WithAzureApplicationInsights(insights);
+```
+
+## ⚠️ 破坏性变更
+
+<span id="-breaking-changes"></span>
+
+### 包重命名
+
+`Aspire.Hosting.NodeJs` 包已重命名为 `Aspire.Hosting.JavaScript`，以体现其对 Node.js 和 Vite 等 JavaScript 应用程序的更广泛支持。
+
+更新你的包引用：
+
+```xml
+<!-- Before (9.x) -->
+<PackageReference Include="Aspire.Hosting.NodeJs" Version="9.x.x" />
+
+<!-- After (13.0) -->
+<PackageReference Include="Aspire.Hosting.JavaScript" Version="13.0.0" />
+```
+
+或者使用 CLI：
+
+```bash
+# Before (9.x)
+aspire add nodejs
+
+# After (13.0)
+aspire add javaScript
+```
+
+### 已删除的 API
+
+以下 API 已在 Aspire 13.0 中删除：
+
+已删除的发布基础结构（由 `aspire do` 替代）包括：
+- `PublishingContext` 和 `PublishingCallbackAnnotation`
+- `DeployingContext` 和 `DeployingCallbackAnnotation`
+- `WithPublishingCallback` 扩展方法
+- `IDistributedApplicationPublisher` 接口
+- `IPublishingActivityReporter`、`IPublishingStep`、`IPublishingTask` 接口
+- `NullPublishingActivityReporter` 类
+- `PublishingExtensions` 类（所有扩展方法）
+- `PublishingOptions` 类
+- `CompletionState` 枚举
+
+已删除的调试 API（已替换为新的灵活 API）包括：
+- 带 `debugAdapterId` 和 `requiredExtensionId` 参数的旧 `WithDebugSupport` 重载
+- `SupportsDebuggingAnnotation`（已替换为新的调试支持批注）
+
+已删除或重命名的诊断代码包括：
+- `ASPIRECOMPUTE001` 诊断（已删除，该 API 已从实验性转为稳定）
+- `ASPIREPUBLISHERS001`（已重命名为 `ASPIREPIPELINES001-003`）
+
+删除的 CLI 选项是：
+- `aspire run` 中的 `--watch` 标志已删除（已由 `features.defaultWatchEnabled` 功能标志替代）
+
+### 已过时的 API
+
+以下 API 在 Aspire 13.0 中标记为已过时，并将在未来版本中删除：
+
+已过时的生命周期挂钩包括：
+- `IDistributedApplicationLifecycleHook` 接口 - 请改用 `IDistributedApplicationEventingSubscriber`
+
+请改用事件订阅器扩展方法，而不是以下已过时的生命周期挂钩扩展方法：
+- `AddLifecycleHook<T>()` - 请改用 `AddEventingSubscriber<T>()`
+- `AddLifecycleHook<T>(Func<IServiceProvider, T>)` - 请改用 `AddEventingSubscriber<T>(Func<IServiceProvider, T>)`
+- `TryAddLifecycleHook<T>()` - 请改用 `TryAddEventingSubscriber<T>()`
+- `TryAddLifecycleHook<T>(Func<IServiceProvider, T>)` - 请改用 `TryAddEventingSubscriber<T>(Func<IServiceProvider, T>)`
+
+请使用 `aspire do` 而不是以下已过时的发布接口：
+- `IDistributedApplicationPublisher` - 请改用 `PipelineStep`
+- `PublishingOptions` - 请改用 `PipelineOptions`
+
+请改用新的 JavaScript 宿主 API，而不是：
+- `AddNpmApp()` - 对于一般的基于 npm 的应用，请改用 `AddJavaScriptApp()`；对于 Vite 项目，请改用 `AddViteApp()`
+
+:::note[从 AddNpmApp 迁移]
+`AddNpmApp` API 支持使用 `args` 参数向脚本传递命令行参数。`AddJavaScriptApp` 没有此参数。请改为在 `package.json` 中定义包含所需参数的自定义脚本。有关详细信息和示例，请参阅[将参数传递给脚本](#将参数传递给脚本)。
+:::
+
+虽然已过时的 API 在 13.0 中仍然可用，但它们将在下一个主版本中删除。请更新代码以使用建议的替代项。
+
+### 更改的签名
+
+`AllocatedEndpoint` 构造函数已更改：
+```csharp {5,9,12}
+// Before (9.x)
+var endpoint = new AllocatedEndpoint(
+    "http",
+    8080,
+    containerHostAddress: "localhost");
+
+// After (13.0)
+var endpoint = new AllocatedEndpoint(
+    endpointAnnotation,
+    "http",
+    8080,
+    networkIdentifier: KnownNetworkIdentifiers.LocalhostNetwork);
+```
+
+`ParameterProcessor` 构造函数已更改：
+```csharp {8,17}
+// Before (9.x)
+var processor = new ParameterProcessor(
+    notificationService,
+    loggerService,
+    interactionService,
+    logger,
+    executionContext,
+    distributedApplicationOptions);
+
+// After (13.0)
+var processor = new ParameterProcessor(
+    notificationService,
+    loggerService,
+    interactionService,
+    logger,
+    executionContext,
+    deploymentStateManager);
+```
+
+`InteractionInput` 属性已更改：
+- `MaxLength`：从可设置更改为仅限初始化。
+- `Options`：从仅限初始化更改为可设置。
+- `Placeholder`：从可设置更改为仅限初始化。
+
+`IResourceWithServiceDiscovery` 的 `WithReference` 已更改：
+- 新增了带 `name` 参数的重载，用于命名引用。
+- 现有重载仍然可用以保持兼容性。
+
+`ProcessArgumentValuesAsync` 和 `ProcessEnvironmentVariableValuesAsync` 已更改：
+```csharp
+// Before (9.x)
+await resource.ProcessArgumentValuesAsync(
+    executionContext, processValue, logger,
+    containerHostName: "localhost", cancellationToken);
+
+// After (13.0)
+await resource.ProcessArgumentValuesAsync(
+    executionContext, processValue, logger, cancellationToken);
+```
+
+`containerHostName` 参数已被删除。网络上下文现在通过 `NetworkIdentifier` 处理。
+
+<ApiReference name="Aspire.Hosting.ApplicationModel.EndpointReference.GetValueAsync" /> 行为已更改：
+```csharp
+// Before (9.x) - would throw immediately if not allocated
+var value = await endpointRef.GetValueAsync(cancellationToken);
+
+// After (13.0) - waits for allocation, check IsAllocated if you need immediate failure
+if (!endpointRef.IsAllocated)
+{
+    throw new InvalidOperationException("Endpoint not allocated");
+}
+var value = await endpointRef.GetValueAsync(cancellationToken);
+```
+
+### 重大架构变更
+
+#### 通用容器到主机通信
+
+Aspire 13.0 引入了一项重大架构变更，以实现与容器编排器支持无关的通用容器到主机通信。
+
+该架构现在：
+- 利用 DCP 的容器隧道功能实现容器到主机的连接。
+- `EndpointReference` 解析现在具有上下文感知能力（使用 `NetworkIdentifier`）。
+- 终结点引用由其 `EndpointAnnotation` 跟踪。
+- `AllocatedEndpoint` 构造函数签名已更改。
+
+因此：
+- 使容器能够在所有部署场景中可靠地与基于主机的服务通信。
+- 直接构造 `AllocatedEndpoint` 对象的代码需要进行更新。
+- 处理终结点引用的扩展方法可能需要网络标识符上下文。
+
+要迁移，请将 `ASPIRE_ENABLE_CONTAINER_TUNNEL` 设置为 `true`，以启用当前仍处于实验性的通用容器到主机通信功能。
+
+此更改修复了容器到主机通信的长期问题（问题 #6547）。
+
+#### 重构的 AddNodeApp API
+
+`AddNodeApp` API 已重构，在配置 Node.js 应用程序的方式上引入了破坏性变更。
+
+签名已更改：
+
+```csharp
+// Before (9.x) - absolute scriptPath with optional workingDirectory
+builder.AddNodeApp(
+    name: "frontend",
+    scriptPath: "/absolute/path/to/app.js",
+    workingDirectory: "/absolute/path/to",
+    args: ["--port", "3000"]);
+
+// After (13.0) - appDirectory with relative scriptPath
+builder.AddNodeApp(
+    name: "frontend",
+    appDirectory: "../frontend",
+    scriptPath: "app.js");
+```
+
+行为也已更改：
+
+<Steps>
+
+1. 如果 `appDirectory` 中存在 `package.json`，则自动配置 npm 并启用自动安装。
+2. Docker 发布支持默认生成多阶段构建。
+3. 使用 `WithNpm()`、<ApiReference name="Aspire.Hosting.McpInspectorResourceBuilderExtensions.WithYarn" /> 或 <ApiReference name="Aspire.Hosting.McpInspectorResourceBuilderExtensions.WithPnpm" /> 搭配 <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.WithRunScript" /> 执行 `package.json` 脚本。
+
+</Steps>
+
+要迁移：
+
+```csharp
+// Before (9.x)
+var app = builder.AddNodeApp("frontend", "../frontend/server.js", "../frontend");
+
+// After (13.0)
+var app = builder.AddNodeApp("frontend", "../frontend", "server.js");
+
+// Or use package.json script
+var app = builder.AddNodeApp("frontend", "../frontend", "server.js")
+    .WithNpm()
+    .WithRunScript("dev");
+```
+
+#### Azure 部署中的 DefaultAzureCredential 行为
+
+Aspire 13.0 更改了部署到 Azure 容器应用和 Azure App Service 时 `DefaultAzureCredential` 的默认行为，改为仅使用 `ManagedIdentityCredential`。
+
+当你部署到 Azure 容器应用或 Azure App Service 时，Aspire 现在会自动将 `AZURE_TOKEN_CREDENTIALS` 环境变量设置为 `ManagedIdentityCredential`。这样便可将 `DefaultAzureCredential` 配置为确定性地仅使用 `ManagedIdentityCredential`，而不是先尝试 `EnvironmentCredential` 或 `WorkloadIdentityCredential` 等其他凭据类型。
+
+此更改可确保 `DefaultAzureCredential` 在生产环境中始终使用 `ManagedIdentityCredential`，启用重试逻辑、禁用探测请求以提高性能，并符合 [Azure SDK 身份验证最佳做法](https://learn.microsoft.com/dotnet/azure/sdk/authentication/best-practices?tabs=aspdotnet#use-deterministic-credentials-in-production-environments)。
+
+**以前的行为（9.x）：**
+
+`DefaultAzureCredential` 使用完整的凭据类型链，在 `ManagedIdentityCredential` 之前尝试 `EnvironmentCredential` 和 `WorkloadIdentityCredential`。
+
+**新行为（13.0）：**
+
+当 `AZURE_TOKEN_CREDENTIALS` 环境变量设置为 `ManagedIdentityCredential` 时，`DefaultAzureCredential` 仅使用 `ManagedIdentityCredential`。
+
+受影响的 API 包括：
+
+- <ApiReference name="Aspire.Hosting.AzureContainerAppExtensions.AddAzureContainerAppEnvironment" />
+- <ApiReference name="Aspire.Hosting.AzureAppServiceEnvironmentExtensions.AddAzureAppServiceEnvironment" />
+
+如果你在应用程序中依赖 `EnvironmentCredential` 或 `WorkloadIdentityCredential`，请选择以下选项之一：
+
+1. 在应用程序中使用显式凭据而不是 `DefaultAzureCredential`，例如 `EnvironmentCredential` 或 `WorkloadIdentityCredential`。
+
+2. 通过实现从部署中移除 `AZURE_TOKEN_CREDENTIALS` 的回调来删除该环境变量：
+
+   ```csharp
+   // For Azure Container Apps
+   builder.AddProject<Projects.Frontend>("frontend")
+       .PublishAsAzureContainerApp((infra, app) =>
+       {
+           var containerAppContainer = app.Template.Containers[0].Value!;
+           var azureTokenCredentialEnv = containerAppContainer.Env
+               .Single(v => v.Value!.Name.Value == "AZURE_TOKEN_CREDENTIALS");
+           containerAppContainer.Env.Remove(azureTokenCredentialEnv);
+       });
+
+   // For Azure App Service
+   builder.AddProject<Projects.Frontend>("frontend")
+       .PublishAsAzureAppServiceWebsite((infra, website) =>
+       {
+           var azureTokenCredentialSetting = website.AppSettings
+               .Single(v => v.Value!.Name.Value == "AZURE_TOKEN_CREDENTIALS");
+           website.AppSettings.Remove(azureTokenCredentialSetting);
+       });
+   ```
+
+### 迁移指南
+
+#### 从发布回调迁移到管道步骤
+
+**之前（9.x）**：
+```csharp
+var api = builder.AddProject<Projects.Api>("api")
+    .WithPublishingCallback(async (context, cancellationToken) =>
+    {
+        await CustomDeployAsync(context, cancellationToken);
+    });
+```
+
+**之后（13.0）**：
+```csharp
+var api = builder.AddProject<Projects.Api>("api")
+    .WithPipelineStepFactory(context =>
+    {
+        return new PipelineStep()
+        {
+            Name = "CustomDeployStep",
+            Action = CustomDeployAsync,
+            RequiredBySteps = [WellKnownPipelineSteps.Publish]
+        };
+    });
+```
+
+有关详细信息，请参阅[部署管道文档](/zh-cn/deployment/pipelines/)。
+
+#### 从生命周期挂钩迁移到事件
+
+**之前（9.x）**：
+```csharp
+public class MyLifecycleHook : IDistributedApplicationLifecycleHook
+{
+    public async Task BeforeStartAsync(
+        DistributedApplicationModel model,
+        CancellationToken cancellationToken)
+    {
+        // Logic before start
+    }
+}
+
+builder.Services.TryAddLifecycleHook<MyLifecycleHook>();
+```
+
+**之后（13.0）**：
+```csharp
+public class MyEventSubscriber : IDistributedApplicationEventingSubscriber
+{
+    public Task SubscribeAsync(
+        IDistributedApplicationEventing eventing,
+        DistributedApplicationExecutionContext executionContext,
+        CancellationToken cancellationToken)
+    {
+        eventing.Subscribe<BeforeStartEvent>((@event, ct) =>
+        {
+            // Access model and services via event
+            var model = @event.Model;
+            var services = @event.Services;
+
+            // Logic before start
+
+            return Task.CompletedTask;
+        });
+
+        return Task.CompletedTask;
+    }
+}
+
+builder.Services.TryAddEventingSubscriber<MyEventSubscriber>();
+```
+
+### 实验性功能
+
+以下功能标记为 `[Experimental]`，并可能在未来版本中更改：
+
+- Dockerfile 生成器 API：<ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithDockerfileBuilder" />、<ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.AddDockerfileBuilder" /> 和 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithDockerfileBaseImage" />。
+- 通过 <ApiReference name="Aspire.Hosting.ProjectResourceBuilderExtensions.AddCSharpApp" /> 提供的 C# 基于文件的应用支持。
+- 通过 `InputLoadOptions` 和动态输入加载提供的动态输入。
+- 通过 `IDistributedApplicationPipeline` 及相关 API 提供的管道功能。
+
+要使用实验性功能，必须显式启用它们并确认它们可能会更改：
+
+```csharp
+#pragma warning disable ASPIREXXX // Experimental feature
+var app = builder.AddCSharpApp("myapp", "./app.cs");
+#pragma warning restore ASPIREXXX
+```
+
+---
+
+我们很想听听你使用 Aspire 13.0 的体验。请在 [GitHub](https://github.com/microsoft/aspire/issues) 上分享反馈，或加入 [Discord](https://aka.ms/aspire-discord) 上的讨论。
+
+## 🙏 社区
+
+Aspire 是公开构建的，没有你就不会有这个版本。衷心感谢每一位帮助实现 Aspire 13.0 的人。
+
+<ReleaseCommunity version="13.0" />

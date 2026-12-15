@@ -1,0 +1,634 @@
+---
+title: 在 AppHost 中设置 Milvus
+seoTitle: "在 Aspire AppHost 中设置 Milvus：托管集成"
+description: 了解如何使用 Aspire Milvus 托管集成，在 Aspire 解决方案中协调和配置 Milvus 向量数据库。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import ContainerImages from '@components/ContainerImages.astro';
+import LearnMore from '@components/LearnMore.astro';
+import milvusIcon from '@assets/icons/milvus-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={milvusIcon}
+  alt="Milvus 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Milvus 托管集成的参考文档。它列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Milvus 服务器和数据库资源建模的 AppHost API，并提供了适用于 `AppHost.cs` 和 `apphost.mts` 的示例。
+
+如果你是 Milvus 集成的新手，请从[开始使用 Milvus 集成](/zh-cn/integrations/databases/milvus/milvus-get-started/)指南开始。若要了解调用方应用如何读取此页公开的连接信息，请参阅[连接到 Milvus](../milvus-connect/)。
+
+## 安装
+
+若要开始构建使用 Milvus 的 Aspire 应用，请安装 [📦 Aspire.Hosting.Milvus](https://www.nuget.org/packages/Aspire.Hosting.Milvus) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add milvus
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Milvus@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Milvus" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add milvus
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Milvus 托管集成包更新到你的 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Milvus": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add milvus
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Milvus 托管集成包更新到你的 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Milvus": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Milvus 服务器和数据库资源
+
+在 AppHost 项目中安装托管集成后，可以添加 Milvus 服务器资源，然后添加数据库资源，如下面的示例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var milvus = builder.AddMilvus("milvus")
+    .WithLifetime(ContainerLifetime.Persistent);
+
+var milvusdb = milvus.AddDatabase("milvusdb");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(milvusdb)
+    .WaitFor(milvusdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const milvus = await builder.addMilvus("milvus");
+await milvus.withLifetime("Persistent");
+
+const milvusdb = await milvus.addDatabase("milvusdb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(milvusdb)
+    .waitFor(milvusdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	milvus := builder.AddMilvus("milvus")
+	milvus.WithLifetime(aspire.ContainerLifetimePersistent)
+
+	milvusdb := milvus.AddDatabase("milvusdb")
+
+	api := builder.AddNodeApp("api", "./api", "index.js")
+	api.WithReference(milvusdb)
+	api.WaitFor(milvusdb)
+
+	// After adding all resources, run the app...
+}
+```
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 当 Aspire 向 AppHost 添加容器映像时（如前面的示例使用 `milvusdb/milvus` 映像所示），它会在本地计算机上创建新的 Milvus 服务器。Milvus 服务器资源构建器的引用（`milvus` 变量）用于添加数据库资源。
+
+1. Milvus 资源包含默认凭据：`username` 为 `root`，密码为 `Milvus`。若要更改默认 API 密钥，请参阅[添加带 API 密钥参数的 Milvus 资源](#添加带-api-密钥参数的-milvus-资源)。
+
+1. AppHost 的引用调用会在调用方项目中配置一个以所引用数据库资源命名的连接，例如前面示例中的 `milvusdb`。
+
+</Steps>
+
+<Aside type="note">
+Milvus 容器启动可能较慢，因此最好使用持久生命周期以避免不必要的重启。有关详细信息，请参阅[容器资源生命周期](/zh-cn/architecture/resource-model/#内置资源与生命周期)。
+</Aside>
+
+<Aside type="note">
+    在 AppHost 中引用 Milvus 资源时，Aspire 会向调用方项目提供多个属性，例如连接 URI、主机名、端口号和身份验证令牌。有关这些属性的完整列表以及各语言的连接示例，请参阅[连接到 Milvus](../milvus-connect/)。
+</Aside>
+
+<Aside type="tip">
+如果你更希望连接到现有的 Milvus 服务器，请改为调用 <ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.AddConnectionString" />。有关详细信息，请参阅[引用现有资源](/zh-cn/get-started/resources/)。
+</Aside>
+
+<ContainerImages package="Aspire.Hosting.Milvus" only="Milvus" />
+
+## 添加带 API 密钥参数的 Milvus 资源
+
+若要更改 Milvus 容器使用的默认 API 密钥，请传入 `apiKey` 参数：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var apiKey = builder.AddParameter("apiKey", secret: true);
+
+var milvus = builder.AddMilvus("milvus", apiKey)
+    .WithLifetime(ContainerLifetime.Persistent);
+
+var milvusdb = milvus.AddDatabase("milvusdb");
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(milvusdb)
+    .WaitFor(milvusdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const apiKey = await builder.addParameter("apiKey", { secret: true });
+
+const milvus = await builder.addMilvus("milvus", { apiKey });
+await milvus.withLifetime("Persistent");
+
+const milvusdb = await milvus.addDatabase("milvusdb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(milvusdb)
+    .waitFor(milvusdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	apiKey := builder.AddParameter("apiKey", aspire.AddParameterSecret(true))
+
+	milvus := builder.AddMilvus("milvus", aspire.AddMilvusApiKey(apiKey))
+	milvus.WithLifetime(aspire.ContainerLifetimePersistent)
+
+	milvusdb := milvus.AddDatabase("milvusdb")
+
+	api := builder.AddNodeApp("api", "./api", "index.js")
+	api.WithReference(milvusdb)
+	api.WaitFor(milvusdb)
+
+	// After adding all resources, run the app...
+}
+```
+</TabItem>
+</Tabs>
+
+`apiKey` 参数通常作为用户机密指定：
+
+```json title="secrets.json"
+{
+  "Parameters": {
+    "apiKey": "your-secure-password"
+  }
+}
+```
+
+有关详细信息，请参阅[外部参数](/zh-cn/get-started/resources/)。
+
+## 添加带数据卷的 Milvus 资源
+
+如下面的示例所示，为 Milvus 资源添加数据卷：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var milvus = builder.AddMilvus("milvus")
+    .WithDataVolume()
+    .WithLifetime(ContainerLifetime.Persistent);
+
+var milvusdb = milvus.AddDatabase("milvusdb");
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(milvusdb)
+    .WaitFor(milvusdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const milvus = await builder.addMilvus("milvus");
+await milvus.withDataVolume();
+await milvus.withLifetime("Persistent");
+
+const milvusdb = await milvus.addDatabase("milvusdb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(milvusdb)
+    .waitFor(milvusdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	milvus := builder.AddMilvus("milvus")
+	milvus.WithDataVolume()
+	milvus.WithLifetime(aspire.ContainerLifetimePersistent)
+
+	milvusdb := milvus.AddDatabase("milvusdb")
+
+	api := builder.AddNodeApp("api", "./api", "index.js")
+	api.WithReference(milvusdb)
+	api.WaitFor(milvusdb)
+
+	// After adding all resources, run the app...
+}
+```
+</TabItem>
+</Tabs>
+
+数据卷用于在容器生命周期之外持久保存 Milvus 数据。数据卷挂载在 Milvus 容器的 `/var/lib/milvus` 路径；未提供 `name` 参数时，名称会随机生成。有关数据卷的详细信息，以及为什么数据卷优于[绑定挂载](#添加带数据绑定挂载的-milvus-资源)，请参阅 [Docker 文档：卷](https://docs.docker.com/engine/storage/volumes)。
+
+## 添加带数据绑定挂载的 Milvus 资源
+
+如下面的示例所示，为 Milvus 资源添加数据绑定挂载：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var milvus = builder.AddMilvus("milvus")
+    .WithDataBindMount(source: "/Milvus/Data")
+    .WithLifetime(ContainerLifetime.Persistent);
+
+var milvusdb = milvus.AddDatabase("milvusdb");
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(milvusdb)
+    .WaitFor(milvusdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const milvus = await builder.addMilvus("milvus");
+await milvus.withDataBindMount("/Milvus/Data");
+await milvus.withLifetime("Persistent");
+
+const milvusdb = await milvus.addDatabase("milvusdb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(milvusdb)
+    .waitFor(milvusdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	milvus := builder.AddMilvus("milvus")
+	milvus.WithDataBindMount("/Milvus/Data")
+	milvus.WithLifetime(aspire.ContainerLifetimePersistent)
+
+	milvusdb := milvus.AddDatabase("milvusdb")
+
+	api := builder.AddNodeApp("api", "./api", "index.js")
+	api.WithReference(milvusdb)
+	api.WaitFor(milvusdb)
+
+	// After adding all resources, run the app...
+}
+```
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+    数据[绑定挂载](https://docs.docker.com/engine/storage/bind-mounts/)的功能比[卷](https://docs.docker.com/engine/storage/volumes/)有限；卷提供更好的性能、可移植性和安全性，更适合生产环境。但是，绑定挂载允许直接访问和修改主机系统上的文件，非常适合需要实时更改的开发和测试。
+</Aside>
+
+数据绑定挂载依赖主机的文件系统，在容器重启之间持久保存 Milvus 数据。数据绑定挂载会挂载到 Milvus 容器中主机上的 `C:\\Milvus\\Data`（Windows）或 `/Milvus/Data`（Unix）路径。有关数据绑定挂载的详细信息，请参阅 [Docker 文档：绑定挂载](https://docs.docker.com/engine/storage/bind-mounts)。
+
+## 添加 Attu 资源
+
+[Attu](https://zilliz.com/attu) 是 Milvus 的图形用户界面（GUI）和管理工具。若要随 Milvus 服务器一起添加 Attu 容器，请调用 <ApiReference name="Aspire.Hosting.MilvusBuilderExtensions.WithAttu" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var milvus = builder.AddMilvus("milvus")
+    .WithAttu()
+    .WithLifetime(ContainerLifetime.Persistent);
+
+var milvusdb = milvus.AddDatabase("milvusdb");
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(milvusdb)
+    .WaitFor(milvusdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const milvus = await builder.addMilvus("milvus");
+await milvus.withAttu();
+await milvus.withLifetime("Persistent");
+
+const milvusdb = await milvus.addDatabase("milvusdb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(milvusdb)
+    .waitFor(milvusdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	milvus := builder.AddMilvus("milvus")
+	milvus.WithAttu()
+	milvus.WithLifetime(aspire.ContainerLifetimePersistent)
+
+	milvusdb := milvus.AddDatabase("milvusdb")
+
+	api := builder.AddNodeApp("api", "./api", "index.js")
+	api.WithReference(milvusdb)
+	api.WaitFor(milvusdb)
+
+	// After adding all resources, run the app...
+}
+```
+</TabItem>
+</Tabs>
+
+运行 Aspire 解决方案时，Attu 容器会列在仪表板资源中。选择该资源的终结点以打开 GUI 并管理 Milvus 数据库。
+
+<ContainerImages package="Aspire.Hosting.Milvus" only="Attu" />
+
+若要进一步配置 Attu 容器名称或容器，请传入回调：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var milvus = builder.AddMilvus("milvus")
+    .WithAttu(attu => attu.WithHostPort(8080))
+    .WithLifetime(ContainerLifetime.Persistent);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const milvus = await builder.addMilvus("milvus");
+await milvus.withAttu({
+    configureContainer: async attu => {
+        await attu.withHostPort(8080);
+    }
+});
+await milvus.withLifetime("Persistent");
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+## 传递自定义环境变量
+
+默认情况下，Aspire 使用从资源名称派生的变量名（例如 `MILVUSDB_HOST`、`MILVUSDB_PORT`、`MILVUSDB_TOKEN`、`MILVUSDB_URI`）注入 Milvus 连接信息。如果调用方应用需要不同的环境变量名集，请从 AppHost 传递各个连接属性：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var milvus = builder.AddMilvus("milvus");
+var milvusdb = milvus.AddDatabase("milvusdb");
+
+var app = builder.AddExecutable("my-app", "node", "app.js", ".")
+    .WithReference(milvusdb)
+    .WithEnvironment(context =>
+    {
+        context.EnvironmentVariables["MILVUS_HOST"] = milvus.Resource.PrimaryEndpoint.Property(EndpointProperty.Host);
+        context.EnvironmentVariables["MILVUS_PORT"] = milvus.Resource.PrimaryEndpoint.Property(EndpointProperty.Port);
+        context.EnvironmentVariables["MILVUS_TOKEN"] = milvus.Resource.ApiKeyParameter;
+    });
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder, EndpointProperty } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const milvus = await builder.addMilvus("milvus");
+const milvusdb = await milvus.addDatabase("milvusdb");
+const milvusEndpoint = await milvus.getEndpoint("grpc");
+const milvusHost = await milvusEndpoint.property(EndpointProperty.Host);
+const milvusPort = await milvusEndpoint.property(EndpointProperty.Port);
+
+await builder.addNodeApp("my-app", "./app", "index.js")
+    .withReference(milvusdb)
+    .withEnvironment("MILVUS_HOST", milvusHost)
+    .withEnvironment("MILVUS_PORT", milvusPort)
+    .withEnvironment("MILVUS_TOKEN", await milvus.apiKeyParameter());
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	milvus := builder.AddMilvus("milvus")
+	milvusdb := milvus.AddDatabase("milvusdb")
+	milvusEndpoint := milvus.GetEndpoint("grpc")
+	milvusHost := milvusEndpoint.Property(aspire.EndpointPropertyHost)
+	milvusPort := milvusEndpoint.Property(aspire.EndpointPropertyPort)
+
+	myApp := builder.AddNodeApp("my-app", "./app", "index.js")
+	myApp.WithReference(milvusdb)
+	myApp.WithEnvironment("MILVUS_HOST", milvusHost)
+	myApp.WithEnvironment("MILVUS_PORT", milvusPort)
+	myApp.WithEnvironment("MILVUS_TOKEN", milvus.ApiKeyParameter())
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+</TabItem>
+</Tabs>
+
+## 连接属性
+
+有关 Milvus 连接属性的完整参考，以及 C#、TypeScript、Python 和 Go 中的调用方应用如何读取这些属性，请参阅[连接到 Milvus](../milvus-connect/)。
+
+## 托管集成运行状况检查
+
+Milvus 托管集成会自动为 Milvus 服务器资源添加运行状况检查。该运行状况检查会验证 Milvus 实例正在运行，并且可以与其实例建立连接。

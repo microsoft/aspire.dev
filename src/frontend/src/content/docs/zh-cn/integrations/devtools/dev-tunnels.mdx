@@ -1,0 +1,435 @@
+---
+title: Dev Tunnels 集成
+seoTitle: 适用于 Aspire AppHost 项目的 Dev Tunnels 集成
+description: 了解如何使用 Dev Tunnels 集成在 Aspire AppHost 中将本地 Web 服务暴露到 Internet。
+---
+
+import { Image } from 'astro:assets';
+import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+import devTunnelsIcon from '@assets/icons/dev-tunnels-icon.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={devTunnelsIcon}
+  alt="Dev Tunnels 徽标"
+  width={80}
+  height={80}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Dev tunnels](https://learn.microsoft.com/azure/developer/dev-tunnels/overview) 允许开发者通过 Internet 安全地共享本地 Web 服务。它使你能够将本地开发环境与云服务连接、与同事共享进行中的工作，或帮助构建 webhook。Dev tunnels 适用于临时测试和开发，而不是生产工作负载。
+
+<Aside type="danger">
+  Dev tunnels 适用于临时测试和开发，而不是生产
+  工作负载。
+</Aside>
+
+Dev tunnels 适用于以下场景：
+
+- 与队友、移动设备或 webhook 共享正在运行的本地服务（例如 Web API）
+- 在不部署的情况下测试来自外部 SaaS 系统（GitHub / Stripe 等）的传入回调
+- 与队友、移动设备或 webhook 共享正在运行的本地服务（例如 Web API）。
+- 在不部署的情况下测试来自外部 SaaS 系统（GitHub / Stripe 等）的传入回调。
+- 在开发期间快速发布临时的、TLS 终止的终结点。
+
+<Aside type="note">
+  默认情况下，隧道需要身份验证，并且仅对创建隧道的
+  用户可用。你可以按隧道或按单个端口选择启用匿名（公共）
+  访问。
+</Aside>
+
+## 先决条件
+
+创建 dev tunnel 之前，首先需要下载并安装与你的操作系统对应的 devtunnel CLI（命令行接口）工具。有关详细信息，请参阅 [devtunnel CLI 安装文档](https://learn.microsoft.com/azure/developer/dev-tunnels/get-started#install)。
+
+## 托管集成
+
+要开始使用 Dev Tunnels 集成，请在 AppHost 项目中安装 [📦 Aspire.Hosting.DevTunnels](https://www.nuget.org/packages/Aspire.Hosting.DevTunnels) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+<InstallPackage
+  packageName="Aspire.Hosting.DevTunnels"
+  shortName="devtunnels"
+  prerelease={true}
+/>
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add devtunnels
+```
+
+这会使用 Dev Tunnels 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.DevTunnels": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add devtunnels
+```
+
+这会使用 Dev Tunnels 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.DevTunnels": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+### 添加 dev tunnel 资源
+
+在 AppHost 项目中，添加 dev tunnel 并将其配置为公开特定资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var web = builder.AddDotnetProject("web", "../Web/Web.csproj");
+
+var tunnel = builder.AddDevTunnel("my-tunnel")
+                    .WithReference(web);
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const web = await builder.addNodeApp("web", "../web", "index.js");
+
+const tunnel = await builder.addDevTunnel("my-tunnel")
+    .withReference(web);
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+web := builder.AddNodeApp("web", "../web", "index.js").
+	WithHttpEndpoint(aspire.HttpEndpointEnv("PORT"))
+
+tunnel := builder.AddDevTunnel("my-tunnel").
+	WithTunnelReferenceAll(web, false)
+```
+</TabItem>
+</Tabs>
+
+运行 AppHost 时，会创建 dev tunnel 以公开 Web 应用程序终结点。隧道 URL 显示在 Aspire 仪表板中。默认情况下，隧道需要身份验证，并且仅对创建隧道的用户可用。
+
+### 允许匿名访问
+
+若要允许对整个隧道的匿名公共访问，请链接调用 <ApiReference name="Aspire.Hosting.DevTunnelsResourceBuilderExtensions.WithAnonymousAccess" /> 方法：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var web = builder.AddDotnetProject("web", "../Web/Web.csproj");
+
+var tunnel = builder.AddDevTunnel("public-api")
+                    .WithReference(web)
+                    .WithAnonymousAccess();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const web = await builder.addNodeApp("web", "../web", "index.js");
+
+const tunnel = await builder.addDevTunnel("public-api")
+    .withReference(web)
+    .withAnonymousAccess();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+web := builder.AddNodeApp("web", "../web", "index.js").
+	WithHttpEndpoint(aspire.HttpEndpointEnv("PORT"))
+
+tunnel := builder.AddDevTunnel("public-api").
+	WithTunnelReferenceAll(web, true).
+	WithAnonymousAccess()
+```
+</TabItem>
+</Tabs>
+
+### 配置 dev tunnel 选项
+
+若要为 dev tunnel 配置其他选项，请向 <ApiReference name="Aspire.Hosting.DevTunnelsResourceBuilderExtensions.AddDevTunnel" /> 方法提供 `DevTunnelOptions`：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var web = builder.AddDotnetProject("web", "../Web/Web.csproj");
+
+var options = new DevTunnelOptions
+{
+    Description = "QA environment tunnel",
+    Labels = ["qa", "testing"],
+    AllowAnonymous = false
+};
+
+var tunnel = builder.AddDevTunnel("qa", tunnelId: "my-tunnel-id", options: options)
+                    .WithReference(web);
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const web = await builder.addNodeApp("web", "../web", "index.js");
+
+const tunnel = await builder.addDevTunnel("qa", "my-tunnel-id", false, "QA environment tunnel", ["qa", "testing"])
+    .withReference(web);
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+web := builder.AddNodeApp("web", "../web", "index.js").
+	WithHttpEndpoint(aspire.HttpEndpointEnv("PORT"))
+
+tunnel := builder.AddDevTunnel("qa", aspire.AddDevTunnelTunnelId("my-tunnel-id"),
+	aspire.AddDevTunnelAllowAnonymous(false),
+	aspire.AddDevTunnelDescription("QA environment tunnel"),
+	aspire.AddDevTunnelLabels([]string{"qa", "testing"})).
+	WithTunnelReferenceAll(web, false)
+```
+</TabItem>
+</Tabs>
+
+### 配置混合访问
+
+若要允许对特定终结点的匿名访问，请使用相应的 <ApiReference name="Aspire.Hosting.DevTunnelsResourceBuilderExtensions.WithReference" parameterTypes={['Aspire.Hosting.ApplicationModel.IResourceBuilder<Aspire.Hosting.DevTunnels.DevTunnelResource>', 'Aspire.Hosting.ApplicationModel.EndpointReference', 'bool']} /> 重载：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj");
+
+var tunnel = builder.AddDevTunnel("mixed-access")
+                    .WithReference(api, "public", allowAnonymous: true)
+                    .WithReference(api, "admin", allowAnonymous: false);
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addNodeApp("api", "../api", "index.js");
+
+const tunnel = await builder.addDevTunnel("mixed-access")
+    .withReference(api, "public", { allowAnonymous: true })
+    .withReference(api, "admin", { allowAnonymous: false });
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+api := builder.AddNodeApp("api", "../api", "index.js").
+	WithHttpEndpoint(aspire.HttpEndpointName("public"), aspire.HttpEndpointEnv("PUBLIC_PORT")).
+	WithHttpEndpoint(aspire.HttpEndpointName("admin"), aspire.HttpEndpointEnv("ADMIN_PORT"))
+
+tunnel := builder.AddDevTunnel("mixed-access").
+	WithTunnelReferenceAnonymous(api.GetEndpoint("public"), true).
+	WithTunnelReferenceAnonymous(api.GetEndpoint("admin"), false)
+```
+</TabItem>
+</Tabs>
+
+前面的代码公开：
+
+- 具有匿名访问权限的 `api` 项目的 `public` 终结点
+- 具有匿名访问权限的 `api` 项目的 `public` 终结点。
+- 要求身份验证的 `api` 项目的 `admin` 终结点。
+
+### 显示隧道 URL
+
+dev tunnel 运行时，Aspire 仪表板会将公共隧道 URL、检查 URL 和本地终结点 URL 作为突出显示的属性发布在隧道端口资源的属性窗格上，以便一目了然。
+
+你还可以从仪表板中隧道端口资源的命令菜单中选择突出显示的 **Show tunnel URLs** 命令。这会打开一个消息框，其中列出：
+
+- **Tunnel URL** &mdash; 该端口的公共 dev tunnel URL
+- **Inspect URL** &mdash; 用于查看隧道 HTTP 流量的 [Dev Tunnels 检查 URL](https://learn.microsoft.com/azure/developer/dev-tunnels/get-started#host)
+- **Local endpoint URL** &mdash; 隧道分配后转发到的本地地址
+
+<Aside type="note">
+  **Show tunnel URLs** 命令仅在隧道端口正在运行且其公共 URL
+  已分配后才可用。
+</Aside>
+
+### 服务发现集成
+
+当另一个资源引用 dev tunnel 时，会使用 Aspire 服务发现配置格式注入环境变量：
+
+```dotenv
+WEB_HTTPS=https://myweb-1234.westeurope.devtunnels.ms/
+services__web__https__0=https://myweb-1234.westeurope.devtunnels.ms/
+```
+
+这使下游资源可以像使用任何其他 Aspire 服务发现条目一样使用隧道地址。
+
+<Aside type="note">
+  引用隧道会将使用方资源的启动延迟到隧道已启动且其
+  终结点完全分配之后。
+</Aside>
+
+<Aside type="danger">
+  Dev tunnels 仅在开发时相关，发布或部署 AppHost 时
+  不会包含它们，包括任何服务发现
+  信息。
+</Aside>
+
+## 配置
+使用以下属性配置你的 dev tunnel：
+### dev tunnel 选项
+
+`DevTunnelOptions` 类提供了多个配置选项：
+
+| 属性 | 描述 |
+| ---------------- | ---------------------------------------------------------------------- |
+| `Description`    | 显示在 dev tunnels 服务中的隧道描述 |
+| `Labels`         | 应用于隧道以便组织和筛选的标签列表 |
+| `AllowAnonymous` | 是否允许对整个隧道的匿名访问 |
+| `Region`         | 要在其中创建隧道的 `DevTunnelRegion`；未设置时自动选择 |
+
+<Aside type="note">
+  `Region` 只能在 C# 中通过 `DevTunnelOptions` 配置。非 C# 的
+  TypeScript `addDevTunnel` 导出不会公开区域参数。
+</Aside>
+
+### dev tunnel 端口选项
+
+`DevTunnelPortOptions` 类提供针对各个隧道端口的配置：
+
+| 属性 | 描述 |
+| ---------------- | ---------------------------------------------------------------------------------------------- |
+| `Protocol`       | 要使用的协议（`http`、`https` 或 `auto`）。如果未指定，则使用终结点的方案 |
+| `Description`    | 此特定端口的描述 |
+| `Labels`         | 要应用于此端口的标签 |
+| `AllowAnonymous` | 是否允许对此特定端口的匿名访问 |
+
+## 安全建议
+
+- 在正常开发期间优先使用经过身份验证的隧道
+- 仅为可安全公开的终结点启用匿名访问
+- 将公共隧道 URL 视为临时且不可信（在服务器端限制速率 / 验证输入）
+
+## 隧道生命周期
+
+Dev tunnels 会自动：
+
+- 在尚未提供时安装 devtunnel CLI
+- 确保用户已登录到 dev tunnels 服务
+- 创建并管理隧道生命周期
+- 清理之前运行中未建模的端口
+- 在尚未提供时安装 devtunnel CLI。
+- 确保用户已登录到 dev tunnels 服务。
+- 创建并管理隧道生命周期。
+- 清理之前运行中未建模的端口。
+- 提供详细的日志记录和诊断。
+
+默认情况下，隧道在 30 天内未托管后会过期，因此当资源或 AppHost 停止时它们不会被强制删除。
+
+### 连接状态和就绪状态
+
+Aspire 会观察 `devtunnel host` 控制台输出，一旦本地主机报告已就绪就发布公共终结点，而不是等待下一次运行状况检查。连接丢失（停止、断开连接或其他主机接管隧道）也会立即更新隧道和端口资源。`devtunnel host` 进程正在运行并不一定意味着其隧道连接处于活动状态。
+
+<Aside type="note">
+  仅凭远程主机计数无法确定本地就绪状态，因为另一台
+  计算机可能正在托管同一隧道。如果未识别到本地连接
+  消息，则隧道保持未就绪状态，而不是公开另一台主机的
+  终结点。
+</Aside>
+
+运行状况检查还会与 dev tunnels 服务协调隧道端口和访问设置。如果无法识别端口或就绪状态输出，Aspire 会记录一条警告（每次资源启动一次），并在本地主机报告连接后回退到基于服务的协调来发现终结点。原始控制台输出仍保留在隧道资源的日志中，以便诊断。
+
+启动隧道时会检查其远程配置，并重用匹配的隧道和端口，而不是重新创建它们。仅当端口的协议、描述或标签与应用程序模型不同时才会重新创建端口，未更改的访问策略会保持不变。这缩短了启动 AppHost 与隧道端口就绪之间的时间，尤其是对于已配置隧道的热启动。
+
+## 疑难解答
+
+### 需要身份验证
+
+如果看到身份验证错误，请确保已登录到 dev tunnels 服务：
+
+```bash
+devtunnel user login
+```
+
+### 端口冲突
+
+如果遇到端口绑定问题，请检查是否有其他进程正在使用相同的端口，或者为终结点配置不同的端口。
+
+### 隧道无法访问
+
+验证以下各项：
+
+- 隧道在 Aspire 仪表板中正在运行且运行状况良好
+- 你使用的是正确的隧道 URL
+- 如果未进行身份验证访问，则匿名访问已正确配置
+
+#### 仪表板不显示隧道 URL
+
+dev tunnel 终结点会一直保持未分配状态，直到集成发布
+真实隧道终结点。之后仪表板和 MCP 资源快照会显示
+公共隧道 URL。
+
+如果你使用的是 Aspire 13.5，并且资源进入 _Running_ 和
+_Healthy_ 状态但没有显示 URL，请更新到 Aspire 13.6 或更高版本，
+以解决已知的终结点发布回归问题。
+
+## 另请参阅
+
+- [Dev tunnels 概述](https://learn.microsoft.com/azure/developer/dev-tunnels/overview)
+- [Dev tunnels CLI 安装](https://learn.microsoft.com/azure/developer/dev-tunnels/get-started#install)
+- [Aspire 集成概述](/zh-cn/integrations/overview/)
+- [AppHost 概述](/zh-cn/get-started/app-host/)
+- [Aspire GitHub 仓库](https://github.com/microsoft/aspire)

@@ -1,0 +1,67 @@
+---
+title: 编译器警告 ASPIREEXPORT006
+seoTitle: "ASPIREEXPORT006：[AspireUnion] 特性中的类型与 ATS 不兼容"
+description: 了解导致 Aspire 编译器警告 ASPIREEXPORT006 的原因 —— [AspireUnion] 特性中的某个类型与 ATS 不兼容 —— 以及如何在 AppHost 中修复它。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 13.2"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> Type '{0}' in [AspireUnion] is not ATS-compatible. Use primitive types, enums, or supported Aspire types.
+
+当 `[AspireUnion]` 特性中指定的一个或多个类型无法由 Aspire 类型规范（ATS）跨语言边界表示时，会报告此诊断警告。联合中的所有类型都必须与 ATS 兼容（基元类型、枚举或受支持的 Aspire 类型），以便它们能够在为其他语言运行时生成的代码中表达。
+
+## 示例
+
+以下代码会生成 `ASPIREEXPORT006`：
+
+```csharp title="Integration.cs"
+[AspireExport("addResource")]
+public static IResourceBuilder<ContainerResource> AddResource(
+    IDistributedApplicationBuilder builder,
+    [AspireUnion(typeof(string), typeof(Func<string>))] object name)  // Func<string> is not ATS-compatible
+{
+    return builder.AddContainer(name.ToString()!, "myimage");
+}
+```
+
+## 更正此警告
+
+将联合中不兼容的类型替换为与 ATS 兼容的类型：
+
+```csharp title="Integration.cs"
+[AspireExport("addResource")]
+public static IResourceBuilder<ContainerResource> AddResource(
+    IDistributedApplicationBuilder builder,
+    [AspireUnion(typeof(string), typeof(int))] object name)
+{
+    return builder.AddContainer(name.ToString()!, "myimage");
+}
+```
+
+## 抑制警告
+
+可通过以下方法之一抑制此警告：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREEXPORT006.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREEXPORT006</NoWarn>
+  </PropertyGroup>
+  ```

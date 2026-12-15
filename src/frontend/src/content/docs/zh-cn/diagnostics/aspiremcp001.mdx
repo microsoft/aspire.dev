@@ -1,0 +1,88 @@
+---
+title: 已停用的编译器警告 ASPIREMCP001
+seoTitle: "ASPIREMCP001 在 Aspire 17.0 中已停用"
+description: 当 WithMcpServer 变为稳定后，ASPIREMCP001 在 Aspire 17.0 中已停用。了解如果你仍然看到此警告时该怎么做。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge
+  text="Version introduced: 13.2"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+:::note[Aspire 17.0 中已停用]
+从 Aspire 17.0 开始，<ApiReference name="Aspire.Hosting.McpServerResourceBuilderExtensions.WithMcpServer" /> 已稳定，不再报告 `ASPIREMCP001`。升级后，请从 _.editorconfig_ 文件、项目文件和 `#pragma warning` 指令中移除所有 `ASPIREMCP001` 抑制。本页其余部分描述该诊断在更早版本中的适用情况。
+:::
+
+> <abbr title="Model Context Protocol" data-tooltip-placement="top">MCP</abbr> server types and members are for evaluation purposes only and are subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+当使用实验性的 <ApiReference name="Aspire.Hosting.McpServerResourceBuilderExtensions.WithMcpServer" /> 扩展方法及相关 Model Context Protocol (MCP) 服务器 API 时，会报告此诊断警告。这些 API 使 Aspire 工具能够发现并代理资源所公开的 MCP 服务器。
+
+以下 API 受此诊断保护：
+
+- `IResourceBuilder<T>` 上的 `WithMcpServer` —— 将资源标记为在指定终结点上托管 MCP 服务器。
+- `McpServerEndpointAnnotation` —— 存储 MCP 服务器终结点信息的注解。
+
+## 示例
+
+以下代码会生成 `ASPIREMCP001`：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddProject<Projects.MyApi>("api")
+    .WithMcpServer();
+
+builder.Build().Run();
+```
+
+—或—
+
+以下代码使用自定义路径和终结点名称：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddProject<Projects.MyApi>("api")
+    .WithMcpServer("/sse", endpointName: "https");
+
+builder.Build().Run();
+```
+
+## 更正此警告
+
+可通过以下任一方法抑制此警告：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREMCP001.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREMCP001</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 使用 `#pragma warning disable ASPIREMCP001` 指令在代码中抑制：
+
+  ```csharp title="Suppressing the warning"
+  #pragma warning disable ASPIREMCP001
+  var api = builder.AddProject<Projects.MyApi>("api")
+      .WithMcpServer();
+  #pragma warning restore ASPIREMCP001
+  ```
+
+## 另请参阅
+
+- [AI 编码代理](/zh-cn/get-started/ai-coding-agents/) - 了解 Model Context Protocol 配置

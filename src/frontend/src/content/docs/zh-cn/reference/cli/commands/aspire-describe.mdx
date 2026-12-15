@@ -1,0 +1,168 @@
+---
+title: aspire describe 命令
+description: 了解 aspire describe 命令，该命令显示正在运行的 Aspire AppHost 的资源详细信息，并支持可选的持续流式传输。
+---
+
+import Include from '@components/Include.astro';
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+## 名称
+
+`aspire describe` - 描述正在运行的 AppHost 中的资源。
+
+## 语法
+
+```bash title="Aspire CLI"
+aspire describe [<resource>] [options]
+```
+
+## 描述
+
+`aspire describe` 命令显示正在运行的 Aspire AppHost 的资源详细信息。它通过表格显示资源的名称、类型、状态、健康状态和 URL。默认情况下会排除隐藏的资源；可使用 `--include-hidden` 选项显示它们。可使用 `--follow` 选项实时持续流式传输资源状态更改。
+
+当提供特定资源名称时，仅显示匹配的资源。如果未找到匹配的资源，该命令会返回错误。
+
+在未使用 `--apphost` 选项执行时，该命令会：
+
+<Steps>
+
+1. 扫描所有正在运行的 AppHost 进程。
+2. 如果当前目录范围内有多个 AppHost 正在运行，则提示你选择要作为目标的一个。
+3. 如果范围内只有一个 AppHost 正在运行，则直接连接到它。
+4. 如果未找到范围内的 AppHost，但存在范围外的 AppHost，则显示所有正在运行的 AppHost 供选择。
+
+</Steps>
+
+<Aside type="tip">
+`aspire resources` 命令是 `aspire describe` 的向后兼容别名。两个名称调用的是同一命令。
+</Aside>
+
+<Aside type="note">
+与环境变量值完全匹配的已解析机密参数（例如生成的 PostgreSQL、Redis 或 SQL Server 密码）会从每个引用它的资源中隐去。嵌入在更大值（如连接字符串）中的机密不会被隐去。
+</Aside>
+
+## 参数
+
+- **`<resource>`**
+
+  要显示的资源的名称。如果未指定，则显示所有资源。
+
+## 选项
+
+以下选项可用：
+
+- **`-f, --follow`**
+
+  持续流式传输资源状态更改。流式传输开始时，会立即发出每个资源的当前状态，即使没有进一步更改；随后，每次后续更新发生时都会发出。在表格模式下，每次更新都会输出一行，显示资源名称、状态、健康状态和终结点。在 JSON 模式下，每次更新会按行发出单个 JSON 对象（[换行分隔 JSON (NDJSON)](https://github.com/ndjson/ndjson-spec) 格式）。
+
+- **`--apphost <path>`**
+
+  Aspire AppHost 项目文件的路径。指定后，该命令会连接到从该项目文件运行的 AppHost，而不提示选择。
+
+- **`--format <Json|Mermaid|Table>`**
+
+  输出格式。使用 `Json` 获得适合脚本和自动化的机器可读输出，或使用 `Mermaid` 导出资源关系图快照。默认为 `Table`。值不区分大小写。
+
+  JSON 输出同时包含 `resourceType`（技术类型）和 `resourceTypeDisplayName`（表格 **Type** 列中显示的友好类型标签）。未提供标签的较旧 AppHost 会回退到技术类型。
+
+  在快照模式下（不带 `--follow`），JSON 输出会将资源包装在 `{ "resources": [...] }` 对象中。在跟随模式下，JSON 输出使用[换行分隔 JSON (NDJSON)](https://github.com/ndjson/ndjson-spec) 进行流式传输，每行发出一个 JSON 对象。
+
+  `Mermaid` 输出是未加围栏的 `flowchart LR` 图，具有确定性节点标识符、经过转义的资源标签，以及基于资源引用的有向关系。参数、终结点、配置值和资源状态不会被导出，所选资源集之外的引用会被省略。进度和信息性消息写入 stderr，因此重定向 stdout 只会捕获图源。`Mermaid` 输出不支持 `--follow`。每次调用捕获一个快照。
+
+  从 Aspire 17.0 开始，.NET 项目资源的 `properties` 对象描述项目的启动方式：
+
+  - 对于 `dotnet run`，`project.launchCommand` 为 `run`；对于 `dotnet watch`，为 `watch`；对于 IDE 管理的启动，为 `ide`；当 Aspire 生成项目然后直接启动生成的应用时，为 `direct`。无法对启动命令进行分类时，该值为 `null`。
+  - `project.configuration` 和 `project.targetFramework` 在已知时报告生成配置和目标框架。
+
+  对于 `ide` 和 `direct` 启动，`executable.pid` 标识应用进程，而不是 `dotnet run` 或 `dotnet watch` 启动器。
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-include-hidden.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-help.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-log-level.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-non-interactive.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-nologo.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-banner.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-wait.md" />
+
+## 示例
+
+- 显示正在运行的 AppHost 中的所有资源：
+
+  ```bash title="Aspire CLI"
+  aspire describe
+  ```
+
+  示例输出：
+
+  ```text title="Output"
+  Name            Type        State    Health    Endpoints
+  cache           Redis       Running  Healthy   tcp://localhost:63122
+  webfrontend     Project     Running  Healthy   https://localhost:17015, http://localhost:15099
+  apiservice      Project     Running  Healthy   https://localhost:17016, http://localhost:15100
+  migrations      Project     Finished (exit code: 0)  -  -
+  ```
+
+  对于处于 `Finished` 或 `Exited` 状态的资源，**State** 列在可用时包含退出代码，例如 `Finished (exit code: 0)`。非零退出代码以红色显示，使失败的资源更醒目。
+
+- 显示特定资源的详细信息：
+
+  ```bash title="Aspire CLI"
+  aspire describe webfrontend
+  ```
+
+- 持续流式传输资源状态更改：
+
+  ```bash title="Aspire CLI"
+  aspire describe --follow
+  ```
+
+- 流式传输特定资源的状态更改：
+
+  ```bash title="Aspire CLI"
+  aspire describe webfrontend --follow
+  ```
+
+- 以 JSON 输出资源详细信息：
+
+  ```bash title="Aspire CLI"
+  aspire describe --format Json
+  ```
+
+- 以换行分隔 JSON (NDJSON) 流式传输资源更改以用于脚本：
+
+  ```bash title="Aspire CLI"
+  aspire describe --follow --format Json
+  ```
+
+- 将资源关系图导出为 Mermaid 图源：
+
+  ```bash title="Aspire CLI"
+  aspire describe --format Mermaid > resources.mmd
+  ```
+
+  每次调用导出一个图。使用 `>>` 追加重复的调用会在文件中生成多个图，而不是合并后的图。
+
+- 以特定 AppHost 项目为目标：
+
+  ```bash title="Aspire CLI"
+  aspire describe --apphost './src/MyApp.AppHost/MyApp.AppHost.csproj'
+  ```
+
+- 显示所有资源，包括隐藏的资源：
+
+  ```bash title="Aspire CLI"
+  aspire describe --include-hidden
+  ```
+
+## 另请参阅
+
+- [aspire run](/zh-cn/reference/cli/commands/aspire-run/)
+- [aspire ps](/zh-cn/reference/cli/commands/aspire-ps/)
+- [aspire wait](/zh-cn/reference/cli/commands/aspire-wait/)
+- [aspire stop](/zh-cn/reference/cli/commands/aspire-stop/)

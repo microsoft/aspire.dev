@@ -1,0 +1,110 @@
+---
+title: aspire terminal tape play 命令
+seoTitle: Aspire CLI 的 aspire terminal tape play 命令参考
+description: 针对正在运行的 Aspire 资源终端回放 tape，选择确切的资源实例，配置超时，并捕获最终文本屏幕或逐命令文本屏幕。
+sidebar:
+  badge: Preview
+---
+
+import Include from '@components/Include.astro';
+
+## 名称
+
+`aspire terminal tape play` - 针对现有资源终端回放 tape 文件。
+
+## 语法
+
+```bash title="Aspire CLI"
+aspire terminal tape play <resource> --tape-file <path> [options]
+```
+
+## 描述
+
+该命令解析 `.tape` 文件，发现正在运行的 AppHost，选择活动的终端副本，验证 tape，并针对该终端进行回放。资源必须使用 [`WithTerminal()`](/zh-cn/app-host/with-terminal/) 注册，并且 AppHost 必须声明 `terminals.v1` 能力。
+
+:::caution[Aspire 13.6 中的实验性功能]
+tape 回放需要 Aspire CLI 13.6 或更高版本，以及支持终端的 AppHost。不需要任何功能标志。
+:::
+
+回放以次要对等方身份连接。它不会请求主控所有权、调整终端大小、启动新 shell，也不会在完成或失败时停止资源。输入与其他已连接对等方共享；请与仪表板和 CLI 用户协调回放。
+
+空的或仅包含注释的 tape 会读取当前屏幕。如果所选副本尚无活动的终端生成器，回放会在 `--timeout` 内等待其出现，包括在启动或回收期间。命令不会启动或重启资源。AppHost 拥有的停靠区和交互终端（包括由 `WithRepl()` 打开的客户端）不是此命令的资源目标。
+
+有关支持的命令和兼容性限制，请参阅 [tape 文件语法](/zh-cn/dashboard/terminal-tape-playback/#tape-文件语法)。不支持的媒体、剪贴板、滚动、大小调整和 shell 启动设置在发送任何 tape 输入之前就会预检失败。
+
+## 参数
+
+- **`<resource>`**
+
+  单例的资源显示名称，或副本的精确资源实例 ID。运行 [`aspire describe`](/zh-cn/reference/cli/commands/aspire-describe/) 并使用所需副本在 **Name** 列中的值。
+
+## 选项
+
+- **`--tape-file <path>`**（必需）
+
+  CLI 所在计算机上 tape 的路径。相对路径从 CLI 的工作目录解析。
+
+- **`--apphost <path>`**
+
+  用于选择正在运行的应用的 AppHost 路径。`--project` 是旧版别名。此选项不会启动 AppHost。
+
+- **`--timeout <seconds>`**
+
+  等待活动终端生成器、连接和回放 tape 的总超时。默认值为 `120` 秒；接受 `1` 到 `4294967` 的整数。截止时间在资源选择之后开始，因此不限制初始 AppHost 发现。录制收尾和清理可能在取消后继续。单个 tape 等待可以具有更短的超时。
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-help.md" />
+- <Include relativePath="zh-cn/reference/cli/includes/option-log-level.md" />
+- <Include relativePath="zh-cn/reference/cli/includes/option-non-interactive.md" />
+- <Include relativePath="zh-cn/reference/cli/includes/option-nologo.md" />
+- <Include relativePath="zh-cn/reference/cli/includes/option-banner.md" />
+- <Include relativePath="zh-cn/reference/cli/includes/option-wait.md" />
+
+:::note
+使用旧版 `-r, --replica <index>` 选项的脚本仍然有效，但该选项在帮助中隐藏。新脚本请使用实例 ID。
+:::
+
+## 输出和退出代码
+
+最终的纯文本屏幕写入 **stdout**。发现消息、警告和诊断信息写入 **stderr**。失败的 tape 命令也会将其失败屏幕打印到 stdout，并在 stderr 上提供源位置和命令上下文。
+
+| 退出代码 | 含义                                                                                         |
+| -------- | -------------------------------------------------------------------------------------------- |
+| `0`      | tape 已完成。这并不表示 shell 内调用的每个程序都成功。                                       |
+| `1`      | 输入无效、tape 语法错误、预检验证失败或资源选择失败。                                         |
+| `16`     | tape 命令失败（包括等待失败），或终端连接失败。                                               |
+| `17`     | 总体 `--timeout` 截止时间已过。                                                               |
+| `130`    | 用户取消。                                                                                   |
+
+AppHost 发现和兼容性错误使用相应的 CLI 退出代码。终端断开连接会导致回放失败，而不是重试可能非幂等的输入。
+
+在根 tape 中使用 `Output recording.txt` 或 `Output recording.ascii` 来记录**逐命令**文本屏幕。这与 stdout 的最终屏幕不同。`Output` 和 `Source` 路径相对于根 tape 文件所在目录解析，包括嵌套源中的指令。包含的源要求确切的 `.tape` 扩展名；其 `Output` 指令会被忽略。输出父目录必须存在，现有录制文件不会被覆盖。
+
+## 示例
+
+使用[完整的 shell 冒烟测试和资源设置](/zh-cn/dashboard/terminal-tape-playback/#运行-shell-冒烟测试)创建 `shell-smoke.tape` 并启动 `shell` 资源：
+
+```bash title="Play a shell smoke test"
+aspire terminal tape play shell --tape-file shell-smoke.tape
+```
+
+要选择副本，请将 `shell-abc123` 替换为其在 `aspire describe` 中的实例 ID。此示例还显式选择 AppHost，并将回放限制为 30 秒：
+
+```bash title="Select an AppHost explicitly"
+aspire terminal tape play shell-abc123 --tape-file shell-smoke.tape --apphost ./apphost.cs --timeout 30
+```
+
+单独保存最终屏幕和诊断信息：
+
+```bash title="Redirect the playback result"
+aspire terminal tape play shell --tape-file shell-smoke.tape > final-screen.txt 2> tape-diagnostics.txt
+```
+
+Shell 重定向可能会覆盖文件，不受 tape `Output` 保护的影响。对于多屏幕录制，请遵循[将屏幕录制为文本](/zh-cn/dashboard/terminal-tape-playback/#把屏幕录制为文本)。
+
+## 另请参阅
+
+- [使用 tape 文件自动化资源终端](/zh-cn/dashboard/terminal-tape-playback/)
+- [tape 文件语法](/zh-cn/dashboard/terminal-tape-playback/#tape-文件语法)
+- [aspire terminal tape 命令](../aspire-terminal-tape/)
+- [aspire terminal ps 命令](../aspire-terminal-ps/)
+- [aspire terminal attach 命令](../aspire-terminal-attach/)

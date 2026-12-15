@@ -1,0 +1,386 @@
+---
+title: 连接到 Rust 应用
+seoTitle: '在 Aspire 中连接到 Rust 应用：URL 和配置'
+description: 了解其他应用如何通过 Aspire 调用你的 Rust 应用，以及 Rust 应用如何读取 Aspire 注入的 URL 和连接详细信息，并向仪表板发送遥测。
+next: false
+---
+
+import { Image } from 'astro:assets';
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+import rustIcon from '@assets/icons/rust-icon.png';
+
+<Image
+  src={rustIcon}
+  alt="Rust 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文介绍 Aspire 解决方案中的 Rust 应用如何与其他资源进行双向连接。当另一个资源引用某个 Rust 应用时，Aspire 会将该 Rust 应用的 URL 注入到那个资源中，因此使用 C#、Go、Python、TypeScript 或 Rust 编写的应用无需硬编码地址即可调用它。当 Rust 应用引用其他资源（例如数据库、缓存或其他服务）时，Aspire 会将这些资源的 URL 和连接详细信息注入到应用的环境中，你的代码可以使用 `std::env::var` 读取它们。本文还介绍 Rust 应用如何向 Aspire 仪表板发送遥测，以及如何信任开发证书。
+
+有关添加和配置 Rust 应用的 AppHost API，请参阅[在 AppHost 中设置 Rust 应用](/zh-cn/integrations/frameworks/rust/rust-host/)。如果你是 Rust 集成的新用户，请从 [Rust 集成入门](/zh-cn/integrations/frameworks/rust/rust-get-started/)开始。
+
+## 从 AppHost 连接
+
+本文中的示例使用以下 AppHost。`orders` Rust 应用引用 PostgreSQL 数据库和 `catalog` Rust 应用，而 Node.js `storefront` 应用引用 `orders`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const ordersDb = await postgres.addDatabase('ordersdb');
+
+const catalog = await builder.addRustApp('catalog', '../catalog');
+await catalog.withHttpEndpoint({ env: 'PORT' });
+await catalog.withHttpHealthCheck({ path: '/health' });
+
+const orders = await builder.addRustApp('orders', '../orders');
+await orders.withHttpEndpoint({ env: 'PORT' });
+await orders.withHttpHealthCheck({ path: '/health' });
+await orders.withReference(ordersDb);
+await orders.withReference(catalog);
+await orders.waitFor(ordersDb);
+await orders.waitFor(catalog);
+
+const storefront = await builder.addNodeApp('storefront', '../storefront', 'server.js');
+await storefront.withReference(orders);
+await storefront.waitFor(orders);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres");
+var ordersDb = postgres.AddDatabase("ordersdb");
+
+var catalog = builder.AddRustApp("catalog", "../catalog")
+    .WithHttpEndpoint(env: "PORT")
+    .WithHttpHealthCheck("/health");
+
+var orders = builder.AddRustApp("orders", "../orders")
+    .WithHttpEndpoint(env: "PORT")
+    .WithHttpHealthCheck("/health")
+    .WithReference(ordersDb)
+    .WithReference(catalog)
+    .WaitFor(ordersDb)
+    .WaitFor(catalog);
+
+builder.AddNodeApp("storefront", "../storefront", "server.js")
+    .WithReference(orders)
+    .WaitFor(orders);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 会将所引用资源的连接信息注入到引用方资源中，而 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitFor" /> 会延迟引用方资源，直到被引用的资源正在运行（如果它有运行状况检查，则为运行状况正常）。Rust 应用可以位于引用的任意一侧，并且无论另一个应用使用何种语言，环境变量都相同。
+
+<ApiReference name="Aspire.Hosting.RustHostingExtensions.AddRustApp" /> 不会添加终结点，因此前面 AppHost 中的每个 Rust 应用都会从 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpEndpoint" /> 获取一个终结点，后者通过 `PORT` 环境变量将端口传递给应用。每个应用还会从 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpHealthCheck" /> 获取运行状况检查。如果没有它，`orders` 会在 Cargo 开始生成 `catalog` 时立即启动，而不是等到 `catalog` 准备好处理请求时启动。
+
+## 连接属性
+
+Aspire 以环境变量的形式将连接信息传递给应用。Rust 应用位于这种交换的两侧：它公开其他应用调用的终结点，同时也接收自己的变量。
+
+### 引用 Rust 应用的应用所使用的变量
+
+当资源引用 Rust 应用时，Aspire 会注入该 Rust 应用每个终结点的 URL。在前面的 AppHost 中，`storefront` 会接收到 `orders` 应用的以下变量：
+
+| 环境变量 | 说明 |
+| --- | --- |
+| `ORDERS_HTTP` | `orders` 应用 `http` 终结点的 URL，命名为 `{RESOURCE}_{ENDPOINT}`。请在不使用 .NET 服务发现的应用中读取此变量。 |
+| `services__orders__http__0` | 相同的 URL，采用 [.NET 服务发现](/zh-cn/fundamentals/service-discovery/)读取的格式。 |
+
+`WithHttpEndpoint` 会将其终结点命名为 `http`，除非你传递了名称。当你向 Rust 应用添加具有不同名称的终结点时，变量会改用该名称。例如，名为 `admin` 的终结点会生成 `ORDERS_ADMIN`。有关命名规则，请参阅[终结点 URL](/zh-cn/fundamentals/environment-variables/#终结点-url)和[服务发现变量](/zh-cn/fundamentals/environment-variables/#服务发现变量)。
+
+### Rust 应用接收的变量
+
+Rust 应用会接收它引用的每个资源的变量。在前面的 AppHost 中，`orders` 会接收 `catalog` 应用的 `CATALOG_HTTP` 和 `services__catalog__http__0`，以及 `ordersdb` 数据库的连接属性，其中包括：
+
+| 环境变量 | 说明 |
+| --- | --- |
+| `ORDERSDB_URI` | 连接 URI，格式为 `postgresql://{Username}:{Password}@{Host}:{Port}/{DatabaseName}`。`sqlx` 等 Rust 数据库 crate 可直接接受它。 |
+| `ORDERSDB_USERNAME` | 用于身份验证的用户名。 |
+| `ORDERSDB_PASSWORD` | 用于身份验证的密码。 |
+| `ORDERSDB_HOST` | PostgreSQL 服务器的主机名。 |
+| `ORDERSDB_PORT` | PostgreSQL 服务器的端口。 |
+| `ORDERSDB_DATABASENAME` | 数据库的名称。 |
+
+每种资源类型都会记录自己的连接属性，例如 [连接到 PostgreSQL](/zh-cn/integrations/databases/postgres/postgres-connect/#连接属性)中的属性。有关命名规则，请参阅[资源属性](/zh-cn/fundamentals/environment-variables/#资源属性)。
+
+Aspire 还会在 Rust 应用自身上设置以下变量：
+
+| 环境变量 | 设置位置 | 说明 |
+| --- | --- | --- |
+| `PORT`，或使用 `WithHttpEndpoint` 的 `env` 参数命名的变量 | 具有设置了 `env` 的终结点的 Rust 应用 | 应用必须侦听的端口。 |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`、`OTEL_EXPORTER_OTLP_PROTOCOL`、`OTEL_SERVICE_NAME` 以及其他 `OTEL_*` 变量 | 所有 Rust 资源 | 遥测的导出位置和方式。有关详细信息，请参阅 [OpenTelemetry 环境变量](/zh-cn/fundamentals/telemetry/#opentelemetry-环境变量)。 |
+| `SSL_CERT_DIR`，以及采用 System 信任范围的 `SSL_CERT_FILE` | 运行 AppHost 时的 Rust 应用 | 应用信任的证书位置，包括开发证书。有关详细信息，请参阅[信任开发证书](#信任开发证书)。 |
+
+## 从其他应用调用 Rust 应用
+
+应用使用 Aspire 注入的 URL 调用 Rust 应用。每个示例都从前面 AppHost 中的 `storefront` 应用调用 `orders` 应用。区别仅在于语言。
+
+<Tabs syncKey="rust-consuming-lang">
+<TabItem label="C#">
+
+在使用 Aspire 服务默认值的项目中，.NET 服务发现会从 `services__orders__http__0` 变量解析 `orders` 名称：
+
+```csharp title="Program.cs"
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddServiceDefaults();
+
+builder.Services.AddHttpClient("orders", client =>
+{
+    client.BaseAddress = new Uri("https+http://orders");
+});
+
+var app = builder.Build();
+
+app.MapGet("/orders", async (IHttpClientFactory factory) =>
+{
+    var client = factory.CreateClient("orders");
+
+    return await client.GetStringAsync("/orders");
+});
+
+app.Run();
+```
+
+`https+http` 方案优先使用 HTTPS 终结点，并回退到 HTTP。如果不使用服务发现，请改为从 `ORDERS_HTTP` 配置值读取 URL。
+
+</TabItem>
+<TabItem label="Go">
+
+```go title="main.go"
+package main
+
+import (
+    "fmt"
+    "io"
+    "net/http"
+    "os"
+)
+
+func main() {
+    ordersURL := os.Getenv("ORDERS_HTTP")
+
+    response, err := http.Get(ordersURL + "/orders")
+    if err != nil {
+        panic(err)
+    }
+    defer response.Body.Close()
+
+    body, err := io.ReadAll(response.Body)
+    if err != nil {
+        panic(err)
+    }
+
+    fmt.Println(string(body))
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python title="app.py"
+import os
+from urllib.request import urlopen
+
+orders_url = os.environ["ORDERS_HTTP"]
+
+with urlopen(f"{orders_url}/orders") as response:
+    print(response.read().decode())
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+```typescript title="server.ts"
+const ordersUrl = process.env.ORDERS_HTTP;
+
+const response = await fetch(`${ordersUrl}/orders`);
+
+console.log(await response.text());
+```
+
+</TabItem>
+</Tabs>
+
+## 在 Rust 应用中读取 Aspire 配置
+
+Rust 没有 Aspire 客户端 crate。Rust 应用使用 [`std::env::var`](https://doc.rust-lang.org/std/env/fn.var.html) 读取 Aspire 注入的变量，并将它们传递给已经使用的 crate。以下示例将前面 AppHost 中的 `orders` 应用配置为在其端口上侦听、调用 `catalog` 应用并使用 `ordersdb` 数据库。它使用 [axum](https://docs.rs/axum) 作为 Web 服务器、[reqwest](https://docs.rs/reqwest) 作为 HTTP 客户端，并使用 [sqlx](https://docs.rs/sqlx) 进行数据库操作。请将它们添加到应用中：
+
+```bash title="Terminal"
+cargo add axum reqwest
+cargo add tokio --features macros,rt-multi-thread
+cargo add sqlx --features postgres,runtime-tokio
+```
+
+然后在应用启动时读取变量：
+
+```rust title="src/main.rs"
+use std::{env, net::SocketAddr};
+
+use axum::{extract::State, http::StatusCode, routing::get, Router};
+use sqlx::PgPool;
+
+#[derive(Clone)]
+struct AppState {
+    catalog_url: String,
+    http: reqwest::Client,
+    db: PgPool,
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let catalog_url =
+        env::var("CATALOG_HTTP").unwrap_or_else(|_| "http://localhost:8080".to_string());
+    let database_url = env::var("ORDERSDB_URI")?;
+
+    let state = AppState {
+        catalog_url,
+        http: reqwest::Client::new(),
+        db: PgPool::connect(&database_url).await?,
+    };
+
+    let app = Router::new()
+        .route("/health", get(|| async { "healthy" }))
+        .route("/orders", get(order_count))
+        .route("/products", get(products))
+        .with_state(state);
+
+    let port = env::var("PORT")
+        .ok()
+        .and_then(|value| value.parse::<u16>().ok())
+        .unwrap_or(8081);
+
+    let listener = tokio::net::TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], port))).await?;
+    axum::serve(listener, app).await?;
+
+    Ok(())
+}
+
+async fn order_count(State(state): State<AppState>) -> Result<String, StatusCode> {
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM orders")
+        .fetch_one(&state.db)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    Ok(format!("{count} orders"))
+}
+
+async fn products(State(state): State<AppState>) -> Result<String, StatusCode> {
+    let response = state
+        .http
+        .get(format!("{}/products", state.catalog_url))
+        .send()
+        .await
+        .map_err(|_| StatusCode::BAD_GATEWAY)?;
+
+    response.text().await.map_err(|_| StatusCode::BAD_GATEWAY)
+}
+```
+
+`CATALOG_HTTP` 和 `PORT` 的默认值使应用可以在 Aspire 外部运行，并与侦听端口 8080 的 `catalog` 应用一起工作。使用 `?` 运算符读取 `ORDERSDB_URI` 会使应用在未设置该变量时以错误退出。
+
+## 向仪表板发送遥测
+
+每个 Rust 资源都会接收标准 OpenTelemetry 环境变量，但 Rust 应用本身不会导出遥测，并且 Rust 没有自动检测代理。若要向仪表板发送遥测，请使用 [opentelemetry-otlp](https://docs.rs/opentelemetry-otlp) crate 中的 OTLP 导出器配置 [OpenTelemetry SDK for Rust](https://opentelemetry.io/docs/languages/rust/)。导出器会从 `OTEL_EXPORTER_OTLP_ENDPOINT` 和 `OTEL_EXPORTER_OTLP_HEADERS` 变量读取仪表板的终结点以及用于对它进行身份验证的标头，而 SDK 会从 `OTEL_SERVICE_NAME` 读取应用名称。请按如下方式配置导出器：
+
+- **使用 gRPC 传输。** 只要仪表板具有 gRPC 终结点，Aspire 就会将 `OTEL_EXPORTER_OTLP_ENDPOINT` 指向该终结点，并将 `OTEL_EXPORTER_OTLP_PROTOCOL` 设置为 `grpc`。使用 `with_tonic()` 显式选择 gRPC 传输，因为只有 gRPC 导出器生成器接受下一项所述的 TLS 配置。如果仪表板只有 OTLP/HTTP 终结点，Aspire 会将 `OTEL_EXPORTER_OTLP_PROTOCOL` 设置为 `http/protobuf`。在这种情况下，请使用 `with_http()` 构建导出器，并在其使用的 HTTP 客户端上配置证书信任。有关仪表板的终结点设置，请参阅[仪表板配置](/zh-cn/app-host/configuration/#仪表板)。
+- **信任本机证书根。** 运行 AppHost 时，仪表板的终结点通常使用 HTTPS 和开发证书。使用 `ClientTlsConfig::new().with_native_roots()` 配置导出器的 TLS，它会从 Aspire 设置的 `SSL_CERT_DIR` 目录加载证书。
+- **为两个 crate 选择同一个 TLS 提供程序。** 在 `opentelemetry-otlp` 和 `tonic` 上启用相同的 rustls 加密提供程序（`tls-aws-lc` 或 `tls-ring`）。Cargo 功能是累加的，因此选择不同的提供程序会同时编译两者，而不是用一个替换另一个。
+
+以下依赖项使用 AWS-LC 作为 TLS 提供程序通过 gRPC 导出跟踪，与 [Aspire Rust Playground](https://github.com/microsoft/aspire/tree/main/playground/rust) 的做法相同。生成 AWS-LC 需要本机生成工具，例如 C 编译器。若要改用 ring，请为两个 crate 都使用 `tls-ring` 替换 `tls-aws-lc`。请使 `tonic` 版本与 `opentelemetry-otlp` 使用的版本保持一致，因为导出器的 `with_tls_config` 方法接受 tonic 的 `ClientTlsConfig` 类型。
+
+```toml title="Cargo.toml"
+[dependencies]
+opentelemetry = "0.33"
+opentelemetry_sdk = { version = "0.33", features = ["rt-tokio"] }
+opentelemetry-otlp = { version = "0.33", features = ["grpc-tonic", "tls-roots", "tls-aws-lc"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tonic = { version = "0.14", default-features = false, features = ["transport", "tls-native-roots", "tls-aws-lc"] }
+```
+
+在应用启动时创建导出器和跟踪提供程序：
+
+```rust title="src/telemetry.rs"
+use opentelemetry::global;
+use opentelemetry_otlp::{SpanExporter, WithTonicConfig};
+use opentelemetry_sdk::trace::SdkTracerProvider;
+use tonic::transport::ClientTlsConfig;
+
+pub fn init_tracing() -> Result<SdkTracerProvider, Box<dyn std::error::Error>> {
+    let exporter = SpanExporter::builder()
+        .with_tonic()
+        .with_tls_config(ClientTlsConfig::new().with_native_roots())
+        .build()?;
+
+    let provider = SdkTracerProvider::builder()
+        .with_batch_exporter(exporter)
+        .build();
+    global::set_tracer_provider(provider.clone());
+
+    Ok(provider)
+}
+```
+
+在 Tokio 运行时内部调用它，并在应用退出前关闭提供程序，以便导出器发送已缓冲的跨度：
+
+```rust title="src/main.rs"
+mod telemetry;
+
+use opentelemetry::{global, trace::Tracer};
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let tracer_provider = telemetry::init_tracing()?;
+
+    let result = run().await;
+
+    if let Err(error) = tracer_provider.shutdown() {
+        eprintln!("failed to shut down the tracer provider: {error}");
+    }
+
+    result
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    global::tracer("orders").in_span("load-orders", |_cx| {
+        // Work that the span measures.
+    });
+
+    Ok(())
+}
+```
+
+仪表板会在应用的资源名称下显示这些跨度，Aspire 会通过 `OTEL_SERVICE_NAME` 将该名称传递给 SDK。若要同时导出指标和日志，并将 `tracing` crate 的跨度和事件连接到 OpenTelemetry，请参阅 [Aspire Rust Playground](https://github.com/microsoft/aspire/tree/main/playground/rust) 中的 `telemetry.rs` 文件。未配置 SDK 的应用不会向仪表板发送遥测，但其控制台输出仍会显示在仪表板的控制台日志中。
+
+## 信任开发证书
+
+运行 AppHost 时，Aspire 会将每个 Rust 应用的 `SSL_CERT_DIR` 设置为包含开发证书的目录。OpenSSL 以及使用 `rustls-native-certs` crate 加载受信任证书的客户端（例如使用 `with_native_roots()` 的 tonic）会读取该变量，因此无需更改任何代码即可信任使用开发证书的 HTTPS 终结点。在 Windows 和 macOS 上，除非将应用的信任范围设置为 System，否则这些客户端通常只信任开发证书，而不信任公共证书颁发机构。使用操作系统证书存储的客户端以及使用 `webpki-roots` crate 内置证书的客户端的行为有所不同。有关详细信息，请参阅[配置证书信任](/zh-cn/integrations/frameworks/rust/rust-host/#配置证书信任)。
+
+## 另请参阅
+
+- [在 AppHost 中设置 Rust 应用](/zh-cn/integrations/frameworks/rust/rust-host/)
+- [Rust 集成入门](/zh-cn/integrations/frameworks/rust/rust-get-started/)
+- [Aspire 中的环境变量](/zh-cn/fundamentals/environment-variables/)
+- [服务发现](/zh-cn/fundamentals/service-discovery/)
+- [OpenTelemetry Rust](https://opentelemetry.io/docs/languages/rust/)
+- [Aspire Rust Playground](https://github.com/microsoft/aspire/tree/main/playground/rust)

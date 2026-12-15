@@ -1,0 +1,176 @@
+---
+title: 部署后的遥测数据
+description: 了解部署应用后遥测数据和 Aspire 仪表板的工作方式，以及如何配置生产级可观测性。
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+Aspire 仪表板面向本地开发和短期诊断。它提供可配置的持久化，并对保留的数据量有内置限制，但它并不适合长期的生产可观测性。把应用部署到生产环境后，请配置一个持久化的遥测后端。
+
+本文说明部署应用后有哪些变化、如何用 Azure Monitor 配置生产遥测，以及如果部署中包含了 Aspire 仪表板，如何访问它。
+
+## 开发环境与生产环境的遥测
+
+在开发期间，Aspire 会自动启动仪表板，并配置应用的 OTEL 环境变量把遥测发送到仪表板。这对本地诊断很有效，但出于以下原因不适合生产环境：
+
+|| | Aspire 仪表板 | 生产遥测后端 |
+|---|---|---|
+|| **数据持久性** | 可为开发和短期诊断配置 | 面向持久、长期的遥测数据 |
+|| **保留期** | 默认临时；持久化可配置 | 可配置（天、月或永久） |
+|| **遥测限制** | 默认 100,000 条日志条目、100,000 条跟踪 | 可配置或无限制 |
+|| **可伸缩性** | 快速访问开发会话的遥测数据 | 可扩展到生产遥测数据量与应用生命周期 |
+|| **访问方式** | 本地或专用 | 安全、多用户 |
+|| **告警** | 无 | 可配置的告警和仪表板 |
+
+部署后，请配置应用把遥测发送到生产遥测后端。任何与 OTEL 兼容的后端都可以。对于托管在 Azure 上的应用，推荐使用带 Application Insights 的 Azure Monitor 作为生产遥测解决方案。
+
+## 导出到兼容 OpenTelemetry 的后端
+
+由于 Aspire 的服务默认值使用标准的 OpenTelemetry 协议 (OTLP) 导出器，你无需修改应用代码即可把遥测发送到任何与 OTLP 兼容的后端。[Prometheus](https://prometheus.io/)、[Grafana](https://grafana.com/)、[Jaeger](https://www.jaegertracing.io/) 或 [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) 等后端都接受 OTLP 数据。
+
+只要设置了 `OTEL_EXPORTER_OTLP_ENDPOINT` 环境变量，Aspire 的服务默认值就会启用 OTLP 导出器。要指向其他后端，请在部署环境中把该变量指向你的收集器或后端终结点：
+
+- `OTEL_EXPORTER_OTLP_ENDPOINT`：后端或收集器的 OTLP 终结点，例如 `https://otel-collector.example.com:4318`。
+- `OTEL_EXPORTER_OTLP_HEADERS`：可选的身份验证标头，例如托管后端要求的 API 密钥。
+- `OTEL_EXPORTER_OTLP_PROTOCOL`：HTTP OTLP 终结点设为 `http/protobuf`，gRPC 终结点设为 `grpc`。
+
+一种常见的生产模式是通过 [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) 转发遥测数据：收集器从你的服务接收 OTLP 数据，再转发到一个或多个后端。这样应用配置就与后端解耦：服务始终导出到收集器，你只需修改收集器的配置来添加或替换后端。
+
+<Aside type="note">
+未设置 `OTEL_EXPORTER_OTLP_ENDPOINT` 时会禁用 OTLP 导出。部署 Aspire 应用时，请为目标环境配置该变量，以便遥测数据能到达你选择的后端。
+</Aside>
+
+<LearnMore>
+有关 Aspire 如何配置 OpenTelemetry 的详细信息，请参阅 [Aspire 遥测](/zh-cn/fundamentals/telemetry/)和 [OpenTelemetry 配置](/zh-cn/get-started/csharp-service-defaults/#opentelemetry-配置)。
+</LearnMore>
+
+## 为生产遥测配置 Azure Monitor
+
+[Azure Monitor](https://learn.microsoft.com/azure/azure-monitor/overview) 用于收集、分析云应用的遥测数据并据此做出响应。Aspire 内置对 Azure Application Insights 的支持，它是 Azure Monitor 中用于应用遥测的功能。
+
+### 将 Application Insights 添加到 AppHost
+
+把 Application Insights 资源添加到 AppHost 项目：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var insights = builder.AddAzureApplicationInsights("app-insights");
+
+builder.AddDotnetProject("apiservice", "../MyApp.ApiService/MyApp.ApiService.csproj")
+    .WithReference(insights);
+
+builder.AddDotnetProject("webfrontend", "../MyApp.Web/MyApp.Web.csproj")
+    .WithReference(insights)
+    .WithExternalHttpEndpoints();
+
+builder.Build().Run();
+```
+
+引用 Application Insights 时，Aspire 会自动为每个服务配置 `APPLICATIONINSIGHTS_CONNECTION_STRING` 环境变量。`Azure.Monitor.OpenTelemetry.AspNetCore` 包使用 `UseAzureMonitor()` 方法读取该变量并把遥测发送到 Application Insights。
+
+<Aside type="note">
+Application Insights 资源会预配一个 Azure Application Insights 组件。预配需要有效的 Azure 订阅。在本地运行时，除非存在真实的连接字符串，否则遥测数据照常发送到 Aspire 仪表板。
+</Aside>
+
+### 在 Azure Monitor 中使用 OpenTelemetry
+
+在每个服务项目中添加 [📦 Azure.Monitor.OpenTelemetry.AspNetCore](https://www.nuget.org/packages/Azure.Monitor.OpenTelemetry.AspNetCore) 包，以启用基于 OTEL 导出到 Azure Monitor：
+
+```csharp title="Program.cs (service)"
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddServiceDefaults();
+
+// Add Azure Monitor OTEL export when connection string is available
+builder.Services.AddOpenTelemetry()
+    .UseAzureMonitor();
+```
+
+Aspire 的服务默认值已配置 OpenTelemetry。`UseAzureMonitor()` 调用会把 Azure Monitor 添加为额外的导出器。当设置了 `APPLICATIONINSIGHTS_CONNECTION_STRING` 环境变量时（引用该资源后 Aspire 会自动设置），遥测数据会流向 Azure Monitor。
+
+<LearnMore>
+详细信息请参阅 [Azure Monitor OpenTelemetry 文档](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-enable)。
+</LearnMore>
+
+## 排查部署后日志缺失的问题
+
+如果部署后某些或全部日志没有出现在遥测后端中，请检查以下常见原因。
+
+### 未设置 OTEL 环境变量
+
+确认已部署的容器中正确设置了 OTEL 环境变量。部署到 Azure Container Apps 时，如果你为 Application Insights 使用了 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 或配置了 OTEL 终结点，Aspire 会自动设置这些变量。
+
+在已部署的容器中检查以下环境变量：
+
+- `OTEL_EXPORTER_OTLP_ENDPOINT`：接收遥测数据的 OTLP 终结点。
+- `OTEL_EXPORTER_OTLP_HEADERS`：包含 API 密钥的标头（如需要）。
+- `APPLICATIONINSIGHTS_CONNECTION_STRING`：使用 Azure Monitor 时的 Application Insights 连接字符串。
+
+对于 Azure Container Apps 部署，可在 [Azure 门户](https://portal.azure.com)中依次导航到容器应用 → **容器** → **环境变量**来验证这些变量。
+
+### 应用未导出遥测数据
+
+确认应用已配置为导出遥测数据。所有服务项目都应在其 `Program.cs` 中调用 `AddServiceDefaults()`，该方法会设置 OpenTelemetry：
+
+```csharp title="Program.cs"
+var builder = WebApplication.CreateBuilder(args);
+
+// This configures OpenTelemetry with logging, metrics, and tracing
+builder.AddServiceDefaults();
+```
+
+如果你没有使用 Aspire 服务默认值，请确保应用已配置 OpenTelemetry SDK 和适当的导出器。
+
+### 遥测采样漏掉了某个事件
+
+为确保 OpenTelemetry SDK 不会因数据过多而刷爆日志，你可以将其配置为对一部分跟踪进行采样，这样并非每个请求都会生成跟踪。默认情况下，Aspire 的服务默认值为开发环境配置 100% 采样。在生产环境中，请检查你的采样配置。
+
+### 传输协议不匹配
+
+Aspire 仪表板同时支持 gRPC OTLP（端口 18889）和 HTTP OTLP（端口 18890）。大多数云端托管的 OTLP 终结点要求使用 HTTP。请确认 `OTEL_EXPORTER_OTLP_PROTOCOL` 中的协议与终结点匹配：
+
+- Aspire 仪表板的 gRPC OTLP 终结点使用 `grpc`。
+- HTTP OTLP 终结点使用 `http/protobuf`（浏览器应用和许多云服务要求如此）。
+
+## 部署后访问仪表板
+
+使用 `aspire deploy` 把 Aspire 应用部署到 Azure Container Apps 时，Aspire 仪表板会作为部署中的 Container Apps 环境一并包含。这样你就可以用熟悉的 UI 查看已部署应用的遥测数据。
+
+<Aside type="caution">
+已部署的 Aspire 仪表板默认使用临时存储，因此每次仪表板容器重启时遥测数据都会丢失。仪表板持久化可以在重启之间保留本地诊断数据，但它不能替代生产遥测后端。除了仪表板之外，还应配置 Azure Monitor，以获得持久的生产遥测数据。
+</Aside>
+
+### 查找仪表板 URL
+
+`aspire deploy` 成功后，部署输出会包含已部署资源的 URL，其中也包括 Aspire 仪表板 URL。请在 Azure 门户中查找新的 Container Apps 环境。具体格式取决于你配置的环境名称。
+
+你也可以在 [Azure 门户](https://portal.azure.com)中找到仪表板 URL：导航到资源组，找到 Container Apps 环境，然后在**概览**页面上找到它的 **Aspire Dashboard** 属性。
+
+或者使用 Azure CLI 获取仪表板的域：
+
+```bash title="Azure CLI — Get dashboard URL"
+az containerapp env show \
+  --name {environment-name} \
+  --resource-group {my-resource-group} \
+  --query properties.defaultDomain \
+  --output tsv
+```
+
+### 使用 OpenID Connect 身份验证
+
+要让团队访问已部署的仪表板，请配置 OpenID Connect (OIDC) 身份验证，而不是浏览器令牌身份验证。这样多个用户就可以使用其组织的身份提供程序登录。
+
+<LearnMore>
+有关配置 OIDC 的详细信息，请参阅 [Aspire 仪表板配置：前端](/zh-cn/dashboard/configuration/#前端)。
+</LearnMore>
+
+## 另请参阅
+
+- [Aspire 仪表板配置](/zh-cn/dashboard/configuration/)
+- [Aspire 仪表板安全注意事项](/zh-cn/dashboard/security-considerations/)
+- [启用浏览器遥测](/zh-cn/dashboard/enable-browser-telemetry/)
+- [使用 Aspire CLI 进行部署](/zh-cn/deployment/azure/container-apps/)
+- [Azure Monitor OpenTelemetry 文档](https://learn.microsoft.com/azure/azure-monitor/app/opentelemetry-enable)

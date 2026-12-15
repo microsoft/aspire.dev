@@ -1,0 +1,865 @@
+---
+title: 在 AppHost 中设置 Azure Service Bus
+description: 了解如何使用 Aspire Azure Service Bus 托管集成在 Aspire 解决方案中编排和配置 Azure Service Bus 命名空间。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import ContainerImages from '@components/ContainerImages.astro';
+import LearnMore from '@components/LearnMore.astro';
+import serviceBusIcon from '@assets/icons/azure-servicebus-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={serviceBusIcon}
+  alt="Azure Service Bus 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Azure Service Bus 托管集成的参考。它列举了 AppHost API（附带 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 的示例），你可以使用这些 API 将 Azure Service Bus 命名空间、队列、主题和订阅建模为 [`AppHost`](/zh-cn/get-started/app-host/) 项目中的资源。
+
+如果你不熟悉 Azure Service Bus 集成，请从 [Azure Service Bus 集成入门](/zh-cn/integrations/cloud/azure/azure-service-bus/azure-service-bus-get-started/)指南开始。若要了解使用方应用如何读取此页公开的连接信息，请参阅[连接到 Azure Service Bus](../azure-service-bus-connect/)。
+
+托管集成中提供以下资源类型：
+
+- `AzureServiceBusResource` — 表示 Azure Service Bus 命名空间。
+- `AzureServiceBusQueueResource` — 表示 Azure Service Bus 队列。
+- `AzureServiceBusTopicResource` — 表示 Azure Service Bus 主题。
+- `AzureServiceBusSubscriptionResource` — 表示 Azure Service Bus 订阅。
+- `AzureServiceBusEmulatorResource` — 表示本地 Azure Service Bus 模拟器容器。
+
+## 安装
+
+若要开始构建使用 Azure Service Bus 的 Aspire 应用，请安装 [📦 Aspire.Hosting.Azure.ServiceBus](https://www.nuget.org/packages/Aspire.Hosting.Azure.ServiceBus) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add azure-service-bus
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Azure.ServiceBus@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Azure.ServiceBus" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add azure-service-bus
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会使用 Azure Service Bus 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.ServiceBus": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add azure-service-bus
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会使用 Azure Service Bus 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.ServiceBus": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Azure Service Bus 资源
+
+在 AppHost 项目中安装托管集成后，请添加 Azure Service Bus 命名空间资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var serviceBus = builder.AddAzureServiceBus("messaging");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const serviceBus = await builder.addAzureServiceBus("messaging");
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+serviceBus := builder.AddAzureServiceBus("messaging")
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="caution">
+  调用 <ApiReference name="Aspire.Hosting.AzureServiceBusExtensions.AddAzureServiceBus" /> 时，
+  它会隐式调用 <ApiReference name="Aspire.Hosting.AzureProvisionerExtensions.AddAzureProvisioning" />——从而添加在应用启动期间
+  动态生成 Azure 资源的支持。应用必须配置相应的订阅和位置。有关详细信息，请参阅[本地预配：配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)。
+</Aside>
+
+<Aside type="note">
+  当你从 AppHost 引用 Azure Service Bus 资源时，Aspire 会向使用方项目提供
+  多个属性，例如命名空间终结点和连接字符串。有关这些属性的完整列表以及
+  各语言的连接示例，请参阅[连接到 Azure Service Bus](../azure-service-bus-connect/)。
+</Aside>
+
+## 连接到现有的 Azure Service Bus 命名空间
+
+如果你有现有的 Azure Service Bus 命名空间，请链接调用 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.AsExisting" /> 连接到它，而不是预配新的命名空间：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var existingServiceBusName = builder.AddParameter("existingServiceBusName");
+var existingServiceBusResourceGroup = builder.AddParameter("existingServiceBusResourceGroup");
+
+var serviceBus = builder.AddAzureServiceBus("messaging")
+    .AsExisting(existingServiceBusName, existingServiceBusResourceGroup);
+
+builder.AddDotnetProject("web", "../WebApplication/WebApplication.csproj")
+    .WithReference(serviceBus);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const existingServiceBusName = await builder.addParameter("existingServiceBusName");
+const existingServiceBusResourceGroup = await builder.addParameter("existingServiceBusResourceGroup");
+
+const serviceBus = await builder.addAzureServiceBus("messaging")
+    .asExisting(existingServiceBusName, { resourceGroup: existingServiceBusResourceGroup });
+
+await builder.addNodeApp("web", "./web", "index.js")
+    .withReference(serviceBus);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+existingServiceBusName := builder.AddParameter("existingServiceBusName")
+existingServiceBusResourceGroup := builder.AddParameter("existingServiceBusResourceGroup")
+
+serviceBus := builder.AddAzureServiceBus("messaging").
+	AsExisting(existingServiceBusName, aspire.AsExistingResourceGroup(existingServiceBusResourceGroup))
+
+builder.AddGoApp("web", "./web").
+	WithReference(serviceBus)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+有关将 Azure 资源视为现有资源的详细信息，请参阅[使用现有 Azure 资源](/zh-cn/integrations/cloud/azure/overview/#使用现有-azure-资源)。
+
+<Aside type="note">
+  或者，你可以在 AppHost 中直接添加连接字符串，而不是表示现有的 Azure Service Bus 资源。
+  此方法是弱类型的，不适用于角色分配或基础结构自定义。有关详细信息，请参阅
+  [使用连接字符串添加现有 Azure 资源](/zh-cn/integrations/cloud/azure/overview/#使用连接字符串添加现有-azure-资源)。
+</Aside>
+
+## 添加 Azure Service Bus 队列
+
+若要向 Azure Service Bus 命名空间添加队列，请在 Service Bus 资源构建器上调用 <ApiReference name="Aspire.Hosting.AzureServiceBusExtensions.AddServiceBusQueue" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var serviceBus = builder.AddAzureServiceBus("messaging");
+var queue = serviceBus.AddServiceBusQueue("queue");
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(queue);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const serviceBus = await builder.addAzureServiceBus("messaging");
+const queue = await serviceBus.addServiceBusQueue("queue");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(queue);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+serviceBus := builder.AddAzureServiceBus("messaging")
+queue := serviceBus.AddServiceBusQueue("queue")
+
+builder.AddGoApp("api", "./api").
+	WithReference(queue)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+这表示 `messaging` Service Bus 命名空间与其子级 `queue` 之间存在显式的父子关系。队列创建在 `AzureServiceBusResource` 所表示的命名空间中。有关详细信息，请参阅 [Azure Service Bus 中的队列、主题和订阅](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-queues-topics-subscriptions)。
+
+## 添加 Azure Service Bus 主题
+
+若要添加主题，请在 Service Bus 资源构建器上调用 <ApiReference name="Aspire.Hosting.AzureServiceBusExtensions.AddServiceBusTopic" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var serviceBus = builder.AddAzureServiceBus("messaging");
+var topic = serviceBus.AddServiceBusTopic("topic");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const serviceBus = await builder.addAzureServiceBus("messaging");
+const topic = await serviceBus.addServiceBusTopic("topic");
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+serviceBus := builder.AddAzureServiceBus("messaging")
+topic := serviceBus.AddServiceBusTopic("topic")
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+主题创建在 `AzureServiceBusResource` 所表示的命名空间中。
+
+## 添加 Azure Service Bus 订阅
+
+若要为主题添加订阅，请在主题资源构建器上调用 <ApiReference name="Aspire.Hosting.AzureServiceBusExtensions.AddServiceBusSubscription" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var serviceBus = builder.AddAzureServiceBus("messaging");
+var topic = serviceBus.AddServiceBusTopic("topic");
+topic.AddServiceBusSubscription("sub1");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const serviceBus = await builder.addAzureServiceBus("messaging");
+const topic = await serviceBus.addServiceBusTopic("topic");
+await topic.addServiceBusSubscription("sub1");
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+serviceBus := builder.AddAzureServiceBus("messaging")
+topic := serviceBus.AddServiceBusTopic("topic")
+topic.AddServiceBusSubscription("sub1")
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+有关详细信息，请参阅 [Azure Service Bus 中的队列、主题和订阅](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-queues-topics-subscriptions)。
+
+### 配置订阅属性
+
+在 C# AppHost 中，你可以使用 `WithProperties` 方法配置高级订阅属性，例如最大传递计数和关联筛选规则：
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var serviceBus = builder.AddAzureServiceBus("messaging");
+var topic = serviceBus.AddServiceBusTopic("topic");
+topic.AddServiceBusSubscription("sub1")
+     .WithProperties(subscription =>
+     {
+         subscription.MaxDeliveryCount = 10;
+         subscription.Rules.Add(
+             new AzureServiceBusRule("app-prop-filter-1")
+             {
+                 CorrelationFilter = new()
+                 {
+                     ContentType = "application/text",
+                     CorrelationId = "id1",
+                     Subject = "subject1",
+                     MessageId = "msgid1",
+                     ReplyTo = "someQueue",
+                     ReplyToSessionId = "sessionId",
+                     SessionId = "session1",
+                     SendTo = "xyz"
+                 }
+             });
+     });
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+<Aside type="note">
+  用于高级订阅配置的 `WithProperties` 仅在 C# AppHost 中可用。
+  TypeScript AppHost 支持按名称创建订阅，但不会公开完整的 Bicep 级属性模型。
+</Aside>
+
+## 添加 Azure Service Bus 模拟器资源
+
+对于本地开发，Aspire 可以作为容器运行 [Azure Service Bus 模拟器](https://learn.microsoft.com/azure/service-bus-messaging/overview-emulator)。请在 Service Bus 资源构建器上链接调用 <ApiReference name="Aspire.Hosting.AzureServiceBusExtensions.RunAsEmulator" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var serviceBus = builder.AddAzureServiceBus("messaging")
+    .RunAsEmulator();
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const serviceBus = await builder.addAzureServiceBus("messaging")
+    .runAsEmulator();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+serviceBus := builder.AddAzureServiceBus("messaging").
+	RunAsEmulator()
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+调用 `runAsEmulator` 时，Aspire 会在本地预配 `mcr.microsoft.com/azure-messaging/servicebus-emulator` 容器及其配套的 `mcr.microsoft.com/mssql/server` 容器。模拟器会随 AppHost 一起启动，而无需 Azure 订阅。有关详细信息，请参阅[容器资源生命周期](/zh-cn/architecture/resource-model/#内置资源与生命周期)。
+
+默认情况下，Service Bus 模拟器容器公开以下终结点：
+
+| 终结点     | 映像                                                    | 容器端口 | 主机端口 |
+| ---------- | ------------------------------------------------------- | -------- | -------- |
+| `emulator` | `mcr.microsoft.com/azure-messaging/servicebus-emulator` | 5672     | 动态     |
+| `tcp`      | `mcr.microsoft.com/mssql/server`                        | 1433     | 动态     |
+
+<ContainerImages package="Aspire.Hosting.Azure.ServiceBus" />
+
+### 配置模拟器主机端口
+
+默认情况下，主机端口是动态分配的。若要将其固定到特定端口，请传递 `configureContainer` 回调并调用 <ApiReference name="Aspire.Hosting.AzureServiceBusExtensions.WithHostPort" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var serviceBus = builder.AddAzureServiceBus("messaging")
+    .RunAsEmulator(emulator =>
+    {
+        emulator.WithHostPort(7777);
+    });
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const serviceBus = await builder.addAzureServiceBus("messaging")
+    .runAsEmulator({
+        configureContainer: async (emulator) => {
+            await emulator.withHostPort({ port: 7777 });
+        }
+    });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+serviceBus := builder.AddAzureServiceBus("messaging").
+	RunAsEmulator(aspire.RunAsEmulatorConfigureContainer(func(emulator aspire.AzureServiceBusEmulatorResource) {
+		emulator.WithHostPort(aspire.IntPtr(7777))
+	}))
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+前面的代码将 `emulator` 终结点映射到主机端口 `7777`：
+
+| 终结点名称 | 端口映射（`container:host`） |
+| ---------- | ---------------------------- |
+| `emulator` | `5672:7777`                  |
+
+### 配置模拟器的 SQL Server
+
+模拟器将其状态存储在 Aspire 为它创建的 SQL Server 资源中。在 C# AppHost 中，请向 `WithSqlServer` 传递回调，以使用常规的 [SQL Server 托管集成](/zh-cn/integrations/databases/sql-server/sql-server-host/) API 自定义该资源，例如将状态持久保存在数据卷中：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var serviceBus = builder.AddAzureServiceBus("messaging")
+    .RunAsEmulator(emulator =>
+    {
+        emulator.WithSqlServer(sql => sql
+            .WithDataVolume()
+            .WithContainerName("messaging-sql"));
+    });
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+模拟器通过其 `tcp` 终结点连接到 SQL Server，因此请勿在回调中删除或重命名该终结点。
+
+若要重用 AppHost 中已有的 SQL Server 资源而不是创建新资源，请将其传递给 `WithSqlServer`。模拟器会在启动前等待该 SQL Server 处于健康状态：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sql = builder.AddSqlServer("sql");
+
+var serviceBus = builder.AddAzureServiceBus("messaging")
+    .RunAsEmulator(emulator =>
+    {
+        emulator.WithSqlServer(sql);
+    });
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const sql = await builder.addSqlServer("sql");
+
+const serviceBus = await builder.addAzureServiceBus("messaging")
+    .runAsEmulator({
+        configureContainer: async (emulator) => {
+            await emulator.withSqlServer(sql);
+        }
+    });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+你不能组合使用这两种形式：模拟器要么自定义自己的 SQL Server，要么使用现有的 SQL Server。
+
+### 使用自定义 JSON 文件配置模拟器
+
+Service Bus 模拟器会根据你添加的资源自动生成其配置。若要改为提供完全自定义的配置文件，请调用 <ApiReference name="Aspire.Hosting.AzureServiceBusExtensions.WithConfigurationFile" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var serviceBus = builder.AddAzureServiceBus("messaging")
+    .RunAsEmulator(emulator =>
+    {
+        emulator.WithConfigurationFile(
+            path: "./messaging/custom-config.json");
+    });
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const serviceBus = await builder.addAzureServiceBus("messaging")
+    .runAsEmulator({
+        configureContainer: async (emulator) => {
+            await emulator.withConfigurationFile("./messaging/custom-config.json");
+        }
+    });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+serviceBus := builder.AddAzureServiceBus("messaging").
+	RunAsEmulator(aspire.RunAsEmulatorConfigureContainer(func(emulator aspire.AzureServiceBusEmulatorResource) {
+		emulator.WithConfigurationFile("./messaging/custom-config.json")
+	}))
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+### 使用 `WithConfiguration` 修补模拟器配置
+
+在 C# AppHost 中，你还可以使用 `JsonNode` 回调更新自动生成的配置中的特定属性，而无需替换整个文件：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var serviceBus = builder.AddAzureServiceBus("messaging")
+    .RunAsEmulator(emulator =>
+    {
+        emulator.WithConfiguration(
+            (JsonNode configuration) =>
+            {
+                var userConfig = configuration["UserConfig"];
+                var ns = userConfig["Namespaces"][0];
+                var firstQueue = ns["Queues"][0];
+                var properties = firstQueue["Properties"];
+
+                properties["MaxDeliveryCount"] = 5;
+                properties["RequiresDuplicateDetection"] = true;
+                properties["DefaultMessageTimeToLive"] = "PT2H";
+            });
+    });
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+<Aside type="note">
+  `WithConfiguration`（JSON 节点变更）仅在 C# AppHost 中可用。
+  TypeScript AppHost 使用 `withConfigurationFile` 来提供完整的替换配置文件。
+</Aside>
+
+## 预配生成的 Bicep
+
+如果你不熟悉 [Bicep](https://learn.microsoft.com/azure/azure-resource-manager/bicep/overview)，它是一种用于定义 Azure 资源的域特定语言。使用 Aspire 时，你无需手动编写 Bicep——预配 API 会为你生成它。发布应用时，生成的 Bicep 会与清单文件一起输出。添加 Azure Service Bus 资源时，将生成以下 Bicep：
+
+```bicep title="Generated Bicep — service-bus.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+param sku string = 'Standard'
+
+resource service_bus 'Microsoft.ServiceBus/namespaces@2024-01-01' = {
+  name: take('servicebus-${uniqueString(resourceGroup().id)}', 50)
+  location: location
+  properties: {
+    disableLocalAuth: true
+  }
+  sku: {
+    name: sku
+  }
+  tags: {
+    'aspire-resource-name': 'service-bus'
+  }
+}
+
+output serviceBusEndpoint string = service_bus.properties.serviceBusEndpoint
+
+output name string = service_bus.name
+```
+
+除了命名空间之外，Aspire 还会生成一个角色模块，用于向应用的托管标识分配 Azure Service Bus Data Owner 内置角色：
+
+```bicep title="Generated Bicep — service-bus-roles.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+param service_bus_outputs_name string
+
+param principalType string
+
+param principalId string
+
+resource service_bus 'Microsoft.ServiceBus/namespaces@2024-01-01' existing = {
+  name: service_bus_outputs_name
+}
+
+resource service_bus_AzureServiceBusDataOwner 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(service_bus.id, principalId, subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '090c5cfd-751d-490a-894a-3ce6f1109419'))
+  properties: {
+    principalId: principalId
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '090c5cfd-751d-490a-894a-3ce6f1109419')
+    principalType: principalType
+  }
+  scope: service_bus
+}
+```
+
+有关所分配角色的详细信息，请参阅 [Azure Service Bus Data Owner](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/integration#azure-service-bus-data-owner)。
+
+### 自定义预配基础结构
+
+所有 Aspire Azure 资源都是 `AzureProvisioningResource` 类型的子类。此类型允许使用流畅的 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> API 自定义生成的 Bicep。例如，你可以配置 SKU、位置、标记等：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureServiceBus("service-bus")
+    .ConfigureInfrastructure(infra =>
+    {
+        var serviceBusNamespace = infra.GetProvisionableResources()
+                                        .OfType<ServiceBusNamespace>()
+                                        .Single();
+
+        serviceBusNamespace.Sku = new ServiceBusSku
+        {
+            Name = ServiceBusSkuName.Premium
+        };
+        serviceBusNamespace.Tags.Add("ExampleKey", "Example value");
+    });
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+<Aside type="note">
+  `ConfigureInfrastructure` 仅在 C# AppHost 中可用。有关详细信息，请参阅
+  [Azure.Provisioning 自定义](/zh-cn/integrations/cloud/azure/customize-resources/#azureprovisioning-自定义)。
+</Aside>
+
+## 托管集成运行状况检查
+
+Azure Service Bus 托管集成会自动为 Service Bus 资源添加运行状况检查。该运行状况检查会验证 Service Bus 是否正在运行以及能否建立连接。
+
+托管集成依赖于 [📦 AspNetCore.HealthChecks.AzureServiceBus](https://www.nuget.org/packages/AspNetCore.HealthChecks.AzureServiceBus) NuGet 包。

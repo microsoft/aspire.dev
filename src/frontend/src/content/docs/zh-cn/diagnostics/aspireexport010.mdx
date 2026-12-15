@@ -1,0 +1,111 @@
+---
+title: 编译器警告 ASPIREEXPORT010
+seoTitle: "ASPIREEXPORT010：同步回调参数以内联方式调用"
+description: 了解导致 Aspire 编译器警告 ASPIREEXPORT010 的原因 —— 同步回调参数以内联方式调用，在多语言 AppHost 中可能导致死锁。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 13.2"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> Exported builder method '{0}' directly invokes synchronous delegate parameter '{1}'. Defer the callback, expose an async delegate, or set RunSyncOnBackgroundThread = true to avoid polyglot deadlocks.
+
+当 `[AspireExport]` 方法在方法体内以内联方式直接调用同步委托参数时，会报告此诊断警告。在多语言（polyglot）AppHost 中，跨语言边界的回调通过异步消息通道分派。如果以内联方式调用同步回调，它可能在消息分派器也在等待同一线程时阻塞调用线程，从而导致死锁。为避免这种情况，应延迟回调、将其公开为异步委托，或在后台线程上运行。
+
+## 示例
+
+以下代码会生成 `ASPIREEXPORT010`：
+
+```csharp title="Integration.cs"
+[AspireExport("withConfiguration")]
+public static IResourceBuilder<RedisResource> WithConfiguration(
+    IResourceBuilder<RedisResource> builder,
+    Action<RedisConfiguration> configure)
+{
+    var config = new RedisConfiguration();
+    configure(config);  // Synchronous callback invoked inline — may deadlock
+    return builder.WithEnvironment("REDIS_CONFIG", config.ToConnectionString());
+}
+```
+
+## 更正此警告
+
+使用以下方法之一：
+
+**选项 1：** 通过 `.WithEnvironment` 或类似的延迟执行模式包装回调，以延迟执行：
+
+```csharp title="Integration.cs"
+[AspireExport("withConfiguration")]
+public static IResourceBuilder<RedisResource> WithConfiguration(
+    IResourceBuilder<RedisResource> builder,
+    Action<RedisConfiguration> configure)
+{
+    return builder.WithEnvironment(context =>
+    {
+        var config = new RedisConfiguration();
+        configure(config);
+        context.EnvironmentVariables["REDIS_CONFIG"] = config.ToConnectionString();
+    });
+}
+```
+
+**选项 2：** 接受异步委托，而不是同步委托：
+
+```csharp title="Integration.cs"
+[AspireExport("withConfiguration")]
+public static IResourceBuilder<RedisResource> WithConfiguration(
+    IResourceBuilder<RedisResource> builder,
+    Func<RedisConfiguration, Task> configure)
+{
+    return builder.WithEnvironment(async context =>
+    {
+        var config = new RedisConfiguration();
+        await configure(config);
+        context.EnvironmentVariables["REDIS_CONFIG"] = config.ToConnectionString();
+    });
+}
+```
+
+**选项 3：** 在导出上设置 `RunSyncOnBackgroundThread = true`，以在后台线程上运行方法调用，从而让 JSON-RPC 分派器继续处理嵌套的回调响应：
+
+```csharp title="Integration.cs"
+[AspireExport("withConfiguration", RunSyncOnBackgroundThread = true)]
+public static IResourceBuilder<RedisResource> WithConfiguration(
+    IResourceBuilder<RedisResource> builder,
+    Action<RedisConfiguration> configure)
+{
+    var config = new RedisConfiguration();
+    configure(config);  // Safe — invocation runs off the JSON-RPC synchronization context
+    return builder.WithEnvironment("REDIS_CONFIG", config.ToConnectionString());
+}
+```
+
+:::note
+`RunSyncOnBackgroundThread = true` 同时适用于同步导出和返回异步的导出。对于异步导出，它会把整个同步调用路径 —— 包括在第一个 `await` 之前完成的所有工作 —— 卸载到后台线程。这样可以防止异步导出在让出之前调用同步回调时发生死锁。
+:::
+
+## 抑制警告
+
+可通过以下方法之一抑制此警告：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREEXPORT010.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREEXPORT010</NoWarn>
+  </PropertyGroup>
+  ```

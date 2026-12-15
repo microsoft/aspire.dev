@@ -1,0 +1,81 @@
+---
+title: 编译器警告 ASPIREDOTNETPROJECT001
+seoTitle: 'ASPIREDOTNETPROJECT001：AddDotnetProject 类型和成员'
+description: 了解为什么 Aspire 13.6 从预发布版 Dotnet 和 Blazor 托管包中移除了 ASPIREDOTNETPROJECT001，同时其 API 仍不稳定。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge
+  text="Version introduced: 13.5"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+:::note[Aspire 13.6 中已移除]
+`Aspire.Hosting.Dotnet` 和 `Aspire.Hosting.Blazor` 已经是预发布包，因此单独的 `ASPIREDOTNETPROJECT001` 实验性标记已无必要。它们的 API 仍不稳定，可能会在未来的版本中发生变化。
+
+从 Aspire 13.6 开始，<ApiReference name="Aspire.Hosting.DotnetProjectHostingExtensions.AddDotnetProject" />、`DotnetProjectResource` 以及相关的 <ApiReference name="Aspire.Hosting.DotnetProjectHostingExtensions.WithBuildEnvironment" /> 重载不再发出 `ASPIREDOTNETPROJECT001`。升级后，你可以移除针对这些 API 的抑制。
+
+<ApiReference name="Aspire.Hosting.BlazorGatewayExtensions.AddDotnetProjectBlazorGateway" /> 以及 `Aspire.Hosting.Blazor` 中匹配的 `WithBlazorClientApp` 重载也不再发出此诊断。单独的 [`ASPIREBLAZOR001`](/zh-cn/diagnostics/aspireblazor001/) 诊断仍适用于实验性的 Blazor 托管类型。
+:::
+
+> AddDotnetProject types and members are for evaluation purposes only and are subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+在 Aspire 13.5 中，当使用 `Aspire.Hosting.Dotnet` 中的以下实验性 API 时，会报告此诊断：
+
+- `AddDotnetProject` 扩展方法
+- `DotnetProjectResource`
+- 用于 `DotnetProjectResource` 的 `WithBuildEnvironment` 重载
+
+这些 API 会将 C# 项目或基于文件的 C# 应用作为 `ExecutableResource` 添加到应用程序模型并进行配置，该资源通过 .NET SDK 启动。
+
+## Aspire 13.5 中的示例
+
+在 Aspire 13.5 中，以下代码会生成 `ASPIREDOTNETPROJECT001`：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDotnetProject("inventoryservice", @"..\InventoryService.cs");
+
+builder.Build().Run();
+```
+
+## 更正此警告
+
+升级到 Aspire 13.6 或更高版本。升级后，请从 _.editorconfig_ 文件、项目的 `NoWarn` 属性和 `#pragma warning` 指令中移除 `ASPIREDOTNETPROJECT001` 抑制。请保留其他诊断所需的任何抑制，包括 `ASPIREBLAZOR001`。
+
+对于更早的版本，可通过以下任一方法抑制此警告：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREDOTNETPROJECT001.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREDOTNETPROJECT001</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 使用 `#pragma warning disable ASPIREDOTNETPROJECT001` 指令在代码中抑制：
+
+  ```csharp title="Suppressing the warning"
+  #pragma warning disable ASPIREDOTNETPROJECT001
+  builder.AddDotnetProject("inventoryservice", @"..\InventoryService.cs");
+  #pragma warning restore ASPIREDOTNETPROJECT001
+  ```
+
+## 另请参阅
+
+- [ASPIRECSHARPAPPS001](/zh-cn/diagnostics/aspirecsharpapps001/) - 相关的实验性 C# 应用 API
+- [ASPIREPROJECTS001](/zh-cn/diagnostics/aspireprojects001/) - 相关的实验性项目启动默认值 API

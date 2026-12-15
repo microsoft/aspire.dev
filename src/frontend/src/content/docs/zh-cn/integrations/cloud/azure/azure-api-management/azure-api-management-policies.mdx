@@ -1,0 +1,280 @@
+---
+title: API Management 策略和命名值
+description: 在 Aspire AppHost 中向 Azure API Management 添加入站策略、完整策略文档、可重用的片段和命名值。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+策略会改变 Azure API Management (APIM) 处理请求和响应的方式，例如限制速率、设置标头或重写 URL。Aspire Azure API Management 托管集成允许你在服务、API 和操作作用域添加策略语句，通过策略片段共享语句，并通过命名值引用配置值。
+
+本页假设你已按照 [Azure API Management 入门](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-get-started/#添加服务并路由工作负载)创建了 `apim` 和 `catalog` 资源。
+
+:::caution
+策略是 APIM 在网关请求管道中运行的任意 XML。请像对待代码一样对待策略 XML，并像审查任何会影响每个请求的更改那样审查它。
+:::
+
+## 添加入站策略语句
+
+调用 `WithInboundPolicy`，在某个作用域向入站节追加一个或多个策略语句。该方法在服务、API 和操作上均可用。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+await apim.withInboundPolicy(
+    '<set-header name="x-gateway" exists-action="override"><value>Aspire</value></set-header>');
+
+const catalogApi = await apim.addApi("catalog-api", catalog, "catalog");
+await catalogApi.withInboundPolicy('<rate-limit calls="100" renewal-period="60" />');
+
+const getProduct = await catalogApi.addOperation("get-product", "GET", "/products/{id}");
+await getProduct.withInboundPolicy(
+    '<set-header name="x-operation" exists-action="override"><value>get-product</value></set-header>');
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+apim.WithInboundPolicy("""
+    <set-header name="x-gateway" exists-action="override">
+      <value>Aspire</value>
+    </set-header>
+    """);
+
+var catalogApi = apim.AddApi("catalog-api", catalog, path: "catalog")
+    .WithInboundPolicy("""
+        <rate-limit calls="100" renewal-period="60" />
+        """);
+
+catalogApi.AddOperation("get-product", "GET", "/products/{id}")
+    .WithInboundPolicy("""
+        <set-header name="x-operation" exists-action="override">
+          <value>get-product</value>
+        </set-header>
+        """);
+```
+
+</TabItem>
+</Tabs>
+
+每个调用都会按调用顺序追加语句。值必须是一个或多个格式良好的策略元素，且不包含 `policies` 外层元素。如果 XML 格式不正确或包含完整的 `policies` 文档，Aspire 会抛出 `ArgumentException`。
+
+Aspire 会为每个作用域组合策略文档：
+
+| 作用域 | 生成的策略 |
+| ----- | ---------------- |
+| 服务 | 一个 `inbound` 节，其中包含你的语句；一个 `forward-request` 后端节；以及空的 `outbound` 和 `on-error` 节。服务策略是层次结构的根，因此没有 `base` 元素。 |
+| API | 一个 `inbound` 节，其中包含 `base`、后端使用托管标识时的 `authentication-managed-identity` 语句、`set-backend-service`，然后是你的语句。其他节都包含 `base`。 |
+| 操作 | 一个 `inbound` 节，其中包含 `base` 和你的语句。其他节都包含 `base`。 |
+
+## 替换完整策略
+
+当你需要完全控制策略文档时，请调用 `WithPolicy`。值必须是包含 `policies` 根元素的完整文档。APIM 会替换该作用域的整个策略。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { refExpr } from './.aspire/modules/aspire.mjs';
+
+const backend = await apim.addBackend("orders-backend", refExpr`https://orders.example.com`);
+
+const ordersApi = await apim.addApiWithoutTarget("orders-api", "orders");
+await ordersApi.withApiBackend(backend);
+await ordersApi.withPolicy(`<policies>
+  <inbound>
+    <base />
+    <set-backend-service backend-id="orders-backend" />
+    <rate-limit calls="50" renewal-period="60" />
+  </inbound>
+  <backend><base /></backend>
+  <outbound><base /></outbound>
+  <on-error><base /></on-error>
+</policies>`);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var backend = apim.AddBackend(
+    "orders-backend",
+    ReferenceExpression.Create($"https://orders.example.com"));
+
+apim.AddApi("orders-api", path: "orders")
+    .WithBackend(backend)
+    .WithPolicy("""
+        <policies>
+          <inbound>
+            <base />
+            <set-backend-service backend-id="orders-backend" />
+            <rate-limit calls="50" renewal-period="60" />
+          </inbound>
+          <backend><base /></backend>
+          <outbound><base /></outbound>
+          <on-error><base /></on-error>
+        </policies>
+        """);
+```
+
+</TabItem>
+</Tabs>
+
+替换策略时请记住以下几点：
+
+- 替换 API 策略也会替换 Aspire 生成的后端路由。如果 API 应继续转发请求，你的文档必须设置后端。独立后端的后端 ID 是其物理名称，默认为资源名称。
+- 对于以计算资源为目标的 API，生成的后端 ID 是 API 资源名称将连字符替换为下划线后加上 `Backend`，例如 `catalog_apiBackend`。
+- `WithPolicy` 和 `WithInboundPolicy` 不能在同一作用域组合使用。Aspire 会改为抛出 `InvalidOperationException`，而不是静默丢弃其中一个。
+- XML 必须格式良好，并且必须包含 `policies` 根元素。
+
+## 使用策略片段共享语句
+
+策略片段是一组可重用的策略语句。使用 `AddPolicyFragment` 定义一次，然后使用 `WithInboundPolicyFragment` 在服务、API 或操作作用域包含它。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const standardHeaders = await apim.addPolicyFragment(
+    "standard-headers",
+    `<set-header name="x-powered-by" exists-action="override">
+  <value>Aspire</value>
+</set-header>`,
+    { description: "Headers shared by every API." });
+
+await apim.withInboundPolicyFragment(standardHeaders);
+
+const catalogApi = await apim.addApi("catalog-api", catalog, "catalog");
+await catalogApi.withInboundPolicyFragment(standardHeaders);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var standardHeaders = apim.AddPolicyFragment(
+    "standard-headers",
+    """
+    <set-header name="x-powered-by" exists-action="override">
+      <value>Aspire</value>
+    </set-header>
+    """,
+    description: "Headers shared by every API.");
+
+apim.WithInboundPolicyFragment(standardHeaders);
+
+var catalogApi = apim.AddApi("catalog-api", catalog, path: "catalog");
+catalogApi.WithInboundPolicyFragment(standardHeaders);
+```
+
+</TabItem>
+</Tabs>
+
+Aspire 会将语句包装在 `fragment` 元素中，并在你包含它的作用域向入站策略添加一条 `include-fragment` 语句。APIM 会在其引用的片段之后部署策略。
+
+`AddPolicyFragment` 方法具有以下参数：
+
+| 参数 | 必需 | 描述 |
+| --------- | -------- | ----------- |
+| `name` | 是 | Aspire 资源名称。它也是默认的片段标识符。 |
+| `policyXml` | 是 | 一个或多个格式良好的策略元素，不包含 `fragment` 外层元素。 |
+| `description` | 否 | 最多 1,000 个字符的描述。 |
+| `fragmentName` | 否 | APIM 中的物理片段标识符。默认为资源名称。 |
+
+片段标识符最多 80 个字符。它可以包含字母、数字、下划线和连字符，但不能以连字符开头或结尾。每个标识符在服务内唯一，并且策略只能包含来自其自身服务的片段。
+
+## 添加命名值
+
+命名值是策略通过 `{{name}}` 语法引用的配置项。Aspire 支持三种类型：
+
+- 字面值，用于非机密配置。
+- 机密参数，用于你通过[外部参数](/zh-cn/fundamentals/external-parameters/)提供的值。
+- Key Vault 机密，APIM 在运行时从 Azure Key Vault 读取。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+await apim.addNamedValue("gateway-name", "Aspire");
+
+const apiKey = await builder.addParameter("upstream-api-key", { secret: true });
+await apim.addSecretNamedValue("upstream-api-key-value", apiKey, {
+    displayName: "UpstreamApiKey",
+});
+
+const vault = await builder.addAzureKeyVault("vault");
+const sharedSecret = await builder.addParameter("shared-secret-value", { secret: true });
+await vault.addSecret("vault-shared-secret", sharedSecret, { secretName: "shared-secret" });
+await apim.addKeyVaultNamedValue("shared-secret", vault, "shared-secret", {
+    displayName: "SharedSecret",
+});
+
+await apim.withInboundPolicy(
+    '<set-header name="x-powered-by" exists-action="override"><value>{{gateway-name}}</value></set-header>');
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+apim.AddNamedValue("gateway-name", "Aspire");
+
+var apiKey = builder.AddParameter("upstream-api-key", secret: true);
+apim.AddSecretNamedValue(
+    "upstream-api-key-value",
+    apiKey,
+    displayName: "UpstreamApiKey");
+
+var vault = builder.AddAzureKeyVault("vault");
+var sharedSecret = builder.AddParameter("shared-secret-value", secret: true);
+vault.AddSecret("vault-shared-secret", "shared-secret", sharedSecret);
+apim.AddKeyVaultNamedValue(
+    "shared-secret",
+    vault.GetSecret("shared-secret"),
+    displayName: "SharedSecret");
+
+apim.WithInboundPolicy("""
+    <set-header name="x-powered-by" exists-action="override">
+      <value>{{gateway-name}}</value>
+    </set-header>
+    """);
+```
+
+</TabItem>
+</Tabs>
+
+在 Key Vault 示例中，`shared-secret-value` 机密参数提供值，而 `AddSecret`（TypeScript 中为 `addSecret`）会在保管库中创建 `shared-secret` 机密。APIM 从已存在的机密解析由 Key Vault 支持的命名值，因此请按所示创建机密，或引用已包含该机密的保管库。
+
+在 TypeScript 中，`addKeyVaultNamedValue` 将 Key Vault 资源和机密名称作为单独的参数。在 C# 中，你传递 `GetSecret` 返回的 Key Vault 机密引用。
+
+命名值方法共享以下参数：
+
+| 参数 | 描述 |
+| --------- | ----------- |
+| `name` | Aspire 资源名称。它也是默认的物理命名值名称。 |
+| `value` | 字符串、机密参数或 Key Vault 机密。 |
+| `displayName` | 策略在 `{{name}}` 中使用的名称。默认为资源名称。它包含 1 到 256 个字母、数字、连字符、句点或下划线。 |
+| `namedValueName` | APIM 中的物理命名值标识符。默认为资源名称。 |
+| `tags` | 用于组织命名值的标记。 |
+
+Aspire 会强制实施以下规则：
+
+- 字面值不为空或空白，且最多包含 4,096 个字符。
+- `AddSecretNamedValue` 需要一个标记为机密的参数。对于未标记为机密的参数，Aspire 会抛出 `ArgumentException`。
+- 物理名称和显示名称在服务内各自唯一（忽略大小写）。
+
+### 由 Key Vault 支持的命名值
+
+APIM 通过服务的用户分配托管标识读取由 Key Vault 支持的值。Aspire 通过标准 Azure 角色分配管道向该标识授予保管库上的 Key Vault Secrets User 角色，并且 APIM 部署会等待角色分配完成。机密引用不包含版本，因此 APIM 会获取轮换后的值。对于不是 Azure 预配资源的 Key Vault 资源，Aspire 会保留内联角色分配。
+
+对于现有 APIM 服务，请提供已附加到该服务的标识。有关详细信息，请参阅[服务配置](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-service/#使用现有服务)。
+
+## 另请参阅
+
+- [API 和操作](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-apis/)
+- [后端和后端池](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-backends/)
+- [Azure Key Vault 集成](/zh-cn/integrations/cloud/azure/azure-key-vault/azure-key-vault-get-started/)
+- [外部参数](/zh-cn/fundamentals/external-parameters/)
+- [Azure API Management 策略](https://learn.microsoft.com/azure/api-management/api-management-howto-policies)
+- [Azure API Management 中的命名值](https://learn.microsoft.com/azure/api-management/api-management-howto-properties)

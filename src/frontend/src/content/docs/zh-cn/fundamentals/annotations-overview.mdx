@@ -1,0 +1,368 @@
+---
+title: 资源注解
+seoTitle: 面向 AppHost 作者的 Aspire 资源注解概览
+description: 了解 Aspire 注解的工作方式、AppHost 如何组合内置注解，以及如何创建自定义注解来扩展应用中的资源模型。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+注解是 Aspire 中关键的扩展机制之一，让你可以把元数据和行为附加到资源上。它提供了一种在整个应用程序生命周期中自定义资源的配置、部署和管理方式。本文说明注解的工作方式，以及如何在 Aspire 应用中有效使用它们。
+
+## 什么是注解
+
+Aspire 中的注解是实现 `IResourceAnnotation` 接口的对象。它们被附加到资源上，以提供额外的元数据、配置或行为。注解由 Aspire 技术栈的各个部分使用，包括：
+
+- 仪表板，用于显示自定义 URL 和命令。
+- 部署工具，用于生成基础设施即代码。
+- 托管层，用于配置运行时行为。
+- 测试基础设施，用于检查资源。
+
+每个注解都与特定资源关联，并且可以包含扩展该资源功能所需的任何数据或行为。
+
+## 注解的工作方式
+
+当你向应用模型添加资源时，可以通过各种扩展方法附加注解。这些注解随资源一起存储，并可被系统的不同组件检索和处理。
+
+下面是一个使用注解的简单示例：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var redis = builder.AddRedis("cache")
+    .WithCommand("clear-cache", "Clear Cache",
+        async context => new ExecuteCommandResult { Success = true })
+    .WithUrl("admin", "http://localhost:8080/admin");
+
+builder.Build().Run();
+```
+
+在此例中：
+
+- <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithCommand" /> 添加 `ResourceCommandAnnotation`，用于定义自定义命令。
+- <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithUrl" /> 添加 `ResourceUrlAnnotation`，用于定义自定义 URL。
+
+## 添加和管理注解
+
+`WithAnnotation` 扩展方法是向资源添加注解的主要方式。当同类型的注解已存在时，它支持不同的行为：
+
+```csharp title="AppHost.cs"
+// Add only if no annotation of this type exists (default)
+builder.AddContainer("mycontainer", "myimage")
+    .WithAnnotation(new MyAnnotation(), ResourceAnnotationMutationBehavior.None);
+
+// Replace any existing annotation of this type
+builder.AddContainer("mycontainer", "myimage")
+    .WithAnnotation(new MyAnnotation(), ResourceAnnotationMutationBehavior.Replace);
+```
+
+### 读取注解
+
+要从资源读取注解，请使用 `Annotations` 集合或帮助方法：
+
+```csharp title="Reading annotations"
+// Get all annotations of a type
+var endpoints = resource.Annotations.OfType<EndpointAnnotation>();
+
+// Try to get the last annotation of a type (most recently added)
+if (resource.TryGetLastAnnotation<EndpointAnnotation>(out var endpoint))
+{
+    Console.WriteLine($"Endpoint: {endpoint.Name}");
+}
+
+// Check if an annotation exists
+bool hasEndpoints = resource.Annotations.OfType<EndpointAnnotation>().Any();
+```
+
+## 内置注解类型
+
+Aspire 为常见场景提供了许多内置注解类型。本节介绍其中_部分_常用注解，还有更多注解适用于特定场景。
+
+### `EndpointAnnotation`
+
+`EndpointAnnotation` 定义资源的网络终结点，包含端口、协议和终结点配置信息。
+
+```csharp title="AppHost.cs"
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithEndpoint(callback: endpoint =>
+    {
+        endpoint.Port = 5000;
+        endpoint.IsExternal = true;
+        endpoint.Protocol = Protocol.Tcp;
+        endpoint.Transport = "http";
+    });
+```
+
+### `ResourceUrlAnnotation`
+
+`ResourceUrlAnnotation` 定义出现在仪表板中的自定义 URL，通常指向管理界面或文档。
+
+```csharp title="AppHost.cs"
+var database = builder.AddPostgres("postgres")
+    .WithUrl("admin", "https://localhost:5050");
+```
+
+### `EnvironmentCallbackAnnotation`
+
+`EnvironmentCallbackAnnotation` 允许你根据其他资源的状态在运行时修改环境变量。
+
+```csharp title="AppHost.cs"
+// This is typically used internally by WithReference
+var app = builder.AddDotnetProject("app", "../MyApp/MyApp.csproj")
+    .WithReference(database);
+```
+
+### `ContainerMountAnnotation`
+
+`ContainerMountAnnotation` 定义容器化资源的卷挂载。
+
+```csharp title="AppHost.cs"
+var postgres = builder.AddPostgres("postgres")
+    .WithDataVolume(); // Adds a ContainerMountAnnotation
+```
+
+### `HealthCheckAnnotation`
+
+`HealthCheckAnnotation` 把健康检查与资源关联，<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitFor" /> 用它判断资源何时就绪：
+
+```csharp title="AppHost.cs"
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithHttpHealthCheck("/health");  // Adds HealthCheckAnnotation
+```
+
+<LearnMore>
+在[健康检查指南](/zh-cn/fundamentals/health-checks/)中进一步了解 Aspire 如何利用健康检查进行编排。
+</LearnMore>
+
+### `WaitAnnotation`
+
+`WaitAnnotation` 声明对另一个资源的依赖并控制启动顺序。`WaitFor`、<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitForStart" /> 和 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitForCompletion" /> 方法会添加此注解：
+
+```csharp title="AppHost.cs"
+var cache = builder.AddRedis("cache");
+
+// Wait for cache to be healthy before starting web
+var web = builder.AddDotnetProject("web", "../Web/Web.csproj")
+    .WaitFor(cache);  // Adds WaitAnnotation with WaitType.WaitForHealthy
+```
+
+`WaitType` 枚举指定要等待的条件：
+
+| 等待类型 | 说明 |
+|----------|-------------|
+| `WaitForStart` | 等待资源启动（不要求健康） |
+| `WaitForHealthy` | 等待资源变为健康（`WaitFor` 的默认值） |
+| `WaitForCompletion` | 等待资源退出（用于一次性任务） |
+
+### `ReplicaAnnotation`
+
+`ReplicaAnnotation` 指定资源应运行的实例数：
+
+```csharp title="AppHost.cs"
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReplicas(3);  // Adds ReplicaAnnotation
+```
+
+### `PersistenceAnnotation`
+
+`PersistenceAnnotation` 控制受支持的资源是使用默认的会话生命周期、在 AppHost 多次运行之间持久保留、匹配另一个资源的生命周期，还是限定到父进程：
+
+```csharp title="AppHost.cs"
+var postgres = builder.AddPostgres("postgres")
+    .WithPersistentLifetime();  // Resource survives AppHost restarts
+```
+
+<LearnMore>
+有关受支持的生命周期模式及其用例的详细信息，请参阅[资源生命周期](/zh-cn/app-host/resource-lifetimes/)。
+</LearnMore>
+
+### `ExplicitStartupAnnotation`
+
+`ExplicitStartupAnnotation` 阻止资源自动启动。用户必须从仪表板手动启动它：
+
+```csharp title="AppHost.cs"
+var worker = builder.AddDotnetProject("batch", "../BatchJob/BatchJob.csproj")
+    .WithExplicitStart();  // Adds ExplicitStartupAnnotation
+```
+
+## 创建自定义注解
+
+Aspire 中的自定义注解旨在捕获可在整个应用程序生命周期中使用的、资源特有的元数据和行为。它们常用于：
+
+- **扩展方法**，用于推断用户意图并配置资源行为。
+- **部署工具**，用于生成针对具体部署的配置。
+- **生命周期挂钩**，用于查询应用模型并做出运行时决策。
+- **开发工具**（如仪表板），用于显示资源信息。
+
+自定义注解应专注于单一关注点，并为资源元数据的使用方提供清晰的价值。
+
+### 1. 定义注解类
+
+首先创建一个实现 `IResourceAnnotation` 的类。重点捕获其他组件用来推理资源所需的特定元数据：
+
+```csharp title="ServiceMetricsAnnotation.cs"
+public sealed class ServiceMetricsAnnotation : IResourceAnnotation
+{
+    public string MetricsPath { get; set; } = "/metrics";
+    public int Port { get; set; } = 9090;
+    public bool Enabled { get; set; } = true;
+    public string[] AdditionalLabels { get; set; } = [];
+}
+```
+
+### 2. 创建扩展方法
+
+创建遵循 Aspire 生成器模式的流畅扩展方法。这些方法应让 AppHost 作者能够轻松配置你的注解：
+
+```csharp title="ServiceMetricsExtensions.cs"
+public static class ServiceMetricsExtensions
+{
+    public static IResourceBuilder<T> WithMetrics<T>(
+        this IResourceBuilder<T> builder,
+        string path = "/metrics",
+        int port = 9090,
+        params string[] labels)
+        where T : class, IResource
+    {
+        var annotation = new ServiceMetricsAnnotation
+        {
+            MetricsPath = path,
+            Port = port,
+            Enabled = true,
+            AdditionalLabels = labels
+        };
+
+        return builder.WithAnnotation(annotation);
+    }
+
+    public static IResourceBuilder<T> WithoutMetrics<T>(
+        this IResourceBuilder<T> builder)
+        where T : class, IResource
+    {
+        return builder.WithAnnotation(new ServiceMetricsAnnotation { Enabled = false });
+    }
+}
+```
+
+扩展方法是你注解的主要 API 表面。它们应：
+
+- 遵循命名约定（增量操作以 `With` 开头）。
+- 提供合理的默认值。
+- 返回生成器以支持方法链。
+- 包含完整的 XML 文档。
+
+### 3. 使用自定义注解
+
+定义之后，注解会无缝集成到 AppHost 模型中：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithMetrics("/api/metrics", 9090, "environment:production", "service:api");
+```
+
+## 使用注解进行测试
+
+编写测试时，可以检查注解来验证资源配置：
+
+```csharp title="ResourceAnnotationsTests.cs"
+[Fact]
+public async Task Resource_Should_Have_Expected_Annotations()
+{
+    var appHost = await DistributedApplicationTestingBuilder
+        .CreateAsync<Projects.MyApp_AppHost>();
+
+    await using var app = await appHost.BuildAsync();
+
+    var resource = app.Resources.GetResource("my-resource");
+
+    // Assert that specific annotations exist
+    Assert.NotEmpty(resource.Annotations.OfType<ServiceMetricsAnnotation>());
+
+    // Assert annotation properties
+    var metricsConfig = resource.Annotations
+        .OfType<ServiceMetricsAnnotation>()
+        .First();
+
+    Assert.True(metricsConfig.Enabled);
+    Assert.Equal("/metrics", metricsConfig.MetricsPath);
+}
+```
+
+有关详细信息，请参阅[使用 Aspire 进行测试](/zh-cn/testing/overview/)。
+
+## 最佳实践
+
+使用注解时，请考虑以下最佳实践：
+
+### 使用有意义的名称
+
+为注解类和属性选择描述性的名称：
+
+```csharp title="DatabaseConnectionPoolAnnotation.cs"
+// Good
+public sealed class DatabaseConnectionPoolAnnotation : IResourceAnnotation
+```
+
+```csharp title="DbAnnotation.cs" data-disable-copy
+// Avoid
+public sealed class DbAnnotation : IResourceAnnotation
+```
+
+### 遵循生成器模式
+
+创建遵循 Aspire 生成器模式的流畅扩展方法：
+
+```csharp title="AppHost.cs"
+var resource = builder.AddMyResource("name")
+    .WithCustomBehavior()
+    .WithAnotherFeature();
+```
+
+### 为注解编写文档
+
+为自定义注解和扩展方法提供 XML 文档：
+
+```csharp title="CachingExtensions.cs"
+/// <summary>
+/// Configures custom caching behavior for the resource.
+/// </summary>
+/// <param name="builder">The resource builder.</param>
+/// <param name="ttl">The time-to-live for cached items.</param>
+/// <returns>The resource builder for chaining.</returns>
+public static IResourceBuilder<T> WithCaching<T>(
+    this IResourceBuilder<T> builder,
+    TimeSpan ttl)
+    where T : class, IResource { /*...*/ }
+```
+
+### 保持注解简单
+
+注解应只专注于单一职责：
+
+```csharp title="RetryPolicyAnnotation.cs"
+// Good - single responsibility
+public sealed class RetryPolicyAnnotation : IResourceAnnotation
+{
+    public int MaxRetries { get; set; }
+    public TimeSpan Delay { get; set; }
+}
+```
+
+```csharp title="ConfigAnnotation.cs" data-disable-copy
+// Avoid - multiple responsibilities
+public sealed class ConfigAnnotation : IResourceAnnotation
+{
+    public RetryPolicy RetryPolicy { get; set; }
+    public LoggingSettings Logging { get; set; }
+    public SecuritySettings Security { get; set; }
+}
+```
+
+## 另请参阅
+
+- [自定义资源](/zh-cn/extensibility/custom-resources/) - 创建使用注解的自定义资源类型
+- [资源 API 模式](/zh-cn/architecture/resource-api-patterns/) - 资源的高级 API 模式
+- [AppHost 事件](/zh-cn/app-host/eventing/) - 处理资源中的生命周期事件

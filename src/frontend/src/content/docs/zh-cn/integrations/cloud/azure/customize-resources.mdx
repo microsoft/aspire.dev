@@ -1,0 +1,1228 @@
+---
+title: 自定义 Azure 资源
+description: 了解如何在 Aspire 中自定义 Azure 资源预配、现有资源、角色分配、命名和输出。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import azureIcon from '@assets/icons/azure-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={azureIcon}
+  alt="Azure 徽标"
+  height={80}
+  width={80}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+在 Aspire 中使用 Azure 集成时，你经常需要自定义默认设置之外的预配基础设施。相同的自定义模式适用于 Storage、Service Bus、Key Vault、用户分配的标识、Azure Container Apps 和 Azure App Service 等 Azure 托管集成。C# AppHost 直接使用 Azure Provisioning SDK 类型；在 Aspire 13.6 及更高版本中，TypeScript AppHost 可以针对受支持的 SDK 模型选择加入类型化预配代理。
+
+<LearnMore>
+  有关特定目标所生成资源的自定义，请参阅[部署到 Azure
+  Container Apps](/zh-cn/deployment/azure/container-apps/)和[部署到 Azure App
+  Service](/zh-cn/deployment/azure/app-service/)。
+</LearnMore>
+
+## 共享的 Azure 自定义模式
+
+### 使用现有 Azure 资源
+
+当你希望 Aspire 引用已存在的 Azure 资源而不是预配新资源时，请使用 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.AsExisting" />、<ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.RunAsExisting" /> 和 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.PublishAsExisting" />。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const existingBusName = await builder.addParameter("existingServiceBusName");
+const existingBusResourceGroup = await builder.addParameter("existingServiceBusResourceGroup");
+
+const serviceBus = await builder.addAzureServiceBus("messaging");
+await serviceBus.publishAsExisting(existingBusName, { resourceGroup: existingBusResourceGroup });
+
+await builder.build().run();
+
+````
+</TabItem>
+
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var existingBusName = builder.AddParameter("existingServiceBusName");
+var existingBusResourceGroup = builder.AddParameter("existingServiceBusResourceGroup");
+
+var serviceBus = builder.AddAzureServiceBus("messaging")
+    .PublishAsExisting(existingBusName, existingBusResourceGroup);
+
+builder.Build().Run();
+````
+
+</TabItem>
+
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	existingBusName := builder.AddParameter("existingServiceBusName")
+	existingBusResourceGroup := builder.AddParameter("existingServiceBusResourceGroup")
+
+	serviceBus := builder.AddAzureServiceBus("messaging")
+	serviceBus.PublishAsExisting(existingBusName, aspire.PublishAsExistingResourceGroup(existingBusResourceGroup))
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+</TabItem>
+</Tabs>
+
+当只有本地运行模式应使用现有资源时，使用 `RunAsExisting`；当只有已部署的 Azure 环境应使用它时，使用 `PublishAsExisting`；当两种模式都应指向同一 Azure 资源时，使用 `AsExisting`。
+
+<Aside type="note">
+  不支持跨订阅资源引用。现有资源
+  必须与部署目标位于同一 Azure 订阅中。
+</Aside>
+
+### 管理默认角色分配
+
+Aspire 会根据资源之间的引用方式自动分配 Azure RBAC 角色。当你需要在应用其他权限之前退出这些默认值时，请使用 <ApiReference name="Aspire.Hosting.AzureResourceExtensions.ClearDefaultRoleAssignments" />。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const serviceBus = await builder.addAzureServiceBus("messaging");
+await serviceBus.clearDefaultRoleAssignments();
+
+await builder.build().run();
+
+````
+</TabItem>
+
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureServiceBus("messaging")
+    .ClearDefaultRoleAssignments();
+
+builder.Build().Run();
+````
+
+</TabItem>
+
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	serviceBus := builder.AddAzureServiceBus("messaging")
+	serviceBus.ClearDefaultRoleAssignments()
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  有关内置和自定义 RBAC 指南，请参阅[管理 Azure 角色
+  分配](/zh-cn/integrations/cloud/azure/role-assignments/)。
+</LearnMore>
+
+### 读取生成的输出值
+
+Azure 资源会为 Azure 在预配期间分配的值公开输出引用。当另一个资源、部署步骤或应用设置需要解析后的 Azure 值时，请使用这些引用。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const identity = await builder.addAzureUserAssignedIdentity("identity");
+const clientId = await identity.getOutput("clientId");
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withEnvironment("IDENTITY_CLIENT_ID", clientId);
+
+await builder.build().run();
+
+````
+</TabItem>
+
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var identity = builder.AddAzureUserAssignedIdentity("identity");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithEnvironment("IDENTITY_CLIENT_ID", identity.Resource.ClientId);
+
+builder.Build().Run();
+````
+
+</TabItem>
+
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	identity := builder.AddAzureUserAssignedIdentity("identity")
+	clientId := identity.GetOutput("clientId")
+
+	api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+	api.WithEnvironment("IDENTITY_CLIENT_ID", clientId)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+</TabItem>
+</Tabs>
+
+当你需要为预配的 Azure 构造提供稳定标识符时，请在 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> 或基础设施解析器中使用 <ApiReference name="Aspire.Hosting.AzureResourceExtensions.GetBicepIdentifier" />。当你需要客户端 ID、终结点或资源名称等 Azure 分配的值时，请使用 `ClientId`、`NameOutputReference` 或 `getOutput("...")` 等输出引用。
+
+## Azure.Provisioning 自定义
+
+`ConfigureInfrastructure` API 允许你自定义 Aspire 在预配期间生成的 Azure 资源。在 C# 中，它在 [Azure.Provisioning](https://www.nuget.org/packages/Azure.Provisioning) 库之上提供强类型表面，使你可以修改生成的 Azure 资源类型的任何属性，然后再发出 Bicep。
+
+### 启用类型化预配代理
+
+对于 TypeScript 和其他多语言 AppHost，请为你想要自定义的 SDK 添加 `Aspire.Hosting.Azure.Provisioning.*` 包。单独的托管包不会公开其 Azure SDK 模型。
+
+```bash title="Add typed Storage infrastructure customization"
+aspire add Aspire.Hosting.Azure.Provisioning.Storage
+```
+
+为要自定义的 SDK 模型选择一个预配包：
+
+**所选 SDK 模型**列列出的是代表性模型，而不是每个包公开的所有模型。包还可以公开子资源和支持模型。
+
+| 托管集成 | 可选加入的预配包 | 所选 SDK 模型 |
+| --- | --- | --- |
+| Azure 应用配置 | `Aspire.Hosting.Azure.Provisioning.AppConfiguration` | `AppConfigurationStore` |
+| Azure 容器应用 | `Aspire.Hosting.Azure.Provisioning.AppContainers` | `ContainerAppManagedEnvironment`, `ContainerApp`, `ContainerAppJob` |
+| Azure 应用服务 | `Aspire.Hosting.Azure.Provisioning.AppService` | `AppServicePlan`, `WebSite` |
+| Azure Front Door | `Aspire.Hosting.Azure.Provisioning.Cdn` | `CdnProfile` |
+| Azure Kubernetes 服务 | `Aspire.Hosting.Azure.Provisioning.ContainerService` | `ContainerServiceManagedCluster` |
+| Azure 数据资源管理器 | `Aspire.Hosting.Azure.Provisioning.Kusto` | `KustoCluster` |
+| Azure 网络 | `Aspire.Hosting.Azure.Provisioning.Network` | `VirtualNetwork`, `NetworkSecurityGroup`, `NatGateway`, `PublicIPAddress`, `PrivateEndpoint`, `NetworkSecurityPerimeter` |
+| Azure 专用 DNS | `Aspire.Hosting.Azure.Provisioning.PrivateDns` | `PrivateDnsZone` |
+| 适用于 PostgreSQL 的 Azure 数据库 | `Aspire.Hosting.Azure.Provisioning.PostgreSql` | `PostgreSqlFlexibleServer` |
+| 适用于 Redis 的 Azure 缓存 | `Aspire.Hosting.Azure.Provisioning.Redis` | `RedisResource` |
+| Azure 托管 Redis | `Aspire.Hosting.Azure.Provisioning.RedisEnterprise` | `RedisEnterpriseCluster` |
+| Azure SignalR 服务 | `Aspire.Hosting.Azure.Provisioning.SignalR` | `SignalRService` |
+| Azure 存储 | `Aspire.Hosting.Azure.Provisioning.Storage` | `StorageAccount` |
+| Azure 服务总线 | `Aspire.Hosting.Azure.Provisioning.ServiceBus` | `ServiceBusNamespace` |
+| Azure Key Vault | `Aspire.Hosting.Azure.Provisioning.KeyVault` | `KeyVaultService` |
+| Microsoft Entra ID | `Aspire.Hosting.Azure.Provisioning.EntraId` | `MicrosoftGraphApplication`, `MicrosoftGraphServicePrincipal`, `MicrosoftGraphFederatedIdentityCredential` |
+
+包名遵循 Azure Provisioning SDK，可能与托管集成名称不同：Front Door 使用 `Cdn`，Kubernetes 使用 `ContainerService`，PostgreSQL 使用 SDK 拼写 `PostgreSql`。Network 和 PrivateDns 是单独的选择加入项，Redis 和 RedisEnterprise 也是如此。若要自定义容器注册表或 Log Analytics 工作区等支持资源，还需添加相应的预配包；传递性托管依赖不会启用其 SDK 代理。
+
+Microsoft Entra ID 包是例外。它会为 Entra ID 托管集成定义的 Microsoft Graph 模型生成代理，而不是为 Azure SDK 生成代理。有关示例，请参阅[自定义 Entra ID 基础设施](/zh-cn/integrations/security/microsoft-entra-id/customize-infrastructure/)。
+
+每个预配包都引用其托管集成和共享的 `Aspire.Hosting.Azure.Provisioning` 运行时。仅安装 AppHost 使用的 SDK 代理。通过 `Azure.Provisioning.*` 的现有 C# 自定义不需要这些代理包。
+
+:::caution[实验性 API]
+预配代理在 Aspire 13.6 中是实验性的，并报告 `ASPIREAZUREPROVISIONING001`。它们公开的是有界的 SDK 表面，而不是每个 Azure SDK 成员。请使用文档中记录的模型工厂和类型化访问器，而不要将远程句柄视为任意 JavaScript 对象。
+:::
+
+代理属性使用异步 `get()` 和 `set(...)` 操作。字典和列表属性在 `get()` 之后公开集合句柄。由 `BicepValue<T>` 支持的属性接受兼容的基元值或来自 `infrastructure.bicep()` 的共享 Bicep 表达式值，并保留部署时引用和安全值元数据。
+
+有关完整的工厂方法参考、C# SDK 和 Bicep 映射以及 Storage 和 Key Vault 示例，请参阅[使用 Bicep 帮助程序撰写 Azure 基础设施](/zh-cn/integrations/cloud/azure/bicep-helpers/)。
+
+查找的作用域为当前基础设施回调。无参数的根查找匹配托管资源的 Bicep 标识符，而不是其物理 Azure 名称。对于子资源，请使用基于标识符的查找或类型化资源列表；伴随资源可以具有单独的回调。
+
+### 特定于服务的查找
+
+表中的所选模型并非都是无参数查找根：
+
+- **App Configuration**：在存储的预配回调中使用 `getAppConfigurationStore()`。
+- **Container Apps**：在环境回调中使用 `getContainerAppManagedEnvironment()`。应用和作业在其发布回调中需要基于标识符的查找。它们的 SDK Bicep 标识符使用规范化的工作负载名称，而不是合成的托管资源标识符。
+- **App Service**：使用 `getAppServicePlanByIdentifier(...)`，并传入环境的 Bicep 标识符后跟 `_asplan`。站点使用 Bicep 标识符 `webapp`，并且必须在网站发布回调中访问，而不是在环境回调中访问。计划和站点都没有无参数根查找。
+- **子资源**：对于 Kusto 数据库等资源，请使用基于标识符的查找。不要假定父资源的无参数查找会选择子资源。
+
+有关使用 Azure 存储的完整 TypeScript 和 C# 示例，请参阅[基本基础设施自定义](#基本基础设施自定义)。该示例在其基础设施回调中查找存储账户并添加标记。回调在 Aspire 发出资源的 Bicep 之前运行；查找选择的是生成的资源，而不是查询现有的 Azure 部署。
+
+### IP 地址集合和投影限制
+
+AppContainers SDK 的 `OutboundIPAddressList` 以及 AppService SDK 的 `IPAddresses`、`ExternalInboundIPAddresses`、`InternalInboundIPAddresses`、`LinuxOutboundIPAddresses` 和 `WindowsOutboundIPAddresses` 使用 IP 地址集合代理。
+
+可写集合接受 IPv4 或 IPv6 字符串以及兼容的 Bicep 值句柄，用于添加、插入和设置操作。无效的地址字符串无法通过验证。元素 getter 返回 Bicep 值句柄，这些句柄保留字面值、表达式、资源引用和安全值元数据。导出的集合不一定是可写的：Azure SDK 的只读输出限制仍然适用。
+
+此投影有意排除没有类型安全表示形式的成员：
+
+| 预配包后缀 | 排除的成员 | 不支持的 SDK 形状 |
+| --- | --- | --- |
+| `ContainerService` | `CustomCATrustCertificates` | `BicepList<BinaryData>` |
+| `Network` | `AdditionalProperties` | `BicepDictionary<BinaryData>` |
+| `Redis` | `AdditionalProperties` | `BicepDictionary<BinaryData>` |
+
+这些排除项适用于多语言代理表面，不适用于 C# 中直接访问 Azure Provisioning SDK。添加代理包不会更改身份验证、资源生命周期或部署默认值。
+
+<LearnMore>
+  请参阅[预配 SDK 清单和兼容性
+  边界](https://github.com/microsoft/aspire/blob/a11eca9611073f7cf66fa87faac63c2119e87713/src/Aspire.Hosting.Azure.Provisioning/README.md#hosting-to-provisioning-inventory)。
+</LearnMore>
+
+<Aside type="tip" title="Azure.Provisioning 资源">
+  有关详细的 API 文档和示例，请参阅 [Azure.Provisioning API
+  参考](https://learn.microsoft.com/dotnet/api/overview/azure/provisioning)
+  和 [Azure.Provisioning
+  README](https://github.com/Azure/azure-sdk-for-net/blob/main/sdk/provisioning/Azure.Provisioning/README.md)。
+</Aside>
+
+### 基本基础设施自定义
+
+由 `AzureProvisioningResource` 支持的 Azure 托管资源公开 `ConfigureInfrastructure`。回调接收一个 `AzureResourceInfrastructure` 实例，该实例使你能够访问该资源的预配构造。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+安装 `Aspire.Hosting.Azure.Provisioning.Storage` 后，使用类型化存储账户查找及其标记集合：
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const storage = await builder.addAzureStorage('storage');
+
+await storage.configureInfrastructure(async (infra) => {
+  const account = await infra.getStorageAccount();
+  const tags = await account.tags.get();
+  await tags.set('Environment', 'Development');
+  await tags.set('CostCenter', 'Engineering');
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+
+<TabItem id="csharp" label="C#">
+
+在 C# 中，将 `GetProvisionableResources()` 与强类型 Azure SDK 类型（例如 `StorageAccount`、`ServiceBusNamespace`）配合使用，以导航和修改每个构造：
+
+```csharp title="AppHost.cs"
+using Azure.Provisioning.Storage;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.AddAzureStorage("storage");
+
+storage.ConfigureInfrastructure(infra =>
+{
+    var storageAccount = infra.GetProvisionableResources()
+                               .OfType<StorageAccount>()
+                               .Single();
+
+    storageAccount.Tags["Environment"] = "Development";
+    storageAccount.Tags["CostCenter"] = "Engineering";
+});
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+### 配置 SKU 和层级
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts (Storage)"
+import {
+  createBuilder,
+  StorageKind,
+  StorageSkuName,
+} from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const storage = await builder.addAzureStorage('storage');
+
+await storage.configureInfrastructure(async (infra) => {
+  const account = await infra.getStorageAccount();
+  const sku = await infra.createStorageSku();
+  await sku.name.set(StorageSkuName.StandardGrs);
+  await account.sku.set(sku);
+  await account.kind.set(StorageKind.StorageV2);
+});
+
+await builder.build().run();
+```
+
+```typescript title="apphost.mts (Service Bus)"
+import { createBuilder, ServiceBusSkuName } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const serviceBus = await builder.addAzureServiceBus('messaging');
+
+await serviceBus.configureInfrastructure(async (infra) => {
+  const namespace = await infra.getServiceBusNamespace();
+  const sku = await infra.createServiceBusSku();
+  await sku.name.set(ServiceBusSkuName.Premium);
+  await sku.capacity.set(2);
+  await namespace.sku.set(sku);
+});
+
+await builder.build().run();
+```
+
+```typescript title="apphost.mts (Azure Managed Redis)"
+import {
+  createBuilder,
+  RedisEnterpriseSkuName,
+} from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const redis = await builder.addAzureManagedRedis('redis');
+
+await redis.configureInfrastructure(async (infra) => {
+  const cluster = await infra.getRedisEnterpriseCluster();
+  const sku = await infra.createRedisEnterpriseSku();
+  await sku.name.set(RedisEnterpriseSkuName.BalancedB0);
+  await cluster.sku.set(sku);
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs (Storage)"
+using Azure.Provisioning.Storage;
+
+var builder = DistributedApplication.CreateBuilder(args);
+var storage = builder.AddAzureStorage("storage");
+
+storage.ConfigureInfrastructure(infra =>
+{
+    var account = infra.GetProvisionableResources()
+                       .OfType<StorageAccount>()
+                       .Single();
+
+    account.Sku = new StorageSku { Name = StorageSkuName.StandardGrs };
+    account.Kind = StorageKind.StorageV2;
+});
+
+builder.Build().Run();
+```
+
+```csharp title="AppHost.cs (Service Bus)"
+using Azure.Provisioning.ServiceBus;
+
+var builder = DistributedApplication.CreateBuilder(args);
+var serviceBus = builder.AddAzureServiceBus("messaging");
+
+serviceBus.ConfigureInfrastructure(infra =>
+{
+    var ns = infra.GetProvisionableResources()
+                  .OfType<ServiceBusNamespace>()
+                  .Single();
+
+    ns.Sku = new ServiceBusSku
+    {
+        Name = ServiceBusSkuName.Premium,
+        Capacity = 2
+    };
+});
+
+builder.Build().Run();
+```
+
+```csharp title="AppHost.cs (Azure Managed Redis)"
+using Azure.Provisioning.RedisEnterprise;
+
+var builder = DistributedApplication.CreateBuilder(args);
+var redis = builder.AddAzureManagedRedis("redis");
+
+redis.ConfigureInfrastructure(infra =>
+{
+    var cache = infra.GetProvisionableResources()
+                     .OfType<RedisEnterpriseCluster>()
+                     .Single();
+
+    cache.Sku = new RedisEnterpriseSku
+    {
+        Name = RedisEnterpriseSkuName.BalancedB0
+    };
+});
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+#### 将部署时表达式分配给枚举值属性
+
+在 TypeScript AppHost 中，枚举值属性（如 `sku.name`）通常采用其生成枚举的成员，例如 `StorageSkuName.StandardGrs`。若要在部署时选择值，请改为分配 Bicep 表达式，例如来自 `infrastructure.bicep()` 的参数：
+
+```typescript title="apphost.mts" "await bicep.parameter(storageSku)"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const storageSku = await builder.addParameter('storageSku');
+const storage = await builder.addAzureStorage('storage');
+
+await storage.configureInfrastructure(async (infrastructure) => {
+  const bicep = await infrastructure.bicep();
+  const account = await infrastructure.getStorageAccount();
+  const sku = await infrastructure.createStorageSku();
+  await sku.name.set(await bicep.parameter(storageSku));
+  await account.sku.set(sku);
+});
+
+await builder.build().run();
+```
+
+字面值必须使用生成的枚举成员，例如 `StorageSkuName.StandardGrs`；诸如 `'Standard_GRS'` 这样的纯字符串字面值会被拒绝。C# AppHost 可以直接将 `ProvisioningParameter` 分配给这些属性。
+
+### 配置网络
+
+此示例将公共访问限制为某个 IP 范围，同时允许受信任的 Azure 服务。部署前，请将仅用于文档的 IP 范围替换为你应用获批的网络范围。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import {
+  createBuilder,
+  StorageAccountNetworkRuleAction,
+  StorageNetworkBypass,
+  StorageNetworkDefaultAction,
+} from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const storage = await builder.addAzureStorage('storage');
+
+await storage.configureInfrastructure(async (infra) => {
+  const account = await infra.getStorageAccount();
+  const rules = await infra.createStorageAccountNetworkRuleSet();
+  await rules.defaultAction.set(StorageNetworkDefaultAction.Deny);
+  await rules.bypass.set(StorageNetworkBypass.AzureServices);
+
+  const rule = await infra.createStorageAccountIPRule();
+  await rule.iPAddressOrRange.set('203.0.113.0/24');
+  await rule.action.set(StorageAccountNetworkRuleAction.Allow);
+  const ipRules = await rules.iPRules.get();
+  await ipRules.add(rule);
+  await account.networkRuleSet.set(rules);
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+using Azure.Provisioning.Storage;
+
+var builder = DistributedApplication.CreateBuilder(args);
+var storage = builder.AddAzureStorage("storage");
+
+storage.ConfigureInfrastructure(infra =>
+{
+    var account = infra.GetProvisionableResources()
+                       .OfType<StorageAccount>()
+                       .Single();
+
+    account.NetworkRuleSet = new StorageAccountNetworkRuleSet
+    {
+        DefaultAction = StorageNetworkDefaultAction.Deny,
+        Bypass = StorageNetworkBypass.AzureServices
+    };
+
+    account.NetworkRuleSet.IPRules.Add(new StorageAccountIPRule
+    {
+        IPAddressOrRange = "203.0.113.0/24",
+        Action = StorageAccountNetworkRuleAction.Allow
+    });
+
+    builder.Build().Run();
+});
+```
+
+</TabItem>
+</Tabs>
+
+### 配置安全性和合规性
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import {
+  createBuilder,
+  StorageAccountKeySource,
+  StorageMinimumTlsVersion,
+} from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const storage = await builder.addAzureStorage('storage');
+
+await storage.configureInfrastructure(async (infra) => {
+  const account = await infra.getStorageAccount();
+  await account.enableHttpsTrafficOnly.set(true);
+  await account.minimumTlsVersion.set(StorageMinimumTlsVersion.Tls12);
+
+  const encryption = await infra.createStorageAccountEncryption();
+  await encryption.keySource.set(StorageAccountKeySource.Storage);
+  const services = await infra.createStorageAccountEncryptionServices();
+  const blob = await infra.createStorageEncryptionService();
+  const file = await infra.createStorageEncryptionService();
+  await blob.isEnabled.set(true);
+  await file.isEnabled.set(true);
+  await services.blob.set(blob);
+  await services.file.set(file);
+  await encryption.services.set(services);
+  await account.encryption.set(encryption);
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+using Azure.Provisioning.Storage;
+
+var builder = DistributedApplication.CreateBuilder(args);
+var storage = builder.AddAzureStorage("storage");
+
+storage.ConfigureInfrastructure(infra =>
+{
+    var account = infra.GetProvisionableResources()
+                       .OfType<StorageAccount>()
+                       .Single();
+
+    account.EnableHttpsTrafficOnly = true;
+    account.MinimumTlsVersion = StorageMinimumTlsVersion.Tls12;
+
+    account.Encryption = new StorageAccountEncryption
+    {
+        KeySource = StorageAccountKeySource.Storage,
+        Services = new StorageAccountEncryptionServices
+        {
+            Blob = new StorageEncryptionService { IsEnabled = true },
+            File = new StorageEncryptionService { IsEnabled = true }
+        }
+    };
+});
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+### 使用多个资源
+
+当集成创建多个资源（例如 Service Bus 命名空间及其队列）时，你可以在单个 `ConfigureInfrastructure` 调用中自定义每个资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder, ServiceBusSkuName } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const serviceBus = await builder.addAzureServiceBus('messaging');
+const queue = await serviceBus.addServiceBusQueue('orders');
+
+await serviceBus.configureInfrastructure(async (infra) => {
+  const namespace = await infra.getServiceBusNamespace();
+  const sku = await infra.createServiceBusSku();
+  await sku.name.set(ServiceBusSkuName.Standard);
+  await namespace.sku.set(sku);
+
+  for (const queueResource of await infra.getServiceBusQueues()) {
+    await queueResource.maxDeliveryCount.set(5);
+  }
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+using Azure.Provisioning.ServiceBus;
+
+var builder = DistributedApplication.CreateBuilder(args);
+var servicebus = builder.AddAzureServiceBus("messaging");
+var queue = servicebus.AddServiceBusQueue("orders");
+
+servicebus.ConfigureInfrastructure(infra =>
+{
+    var ns = infra.GetProvisionableResources()
+                  .OfType<ServiceBusNamespace>()
+                  .Single();
+    ns.Sku = new ServiceBusSku { Name = ServiceBusSkuName.Standard };
+
+    foreach (var queueResource in infra.GetProvisionableResources().OfType<ServiceBusQueue>())
+    {
+        queueResource.MaxDeliveryCount = 5;
+    }
+});
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+上面的回调将队列设置应用于该命名空间下建模的每个队列。若要选择特定子资源，请使用其生成的 Bicep 标识符和 `getServiceBusQueueByIdentifier`，而不是与其部署时 Azure 名称进行比较。
+
+### 将 Azure 资源添加到基础设施
+
+对于常见场景，优先使用 Aspire 的更高级资源构建器。例如，若要向存储账户添加专用终结点，请使用 `Aspire.Hosting.Azure.Network` 包中的 <ApiReference name="Aspire.Hosting.AzurePrivateEndpointExtensions.AddPrivateEndpoint" />，它会自动连接专用 DNS 区域、VNet 链接和 DNS 区域组：
+
+为此示例安装 `Aspire.Hosting.Azure.Network`。这些网络 API 在 `ASPIREAZURE003` 下是实验性的；C# 示例显式确认了该诊断。此托管 API 与可选加入的 SDK 代理是分开的。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const vnet = await builder.addAzureVirtualNetwork('vnet');
+const peSubnet = vnet.addSubnet('pe-subnet', '10.0.1.0/24');
+
+const storage = await builder.addAzureStorage('storage');
+const blobs = storage.addBlobs('blobs');
+
+peSubnet.addPrivateEndpoint(blobs);
+
+await builder.build().run();
+```
+
+</TabItem>
+
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+#pragma warning disable ASPIREAZURE003
+var vnet = builder.AddAzureVirtualNetwork("vnet");
+var peSubnet = vnet.AddSubnet("pe-subnet", "10.0.1.0/24");
+
+var storage = builder.AddAzureStorage("storage");
+var blobs = storage.AddBlobs("blobs");
+
+peSubnet.AddPrivateEndpoint(blobs);
+#pragma warning restore ASPIREAZURE003
+
+builder.Build().Run();
+```
+
+</TabItem>
+
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	vnet := builder.AddAzureVirtualNetwork("vnet")
+	peSubnet := vnet.AddSubnet("pe-subnet", "10.0.1.0/24")
+
+	storage := builder.AddAzureStorage("storage")
+	blobs := storage.AddBlobs("blobs")
+
+	peSubnet.AddPrivateEndpoint(blobs)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+当所需功能没有 Aspire 原生资源构建器时，请回退到 `ConfigureInfrastructure` 以直接添加 `Azure.Provisioning` 构造。有关可用的构造类型及其属性，请参阅 [Azure.Provisioning API 参考](https://learn.microsoft.com/dotnet/api/overview/azure/provisioning)。
+
+### 使用基础设施解析器自定义命名和预配
+
+自定义 Azure 预配的另一种方法是创建 [`InfrastructureResolver`](https://learn.microsoft.com/dotnet/api/azure.provisioning.primitives.infrastructureresolver)。这是一个仅限 C# 的 API，可让你跨多个 Azure 资源应用组织范围的命名约定或其他集中式预配行为。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+<Aside type="note">
+  `InfrastructureResolver` 是 Azure SDK for .NET 中仅限 C# 的 API，
+  在 TypeScript AppHost 中不可用。当你需要
+  自定义基础设施解析器时，请使用 C# AppHost。
+</Aside>
+
+</TabItem>
+
+<TabItem id="csharp" label="C#">
+
+通过继承 `InfrastructureResolver` 并重写相关虚拟成员来定义解析器：
+
+```csharp title="AppHost.cs"
+using Azure.Provisioning;
+using Azure.Provisioning.CosmosDB;
+using Azure.Provisioning.Primitives;
+
+internal sealed class FixedNameInfrastructureResolver : InfrastructureResolver
+{
+    public override void ResolveProperties(ProvisionableConstruct construct, ProvisioningBuildOptions options)
+    {
+        if (construct is CosmosDBAccount account)
+        {
+            account.Name = "ContosoCosmosDb";
+        }
+
+        base.ResolveProperties(construct, options);
+    }
+}
+```
+
+在 AppHost 中注册解析器：
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+using Microsoft.Extensions.DependencyInjection;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.Services.Configure<AzureProvisioningOptions>(options =>
+{
+    options.ProvisioningBuildOptions.InfrastructureResolvers.Add(new FixedNameInfrastructureResolver());
+});
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+## 自定义 Bicep 模板
+
+对于需要完全控制的场景，你可以提供自定义 Bicep 文件并从 AppHost 引用它。此方法在 C# 和 TypeScript 中均适用。
+
+### 使用自定义 Bicep 文件
+
+在 AppHost 项目中创建 Bicep 文件：
+
+```bicep title="custom-storage.bicep"
+@description('Storage account name')
+param storageAccountName string
+
+@description('Location')
+param location string = resourceGroup().location
+
+resource storageAccount 'Microsoft.Storage/storageAccounts@2023-01-01' = {
+  name: storageAccountName
+  location: location
+  sku: {
+    name: 'Premium_LRS'
+  }
+  kind: 'BlockBlobStorage'
+  properties: {
+    minimumTlsVersion: 'TLS1_2'
+    allowBlobPublicAccess: false
+    networkAcls: {
+      defaultAction: 'Deny'
+      bypass: 'AzureServices'
+    }
+  }
+}
+
+output storageAccountName string = storageAccount.name
+```
+
+使用 <ApiReference name="Aspire.Hosting.AzureBicepResourceExtensions.AddBicepTemplate" /> 从 AppHost 引用该文件。使用 <ApiReference name="Aspire.Hosting.AzureBicepResourceExtensions.WithParameter" /> 提供输入参数，并使用 <ApiReference name="Aspire.Hosting.AzureBicepResourceExtensions.GetOutput" /> 通过将生成的引用传递给另一个资源来使用命名输出：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const storage = await builder.addBicepTemplate(
+  'storage',
+  './custom-storage.bicep'
+);
+await storage.withParameter('storageAccountName', {
+  value: 'mystorageaccount',
+});
+
+const storageAccountName = await storage.getOutput('storageAccountName');
+
+const webapp = await builder.addDotnetProject('webapp', '../WebApp/WebApp.csproj');
+await webapp.withEnvironment('STORAGE_ACCOUNT_NAME', storageAccountName);
+
+await builder.build().run();
+```
+
+</TabItem>
+
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.AddBicepTemplate("storage", "./custom-storage.bicep")
+    .WithParameter("storageAccountName", "mystorageaccount");
+
+builder.AddDotnetProject("webapp", "../WebApp/WebApp.csproj")
+       .WithEnvironment("STORAGE_ACCOUNT_NAME", storage.GetOutput("storageAccountName"));
+
+builder.Build().Run();
+```
+
+</TabItem>
+
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	storage := builder.AddBicepTemplate("storage", "./custom-storage.bicep")
+	storage.WithParameter("storageAccountName", aspire.ParameterValue("mystorageaccount"))
+
+	storageAccountName := storage.GetOutput("storageAccountName")
+
+	webapp := builder.AddDotnetProject("webapp", "../WebApp/WebApp.csproj")
+	webapp.WithEnvironment("STORAGE_ACCOUNT_NAME", storageAccountName)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+  对于内联 Bicep 片段，请使用 `AddBicepTemplateString`（C#）或
+  `addBicepTemplateString`（TypeScript），而不是 `AddBicepTemplate`。这两个 API
+  返回相同的 `AzureBicepResource`，并支持相同的 `WithParameter` 和
+  `GetOutput` 模式。
+</Aside>
+
+### 传递参数并读取输出
+
+`WithParameter` 接受纯字符串之外的多种值，因此自定义 Bicep 模板可以采用在部署时计算的值。常见来源包括：
+
+- 使用 <ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.AddParameter" /> 声明的 `ParameterResource`（包括机密参数）。
+- 来自另一个 Bicep 资源的 `BicepOutputReference`——当一个模板的输出馈送到另一个模板的输入时很有用。
+- 由多个资源的值组合而成的 `ReferenceExpression`。
+- 通过 `IResourceBuilder<IResourceWithConnectionString>` 提供的带连接字符串资源。
+- 来自资源终结点的 `EndpointReference`。
+
+下面的示例将机密管理员密码添加为参数，然后从模板中读回已部署的 SQL 服务器名称，以便另一个资源可以使用它：
+
+在 AppHost 目录中创建以下 Bicep 文件：
+
+```bicep title="custom-sql.bicep"
+@secure()
+param administratorLoginPassword string
+
+param location string = resourceGroup().location
+
+resource sqlServer 'Microsoft.Sql/servers@2021-11-01' = {
+  name: 'sql-${uniqueString(resourceGroup().id)}'
+  location: location
+  properties: {
+    administratorLogin: 'sqladmin'
+    administratorLoginPassword: administratorLoginPassword
+  }
+}
+
+output sqlServerName string = sqlServer.name
+```
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const adminPassword = await builder.addParameter('adminPassword', {
+  secret: true,
+});
+
+const sql = await builder.addBicepTemplate('sql', './custom-sql.bicep');
+await sql.withParameter('administratorLoginPassword', { value: adminPassword });
+
+const sqlServerName = await sql.getOutput('sqlServerName');
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withEnvironment('SQL_SERVER_NAME', sqlServerName);
+
+await builder.build().run();
+```
+
+</TabItem>
+
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var adminPassword = builder.AddParameter("adminPassword", secret: true);
+
+var sql = builder.AddBicepTemplate("sql", "./custom-sql.bicep")
+    .WithParameter("administratorLoginPassword", adminPassword);
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+       .WithEnvironment("SQL_SERVER_NAME", sql.GetOutput("sqlServerName"));
+
+builder.Build().Run();
+```
+
+</TabItem>
+
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	secret := true
+	adminPassword := builder.AddParameter("adminPassword", aspire.AddParameterSecret(secret))
+
+	sql := builder.AddBicepTemplate("sql", "./custom-sql.bicep")
+	sql.WithParameter("administratorLoginPassword", aspire.ParameterValue(adminPassword))
+
+	sqlServerName := sql.GetOutput("sqlServerName")
+
+	api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+	api.WithEnvironment("SQL_SERVER_NAME", sqlServerName)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  有关更多端到端示例（包括在 Bicep
+  资源之间链接输出，以及使用 `existing` Bicep 关键字引用
+  Aspire 未预配的资源），请参阅 [Aspire `playground/bicep`
+  示例](https://github.com/dotnet/aspire/tree/main/playground/bicep)。
+</LearnMore>
+
+### 设置部署范围
+
+默认情况下，Aspire 在资源组范围部署 Bicep 资源。某些 Bicep 模板需要不同的[部署范围](https://learn.microsoft.com/azure/azure-resource-manager/bicep/deploy-to-subscription)，例如订阅或租户。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+<Aside type="note">
+  `AzureBicepResourceScope` 和 `Resource.Scope` 当前未在
+  TypeScript AppHost API 中公开，因此 Bicep 资源的订阅/租户部署范围
+  目前仅限 C#。
+</Aside>
+
+</TabItem>
+
+<TabItem id="csharp" label="C#">
+
+使用 `AzureBicepResourceScope.CreateForSubscription` 或 `AzureBicepResourceScope.CreateForTenant` 设置 Bicep 资源上的 `Scope` 属性：
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var subscriptionId = builder.AddParameter("subscriptionId");
+
+var subscriptionScoped = builder.AddBicepTemplateString(
+    "subscriptionScoped",
+    """
+    targetScope = 'subscription'
+
+    param location string
+
+    output value string = 'subscription'
+    """);
+subscriptionScoped.Resource.Scope = AzureBicepResourceScope.CreateForSubscription(subscriptionId.Resource);
+
+var tenantScoped = builder.AddBicepTemplateString(
+    "tenantScoped",
+    """
+    targetScope = 'tenant'
+
+    param location string
+
+    output value string = 'tenant'
+    """);
+tenantScoped.Resource.Scope = AzureBicepResourceScope.CreateForTenant();
+
+builder.Build().Run();
+```
+
+<Aside type="note">
+`AzureBicepResourceScope.CreateForSubscription` 和 `AzureBicepResourceScope.CreateForTenant` 在 Aspire 13.5 及更高版本中可用，并且需要 `using Aspire.Hosting.Azure;` 指令。Bicep 模板中的 `targetScope` 必须与你在 C# 中分配的范围匹配。`CreateForSubscription` 需要订阅标识符；`CreateForTenant` 以当前租户为目标，不接受任何参数。
+
+保留每个模板中的 `param location string` 声明。`location` 是 Aspire 的知名参数，预配程序会自动从环境的位置填充该参数，并将其传递给每个 Bicep 部署（包括订阅范围和租户范围的部署），因此模板必须声明它才能接受该值。
+
+</Aside>
+
+</TabItem>
+</Tabs>
+
+### 检查生成的 Bicep
+
+若要查看 Aspire 在应用 `ConfigureInfrastructure` 回调后发出的 Bicep，请发布 AppHost 并从输出文件夹读取文件：
+
+1. 在 AppHost 目录中，运行 `aspire publish`。
+2. 打开 AppHost 目录中的 `aspire-output` 文件夹。若要写入其他位置，请向发布命令传递 `--output-path`。
+3. 查看生成的 `.bicep` 文件以验证你的自定义。
+
+<Aside type="note">
+  `aspire run` 和 `aspire deploy` 都不会将 Bicep 写入你的 AppHost
+  目录。请使用 `aspire publish` 将生成的 Bicep 具体化到磁盘。
+</Aside>
+
+<Aside type="tip">
+  使用 Azure 门户的 **导出模板** 功能查看手动配置资源的 Bicep，
+  然后将其改编为 Aspire 使用。
+</Aside>
+
+## 另请参阅
+
+- [Azure 集成概述](/zh-cn/integrations/cloud/azure/overview/)
+- [管理 Azure 角色分配](/zh-cn/integrations/cloud/azure/role-assignments/)
+- [本地 Azure 预配](/zh-cn/integrations/cloud/azure/local-provisioning/)
+- [Azure.Provisioning API 参考](https://learn.microsoft.com/dotnet/api/overview/azure/provisioning)
+- [Aspire `playground/bicep` 示例](https://github.com/dotnet/aspire/tree/main/playground/bicep)
+- [部署到 Azure Container Apps](/zh-cn/deployment/azure/container-apps/)
+- [部署到 Azure App Service](/zh-cn/deployment/azure/app-service/)

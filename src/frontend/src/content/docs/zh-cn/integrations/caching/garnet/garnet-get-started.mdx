@@ -1,0 +1,90 @@
+---
+title: Garnet 集成入门
+seoTitle: Aspire Garnet 集成入门（.NET）
+description: 了解 Aspire Garnet 集成如何预配 Garnet 缓存资源，并将兼容 StackExchange.Redis 的客户端接入你的 AppHost。
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import garnetIcon from '@assets/icons/garnet-icon.png';
+
+<Image
+  src={garnetIcon}
+  alt="Garnet 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Garnet](https://github.com/microsoft/garnet/) 是 Microsoft Research 推出的开源、高性能内存缓存和键/值存储，使用 Redis 序列化协议（RESP）。Aspire Garnet 集成让你在 AppHost 中将 Garnet 服务器建模为一等资源，然后把连接信息交给任何使用方应用——无论使用哪种语言。
+
+## 为什么将 Garnet 与 Aspire 一起使用
+
+通过 Aspire 添加 Garnet——而不是手动装配容器和连接字符串——可为你带来：
+
+- **零配置本地开发。** Aspire 从 [`ghcr.io/microsoft/garnet`](https://github.com/microsoft/garnet/pkgs/container/garnet) 容器映像运行 Garnet，并自动为你生成凭据。
+- **跨语言一致的连接信息。** 一旦你从使用方应用引用 Garnet 资源，Aspire 就会以可预测的格式将连接属性作为环境变量注入，这些属性可用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **内置运行状况检查。** 托管集成会自动注册运行状况检查，以便仪表板和你的编排器判断 Garnet 何时就绪。
+- **仪表板可观测性。** Garnet 资源会与其他服务一起显示在 Aspire 仪表板中，并带有日志、状态和遥测。
+- **复用 C# Redis 客户端集成。** 由于 Garnet 兼容 RESP，C# 应用可以使用 `Aspire.StackExchange.Redis` 包实现依赖注入、运行状况检查和 OpenTelemetry——所有这些都通过同一个资源名称连接。
+
+## 各部分如何协同工作
+
+Garnet 集成有两个方面：你在 AppHost 中用来为 Garnet 资源建模的**托管集成**，以及引用该资源的使用方应用的**连接方案**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service garnet(aspire:garnet)[Garnet server] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:garnet
+  garnet:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，将 Garnet 服务器建模为资源。**客户端集成**位于每个使用方应用中，使用 Aspire 注入的连接信息与 Garnet 通信。
+
+达成目标需要两个步骤：在 AppHost 中为 Garnet 资源建模，然后从每个需要它的应用连接到该资源。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Garnet 建模
+
+   将 Garnet 托管集成添加到你的 AppHost，然后声明一个 Garnet 资源，并从需要与该缓存通信的应用中引用它。[Garnet 托管集成](/zh-cn/integrations/caching/garnet/garnet-host/)一文通过并排的 C# 和 TypeScript 示例介绍了每一项能力——数据卷、数据绑定装载、持久性快照和自定义参数。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/caching/garnet/garnet-host/'>
+        在 AppHost 中设置 Garnet
+    </LinkButton>
+
+2. ### 从使用方应用连接
+
+   当你从使用方应用引用 Garnet 资源时，Aspire 会将其连接信息作为环境变量注入。请参阅[连接到 Garnet](/zh-cn/integrations/caching/garnet/garnet-connect/)，了解连接属性参考以及 C#、Go、Python 和 TypeScript 的分语言示例——包括与 Redis 共享的完整 C# 客户端集成。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/caching/garnet/garnet-connect/'>
+        连接到 Garnet
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Valkey 集成](/zh-cn/integrations/caching/valkey/valkey-get-started/)——Valkey 与 Garnet 和 Redis 共享同一客户端集成。
+- [Redis 集成](/zh-cn/integrations/caching/redis/redis-get-started/)——Garnet 与 Redis 共享同一客户端集成。
+- [Redis 分布式缓存](/zh-cn/integrations/caching/redis-distributed/redis-distributed-get-started/)
+- [Redis 输出缓存](/zh-cn/integrations/caching/redis-output/redis-output-get-started/)

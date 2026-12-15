@@ -103,19 +103,19 @@ describe('hreflang alternates for default-locale-only routes', () => {
 });
 
 describe('hreflang alternates for untranslated locale routes', () => {
-  // Only `ja` translates /get-started/install-cli/; the other locales' routes
-  // aren't built because the host serves the English page in place.
+  // Only `ja` and `zh-CN` translate /get-started/install-cli/; the other locales'
+  // routes aren't built because the host serves the English page in place.
   test('keeps only translated alternates', () => {
     expect(
       hreflangs(runMiddleware('/get-started/install-cli/', 'get-started/install-cli.mdx'))
-    ).toEqual(['en', 'ja', 'x-default']);
+    ).toEqual(['en', 'ja', 'zh-CN', 'x-default']);
   });
 
   test.each([
     ['/reference/samples/', 'reference/samples.mdx'],
     ['/reference/overview/', 'reference/overview.mdx'],
   ])('drops alternates for every locale without a translation on %s', (pathname, id) => {
-    expect(hreflangs(runMiddleware(pathname, id))).toEqual(['en', 'x-default']);
+    expect(hreflangs(runMiddleware(pathname, id))).toEqual(['en', 'zh-CN', 'x-default']);
   });
 });
 

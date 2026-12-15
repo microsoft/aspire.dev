@@ -1,0 +1,79 @@
+---
+title: 已停用的编译器警告 ASPIRECOMMAND001
+seoTitle: "ASPIRECOMMAND001 已在 Aspire 17.0 中停用"
+description: 当必需命令验证功能稳定后，ASPIRECOMMAND001 已在 Aspire 17.0 中停用。了解在你仍看到此警告时应采取什么措施。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge
+  text="Version introduced: 13.2"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+:::note[在 Aspire 17.0 中停用]
+从 Aspire 17.0 开始，必需命令验证 API（接受验证回调的 `WithRequiredCommand` 重载、`RequiredCommandAnnotation`、`IRequiredCommandValidator`、`RequiredCommandValidationContext` 和 `RequiredCommandValidationResult`）已经稳定，不再报告 `ASPIRECOMMAND001`。升级后，请从 _.editorconfig_ 文件、项目文件和 `#pragma warning` 指令中移除所有 `ASPIRECOMMAND001` 抑制。有关当前用法，请参阅[声明必需命令](/zh-cn/app-host/executable-resources/#声明必需的命令)。本页其余部分介绍该诊断在早期版本中的情况。
+:::
+
+> Required command validation types and members are for evaluation purposes only and are subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+在使用实验性必需命令验证 API 时会报告此诊断警告。这些 API 允许 AppHost 在资源启动之前，针对资源所需的命令或可执行文件运行自定义验证。
+
+以下 API 受此诊断保护：
+
+- 接受验证回调（`Func<RequiredCommandValidationContext, Task<RequiredCommandValidationResult>>`）的 <ApiReference name="Aspire.Hosting.RequiredCommandResourceExtensions.WithRequiredCommand" /> 重载
+- `RequiredCommandAnnotation`
+- `IRequiredCommandValidator`
+- `RequiredCommandValidationContext` 和 `RequiredCommandValidationResult`
+
+更简单的 `WithRequiredCommand(command, helpLink)` 重载不是实验性的，不会引发此诊断。
+
+## 示例
+
+以下代码会生成 `ASPIRECOMMAND001`：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddContainer("db", "postgres")
+    .WithRequiredCommand(
+        "psql",
+        context => Task.FromResult(context.Success()));
+
+builder.Build().Run();
+```
+
+之所以触发该诊断，是因为 `WithRequiredCommand` 的验证回调重载和 `RequiredCommandValidationContext` 类型都标记有 `[Experimental("ASPIRECOMMAND001")]` 特性。
+
+## 更正此警告
+
+使用以下方法之一抑制该警告：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIRECOMMAND001.severity = none
+  ```
+
+  有关编辑器配置文件的详细信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIRECOMMAND001</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 在代码中使用 `#pragma warning disable ASPIRECOMMAND001` 指令抑制：
+
+  ```csharp title="Suppressing the warning"
+  #pragma warning disable ASPIRECOMMAND001
+  builder.AddContainer("db", "postgres")
+      .WithRequiredCommand("psql", context => Task.FromResult(context.Success()));
+  #pragma warning restore ASPIRECOMMAND001
+  ```

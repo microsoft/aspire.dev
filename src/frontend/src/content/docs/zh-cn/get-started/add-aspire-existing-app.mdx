@@ -1,0 +1,1052 @@
+---
+title: 将 Aspire 添加到现有应用
+description: 将 Aspire 添加到现有应用 —— 通过 AI 编码代理使用 aspire init，或手动连接 AppHost，将你的服务纳入 Aspire 资源模型。
+next: false
+---
+
+import { Steps, TabItem, Tabs } from '@astrojs/starlight/components';
+import FileTree from 'starlight-plugin-icons/components/FileTree.astro';
+import { Kbd } from 'starlight-kbd/components';
+import ApiReference from '@components/ApiReference.astro';
+import LearnMore from '@components/LearnMore.astro';
+
+将 Aspire 添加到已有的应用中，而不是围绕新模板重建解决方案。最快的路径是让 `aspire init` 与自动发现服务并将其接入 AppHost 的 AI 编码代理配合使用。如果你希望完全掌控，下面提供了手动步骤。
+
+## 为什么要将 Aspire 添加到现有应用？
+
+随着分布式应用的增长，本地开发往往变成一堆脆弱的脚本、复制粘贴的连接字符串以及口口相传的启动顺序知识。Aspire 为你已拥有的资源提供单一编排层。在代码中定义一次关系，Aspire 便负责服务发现、配置注入、启动顺序和仪表板可见性。
+
+你也可以逐步采用 Aspire。先从最难手动保持一致的环节开始建模，例如容器、数据库、缓存、队列、后台工作进程和本地开发命令。准备好后再加上遥测，然后随应用的增长深化模型。
+
+## 先决条件
+
+开始之前，请确保你具备：
+
+- [已安装 Aspire CLI](/zh-cn/get-started/install-cli/)
+- 一个现有的应用或工作区，用于添加 Aspire
+- 现有服务已经需要的运行时和工具
+
+### AppHost 特定要求
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+- [.NET SDK 10.0 或更高版本](/zh-cn/get-started/prerequisites/)
+- Visual Studio 2022 17.13 或更高版本、Visual Studio Code 或 JetBrains Rider（可选）
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+- [Node.js 22.x 或 24.x LTS](https://nodejs.org/)
+- [受支持的 AppHost 根包管理器](/zh-cn/app-host/typescript-apphost/#包管理器)：npm、pnpm、Yarn 4+ 或 Bun
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+- [Go 1.26 或更高版本](https://go.dev/dl/)，且 `go` 已在 `PATH` 中
+- 如果你的 AppHost 使用容器资源，需要受支持的容器运行时，详见[先决条件](/zh-cn/get-started/prerequisites/)
+
+</TabItem>
+</Tabs>
+
+## 推荐：使用带有 "aspireify" 技能的 AI 编码代理
+
+将 Aspire 添加到现有应用的最快方式是让 `aspire init` 搭建骨架，然后把连接工作交给 **`aspireify` 代理技能**。该技能会自动处理资源发现、依赖关系连接、OpenTelemetry 设置和验证。
+
+<Steps>
+
+1. 在仓库根目录运行 `aspire init`：
+
+   ```bash title="Initialize Aspire"
+   aspire init
+   ```
+
+   在出现提示时选择 AppHost 语言（C#、TypeScript 或 Go），或传入 `--language csharp` / `--language typescript` / `--language go`。该命令会创建一个最小 AppHost 和一个 `aspire.config.json`，并将 `aspireify` 技能安装到代理的技能目录。对于带有根 `package.json` 的现有 JavaScript 或 TypeScript 应用，TypeScript AppHost 会创建在 `aspire-apphost/` 子文件夹中，这样 Aspire 就不会更改现有应用包的模块设置。
+
+    :::note[AppHost 语言不会限制你能编排的内容]
+    无论你选择 C#、TypeScript 还是 Go AppHost，Aspire 都能编排使用任何语言编写的服务 —— C#、JavaScript、Python、Go、Rust、Java、容器等等。AppHost 语言只是你表达编排的方式，而不是对工作负载的限制。
+    :::
+
+2. 让 AI 编码代理运行 `aspireify` 技能。代理将：
+
+   - 扫描仓库，发现现有项目、服务、容器和基础设施
+   - 在开始前询问你确认它发现的资源、你希望纳入哪些资源，以及其他澄清问题
+   - 使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" />、<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitFor" />、终结点和卷将资源接入 AppHost
+   - 添加 ServiceDefaults 并为每个服务配置 OpenTelemetry
+   - 通过运行 `aspire start` 验证设置
+
+3. 代理报告成功后，请自己运行 `aspire start` 并打开仪表板以确认一切正常。有什么不对？告诉代理 —— 它拥有 Aspire 的大量工具可用于排查！
+
+</Steps>
+
+
+<LearnMore>
+有关 `aspire init` 命令和 aspireify 技能的更多详细信息，请参阅 [CLI 参考：`aspire init`](/zh-cn/reference/cli/commands/aspire-init/)。
+</LearnMore>
+
+:::tip[适用于任何 AI 编码代理]
+aspireify 技能适用于 GitHub Copilot、Claude Code 或任何兼容 MCP 的助手。它会读取你的仓库结构，并应用下面手动章节所述的相同连接模式。
+:::
+
+---
+
+## 手动连接 AppHost
+
+如果你希望完全掌控连接过程，或想了解 aspireify 技能在背后做了什么，请按照下面的手动步骤操作。对于在初始设置后扩展或自定义 AppHost 的人员，这也是参考。
+
+### 选择你的 AppHost
+
+AppHost 是编排层。你在此处的选择改变的是你表达编排的方式，而不是 Aspire 能编排的内容。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+Aspire 提供两种 C# AppHost 风格：
+
+**基于文件的 AppHost** —— 单个 `apphost.cs` 文件，使用 `#:package` 指令。无需 `.csproj`，也无需集成到解决方案。最适合包含[多语言](/zh-cn/get-started/glossary/#polyglot)代码的仓库或快速搭建。
+
+**基于项目的 AppHost** —— 传统的 `AppHost.csproj`，与其他 C# 项目一起位于 `.sln` 中。当你的仓库已经是 .NET 解决方案并希望获得 IDE 集成编排时，这是最佳选择。
+
+两种风格都使用相同的 [AppHost 包](/zh-cn/get-started/aspire-sdk/)和托管 API，并且都通过 `AddDotnetProject` 按路径添加 .NET 项目。
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+当你的仓库已经以 Node.js 工作区为中心，或你更喜欢在 TypeScript 中使用基于路径的编排时，请使用 TypeScript AppHost。
+
+- 位于 `apphost.mts`；对于现有的 JavaScript 和 TypeScript 应用，`aspire init` 会将其创建在 `aspire-apphost/` 下
+- 可在受支持的包管理器下运行，包括 npm、pnpm、Yarn 4+ 和 Bun
+- 自然地融入现有的包管理器和 monorepo 工作流
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+当你的团队使用 Go 工作，或你希望 AppHost 是一个常规的、可编译的 Go 程序时，请使用 Go AppHost。
+
+- 位于 `apphost.go`，并带有自己的 `go.mod`；当你的仓库已有根 `go.mod` 时，`aspire init` 会在 `aspire-apphost/` 下创建该 AppHost，而不改动你的模块
+- 使用 `.aspire/modules` 中生成的 Go SDK，以 `apphost/modules/aspire` 形式导入
+- 通过 `aspire run` 或 `aspire start` 启动，它们会为你生成并启动 AppHost
+
+<LearnMore>
+有关项目布局和约定，请参阅 [Go AppHost 项目结构](/zh-cn/app-host/go-apphost/)。
+</LearnMore>
+
+</TabItem>
+</Tabs>
+
+:::tip[No runtime lock-in]
+每种 AppHost 语言都能编排多语言系统。你可以在同一个应用模型中混合使用 C#、Node.js、Python、Go、Rust、Java、容器和受支持的集成。请选择最适合你的仓库和团队的 AppHost，而不是与单个工作负载匹配的那个。
+:::
+
+### 设置你的 AppHost
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+#### 基于文件的 AppHost（默认）
+
+当你想要轻量级的单文件协调器且不向解决方案添加项目时，请使用基于文件的 AppHost。这是未检测到 `.sln` 时 `aspire init` 创建的默认风格。
+
+<Steps>
+
+1. 在仓库根目录运行 `aspire init`。在没有 `.sln` 的情况下，它会创建一个基于文件的 `apphost.cs`：
+
+   ```bash title="Initialize Aspire with a file-based AppHost"
+   aspire init
+   ```
+
+2. 添加托管集成：
+
+   ```bash title="Add hosting integrations"
+   aspire add redis
+   aspire add Aspire.Hosting.Dotnet
+   ```
+
+3. 在 `apphost.cs` 中连接资源：
+
+   ```csharp title="apphost.cs"
+   #:package Aspire.Hosting.AppHost@%ASPIRE_VERSION%
+   #:package Aspire.Hosting.Redis@%ASPIRE_VERSION%
+   #:package Aspire.Hosting.Dotnet@%ASPIRE_VERSION%
+
+   var builder = DistributedApplication.CreateBuilder(args);
+
+   var cache = builder.AddRedis("cache");
+
+   var api = builder.AddDotnetProject("api", "./src/Api/MyApp.Api.csproj")
+       .WithReference(cache)
+       .WithHttpHealthCheck("/health");
+
+   var worker = builder.AddDotnetProject("worker", "./src/Worker/MyApp.Worker.csproj")
+       .WithReference(cache);
+
+   builder.Build().Run();
+   ```
+
+</Steps>
+
+设置完成后，典型的仓库布局如下：
+
+<FileTree>
+    - apphost.cs (new)
+    - aspire.config.json (new)
+    - src/
+        - Api/
+            - MyApp.Api.csproj
+        - Worker/
+            - MyApp.Worker.csproj
+</FileTree>
+
+#### 基于项目的 AppHost（带有 .sln）
+
+当你的仓库已经是包含多个项目的 .NET 解决方案（`.sln` 或 `.slnx`）时，请使用此方法。基于项目的 AppHost 会加入你的解决方案，因此你可以获得完整的 IDE 支持，包括 IntelliSense、调试和重构。
+
+<Steps>
+
+1. 在解决方案根目录运行 `aspire init`。它会检测到 `.sln` 并自动创建基于项目的 AppHost：
+
+   ```bash title="Initialize Aspire in a .NET solution"
+   aspire init
+   ```
+
+2. 添加托管集成：
+
+   ```bash title="Add hosting integrations"
+   aspire add redis
+   aspire add postgres
+   aspire add Aspire.Hosting.Dotnet
+   ```
+
+3. 在 AppHost 的 `AppHost.cs` 中连接资源，按项目路径引用每个服务：
+
+   ```csharp title="MyApp.AppHost/AppHost.cs"
+   var builder = DistributedApplication.CreateBuilder(args);
+
+   var cache = builder.AddRedis("cache")
+       .WithLifetime(ContainerLifetime.Persistent);
+
+   var db = builder.AddPostgres("postgres")
+       .WithLifetime(ContainerLifetime.Persistent)
+       .AddDatabase("mydb");
+
+   var api = builder.AddDotnetProject("api", "../src/Api/MyApp.Api.csproj")
+       .WithReference(db)
+       .WithReference(cache)
+       .WaitFor(db);
+
+   builder.AddDotnetProject("web", "../src/Web/MyApp.Web.csproj")
+       .WithReference(api)
+       .WaitFor(api);
+
+   builder.AddDotnetProject("worker", "../src/Worker/MyApp.Worker.csproj")
+       .WithReference(cache)
+       .WithReference(db);
+
+   builder.Build().Run();
+   ```
+
+</Steps>
+
+设置完成后，典型的解决方案布局如下：
+
+<FileTree>
+    - MyApp.sln
+    - MyApp.AppHost/
+        - MyApp.AppHost.csproj
+        - AppHost.cs
+    - src/
+        - Api/
+            - MyApp.Api.csproj
+        - Web/
+            - MyApp.Web.csproj
+        - Worker/
+            - MyApp.Worker.csproj
+</FileTree>
+
+:::note[Project paths]
+`AddDotnetProject` 的路径相对于 AppHost 目录。AppHost 不需要对每个服务的 `ProjectReference`，因此请将服务保留在解决方案中，以便 IDE 和 CI 生成包含它们。
+:::
+
+<LearnMore>
+有关启动配置文件、基于文件的应用和 IDE 行为，请参阅 [.NET 托管](/zh-cn/integrations/frameworks/dotnet/dotnet-host/)。
+</LearnMore>
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+<Steps>
+
+1. 在工作区根目录使用 TypeScript 语言选项运行 `aspire init`：
+
+   ```bash title="Initialize Aspire with a TypeScript AppHost"
+   aspire init --language typescript
+   ```
+
+2. 添加托管集成：
+
+   ```bash title="Add hosting integrations"
+   aspire add redis
+   aspire add postgres
+   ```
+
+3. 在 `aspire-apphost/apphost.mts` 中连接资源：
+
+   ```typescript title="apphost.mts" twoslash
+   import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+   const builder = await createBuilder();
+
+   const cache = await builder.addRedis('cache');
+
+   const db = (await builder.addPostgres('postgres')).addDatabase('mydb');
+
+   const api = await builder
+       .addDotnetProject('api', '../src/Api/MyApp.Api.csproj')
+       .withReference(db)
+       .withReference(cache)
+       .waitFor(db);
+
+   await builder
+       .addViteApp('web', '../services/web')
+       .withReference(api)
+       .waitFor(api);
+
+   await builder.build().run();
+   ```
+
+</Steps>
+
+设置完成后，典型的工作区布局如下：
+
+<FileTree>
+    - aspire.config.json (new)
+    - package.json（已更新 Aspire 委托脚本）
+    - aspire-apphost/ (new)
+        - apphost.mts
+        - .aspire/modules/
+        - package.json
+        - tsconfig.apphost.json
+    - services/
+        - web/
+            - package.json
+            - src/
+    - src/
+        - Api/
+            - MyApp.Api.csproj
+</FileTree>
+
+:::note[.aspire 文件夹是生成的]
+让 Aspire CLI 管理 `aspire-apphost/.aspire/`，而不要手动编辑生成的 SDK 文件。在切换分支或更改 AppHost 包后，运行 `aspire restore` 重新生成 TypeScript SDK。
+:::
+
+#### 工作区子目录布局
+
+当你的应用已经位于较大工作区的子目录中（例如 `apps/my-app/`）时，请从该子目录运行 `aspire init`。CLI 会将 AppHost 放在相对于你运行命令位置的 `aspire-apphost/` 下：
+
+```bash title="Initialize from a workspace subdirectory"
+cd apps/my-app
+aspire init --language typescript --non-interactive
+```
+
+生成的布局如下：
+
+<FileTree>
+    - apps/
+        - my-app/
+            - aspire-apphost/ (new)
+                - apphost.mts (new)
+                - package.json (new)
+                - tsconfig.apphost.json (new)
+                - .aspire/ (new)
+                    - modules/ (new)
+            - aspire.config.json (new)
+            - package.json（已更新委托脚本）
+            - src/
+</FileTree>
+
+#### 根 package.json 委托脚本
+
+`aspire init` 会向根 `package.json` 添加委托脚本，让你无需 `cd` 进入 `aspire-apphost/` 即可从工作区根目录运行 AppHost：
+
+| 脚本 | 作用 |
+|---|---|
+| `aspire:start` | 启动 Aspire 仪表板和所有被编排的服务 |
+| `aspire:build` | 编译 TypeScript AppHost |
+| `aspire:dev` | 监视 AppHost 的更改 |
+
+这些脚本使用你的包管理器委托到 AppHost 子目录。例如，使用 pnpm 且 AppHost 位于 `aspire-apphost/` 时：
+
+```json title="package.json — delegate scripts added by aspire init"
+{
+  "scripts": {
+    "aspire:start": "pnpm --dir aspire-apphost run aspire:start",
+    "aspire:build": "pnpm --dir aspire-apphost run aspire:build",
+    "aspire:dev":   "pnpm --dir aspire-apphost run aspire:dev"
+  }
+}
+```
+
+:::note[现有脚本会被保留]
+如果你的根 `package.json` 已包含任何以 `aspire:` 为前缀的脚本（例如自定义的 `aspire:start`），`aspire init` 会保持它们不变并输出警告。要重新生成委托，请删除现有脚本并重新运行 `aspire init`。
+:::
+
+#### 包管理器隔离
+
+AppHost 包和你的客户机应用可以使用不同的包管理器。运行 AppHost 脚本时以 AppHost 目录为准 —— 如果 AppHost 的 `package.json` 声明了 `"packageManager": "pnpm@..."` 或包含 `pnpm-lock.yaml`，则无论父工作区使用何种工具链，AppHost 操作都使用 pnpm。
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+<Steps>
+
+1. 在工作区根目录使用 Go 语言选项运行 `aspire init`：
+
+   ```bash title="Initialize Aspire with a Go AppHost"
+   aspire init --language go
+   ```
+
+2. 添加托管集成：
+
+   ```bash title="Add hosting integrations"
+   aspire add redis
+   aspire add postgres
+   aspire add Aspire.Hosting.Dotnet
+   ```
+
+3. 在 `aspire-apphost/apphost.go` 中连接资源：
+
+   ```go title="apphost.go"
+   package main
+
+   import (
+   	"log"
+
+   	"apphost/modules/aspire"
+   )
+
+   func main() {
+   	builder, err := aspire.CreateBuilder()
+   	if err != nil {
+   		log.Fatal(aspire.FormatError(err))
+   	}
+
+   	cache := builder.AddRedis("cache")
+
+   	db := builder.AddPostgres("postgres").
+   		AddDatabase("mydb")
+
+   	api := builder.AddDotnetProject("api", "../src/Api/MyApp.Api.csproj").
+   		WithReference(db).
+   		WithReference(cache).
+   		WaitFor(db)
+
+   	builder.AddViteApp("web", "../services/web").
+   		WithReference(api).
+   		WaitFor(api)
+
+   	app, err := builder.Build()
+   	if err != nil {
+   		log.Fatal(aspire.FormatError(err))
+   	}
+   	if err := app.Run(); err != nil {
+   		log.Fatal(aspire.FormatError(err))
+   	}
+   }
+   ```
+
+</Steps>
+
+设置完成后，典型的工作区布局如下：
+
+<FileTree>
+    - aspire.config.json (new)
+    - aspire-apphost/ (new)
+        - apphost.go
+        - go.mod
+        - .aspire/modules/
+    - services/
+        - web/
+            - package.json
+            - src/
+    - src/
+        - Api/
+            - MyApp.Api.csproj
+</FileTree>
+
+:::note[.aspire 文件夹是生成的]
+让 Aspire CLI 管理 `aspire-apphost/.aspire/`，而不要手动编辑生成的 SDK 文件。在切换分支或更改 AppHost 包后，运行 `aspire restore` 重新生成 Go SDK。
+:::
+
+#### 现有 Go 模块
+
+当你的仓库已有根 `go.mod` 时，`aspire init --language go` 会保持其不变，并将 AppHost 放在带有自己的 `go.mod` 和生成 SDK 的 `aspire-apphost/` 中。AppHost 模块与应用模块分离，因此 AppHost 的依赖不会改变应用的依赖。Go 服务通过 `AddGoApp` 添加到 AppHost，该方法接受包含服务的目录：
+
+```go title="apphost.go — Add an existing Go service"
+builder.AddGoApp("api", "../cmd/api").
+	WithHttpEndpoint(aspire.HttpEndpointEnv("PORT")).
+	WithExternalHttpEndpoints()
+```
+
+<LearnMore>
+有关 `AddGoApp` 选项和发布行为，请参阅 [Go 托管集成](/zh-cn/integrations/frameworks/go/go-host/)。
+</LearnMore>
+
+</TabItem>
+</Tabs>
+
+### 场景：带托管集成的现有服务
+
+当 Aspire 已为你想要运行的工作负载提供了一等资源类型时，请使用此方法。这能让应用模型聚焦于服务是什么以及它依赖什么，而不是将其降级为通用的 shell 命令。
+
+常见示例包括 Node.js 应用、Vite 前端、Python 工作进程和基于 Uvicorn 的 API。
+
+以下示例使用 <ApiReference name="Aspire.Hosting.PythonAppResourceBuilderExtensions.AddUvicornApp" /> 注册 Python API，使用 <ApiReference name="Aspire.Hosting.PythonAppResourceBuilderExtensions.AddPythonApp" /> 注册工作进程，并使用 <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddViteApp" /> 注册前端。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="apphost.cs — Existing services with hosting integrations"
+#:package Aspire.Hosting.AppHost@%ASPIRE_VERSION%
+#:package Aspire.Hosting.Redis@%ASPIRE_VERSION%
+#:package Aspire.Hosting.Python@%ASPIRE_VERSION%
+#:package Aspire.Hosting.JavaScript@%ASPIRE_VERSION%
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var cache = builder.AddRedis("cache");
+
+var api = builder.AddUvicornApp("api", "../services/api", "main:app")
+    .WithUv()
+    .WithReference(cache)
+    .WithExternalHttpEndpoints();
+
+var worker = builder.AddPythonApp("worker", "../workers/inventory-sync", "worker.py")
+    .WithReference(cache);
+
+var web = builder.AddViteApp("web", "../services/web")
+    .WithReference(api)
+    .WaitFor(api);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts — Existing services with hosting integrations" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addRedis('cache');
+
+const api = await builder
+    .addUvicornApp('api', '../services/api', 'main:app')
+    .withUv()
+    .withReference(cache)
+    .withExternalHttpEndpoints();
+
+await builder
+    .addPythonApp('worker', '../workers/inventory-sync', 'worker.py')
+    .withReference(cache);
+
+await builder
+    .addViteApp('web', '../services/web')
+    .withReference(api)
+    .waitFor(api);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go — Existing services with hosting integrations"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	cache := builder.AddRedis("cache")
+
+	api := builder.AddUvicornApp("api", "../services/api", "main:app").
+		WithUv().
+		WithReference(cache).
+		WithExternalHttpEndpoints()
+
+	builder.AddPythonApp("worker", "../workers/inventory-sync", "worker.py").
+		WithReference(cache)
+
+	builder.AddViteApp("web", "../services/web").
+		WithReference(api).
+		WaitFor(api)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+如果某个工作负载还没有专用的托管 API，请使用 <ApiReference name="Aspire.Hosting.ExecutableResourceBuilderExtensions.AddExecutable" /> 将其建模为可执行文件资源，这样它仍能参与同一个应用模型。
+
+<LearnMore>
+有关一等工作负载的指导，请参阅 [JavaScript 集成](/zh-cn/integrations/frameworks/javascript/)、[Python 集成](/zh-cn/integrations/frameworks/python/)和[多语言架构](/zh-cn/architecture/multi-language-architecture/)。
+</LearnMore>
+
+:::caution[Frontend deployment note]
+这些示例展示了如何在开发期间使用 Aspire 运行受支持的前端和服务工作负载。如果你计划发布或部署这些前端资源，请阅读[部署 JavaScript 应用](/zh-cn/deployment/javascript-apps/)，以选择正确的生产托管模型。
+:::
+
+### 场景：现有容器和共享基础设施
+
+当重要的边界就是运行时环境本身时，请使用此方法：已发布的容器映像、共享数据库、缓存、队列或现有的基础设施拓扑。先对共享资源建模，再挂接使用它们的工作负载，使连接性、配置和启动顺序都显式可见。
+
+当 Aspire 为该基础设施提供了一等集成时，请先添加它：
+
+```bash title="Add hosting integrations"
+aspire add postgres
+aspire add redis
+```
+
+使用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.AddContainer" /> 添加已发布的应用映像，并使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpEndpoint" /> 配置其 HTTP 终结点：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="apphost.cs — Existing containers and shared infrastructure"
+#:package Aspire.Hosting.AppHost@%ASPIRE_VERSION%
+#:package Aspire.Hosting.PostgreSQL@%ASPIRE_VERSION%
+#:package Aspire.Hosting.Redis@%ASPIRE_VERSION%
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var db = builder.AddPostgres("postgres")
+    .AddDatabase("orders");
+
+var cache = builder.AddRedis("cache");
+
+var api = builder.AddContainer("api", "ghcr.io/contoso/orders-api:latest")
+    .WithReference(db)
+    .WithReference(cache)
+    .WithHttpEndpoint(port: 8080, targetPort: 8080, name: "http");
+
+var web = builder.AddContainer("web", "ghcr.io/contoso/orders-web:latest")
+    .WithReference(api)
+    .WithHttpEndpoint(port: 3000, targetPort: 3000, name: "http");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts — Existing containers and shared infrastructure" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const db = (await builder.addPostgres('postgres')).addDatabase('orders');
+
+const cache = await builder.addRedis('cache');
+
+const api = await builder
+    .addContainer('api', { image: 'ghcr.io/contoso/orders-api', tag: 'latest' })
+    .withReference(db)
+    .withReference(cache)
+    .withHttpEndpoint({ port: 8080, targetPort: 8080, name: 'http' });
+
+await builder
+    .addContainer('web', { image: 'ghcr.io/contoso/orders-web', tag: 'latest' })
+    .withReference(api)
+    .withHttpEndpoint({ port: 3000, targetPort: 3000, name: 'http' });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go — Existing containers and shared infrastructure"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	db := builder.AddPostgres("postgres").
+		AddDatabase("orders")
+
+	cache := builder.AddRedis("cache")
+
+	api := builder.AddContainer("api", "ghcr.io/contoso/orders-api:latest").
+		WithReference(db).
+		WithReference(cache).
+		WithHttpEndpoint(aspire.HttpEndpointPort(8080),
+			aspire.HttpEndpointTargetPort(8080),
+			aspire.HttpEndpointName("http"))
+
+	builder.AddContainer("web", "ghcr.io/contoso/orders-web:latest").
+		WithReference(api).
+		WithHttpEndpoint(aspire.HttpEndpointPort(3000),
+			aspire.HttpEndpointTargetPort(3000),
+			aspire.HttpEndpointName("http"))
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+
+### 场景：Docker Compose
+
+当 Docker Compose 已经刻画了你系统的形态时，请使用此场景。将 Compose 文件视为工作负载、共享基础设施、公开端口和依赖关系边的地图，以便在 AppHost 中重新表述。
+
+目标不是逐字段逐行翻译，而是为相同的关系建立更清晰的资源模型。
+
+<Tabs>
+<TabItem label='Docker Compose'>
+
+```yaml title="docker-compose.yml" showLineNumbers
+services:
+  postgres:
+    image: postgres:latest
+    environment:
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=mydb
+    ports:
+      - "5432:5432"
+
+  api:
+    build: ./api
+    environment:
+      - DATABASE_URL=postgres://postgres:postgres@postgres:5432/mydb
+    depends_on:
+      - postgres
+
+  web:
+    build: ./web
+    environment:
+      - API_URL=http://api:8080
+    depends_on:
+      - api
+```
+
+</TabItem>
+<TabItem label='C#'>
+
+```csharp title="apphost.cs" showLineNumbers
+#:package Aspire.Hosting.AppHost@%ASPIRE_VERSION%
+#:package Aspire.Hosting.PostgreSQL@%ASPIRE_VERSION%
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var db = builder.AddPostgres("postgres")
+    .AddDatabase("mydb");
+
+var api = builder.AddDockerfile("api", "./api")
+    .WithReference(db)
+    .WithHttpEndpoint(port: 8080, targetPort: 8080, name: "http");
+
+var web = builder.AddDockerfile("web", "./web")
+    .WithReference(api)
+    .WithHttpEndpoint(port: 3000, targetPort: 3000, name: "http");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem label='TypeScript'>
+
+```typescript title="apphost.mts" showLineNumbers twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const db = (await builder.addPostgres('postgres')).addDatabase('mydb');
+
+const api = await builder
+    .addDockerfile('api', '../api')
+    .withReference(db)
+    .withHttpEndpoint({ port: 8080, targetPort: 8080, name: 'http' });
+
+await builder
+    .addDockerfile('web', '../web')
+    .withReference(api)
+    .withHttpEndpoint({ port: 3000, targetPort: 3000, name: 'http' });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem label='Go'>
+
+```go title="apphost.go" showLineNumbers
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	db := builder.AddPostgres("postgres").
+		AddDatabase("mydb")
+
+	api := builder.AddDockerfile("api", "./api").
+		WithReference(db).
+		WithHttpEndpoint(aspire.HttpEndpointPort(8080),
+			aspire.HttpEndpointTargetPort(8080),
+			aspire.HttpEndpointName("http"))
+
+	builder.AddDockerfile("web", "./web").
+		WithReference(api).
+		WithHttpEndpoint(aspire.HttpEndpointPort(3000),
+			aspire.HttpEndpointTargetPort(3000),
+			aspire.HttpEndpointName("http"))
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+这些场景只是起点，并非互斥的模式。大多数真实应用会在同一个应用模型中混合使用特定于工作负载的资源、容器、共享基础设施、项目路径引用以及偶尔的自定义命令。关键在于让依赖关系、终结点、配置和启动行为变得显式。
+
+<LearnMore>
+有关更多示例，请参阅 [AppHost 中的 .NET / C# 应用](/zh-cn/integrations/frameworks/dotnet/dotnet-host/)、[C# 基于文件的应用](/zh-cn/integrations/dotnet/csharp-file-based-apps/)、[可执行文件资源](/zh-cn/app-host/executable-resources/)和[从 Docker Compose 迁移](/zh-cn/app-host/migrate-from-docker-compose/)。
+</LearnMore>
+
+## 添加遥测配置（可选）
+
+遥测是在发出遥测的工作负载内部配置的，而不是在 AppHost 本身。在本地编排期间，Aspire 为这些工作负载提供 OTLP 目标和一个共享仪表板，但每个服务仍然使用适合其运行时的可观测性库。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+如果你的应用包含 C# 服务，ServiceDefaults 是添加可观测性、弹性和运行状况检查的标准方式。
+
+<Steps>
+
+1. 创建 ServiceDefaults 项目并从你的服务引用它：
+
+   ```bash title="Add ServiceDefaults"
+   dotnet new aspire-servicedefaults -n YourProject.ServiceDefaults
+   dotnet sln add YourProject.ServiceDefaults
+   dotnet add YourProject reference YourProject.ServiceDefaults
+   ```
+
+2. 更新服务的 `Program.cs`：
+
+   ```csharp title="Program.cs — Add ServiceDefaults"
+   var builder = WebApplication.CreateBuilder(args);
+
+   builder.AddServiceDefaults();
+
+   var app = builder.Build();
+
+   app.MapDefaultEndpoints();
+   app.Run();
+   ```
+
+</Steps>
+
+<LearnMore>
+有关详细信息，请参阅[服务默认值](/zh-cn/get-started/csharp-service-defaults/)。
+</LearnMore>
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+如果你的应用包含 Node.js 或 TypeScript 服务，请在服务内部配置 OpenTelemetry，并将其指向 Aspire 的 <abbr title="OpenTelemetry Protocol" data-tooltip-placement="top">OTLP</abbr> 终结点。
+
+<Steps>
+
+1. 安装 OpenTelemetry 包：
+
+   ```bash title="Install OpenTelemetry packages"
+   npm install @opentelemetry/api @opentelemetry/sdk-node \
+       @opentelemetry/auto-instrumentations-node \
+       @opentelemetry/exporter-trace-otlp-grpc \
+       @opentelemetry/exporter-metrics-otlp-grpc
+   ```
+
+2. 创建遥测引导文件：
+
+   ```typescript title="telemetry.ts"
+   import { NodeSDK } from '@opentelemetry/sdk-node';
+   import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
+
+   const sdk = new NodeSDK({
+       instrumentations: [getNodeAutoInstrumentations()],
+   });
+
+   sdk.start();
+   ```
+
+3. 在应用入口点首先导入它：
+
+   ```typescript title="src/server.ts"
+   import './telemetry';
+
+   import express from 'express';
+
+   const app = express();
+   ```
+
+</Steps>
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+如果你的应用包含 Go 服务，请在服务内部配置 OpenTelemetry，并将其指向 Aspire 的 <abbr title="OpenTelemetry Protocol" data-tooltip-placement="top">OTLP</abbr> 终结点。使用 `AddGoApp` 添加 Go 服务时，请调用 `WithOtlpExporter`，以便 Aspire 向其传递 OTLP 环境变量。
+
+<Steps>
+
+1. 安装 OpenTelemetry 包：
+
+   ```bash title="Install OpenTelemetry packages"
+   go get go.opentelemetry.io/otel \
+       go.opentelemetry.io/otel/sdk \
+       go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc \
+       go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp
+   ```
+
+2. 创建遥测引导函数：
+
+   ```go title="telemetry.go"
+   package main
+
+   import (
+   	"context"
+
+   	"go.opentelemetry.io/otel"
+   	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
+   	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+   )
+
+   func setupTelemetry(ctx context.Context) (func(context.Context) error, error) {
+   	// The exporter reads OTEL_EXPORTER_OTLP_ENDPOINT, which Aspire sets for the service.
+   	exporter, err := otlptracegrpc.New(ctx)
+   	if err != nil {
+   		return nil, err
+   	}
+
+   	provider := sdktrace.NewTracerProvider(sdktrace.WithBatcher(exporter))
+   	otel.SetTracerProvider(provider)
+
+   	return provider.Shutdown, nil
+   }
+   ```
+
+3. 在启动时调用它，并使用 `otelhttp` 包装 HTTP 处理程序：
+
+   ```go title="main.go"
+   shutdown, err := setupTelemetry(context.Background())
+   if err != nil {
+   	log.Fatal(err)
+   }
+   defer shutdown(context.Background())
+
+   http.ListenAndServe(":"+os.Getenv("PORT"), otelhttp.NewHandler(mux, "app"))
+   ```
+
+</Steps>
+
+</TabItem>
+</Tabs>
+
+对于其他运行时，请使用与你当前使用的运行时匹配的 OpenTelemetry SDK 或检测库，然后在本地编排期间将遥测导出到 Aspire 提供的 OTLP 终结点。
+
+## 运行并验证
+
+一旦 AppHost 涵盖了你关心的资源和关系，就可以使用 Aspire CLI 一起启动所有内容。
+
+<Steps>
+
+1. 从包含 AppHost 的目录运行：
+
+   ```bash title="Run your application with Aspire"
+   aspire run
+   ```
+
+2. 等待 CLI 发现 AppHost、启动资源并输出仪表板 URL。
+
+   ```bash title="Example output" mark={3}
+   Finding apphosts...
+
+   Dashboard: https://localhost:17068/login?t=example
+
+   Press CTRL+C to stop the apphost and exit.
+   ```
+
+3. 在浏览器中打开仪表板并确认：
+
+   - 所有资源都成功启动
+   - 服务依赖关系按预期顺序出现
+   - 日志、跟踪和指标都可见
+   - 终结点和环境变量看起来正确
+
+4. 演练你关心的实际应用流程，例如前端到 API 的调用、工作进程作业或数据库访问。
+
+5. 在终端中按 <Kbd windows="Ctrl+C" mac="⌃+C" /> 停止系统。
+
+</Steps>
+
+:::tip
+[Aspire 仪表板](/zh-cn/dashboard/explore/)即使在你添加更深入的遥测或集成之前也很有用。它提供了检查启动顺序、日志、终结点和配置的统一位置。
+:::
+
+## 后续步骤
+
+至此，你已经掌握了核心工作流：描述应用所需的资源，连接依赖这些资源的工作负载，并让 Aspire 在本地开发期间一起运行整个系统。在此基础上，你可以逐步深化设置，而无需一次性重塑整个应用。
+
+- 详细了解用于自定义命令和非项目工作负载的[可执行文件资源](/zh-cn/app-host/executable-resources/)
+- 当你准备超越本地编排时，请参考[部署你的第一个应用](/zh-cn/get-started/deploy-first-app/)
+- 使用 [VS Code 的 Aspire 扩展](/zh-cn/get-started/aspire-vscode-extension/)在编辑器中运行和检查应用
+- 查看[故障排除指南](/zh-cn/get-started/troubleshooting/)了解常见设置问题
+- 在 [Discord](https://aka.ms/aspire-discord) 上提问并分享反馈

@@ -1,0 +1,150 @@
+---
+title: AWS 集成概述
+description: 了解 Aspire 如何通过共享 SDK 配置、CloudFormation 和 CDK 资源、DynamoDB Local 以及 Lambda 开发工具连接到 AWS。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import ThemeImage from '@components/ThemeImage.astro';
+import LearnMore from '@components/LearnMore.astro';
+import awsLight from '@assets/icons/aws-light-icon.png';
+import awsDark from '@assets/icons/aws-icon.png';
+
+<ThemeImage
+  light={awsLight}
+  dark={awsDark}
+  alt="AWS 徽标"
+  width={96}
+  height={54}
+  classOverride="float-inline-left borderless"
+  zoomable={false}
+/>
+
+AWS 维护 [Aspire.Hosting.AWS](https://www.nuget.org/packages/Aspire.Hosting.AWS) 集成。使用它可以将应用程序连接到 Amazon Web Services、预配基础结构，并配合本地服务模拟器与应用一同开发。
+
+你的 [AppHost](/zh-cn/get-started/app-host/) 描述资源及其关系。AWS 集成提供特定于提供程序的配置和工具；应用程序使用相应的 AWS SDK 来处理这些服务。
+
+## 将应用连接到 DynamoDB Local
+
+在 AppHost 目录中运行 `aspire add Aspire.Hosting.AWS`。在[容器运行时](/zh-cn/get-started/prerequisites/)运行的情况下，将现有的 `Api` 项目连接到 DynamoDB Local：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const dynamodb = await builder.addAWSDynamoDBLocal('dynamodb');
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withDynamoDBLocalReference(dynamodb);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var dynamodb = builder.AddAWSDynamoDBLocal("dynamodb");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(dynamodb);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+该引用向 API 提供 `AWS_ENDPOINT_URL_DYNAMODB`，因此兼容的 AWS SDK 客户端无需硬编码 URL 即可发现本地终结点。对于此资源，TypeScript 使用 `withDynamoDBLocalReference`，而 C# 使用 `WithReference`。这会启动本地容器，而不是 AWS 账户中的 DynamoDB 表。
+
+- 有关 SDK 配置和持久数据，请遵循 [DynamoDB Local 设置和选项](https://github.com/aws/integrations-on-dotnet-aspire-for-aws/blob/main/src/Aspire.Hosting.AWS/README.md#integrating-amazon-dynamodb-local)。
+- 要预配云资源并将其输出传递给应用，请遵循 [CloudFormation 演练](https://github.com/aws/integrations-on-dotnet-aspire-for-aws/blob/main/src/Aspire.Hosting.AWS/README.md#provisioning-application-resources-with-aws-cloudformation)。
+
+## 选择起点
+
+| 你的目标 | 从这里开始 |
+| --------- | ---------- |
+| 与应用共享 AWS 配置文件和区域 | [凭据和配置](#凭据和配置) |
+| 创建基础结构或连接到现有堆栈 | [CloudFormation 和 AWS CDK](#cloudformation-和-aws-cdk) |
+| 在没有云数据库的情况下使用 DynamoDB 进行开发 | [DynamoDB Local](#dynamodb-local) |
+| 与服务一起运行和调试 Lambda 函数 | [Lambda 和 API Gateway](#lambda-和-api-gateway) |
+| 将应用程序发布并部署到 AWS | [部署预览](#部署预览) |
+
+## 凭据和配置
+
+在访问云资源之前，配置 AWS 凭据配置文件并选择区域。使用适合应用所需服务的权限，并让凭据远离 AppHost 源代码。有关设置，请参阅 [AWS 配置和凭据文件](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-files.html)。
+
+该集成可以通过 `AWS_PROFILE` 和 `AWS_REGION` 环境变量与使用方资源共享 SDK 配置。使用标准凭据和区域解析的 AWS SDK 客户端无需硬编码设置即可获取此配置。
+
+<LearnMore>
+  有关 AppHost 设置，请参阅[配置 AWS SDK](https://github.com/aws/integrations-on-dotnet-aspire-for-aws/blob/main/src/Aspire.Hosting.AWS/README.md#configuring-the-aws-sdk-for-net)。
+</LearnMore>
+
+## CloudFormation 和 AWS CDK
+
+如果已有 JSON 或 YAML 基础结构模板，请使用 **AWS CloudFormation**。该集成可以在 AppHost 启动期间预配堆栈、传递模板参数，并向应用程序公开堆栈输出。也可以引用现有的 CloudFormation 堆栈，而无需定义新模板。
+
+如果希望用代码中的构造来描述基础结构，请使用 **AWS Cloud Development Kit (CDK)**。该集成包含适用于 S3 存储桶、DynamoDB 表、SQS 队列和 SNS 主题等资源的帮助程序。CDK 合成 CloudFormation 模板，并且需要 Node.js。
+
+在两种工作流中，资源引用都会使名称、URL 和 Amazon Resource Name (ARN) 等值可供使用方应用程序资源使用。这些值的默认配置节是 `AWS:Resources`。
+
+:::caution[预配会创建真实的 AWS 资源]
+即使本地启动 AppHost，CloudFormation 和 CDK 工作流也可能在 AWS 账户中创建资源。运行它们之前，请查看目标账户、区域、权限和潜在费用。
+:::
+
+<LearnMore>
+  请遵循 AWS 的指南了解 [CloudFormation 模板](https://github.com/aws/integrations-on-dotnet-aspire-for-aws/blob/main/src/Aspire.Hosting.AWS/README.md#provisioning-application-resources-with-aws-cloudformation)、[现有堆栈](https://github.com/aws/integrations-on-dotnet-aspire-for-aws/blob/main/src/Aspire.Hosting.AWS/README.md#importing-existing-aws-resources)或 [CDK 资源](https://github.com/aws/integrations-on-dotnet-aspire-for-aws/blob/main/src/Aspire.Hosting.AWS/README.md#provisioning-application-resources-with-aws-cdk)。
+</LearnMore>
+
+## 本地开发
+
+### DynamoDB Local
+
+将 DynamoDB Local 作为由 AppHost 管理的容器运行。引用它会通过 `AWS_ENDPOINT_URL_DYNAMODB` 提供本地服务终结点，因此兼容的 SDK 客户端可以连接到容器，而不是云服务。
+
+默认情况下，表和存储在内存中。如果需要在多次运行之间持久保留，请配置本地存储。
+
+<LearnMore>
+  请参阅 [DynamoDB Local 设置和选项](https://github.com/aws/integrations-on-dotnet-aspire-for-aws/blob/main/src/Aspire.Hosting.AWS/README.md#integrating-amazon-dynamodb-local)。
+</LearnMore>
+
+### Lambda 和 API Gateway
+
+与应用程序的其余部分一起开发和调试 .NET Lambda 函数。该集成管理用于本地调用的 Lambda Test Tool，并支持可执行文件和类库函数项目。
+
+如果希望通过本地 HTTP 路由调用这些函数，请添加 API Gateway 模拟器。这是本地开发工作流，而不是在 AWS 中部署 API Gateway 服务。
+
+<LearnMore>
+  有关函数注册和路由示例，请参阅 [Lambda 本地开发](https://github.com/aws/integrations-on-dotnet-aspire-for-aws/blob/main/src/Aspire.Hosting.AWS/README.md#integrating-aws-lambda-local-development)。
+</LearnMore>
+
+## AppHost 语言支持
+
+该集成支持 TypeScript 和 C# AppHost，但可用的 API 并不完全相同。TypeScript 导出包含 SDK 配置、DynamoDB Local、Lambda 函数和 API Gateway 模拟。某些 AWS 引用方法在 TypeScript 中的名称不同。
+
+本文所述的 Lambda 集成无论 AppHost 语言如何，都会运行 .NET 函数。
+
+<LearnMore>
+  在不同语言之间改编示例之前，请查看提供程序的[支持的功能和方法名称差异](https://github.com/aws/integrations-on-dotnet-aspire-for-aws/blob/main/src/Aspire.Hosting.AWS/README.md#supported-features-and-method-name-differences)。
+</LearnMore>
+
+## 部署预览
+
+AWS 还提供**预览部署集成**。它会将支持的 Aspire 资源转换为 CDK 构造和 CloudFormation 模板。配置 AWS 部署环境后，`aspire publish` 会生成部署项目，`aspire deploy` 会将其部署到你的账户。
+
+此工作流需要 AWS CDK 工具以及已引导的目标账户和区域。不要假定本地应用中的每个资源都有 AWS 部署映射。
+
+<LearnMore>
+  有关选择加入要求、支持的资源映射和自定义，请查看提供程序的[部署指南](https://github.com/aws/integrations-on-dotnet-aspire-for-aws/blob/main/src/Aspire.Hosting.AWS/README.md#deployment-to-aws-preview)。
+</LearnMore>
+
+## 另请参阅
+
+- [AWS 集成文档](https://docs.aws.amazon.com/sdk-for-net/v4/developer-guide/aspire-integrations.html)
+- [AWS 集成源代码和示例](https://github.com/aws/integrations-on-dotnet-aspire-for-aws)
+- [Aspire 部署环境](/zh-cn/deployment/environments/)

@@ -1,0 +1,115 @@
+---
+title: Grafana k6 集成入门
+category: quickstart
+description: 将 Grafana k6 负载测试建模为 Aspire 资源，在容器中运行脚本，并检查其运行状况、日志和终结点。
+---
+
+import { Badge, TabItem, Tabs } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import k6Icon from '@assets/icons/k6-icon.svg';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<Image
+  src={k6Icon}
+  alt="k6 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Grafana k6](https://k6.io/) 是一个开源性能和负载测试工具。Aspire Community Toolkit k6 托管集成会将 k6 容器及其 HTTP API 建模为 AppHost 资源。这样你可以在被测服务旁边运行负载测试，并在 Aspire 仪表板中检查其日志、终结点和运行状况。
+
+## 该集成如何协同工作
+
+托管集成会运行 k6 容器。你的测试脚本会挂载到该容器中，并可使用 Aspire 为引用的资源提供的连接信息。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group test(logos:javascript)[k6 test]
+
+  service hosting(iconoir:puzzle)[k6 hosting integration] in apphost
+  service k6(aspire:k6)[k6 container resource] in apphost
+  service script(logos:javascript)[JavaScript test script] in test
+  service targetapp(iconoir:code)[Application service] in apphost
+
+  hosting:R --> L:k6
+  script:R --> L:k6
+  k6:B --> T:targetapp
+```
+
+## 先决条件
+
+- 安装 [Docker](https://docs.docker.com/get-docker/) 并确保它正在运行。
+- 安装 [Aspire CLI](/zh-cn/get-started/install-cli/) 并创建一个 AppHost。
+- 创建一个 k6 可执行的 JavaScript 测试脚本。
+
+## 设置
+
+### 添加托管包
+
+将 `CommunityToolkit.Aspire.Hosting.k6` 添加到 AppHost。有关包安装选项，请参阅[在 AppHost 中设置 k6](/zh-cn/integrations/devtools/k6/k6-host/#安装)。
+
+### 添加并配置资源
+
+挂载包含测试的目录，然后选择要运行的脚本：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddK6("k6")
+    .WithBindMount("./scripts", "/scripts", isReadOnly: true)
+    .WithScript("/scripts/main.js");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const k6 = await builder.addK6('k6');
+await k6.withBindMount('./scripts', '/scripts', { isReadOnly: true });
+await k6.withScript('/scripts/main.js');
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+### 编写测试
+
+在挂载的脚本中使用 k6 API：
+
+```javascript title="scripts/main.js"
+import http from 'k6/http';
+import { sleep } from 'k6';
+
+export default function () {
+  http.get('http://host.docker.internal:8080/');
+  sleep(1);
+}
+```
+
+将 URL 替换为适合被测服务的地址。当该服务也是 Aspire 资源时，请从 k6 引用它，并使用 Aspire 提供的服务发现配置。
+
+## 后续步骤
+
+[k6 托管参考](/zh-cn/integrations/devtools/k6/k6-host/)涵盖资源终结点、运行状况检查、脚本参数、浏览器映像、OpenTelemetry 环境变量和发布行为。
+
+## 另请参阅
+
+- [Grafana k6 文档](https://grafana.com/docs/k6/latest/)
+- [Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire)

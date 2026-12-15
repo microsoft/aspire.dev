@@ -1,0 +1,661 @@
+---
+title: 在 AppHost 中设置 Ollama
+seoTitle: "在 Aspire AppHost 中设置 Ollama：托管集成"
+description: 了解如何使用 Aspire Ollama 托管集成在 Aspire 解决方案中编排和配置 Ollama 模型。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Badge, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ollamaIcon from '@assets/icons/ollama-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<Image
+  src={ollamaIcon}
+  alt="Ollama 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是来自 [Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire) 的 Aspire Ollama 托管集成的参考文档。它列举了 AppHost API（并提供了 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 示例），用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Ollama 服务器及其模型资源建模。
+
+如果你刚接触 Ollama 集成，请从 [Ollama 集成入门](/zh-cn/integrations/ai/ollama/ollama-get-started/)指南开始。有关使用方应用如何读取此页公开的连接信息，请参阅[连接到 Ollama](../ollama-connect/)。
+
+## 安装
+
+若要开始构建使用 Ollama 的 Aspire 应用，请安装 [📦 CommunityToolkit.Aspire.Hosting.Ollama](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.Ollama) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add ollama --source CommunityToolkit
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package CommunityToolkit.Aspire.Hosting.Ollama@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="CommunityToolkit.Aspire.Hosting.Ollama" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add ollama --source CommunityToolkit
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Ollama 托管集成包添加到你的 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.Ollama": "*"
+  }
+}
+```
+
+<Aside type="note">
+  Ollama 的 TypeScript AppHost 绑定由 Community Toolkit 包提供，不属于核心 Aspire TypeScript SDK。安装后，你的项目中的 `.aspire/modules/aspire.mjs` 文件将包含 `addOllama` 及相关 API。
+</Aside>
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add ollama --source CommunityToolkit
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Ollama 托管集成包添加到你的 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.Ollama": "*"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Ollama 资源
+
+在 AppHost 项目中安装该托管集成后，可以添加 Ollama 服务器资源，然后按下述示例添加模型资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var ollama = builder.AddOllama("ollama");
+var llama3 = ollama.AddModel("llama3");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(llama3);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const ollama = await builder.addOllama("ollama");
+const llama3 = await ollama.addModel("llama3");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(llama3);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	ollama := builder.AddOllama("ollama")
+	llama3 := ollama.AddModel("llama3")
+
+	builder.AddNodeApp("api", "./api", "index.js").
+		WithReference(llama3)
+
+	// After adding all resources, run the app...
+}
+```
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 当 Aspire 向 AppHost 添加容器映像时（如前文使用 `docker.io/ollama/ollama` 映像的示例所示），它会在本地计算机上创建一个新的 Ollama 实例。
+
+1. 传递给 <ApiReference name="Aspire.Hosting.OllamaResourceBuilderExtensions.AddOllama" /> 的资源名称在依赖项中被引用时用作连接字符串名称。模型子资源通过对模型名称进行清理来命名（例如，`"llama3"` 会生成资源名称 `"ollama-llama3"`）。
+
+1. AppHost 引用调用会在使用方项目中配置一个以所引用的模型资源命名的连接。
+
+</Steps>
+
+<Aside type="note">
+    当从 AppHost 引用 Ollama 模型资源时，Aspire 会向使用方项目提供若干属性，例如 HTTP 终结点、主机和端口。有关这些属性的完整列表以及各语言的连接示例，请参阅[连接到 Ollama](../ollama-connect/)。
+</Aside>
+
+## 添加 Ollama 模型资源
+
+模型是 Ollama 服务器资源的子资源。使用 <ApiReference name="Aspire.Hosting.OllamaResourceBuilderExtensions.AddModel" /> 方法添加它们。每个模型都会在 Ollama 容器首次启动时下载。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var ollama = builder.AddOllama("ollama");
+
+// Add by model name — resource name is generated automatically
+var phi35 = ollama.AddModel("phi3.5");
+
+// Add with an explicit resource name
+var llama3 = ollama.AddModel("ollama-llama3", "llama3");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(phi35)
+    .WithReference(llama3);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const ollama = await builder.addOllama("ollama");
+
+// Add by model name — resource name is generated automatically
+const phi35 = await ollama.addModel("phi3.5");
+
+// Add with an explicit resource name
+const llama3 = await ollama.addNamedModel("ollama-llama3", "llama3");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(phi35)
+    .withReference(llama3);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	ollama := builder.AddOllama("ollama")
+
+	// Add by model name — resource name is generated automatically
+	phi35 := ollama.AddModel("phi3.5")
+
+	// Add with an explicit resource name
+	llama3 := ollama.AddNamedModel("ollama-llama3", "llama3")
+
+	builder.AddNodeApp("api", "./api", "index.js").
+		WithReference(phi35).
+		WithReference(llama3)
+
+	// After adding all resources, run the app...
+}
+```
+</TabItem>
+</Tabs>
+
+## 下载 LLM
+
+当此集成的 Ollama 容器首次启动时，它会下载配置的 LLM。下载进度显示在 Aspire 仪表板上此集成的 **状态** 列中。
+
+<Aside type="caution">
+  在下载完成之前，请保持 Aspire 编排应用处于打开状态，
+  否则下载将被取消。
+</Aside>
+
+## 添加带数据卷的 Ollama 资源
+
+向 Ollama 资源添加数据卷，以便在容器重启后保留已下载的模型：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var ollama = builder.AddOllama("ollama")
+    .WithDataVolume();
+
+var llama3 = ollama.AddModel("llama3");
+
+var exampleProject = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(llama3);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const ollama = await builder.addOllama("ollama");
+await ollama.withDataVolume();
+
+const llama3 = await ollama.addModel("llama3");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(llama3);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	ollama := builder.AddOllama("ollama").
+		WithDataVolume(nil)
+
+	llama3 := ollama.AddModel("llama3")
+
+	builder.AddNodeApp("api", "./api", "index.js").
+		WithReference(llama3)
+
+	// After adding all resources, run the app...
+}
+```
+</TabItem>
+</Tabs>
+
+数据卷挂载在 Ollama 容器中的 `/root/.ollama` 路径。如果未提供 `name` 参数，卷名会自动生成。有关数据卷的更多信息以及为何优先使用数据卷而非绑定挂载的说明，请参阅 [Docker 文档：卷](https://docs.docker.com/engine/storage/volumes)。
+
+## 在可用时使用 GPU
+
+默认情况下，Ollama 容器在 CPU 上运行。若要启用 GPU 加速，请使用 <ApiReference name="Aspire.Hosting.OllamaResourceBuilderExtensions.WithGPUSupport" /> 扩展方法：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+**Nvidia:**
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var ollama = builder.AddOllama("ollama")
+    .WithGPUSupport();
+
+ollama.AddModel("llama3");
+
+// After adding all resources, run the app...
+```
+
+**AMD:**
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var ollama = builder.AddOllama("ollama")
+    .WithGPUSupport(OllamaGpuVendor.AMD);
+
+ollama.AddModel("llama3");
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+**Nvidia:**
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const ollama = await builder.addOllama("ollama");
+await ollama.withGPUSupport();
+
+await ollama.addModel("llama3");
+
+// After adding all resources, run the app...
+```
+
+**AMD:**
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder, OllamaGpuVendor } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const ollama = await builder.addOllama("ollama");
+await ollama.withGPUSupport({ vendor: OllamaGpuVendor.AMD });
+
+await ollama.addModel("llama3");
+
+// After adding all resources, run the app...
+```
+
+<Aside type="note">
+  在 TypeScript 中，可从生成的 `.aspire/modules/aspire.mjs` 导入 `OllamaGpuVendor` 枚举来选择 GPU 供应商，例如 `OllamaGpuVendor.AMD` 或 `OllamaGpuVendor.Nvidia`。
+</Aside>
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+**Nvidia:**
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	ollama := builder.AddOllama("ollama").
+		WithGPUSupport(nil)
+
+	ollama.AddModel("llama3")
+
+	// After adding all resources, run the app...
+}
+```
+
+**AMD:**
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	vendor := aspire.OllamaGpuVendorAMD
+	ollama := builder.AddOllama("ollama").
+		WithGPUSupport(aspire.GPUSupportVendor(vendor))
+
+	ollama.AddModel("llama3")
+
+	// After adding all resources, run the app...
+}
+```
+
+</TabItem>
+</Tabs>
+
+有关详细信息，请参阅 [Docker Desktop 中的 GPU 支持](https://docs.docker.com/desktop/gpu/)和 [Podman 中的 GPU 支持](https://github.com/containers/podman/issues/19005)。
+
+## 从 Hugging Face 添加模型
+
+若要使用来自 [Hugging Face](https://huggingface.co/) 的 GGUF 格式模型，请使用 <ApiReference name="Aspire.Hosting.OllamaResourceBuilderExtensions.AddHuggingFaceModel" /> 扩展方法：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var ollama = builder.AddOllama("ollama");
+
+var llama = ollama.AddHuggingFaceModel(
+    "llama",
+    "bartowski/Llama-3.2-1B-Instruct-GGUF:IQ4_XS");
+
+var exampleProject = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(llama);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const ollama = await builder.addOllama("ollama");
+
+const llama = await ollama.addHuggingFaceModel(
+    "llama",
+    "bartowski/Llama-3.2-1B-Instruct-GGUF:IQ4_XS");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(llama);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	ollama := builder.AddOllama("ollama")
+
+	llama := ollama.AddHuggingFaceModel(
+		"llama",
+		"bartowski/Llama-3.2-1B-Instruct-GGUF:IQ4_XS")
+
+	builder.AddNodeApp("api", "./api", "index.js").
+		WithReference(llama)
+
+	// After adding all resources, run the app...
+}
+```
+</TabItem>
+</Tabs>
+
+仅支持 GGUF 格式的模型。如果模型名称尚未以 `hf.co/` 或 `huggingface.co/` 开头，该集成会自动为其添加 `hf.co/` 前缀，以便 Ollama 能够从 Hugging Face 解析该模型。
+
+## 添加带参数的 Ollama 资源
+
+若要为 Ollama 容器使用固定端口，请将其作为参数传递：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var ollama = builder.AddOllama("ollama", port: 11434);
+
+ollama.AddModel("llama3");
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const ollama = await builder.addOllama("ollama", { port: 11434 });
+
+await ollama.addModel("llama3");
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	ollama := builder.AddOllama("ollama", aspire.AddOllamaPort(11434))
+
+	ollama.AddModel("llama3")
+
+	// After adding all resources, run the app...
+}
+```
+</TabItem>
+</Tabs>
+
+## 支持 Open WebUI
+
+Ollama 集成还支持在 Ollama 容器旁运行 [Open WebUI](https://openwebui.com/)：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var ollama = builder.AddOllama("ollama")
+    .WithOpenWebUI();
+
+ollama.AddModel("llama3");
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from "./.aspire/modules/aspire.mjs";
+
+const builder = await createBuilder();
+
+const ollama = await builder.addOllama("ollama");
+await ollama.withOpenWebUI();
+
+await ollama.addModel("llama3");
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	ollama := builder.AddOllama("ollama").
+		WithOpenWebUI(nil)
+
+	ollama.AddModel("llama3")
+
+	// After adding all resources, run the app...
+}
+```
+</TabItem>
+</Tabs>
+
+## 连接属性
+
+有关 Ollama 连接属性的完整参考，以及 C#、TypeScript、Python 和 Go 中的使用方应用如何读取这些属性，请参阅[连接到 Ollama](../ollama-connect/)。
+
+## 托管集成运行状况检查
+
+Ollama 托管集成会自动为 Ollama 服务器和每个模型资源添加运行状况检查：
+
+- **服务器运行状况检查。** 验证 Ollama 服务器正在运行，并且可以与其建立连接。
+- **模型运行状况检查。** 验证模型已下载并可用。在下载完成之前，模型资源会被标记为不健康。

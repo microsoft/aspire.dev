@@ -1,0 +1,1195 @@
+---
+title: 多语言集成
+seoTitle: 为 AppHost 编写多语言 Aspire 集成
+description: 为 Aspire 托管集成添加标注，使其可与 TypeScript AppHost 及生成的 SDK 一起工作，同时为将来支持更多 AppHost 语言做好准备。
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+Aspire 托管集成是扩展 AppHost 以添加新资源类型的 C# 库。默认情况下，这些集成仅在 C# AppHost 中可用。要让它们在 TypeScript AppHost 中可用，你需要使用 ATS（Aspire 类型系统）特性为 API 添加标注。
+
+本指南将引导你完成将集成导出以供 TypeScript AppHost 使用的过程。同一套 ATS 元数据可以在将来 Aspire 版本支持其他 AppHost 语言时继续使用。
+
+## 工作原理
+
+当 TypeScript AppHost 添加你的集成时，Aspire CLI 会：
+
+<Steps>
+
+1. 加载你的集成程序集
+2. 扫描方法、类型和属性上的 ATS 特性，例如 `[AspireExport]`。
+3. 生成方法匹配的类型化 TypeScript SDK
+4. 生成的 SDK 在运行时通过 JSON-RPC 与你的 C# 代码通信
+
+</Steps>
+
+你的 C# 代码按原样运行 —— TypeScript SDK 只是一个调用它的薄客户端。你无需用 TypeScript 重写任何内容。
+
+<a id="install-the-analyzer"></a>
+
+## 启用分析器
+
+集成分析器提供生成时验证，可捕获常见的导出错误。可以使用以下任一受支持的启用方式：
+
+- 如果你的集成已引用 [`📦 Aspire.Hosting`](https://www.nuget.org/packages/Aspire.Hosting)，请在集成项目中设置 `EnableAspireIntegrationAnalyzers` MSBuild 属性以选择启用。
+- 或者，使用相同的 Aspire 包版本引用独立的 [`📦 Aspire.Hosting.Integration.Analyzers`](https://www.nuget.org/packages/Aspire.Hosting.Integration.Analyzers) 包，并设置 `PrivateAssets="all"`。独立分析器包会自动生效，无需该 MSBuild 属性。
+
+```xml title="MyIntegration.csproj"
+<PropertyGroup>
+    <EnableAspireIntegrationAnalyzers>true</EnableAspireIntegrationAnalyzers>
+</PropertyGroup>
+```
+
+## 导出扩展方法
+
+使用 `[AspireExport]` 特性标记你希望在生成 SDK 中可用的扩展方法：
+
+```csharp title="MyDatabaseBuilderExtensions.cs"
+/// <summary>Adds a MyDatabase container resource.</summary>
+/// <param name="builder">The distributed application builder.</param>
+/// <param name="name">The MyDatabase resource name.</param>
+/// <param name="port">The optional port.</param>
+/// <returns>The MyDatabase resource builder.</returns>
+[AspireExport]
+public static IResourceBuilder<MyDatabaseResource> AddMyDatabase(
+    this IDistributedApplicationBuilder builder,
+    [ResourceName] string name,
+    int? port = null)
+{
+    // Your existing implementation...
+}
+
+/// <summary>Adds a database to the MyDatabase server.</summary>
+/// <param name="builder">The MyDatabase server resource builder.</param>
+/// <param name="name">The database name.</param>
+/// <param name="databaseName">The optional database name override.</param>
+/// <returns>The database resource builder.</returns>
+[AspireExport]
+public static IResourceBuilder<MyDatabaseDatabaseResource> AddDatabase(
+    this IResourceBuilder<MyDatabaseResource> builder,
+    [ResourceName] string name,
+    string? databaseName = null)
+{
+    // Your existing implementation...
+}
+
+/// <summary>Adds a data volume to the MyDatabase server.</summary>
+/// <param name="builder">The MyDatabase server resource builder.</param>
+/// <param name="name">The optional volume name.</param>
+/// <returns>The MyDatabase resource builder.</returns>
+[AspireExport]
+public static IResourceBuilder<MyDatabaseResource> WithDataVolume(
+    this IResourceBuilder<MyDatabaseResource> builder,
+    string? name = null)
+{
+    // Your existing implementation...
+}
+```
+
+此方法会在 TypeScript SDK 中生成如下类型化方法：
+
+```typescript title="Generated SDK" {5-8}
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const db = await builder
+  .addMyDatabase('db', { port: 5432 })
+  .addDatabase('mydata')
+  .withDataVolume();
+
+await builder.build().run();
+```
+
+<Aside type="tip" title="命名约定">
+  有效的导出 ID 通常会变成生成 SDK 中的方法名称。按约定，`AddMyDatabase` 会变成
+  `addMyDatabase`，`WithDataVolume` 会变成 `withDataVolume`。仅当该约定
+  无法生成正确的运行时能力 ID 时才使用显式导出 ID；当运行时能力 ID 与 SDK 方法名称
+  需要不同时，请设置 `MethodName`。对于静态导出，
+  完整能力 ID 按 `{AssemblyName}/{exportId}` 计算 —— 例如
+  `MyCompany.Hosting.MyDatabase/addMyDatabase`。
+</Aside>
+
+### 为导出的内容编写文档
+
+XML 文档注释是生成的 SDK API 文档的主要来源。ATS 扫描器会读取 `<summary>`、`<param>`、`<returns>` 和 `<remarks>` 标记，并将它们包含在为你集成生成的 TypeScript JSDoc 中。
+
+当标准 C# XML 文档无法很好地转换为生成的 SDK 文档时 —— 例如 `<summary>` 引用了在 TypeScript 中没有直接对应项的 C# 特定类型或语言构造 —— 请使用 `ats-*` 替代标记。受支持的替代标记有：
+
+- `<ats-summary>` —— 替代[多语言](/zh-cn/get-started/glossary/#polyglot)文档中的 `<summary>`
+- `<ats-param name="...">` —— 替代特定参数的 `<param>`
+- `<ats-returns>` —— 替代 `<returns>`
+- `<ats-remarks>` —— 替代 `<remarks>`
+
+空的 `ats-*` 标记会有意抑制生成 SDK 中对应的标准文档。
+
+```csharp title="Polyglot-incompatible summary with ats-summary override"
+/// <ats-summary>Adds a Redis container resource.</ats-summary>
+/// <summary>
+/// Adds a <see cref="RedisResource"/> to the <see cref="IDistributedApplicationBuilder"/>.
+/// </summary>
+/// <param name="builder">The distributed application builder.</param>
+/// <param name="name">The Redis resource name.</param>
+/// <returns>The Redis resource builder.</returns>
+[AspireExport]
+public static IResourceBuilder<RedisResource> AddRedis(
+    this IDistributedApplicationBuilder builder,
+    string name)
+{
+    // ...
+}
+```
+
+#### ATS 文档中的交叉引用
+
+使用 `<ats-see cref="!:kind:identifier.path" />` 和 `<ats-seealso cref="!:kind:identifier.path" />` 链接到生成的 SDK 元素。`!:` 前缀可防止 C# 编译器验证自定义 `cref` 格式；ATS 会在解析前将其移除。受支持的 `kind` 值为 `type`、`method` 和 `field`。引用路径使用基于生成 SDK 标识符的点号表示法：
+
+```csharp title="Cross-references using ats-see"
+/// <summary>
+/// Configures <ats-see cref="!:type:RedisResource" />.
+/// </summary>
+/// <remarks>
+/// See also <ats-see cref="!:method:RedisResource.withPersistence" /> and
+/// <ats-seealso cref="!:field:RedisDefaults.Port" />.
+/// </remarks>
+[AspireExport]
+public static IResourceBuilder<RedisResource> ConfigureRedis(
+    this IDistributedApplicationBuilder builder,
+    string name)
+{
+    // ...
+}
+```
+
+TypeScript 会将这些引用呈现为 JSDoc `{@link ...}` 链接。
+
+:::note
+`[AspireExport]` 上的 `Description` 属性仍作为兼容性回退受到支持，但新的导出应使用 XML 文档注释。当在新的导出上设置 `Description` 时，分析器会报告 `ASPIREEXPORT015` 错误。
+:::
+
+### 保持能力 ID 唯一
+
+运行时通过**能力 ID** 调度 TypeScript AppHost 调用。能力 ID 比 C# 方法签名限制更严格：它不包含 C# 接收者类型、参数列表或重载签名。从 Aspire 13.3 开始，当同一程序集中的两个导出生成相同的能力 ID 时，分析器会报告 `ASPIREEXPORT013`。
+
+对于静态导出，生成的能力 ID 使用程序集名称和有效的导出 ID。以下方法虽然面向不同的 C# 类型，但会发生冲突：
+
+```csharp title="Duplicate capability ID"
+[AspireExport("configure")]
+public static void ConfigureBuilder(
+    this IDistributedApplicationBuilder builder,
+    string name)
+{
+    // ...
+}
+
+[AspireExport("configure")]
+public static IResourceBuilder<MyDatabaseResource> ConfigureDatabase(
+    this IResourceBuilder<MyDatabaseResource> builder,
+    string value)
+{
+    return builder;
+}
+```
+
+使用各自的 SDK 方法名称区分不同的导出 ID：
+
+```csharp title="Unique capability IDs with SDK method names"
+[AspireExport("configureBuilder", MethodName = "configure")]
+public static void ConfigureBuilder(
+    this IDistributedApplicationBuilder builder,
+    string name)
+{
+    // ...
+}
+
+[AspireExport("configureDatabase", MethodName = "configure")]
+public static IResourceBuilder<MyDatabaseResource> ConfigureDatabase(
+    this IResourceBuilder<MyDatabaseResource> builder,
+    string value)
+{
+    return builder;
+}
+```
+
+当在上下文类型上设置 `ExposeMethods = true` 或 `ExposeProperties = true` 时，公共实例成员也会生成能力。名称相同的重载实例方法会生成相同的默认能力 ID，因此要么只公开一个 ATS 友好的重载，要么使用 `[AspireExportIgnore]` 标记不受支持的重载，要么为每个导出的成员提供唯一的 `[AspireExport]` ID。还要检查生成的 SDK；并非每个已公开方法命名的边缘情况都会报告为生成的成员名称诊断。
+
+## 经过实战检验的编写模式
+
+在设计应同时在 C# AppHost 和生成的 SDK（例如 TypeScript）中显得自然的托管集成时，可将以下模式用作实现检查清单：
+
+1. 首先设计 ATS 契约：SDK 用户应看到的生成方法、DTO、值、回调以及文档。
+2. 保持 C# API 符合人体工程学：在有助于 C# 调用方的地方使用重载和丰富的实现类型。
+3. 通过显式导出、DTO/选项类型、联合类型、小型上下文/编辑器类型以及忽略仅限 C# 的重载，将 C# API 适配到 ATS。
+4. 将生成的 TypeScript SDK 作为第一个具体的生成 SDK 进行验证，但保持契约语言中立，以便未来的 SDK 可以共享它。
+5. 在发布前检查生成的签名和文档。
+
+### 该做与不该做检查清单
+
+| 该做                                                                                                                              | 不该做                                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 先设计 ATS 契约，再映射回 C#。                                                                          | 导出每个 C# 重载，并依赖重命名的生成方法来使 API 可用。                                       |
+| 保持运行时能力 ID 唯一，仅在需要让生成的方法名称不同时使用 `MethodName`。                    | 在多个方法间重用显式导出 ID，或设置与约定派生名称重复的显式 ID。                     |
+| 对跨语言输入使用扁平的 `[AspireDto]` 选项包、`init` 设置器、数组、记录和 `[AspireUnion]`。            | 将运行时句柄、委托、日志记录器、配置对象、服务提供程序或可变框架类型放入 DTO 输入。 |
+| 通过联合形态的方法参数或编辑器方法接受 ATS 值。                                                        | 将活动的资源句柄、终结点引用或表达式隐藏在 JSON DTO 中。                                            |
+| 对回调上下文和编辑器类型使用显式的 `[AspireExport]` 特性。                                                | 对大型框架式类型开启广泛的属性或方法展开。                                                  |
+| 使用语言中立的 XML 注释和 `ats-*` 替代标记记录每个导出的 API、DTO、参数和属性。 | 发布提及生成的 SDK 未公开的实现类型的 C# 特定描述。                         |
+| 使用分析器和 TypeScript AppHost 项目引用进行测试，然后检查生成的 `.d.ts` 签名。                   | 在未检查生成模块的情况下假设 C# API 形态是多语言安全的。                                                |
+
+### 设计 ATS 优先，而不是 C# 优先
+
+从你希望生成的 SDK 公开的 ATS 契约开始，然后将该契约映射回 C#。TypeScript 是当今测试和说明形态的实用方式，但设计目标是可与其他生成的 AppHost SDK 共享的 ATS 表面。优先选择一个清晰的 ATS 可见操作，而不是需要不同生成名称的一组 C# 重载。使用 DTO 选项包、`[AspireUnion]` 以及小型导出的上下文或编辑器类型来表示跨语言契约。
+
+如果可以合理地使用生成的 SDK，那么每个有文档的 AppHost 功能都应具有 ATS 元数据。例如，除非底层功能有意不对生成的 SDK 可用，否则健康检查、文件、终结点、命令或资源注解的 API 不应被记录为仅限 C# 的表面。
+
+### 将运行时 ID 与友好的方法名称分开
+
+能力 ID 是运行时调度标识符。请保持它们唯一且稳定。当约定派生的 ID 已经正确时，避免使用显式导出 ID，仅在运行时 ID 必须与友好的生成 SDK 方法名称不同时使用 `MethodName`。
+
+当多个重载描述同一个跨语言概念时，优先采用单个基于 DTO 的重载、联合参数或调度器式导出，而不是许多重命名方法的 ATS 可见重载。这通常能生成更好的 API 并避免冲突。
+
+```csharp title="Unique capability IDs with friendly SDK names"
+[AspireExport("configureServer", MethodName = "configure")]
+public static IResourceBuilder<MyServerResource> Configure(
+    this IResourceBuilder<MyServerResource> builder,
+    string value) => builder;
+
+[AspireExport("configureDatabase", MethodName = "configure")]
+public static IResourceBuilder<MyDatabaseResource> Configure(
+    this IResourceBuilder<MyDatabaseResource> builder,
+    string value) => builder;
+```
+
+在 TypeScript 中，这些方法会生成友好的重载方法名称：
+
+```typescript title="Friendly generated method names"
+await server.configure('server-value');
+await database.configure('database-value');
+```
+
+### 重载设计
+
+ATS 调度不是 C# 重载解析。能力 ID 在运行时标识一个可调用操作；它不包含 C# 接收者类型、参数列表、泛型约束或重载签名。请将导出的表面设计为你希望生成 SDK 用户调用的 API，然后在内部适配你的 C# 重载。
+
+:::caution[重载不是调度键]
+如果两个导出生成相同的能力 ID，或在同一目标类型上生成相同的成员名称，即使 C# 方法可以编译，生成的 SDK 也可能冲突。将表示同一概念的重载合并为联合或 DTO 形态的导出，并为真正不同的概念提供不同的生成方法名称。
+:::
+
+对重载集使用以下规则：
+
+- 如果重载表示**同一用户概念**，则导出**一个 ATS 方法**，并通过 DTO/选项对象、`[AspireUnion]` 或内部调度器来建模差异。
+- 如果重载表示**同一生成目标类型上的不同用户概念**，则为它们提供不同的导出 ID 和不同的生成方法名称。不要依赖 C# 签名来消除歧义。
+- 仅当运行时导出 ID 必须唯一，但生成的方位于**不同的目标类型**上且可以安全共享同一友好名称时，才使用 `MethodName`。
+- 使用 `[AspireExportIgnore]` 标记仅限 C# 的重载，特别是使用内插字符串处理程序、不可序列化回调或上下文、不透明预配类型或更适合由单个 ATS 友好的 DTO 或联合方法表示的方法。
+
+对于单一用户概念，C# 可以保留便利重载，但只导出一个生成形态：
+
+```csharp title="One exported shape for one concept"
+[AspireExportIgnore(Reason = "Use the ATS-friendly withInput export.")]
+public static IResourceBuilder<T> WithInput<T>(
+    this IResourceBuilder<T> builder,
+    string value)
+    where T : IResource => WithInputCore(builder, value);
+
+[AspireExportIgnore(Reason = "Use the ATS-friendly withInput export.")]
+public static IResourceBuilder<T> WithInput<T>(
+    this IResourceBuilder<T> builder,
+    EndpointReference endpoint)
+    where T : IResource => WithInputCore(builder, endpoint);
+
+[AspireExport("withInput")]
+internal static IResourceBuilder<T> WithInputForExport<T>(
+    this IResourceBuilder<T> builder,
+    [AspireUnion(
+        typeof(string),
+        typeof(EndpointReference),
+        typeof(ReferenceExpression))]
+    object value)
+    where T : IResource => WithInputCore(builder, value);
+```
+
+生成的 SDK 会以单一方法呈现：
+
+```typescript title="One generated method"
+await resource.withInput('literal-value');
+await resource.withInput(api.getEndpoint('https'));
+```
+
+对于重载系列，改为导出扁平选项对象：
+
+```csharp title="Options object for overload families"
+[AspireDto]
+public sealed class PublishOptions
+{
+    public string? Tag { get; init; }
+    public bool? Push { get; init; }
+}
+
+[AspireExport("publishAsImage")]
+internal static IResourceBuilder<T> PublishAsImageForExport<T>(
+    this IResourceBuilder<T> builder,
+    PublishOptions? options = null)
+    where T : IResource
+{
+    return PublishAsImageCore(builder, options);
+}
+```
+
+这会生成一个扁平的生成调用形态：
+
+```typescript title="Flat options object"
+await container.publishAsImage({ tag: 'v1', push: true });
+```
+
+对于同一目标上的不同概念，使用不同的生成方法名称：
+
+```csharp title="Distinct concepts on one target"
+[AspireExport]
+public static IResourceBuilder<MyResource> WithHttpEndpoint(
+    this IResourceBuilder<MyResource> builder,
+    int? port = null) => builder;
+
+[AspireExport]
+public static IResourceBuilder<MyResource> WithGrpcEndpoint(
+    this IResourceBuilder<MyResource> builder,
+    int? port = null) => builder;
+```
+
+消费者会看到不同的生成方法：
+
+```typescript title="Distinct generated methods"
+await service.withHttpEndpoint({ port: 8080 });
+await service.withGrpcEndpoint({ port: 9090 });
+```
+
+不要使用 `MethodName` 让多个导出在同一目标类型上获得相同的生成方法名称。即使运行时能力 ID 唯一，这也会导致生成的 SDK 成员冲突。如果生成的目标类型相同，请选择不同的生成方法名称，或将重载合并为一个联合或 DTO 形态的导出。
+
+### 有意识地展开成员
+
+将 `ExposeProperties = true` 和 `ExposeMethods = true` 视为广泛的展开开关。它们会导出类型上所有兼容的公共成员，包括适用的继承成员。这对小型专用句柄或上下文类型很方便，但对广泛的框架式类型有风险，因为生成的 SDK 成员名称可能与扩展方法或其他已公开成员冲突。
+
+在回调上下文和编辑器类型上优先使用显式的 `[AspireExport]` 特性，并对仅限 C#、属于内部实现细节或在生成的 SDK 中没有用处的成员使用 `[AspireExportIgnore]`。
+
+:::caution[展开的成员共享生成 SDK 表面]
+已公开的属性、已公开的实例方法和已导出的扩展方法都可能成为同一生成 SDK 类型上的成员。除非已经检查过生成的 SDK，否则避免整体公开宽泛类型。如果某个属性和方法会生成相同的成员名称，请重命名其中一个生成成员、忽略其中一个成员，或将 API 拆分为更小的 ATS 优先上下文或编辑器类型。
+:::
+
+```csharp title="Explicit callback context exports"
+[AspireExport]
+public sealed class MyCallbackContext(
+    IResource resource,
+    Dictionary<string, object> environmentVariables,
+    IServiceProvider services)
+{
+    [AspireExport]
+    public IResource Resource => resource;
+
+    [AspireExport]
+    internal EnvironmentEditor Environment => new(environmentVariables);
+
+    [AspireExportIgnore(Reason = "Implementation detail; not useful in generated SDKs.")]
+    public IServiceProvider Services => services;
+}
+```
+
+```csharp title="Avoid broad expansion on large contexts"
+// Avoid on broad context types unless every public member is intended for SDK users.
+[AspireExport(ExposeProperties = true, ExposeMethods = true)]
+public sealed class MyLargeContext
+{
+    // ...
+}
+```
+
+生成的成员命名必须按生成的目标类型逐一检查，而不仅仅按运行时能力 ID 检查。已公开属性与已导出的扩展方法之间可能发生冲突。继承的已公开属性也计入其中，且 `name`、`command` 或 `workingDirectory` 等常见名称可能与集成特定的方法冲突。只读或仅 `init` 的 C# 属性在生成的 SDK 中应可读取，但不应扩展为设置器。
+
+### 支持 ATS 值输入
+
+有些 API 需要接受并非纯 JSON 的值：字面量、终结点引用、资源引用、参数、连接字符串或表达式。请使用 `[AspireUnion]` 将这些值建模为导出方法或编辑器方法上的 ATS 值输入；不要将它们埋入 DTO 中，因为 DTO 是 JSON 形态的输入对象。
+
+```csharp title="ATS value input"
+[AspireExport]
+public static IResourceBuilder<T> WithSetting<T>(
+    this IResourceBuilder<T> builder,
+    string name,
+    [AspireUnion(
+        typeof(string),
+        typeof(ReferenceExpression),
+        typeof(EndpointReference),
+        typeof(IResourceBuilder<ParameterResource>),
+        typeof(IResourceBuilder<IResourceWithConnectionString>),
+        typeof(IExpressionValue))]
+    object value)
+    where T : IResourceWithEnvironment
+{
+    return WithSettingCore(builder, name, value);
+}
+```
+
+在 TypeScript 中，调用方可以直接传入 ATS 值：
+
+```typescript title="Passing ATS values"
+await resource.withSetting('MODE', 'debug');
+await resource.withSetting('UPSTREAM_URL', api.getEndpoint('https'));
+await resource.withSetting('ConnectionStrings__db', database);
+```
+
+### 使用 JSON 形态的输入
+
+DTO 是输入对象，而不是活动的资源句柄。保持 `[AspireDto]` 类型可 JSON 序列化，为输入属性使用 `init` 设置器，并将集合建模为值形态的数组或记录。避免通过 DTO 公开由运行时句柄支持的类型、可变框架集合、委托、日志记录器、配置对象或服务提供程序类型。
+
+对于只有一个可选选项 DTO 的 API，优先使用扁平的生成调用形态，例如 `addMyResource('name', { port: 5432 })`，而不是要求使用 `{ options: { port: 5432 } }`。如果现有 C# API 使用了无法干净序列化的丰富模型类型，请为导出的 API 添加一个小型 DTO 或选项类型。
+
+当方法的可选参数归约为单个名为 options 的 DTO 时，两个生成器都会展平调用形态。Go 生成器从 Aspire 13.5 开始应用此行为，且仅在没有同时存在的取消令牌或回调时应用。TypeScript 自 Aspire 13.3 起就展平单个选项 DTO；此外，即使存在尾随取消令牌，它仍会展平，并将该令牌呈现为独立参数。
+
+```csharp title="Flat options DTO"
+[AspireDto]
+public sealed class AddMyWorkerOptions
+{
+    public string? ImageTag { get; init; }
+    public string[] Args { get; init; } = [];
+}
+
+[AspireExport]
+public static IResourceBuilder<MyWorkerResource> AddMyWorker(
+    this IDistributedApplicationBuilder builder,
+    [ResourceName] string name,
+    AddMyWorkerOptions? options = null)
+{
+    var resource = new MyWorkerResource(
+        name,
+        options?.ImageTag,
+        options?.Args ?? []);
+
+    return builder.AddResource(resource);
+}
+```
+
+这会生成扁平的 TypeScript 调用形态：
+
+```typescript title="Flat generated call shape (TypeScript)"
+const worker = await builder.addMyWorker('worker', {
+  imageTag: '1.2.3',
+  args: ['--verbose'],
+});
+```
+
+```go title="Flat generated call shape (Go)"
+worker, err := builder.AddMyWorker("worker", &aspire.AddMyWorkerOptions{
+    ImageTag: aspire.StringPtr("1.2.3"),
+    Args:     []string{"--verbose"},
+})
+```
+
+集合形态的 DTO 输入在生成的 SDK 中也应表现为纯 JSON：
+
+```csharp title="Collection-valued DTO input"
+[AspireDto]
+public sealed class AccessRuleOptions
+{
+    public string[] AddressPrefixes { get; init; } = [];
+    public Dictionary<string, string> Tags { get; init; } = [];
+}
+```
+
+```typescript title="Plain JSON DTO input"
+await resource.withAccessRule({
+  addressPrefixes: ['10.0.0.0/24'],
+  tags: { environment: 'dev' },
+});
+```
+
+### 将回调视为异步且可重入
+
+生成的 SDK 回调可以回调到 ATS/RPC；在 TypeScript 中，这通常意味着回调可以 `await` 生成的 SDK 调用。请保持回调上下文类型小巧，只公开回调需要的成员，并优先使用编辑器对象而不是原始可变集合。
+
+如果导出的方法内联调用同步委托，请设置 `RunSyncOnBackgroundThread = true`，以便嵌套回调响应可以继续流转。这包括在第一个 `await` 之前调用同步委托的异步返回导出方法。在可能的情况下，请设计回调 API，使其不会在阻塞线程上重新进入 RPC。
+
+```csharp title="Inline callback invocation"
+[AspireExport(RunSyncOnBackgroundThread = true)]
+public static IResourceBuilder<MyWorkerResource> WithConfiguration(
+    this IResourceBuilder<MyWorkerResource> builder,
+    Action<MyConfigurationEditor> configure)
+{
+    var editor = new MyConfigurationEditor();
+    configure(editor);
+
+    return builder.WithEnvironment("MY_WORKER_CONFIG", editor.ToJson());
+}
+```
+
+### 编写语言中立的文档注释
+
+将 XML 文档注释视为 ATS 契约的一部分。为导出的方法、DTO、参数、属性和值目录编写文档，因为生成的 SDK 文档来自这些注释。保持措辞语言中立，并描述生成的契约而不是 C# 特定的实现细节。当标准 XML 注释需要生成 SDK 特定的描述时，请使用 `ats-*` 替代标记；TypeScript SDK 会将生成的文档呈现为 JSDoc。
+
+```csharp title="Language-neutral export docs"
+[AspireDto]
+public sealed class AddMyDatabaseDocsOptions
+{
+    /// <summary>The database engine version.</summary>
+    public string? Version { get; init; }
+}
+
+/// <summary>Adds a MyDatabase resource.</summary>
+/// <param name="builder">The distributed application builder.</param>
+/// <param name="name">The resource name.</param>
+/// <param name="options">Optional database configuration.</param>
+/// <returns>The MyDatabase resource builder.</returns>
+[AspireExport]
+public static IResourceBuilder<MyDatabaseResource> AddMyDatabase(
+    this IDistributedApplicationBuilder builder,
+    [ResourceName] string name,
+    AddMyDatabaseDocsOptions? options = null)
+{
+    return builder.AddResource(new MyDatabaseResource(name, options));
+}
+```
+
+### 验证生成的形态
+
+使用分析器以及引用集成项目的 TypeScript AppHost。在 `aspire restore` 或 `aspire run` 生成模块后，检查生成的导入和 `.d.ts` 签名，以确认方法名称、DTO 形态、回调访问器和文档元数据与你预期的 API 匹配。生成的 TypeScript API 大量使用 promise，因此请 await 构建器和链式调用、await `PropertyAccessor` 的读取和写入，并查阅生成的 `.d.ts` 签名以了解服务提供程序方法和回调访问器。新的 TypeScript AppHost 使用 `apphost.mts` 和 `.aspire/modules/*.mjs` 导入；旧版 `apphost.ts` 项目仍受支持，并可能使用 `.modules/*.js` 导入。
+
+```typescript title="Await generated AppHost APIs"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const worker = await builder.addMyWorker('worker');
+await worker.withConfiguration(async (config) => {
+  await config.set('mode', 'debug');
+});
+
+await builder.build().run();
+```
+
+## 导出资源类型
+
+使用 `[AspireExport]` 标记资源类型，以便 TypeScript SDK 可以将它们引用为带类型的句柄。设置 `ExposeProperties = true` 可使所有公共属性作为能力访问，或使用 `[AspireExport]` 标注单个属性以获得细粒度控制：
+
+```csharp title="MyDatabaseResource.cs"
+[AspireExport(ExposeProperties = true)]
+public sealed class MyDatabaseResource(string name)
+    : ContainerResource(name), IResourceWithConnectionString
+{
+    /// <summary>
+    /// Gets the primary endpoint for the database.
+    /// </summary>
+    public EndpointReference PrimaryEndpoint => new(this, "tcp");
+
+    /// <summary>
+    /// Internal implementation detail — not exported.
+    /// </summary>
+    [AspireExportIgnore]
+    public string InternalConnectionPool { get; set; } = "";
+}
+
+[AspireExport]
+public sealed class MyDatabaseDatabaseResource(string name, MyDatabaseResource parent)
+    : Resource(name)
+{
+    // Your existing implementation...
+}
+```
+
+当 `ExposeProperties = true` 时，每个公共属性都会成为生成 SDK 中的能力。对不应公开的属性使用 `[AspireExportIgnore]`。
+
+你还可以设置 `ExposeMethods = true`，将公共实例方法与属性一起导出为能力。
+
+### 只读属性在 TypeScript 中的呈现方式
+
+代码生成器会区分只读属性、可变集合包装属性和标量或包装读写属性：
+
+- **只读属性**在 TypeScript 中生成异步方法：`property(): Promise<T>`。这包括只读的 `AspireList<T>` 和 `AspireDict<K,V>` 属性。
+- **可变集合包装属性**（例如带设置器的 `AspireList<T>` 或 `AspireDict<K,V>`）生成 `readonly` 同步包装属性。
+- **标量或包装读写属性**生成带异步 `get()` 和 `set(value)` 函数的属性访问器。
+
+只读或仅 `init` 的 C# 属性在生成的 SDK 中可以读取，但不应公开 TypeScript 设置器。如果 TypeScript 调用方需要改变状态，请改为导出显式方法或编辑器类型。
+
+例如，一个包含全部三种属性形态的 C# 类：
+
+```csharp title="Mixed property kinds"
+[AspireExport(ExposeProperties = true)]
+public class MyPropertyDemo
+{
+    /// <summary>Getter-only — becomes an async method in TypeScript.</summary>
+    public IResource Resource => _resource;
+
+    /// <summary>Getter-only collection — also becomes an async method in TypeScript.</summary>
+    public AspireList<string> DefaultTags { get; } = new();
+
+    /// <summary>Mutable collection wrapper — stays a readonly wrapper in TypeScript.</summary>
+    public AspireList<string> Tags { get; set; } = new();
+
+    /// <summary>Scalar read-write value — becomes a property accessor.</summary>
+    public string DisplayName { get; set; } = "";
+}
+```
+
+会生成以下 TypeScript 接口：
+
+```typescript title="Generated interface"
+export interface MyPropertyDemo {
+  toJSON(): MarshalledHandle;
+  resource(): Promise<IResourceHandle>; // getter-only → async method
+  defaultTags(): Promise<AspireList<string>>; // getter-only collection → async method
+  readonly tags: AspireList<string>; // mutable collection wrapper → readonly property
+  readonly displayName: PropertyAccessor<string>; // scalar read-write → async get/set accessor
+}
+```
+
+TypeScript AppHost 作者会将只读属性作为函数调用：
+
+```typescript title="Consuming the generated API"
+const resource = await context.resource();
+const defaultTags = await context.defaultTags();
+const tags = context.tags; // no await needed for mutable collection wrappers
+const displayName = await context.displayName.get();
+await context.displayName.set('api');
+```
+
+:::tip
+当 TypeScript 侧应将值视为一次读取的异步操作时，优先使用只读属性（`=> value;` 或没有设置器的 `{ get; }`）。当 TypeScript 代码需要直接添加、删除或迭代值时，请使用 `AspireList<T>` 和 `AspireDict<K,V>`。
+:::
+
+## 回调上下文类型与 ATS 优先的编辑器模式
+
+当你导出的方法接受回调（例如 `withEnvironmentCallback`、`withArgsCallback` 或 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithUrls" />）时，回调会接收一个 _context_ 对象。为了兼容 ATS，上下文类型应遵循 ATS 优先的设计：
+
+1. 在上下文类上使用 `[AspireExport]`（而不是 `ExposeProperties = true`）。
+2. 仅使用单个 `[AspireExport]` 特性标注生成 SDK 调用方需要的属性。
+3. 对于可变状态（环境变量、命令行参数、URL 列表），公开一个小型 _editor_ 类，而不是原始集合。
+
+### 定义编辑器类
+
+编辑器包装可变集合，并公开特定操作 —— 通常是 `add`、`set` 或 `remove` —— 而不是将原始集合交给 TypeScript：
+
+```csharp title="EnvironmentEditor.cs"
+/// <summary>
+/// Provides an ATS-first editor for environment variables within polyglot callbacks.
+/// </summary>
+[AspireExport]
+internal sealed class EnvironmentEditor(Dictionary<string, object> environmentVariables)
+{
+    /// <summary>Sets an environment variable.</summary>
+    /// <param name="name">The environment variable name.</param>
+    /// <param name="value">The environment variable value.</param>
+    [AspireExport]
+    public void Set(
+        string name,
+        [AspireUnion(
+            typeof(string),
+            typeof(ReferenceExpression),
+            typeof(EndpointReference),
+            typeof(IResourceBuilder<ParameterResource>),
+            typeof(IResourceBuilder<IResourceWithConnectionString>))]
+        object value)
+    {
+        environmentVariables[name] = value;
+    }
+}
+```
+
+### 定义回调上下文
+
+为生成 SDK 调用方需要的每个属性使用单独的 `[AspireExport]` 特性。将编辑器作为只读属性传递，以便 TypeScript 调用方将其作为异步方法接收：
+
+```csharp title="MyCallbackContext.cs"
+[AspireExport]
+public sealed class MyCallbackContext(
+    DistributedApplicationExecutionContext executionContext,
+    IResource resource,
+    Dictionary<string, object> environmentVariables)
+{
+    /// <summary>Gets the resource associated with this callback.</summary>
+    [AspireExport]
+    public IResource Resource => resource;
+
+    /// <summary>Gets the execution context.</summary>
+    [AspireExport]
+    public DistributedApplicationExecutionContext ExecutionContext => executionContext;
+
+    /// <summary>Gets the environment variable editor.</summary>
+    [AspireExport]
+    internal EnvironmentEditor Environment => new(environmentVariables);
+}
+```
+
+### 导出回调方法
+
+导出接受回调的扩展方法，使用 `Action<MyCallbackContext>` 作为参数类型：
+
+```csharp title="MyResourceBuilderExtensions.cs"
+/// <summary>Configures the resource using a callback.</summary>
+/// <param name="builder">The resource builder.</param>
+/// <param name="configure">The callback to configure the resource.</param>
+/// <returns>The resource builder.</returns>
+[AspireExport]
+public static IResourceBuilder<MyResource> WithMyCallback(
+    this IResourceBuilder<MyResource> builder,
+    Action<MyCallbackContext> configure)
+{
+    return builder.WithAnnotation(new MyCallbackAnnotation(configure));
+}
+```
+
+生成的 TypeScript API 接受异步箭头函数：
+
+```typescript title="Consuming the callback API"
+await myResource.withMyCallback(async (context) => {
+  const resource = await context.resource();
+  const env = await context.environment();
+  await env.set('MY_KEY', 'my-value');
+});
+```
+
+:::note
+`Action<T>` 委托类型与 ATS 兼容。TypeScript 侧会接收一个异步函数。如果你导出的方法内联调用该同步委托，请在 `[AspireExport]` 上使用 `RunSyncOnBackgroundThread = true`，以便运行时可以处理嵌套的异步回调响应而不阻塞 RPC 调度器。
+:::
+
+类型为 `Action<IResourceBuilder<T>>`（具体导出资源类型的构建器，而不是普通回调上下文）的回调参数会使用该具体资源类型的标识进行封送，因此生成的来宾语言包装器在运行时会解析为正确的带类型句柄 —— 例如，接收 `RedisCommanderResource` 构建器的 Python 回调可以直接在其上调用 `with_host_port`。
+
+## 回调服务提供程序中可用的服务
+
+多个 ATS 回调上下文通过 `services()` 或 `serviceProvider()` 访问器公开 `IServiceProvider` 句柄。这些访问器是异步 `PropertyAccessor` 值，因此请先 await 它们，再使用返回的服务提供程序。例如，资源事件公开 `await event.services()`，命令上下文公开 `await context.serviceProvider()`，`DistributedApplicationExecutionContext` 公开 `await executionContext.serviceProvider()`。
+
+在 TypeScript 中，请使用服务提供程序上 ATS 友好的方法，而不是 C# 泛型依赖注入模式。例如，调用 `services.getLoggerFactory()` 而不是 `serviceProvider.GetRequiredService<ILoggerFactory>()`。
+
+```typescript title="Using a callback service provider"
+await builder.subscribeBeforeStart(async (event) => {
+  const services = await event.services();
+  const loggerFactory = services.getLoggerFactory();
+  const logger = loggerFactory.createLogger('AppHost');
+
+  logger.logInformation('The AppHost is starting.');
+});
+```
+
+生成的 TypeScript SDK 会公开以下服务提供程序方法：
+
+- [`getDistributedApplicationModel()`](/reference/api/typescript/aspire.hosting/getdistributedapplicationmodel/) 返回 [`DistributedApplicationModel`](/reference/api/typescript/aspire.hosting/distributedapplicationmodel/)。使用 [`getResources()`](/reference/api/typescript/aspire.hosting/distributedapplicationmodel/getresources/) 检查应用程序资源，或使用 [`findResourceByName()`](/reference/api/typescript/aspire.hosting/distributedapplicationmodel/findresourcebyname/) 按名称定位资源。
+- [`getLoggerFactory()`](/reference/api/typescript/aspire.hosting/getloggerfactory/) 返回 [`ILoggerFactory`](https://learn.microsoft.com/dotnet/api/microsoft.extensions.logging.iloggerfactory)。使用 [`createLogger()`](/reference/api/typescript/aspire.hosting/createlogger/) 创建命名日志记录器，然后使用 [`logInformation()`](/reference/api/typescript/aspire.hosting/loginformation/)、[`logWarning()`](/reference/api/typescript/aspire.hosting/logwarning/)、[`logError()`](/reference/api/typescript/aspire.hosting/logerror/) 或 [`logDebug()`](/reference/api/typescript/aspire.hosting/logdebug/) 写入消息。
+- [`getResourceLoggerService()`](/reference/api/typescript/aspire.hosting/getresourceloggerservice/) 返回 [`ResourceLoggerService`](/reference/api/typescript/aspire.hosting/resourceloggerservice/)。使用 [`completeLog()`](/reference/api/typescript/aspire.hosting/resourceloggerservice/completelog/) 或 [`completeLogByName()`](/reference/api/typescript/aspire.hosting/resourceloggerservice/completelogbyname/) 完成资源日志流。
+- [`getResourceNotificationService()`](/reference/api/typescript/aspire.hosting/getresourcenotificationservice/) 返回 [`ResourceNotificationService`](/reference/api/typescript/aspire.hosting/resourcenotificationservice/)。使用 [`publishResourceUpdate()`](/reference/api/typescript/aspire.hosting/resourcenotificationservice/publishresourceupdate/)、[`tryGetResourceState()`](/reference/api/typescript/aspire.hosting/resourcenotificationservice/trygetresourcestate/)、[`waitForDependencies()`](/reference/api/typescript/aspire.hosting/resourcenotificationservice/waitfordependencies/)、[`waitForResourceHealthy()`](/reference/api/typescript/aspire.hosting/resourcenotificationservice/waitforresourcehealthy/)、[`waitForResourceState()`](/reference/api/typescript/aspire.hosting/resourcenotificationservice/waitforresourcestate/) 或 [`waitForResourceStates()`](/reference/api/typescript/aspire.hosting/resourcenotificationservice/waitforresourcestates/) 发布资源更新、检查状态或等待就绪。
+- [`getUserSecretsManager()`](/reference/api/typescript/aspire.hosting/getusersecretsmanager/) 返回 [`IUserSecretsManager`](/reference/api/typescript/aspire.hosting/iusersecretsmanager/)。使用 `await secrets.isAvailable()` 和 `await secrets.filePath()`（或这些属性访问器上的 `.get()` 方法）读取用户机密的可用性和路径，设置或删除机密，并使用 [`getOrSetSecret()`](/reference/api/typescript/aspire.hosting/iusersecretsmanager/getorsetsecret/)、[`trySetSecret()`](/reference/api/typescript/aspire.hosting/iusersecretsmanager/trysetsecret/)、[`tryDeleteSecret()`](/reference/api/typescript/aspire.hosting/iusersecretsmanager/trydeletesecret/) 或 [`saveStateJson()`](/reference/api/typescript/aspire.hosting/iusersecretsmanager/savestatejson/) 持久化状态。
+- [`getAspireStore()`](/reference/api/typescript/aspire.hosting/getaspirestore/) 返回 [`IAspireStore`](/reference/api/typescript/aspire.hosting/iaspirestore/)。当生成的产物需要稳定路径时，使用 [`getFileNameWithContent()`](/reference/api/typescript/aspire.hosting/iaspirestore/getfilenamewithcontent/) 创建确定性文件副本。
+- [`getEventing()`](/reference/api/typescript/aspire.hosting/geteventing/) 返回 [`IDistributedApplicationEventing`](/reference/api/typescript/aspire.hosting/idistributedapplicationeventing/)。可以在回调中访问事件基础设施，包括用于取消由 `subscribeBeforeStart()` 和 `subscribeAfterResourcesCreated()` 等构建器级辅助方法创建的事件订阅的 [`unsubscribe()`](/reference/api/typescript/aspire.hosting/idistributedapplicationeventing/unsubscribe/)。
+- [`getResourceCommandService()`](/reference/api/typescript/aspire.hosting/getresourcecommandservice/) 返回 [`ResourceCommandService`](/reference/api/typescript/aspire.hosting/resourcecommandservice/)。当命令或事件回调需要编排资源操作时，使用 [`executeCommandAsync()`](/reference/api/typescript/aspire.hosting/resourcecommandservice/executecommandasync/) 执行另一个命令。
+
+### 检查应用程序模型
+
+当回调代码需要检查或定位 AppHost 模型中的资源时，请使用 `getDistributedApplicationModel()`：
+
+```typescript title="Inspecting AppHost resources"
+await builder.subscribeAfterResourcesCreated(async (event) => {
+  const services = await event.services();
+  const model = services.getDistributedApplicationModel();
+  const resources = model.getResources();
+  const api = model.findResourceByName('api');
+});
+```
+
+### 写入日志
+
+使用 `getLoggerFactory()` 从公开服务提供程序的回调中创建日志记录器：
+
+```typescript title="Writing logs from a callback"
+await builder.subscribeBeforeStart(async (event) => {
+  const services = await event.services();
+  const logger = services.getLoggerFactory().createLogger('startup');
+
+  logger.logInformation('Preparing resources.');
+});
+```
+
+### 处理资源状态与日志
+
+使用 `getResourceNotificationService()` 处理资源状态转换，使用 `getResourceLoggerService()` 处理资源日志流：
+
+```typescript title="Waiting for resource state"
+const cache = await builder.addRedis('cache');
+
+cache.onResourceReady(async (event) => {
+  const resource = await event.resource();
+  const services = await event.services();
+  const resourceName = resource.getResourceName();
+  const notifications = services.getResourceNotificationService();
+  const resourceLogs = services.getResourceLoggerService();
+
+  notifications.waitForResourceHealthy(resourceName);
+  resourceLogs.completeLog(resource);
+});
+```
+
+### 管理用户机密和生成的文件
+
+使用 `getUserSecretsManager()` 处理用户机密，使用 `getAspireStore()` 处理在 AppHost 执行期间创建的稳定文件：
+
+```typescript title="Using AppHost services"
+await builder.subscribeBeforeStart(async (event) => {
+  const services = await event.services();
+  const secrets = services.getUserSecretsManager();
+  const store = services.getAspireStore();
+  const model = services.getDistributedApplicationModel();
+  const api = model.findResourceByName('api');
+
+  if (await secrets.isAvailable()) {
+    secrets.getOrSetSecret(api, 'ApiKey', crypto.randomUUID());
+  }
+
+  const generatedFile = store.getFileNameWithContent(
+    'seed-data.json',
+    './seed-data.json'
+  );
+});
+```
+
+### 事件与命令服务
+
+当回调代码需要事件服务本身时，使用 `getEventing()`：
+
+```typescript title="Using eventing from services"
+const subscription = await builder.subscribeBeforeStart(async (event) => {
+  const services = await event.services();
+  const eventing = services.getEventing();
+
+  eventing.unsubscribe(subscription);
+});
+```
+
+当回调需要执行另一个资源命令时，使用 `getResourceCommandService()`。在注册命令之前，从 AppHost 执行上下文的服务提供程序中解析命令服务，然后在回调中捕获它：
+
+```typescript title="Executing a command from a callback"
+const executionContext = await builder.executionContext();
+const serviceProvider = await executionContext.serviceProvider();
+const commandService = serviceProvider.getResourceCommandService();
+
+const cache = await builder.addRedis('cache');
+await cache.withCommand('clear-cache', 'Clear Cache', async () => {
+  return { success: true };
+});
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withCommand('reset-all', 'Reset Everything', async (ctx) => {
+  const cancellationToken = await ctx.cancellationToken();
+
+  return commandService.executeCommandAsync(cache, 'clear-cache', {
+    arguments: { requestedBy: 'reset-all' },
+    cancellationToken,
+  });
+});
+```
+
+## 导出配置 DTO
+
+如果你的集成接受结构化配置，请使用 `[AspireDto]` 标记选项类。DTO 会在 TypeScript AppHost 和 .NET 运行时之间以 JSON 序列化：
+
+```csharp title="MyDatabaseOptions.cs"
+[AspireDto]
+public sealed class AddMyDatabaseOptions
+{
+    public required string Name { get; init; }
+    public int? Port { get; init; }
+    public string? ImageTag { get; init; }
+}
+```
+
+<Aside type="note">
+DTO 应只包含可序列化到 JSON 以及从 JSON 反序列化的属性。避免使用复杂的 .NET 类型 —— 例如 `IConfiguration`、`ILogger`，或 `Action` 和 `Func<T>` 等委托类型 —— 因为它们不可序列化，不适合用于 DTO。
+</Aside>
+
+### DTO 中的集合属性
+
+DTO 集合属性（例如 `List<T>`、`IList<T>`、`IEnumerable<T>`、数组或 `Dictionary<string, T>`）在 TypeScript SDK 中会生成为**值形态的 JSON 类型**。这意味着 AppHost 代码可以直接提供纯集合字面量，而不必构造由句柄支持的包装对象。
+
+例如，一个接受地址前缀和完全限定域名集合的 DTO：
+
+```csharp title="MyAccessRule.cs"
+[AspireDto]
+public sealed class MyAccessRule
+{
+    public List<string> AddressPrefixes { get; init; } = [];
+    public List<string> FullyQualifiedDomainNames { get; init; } = [];
+}
+```
+
+TypeScript SDK 会使用普通的 TypeScript 集合形态公开集合值：
+
+```typescript title="apphost.mts"
+const rule: MyAccessRule = {
+  addressPrefixes: ['203.0.113.0/24', '198.51.100.0/24'],
+  fullyQualifiedDomainNames: ['example.com'],
+};
+```
+
+:::note
+此行为仅适用于 DTO。**导出的资源类型**（使用 `[AspireExport]` 标注的类）上的可变集合属性仍使用由句柄支持的包装器，例如 `AspireList<T>`，以便来宾代码可以命令式地添加或删除值。DTO 使用值形态的类型，因为它们作为 JSON 输入对象消费，而不是作为活动句柄。
+:::
+
+## 导出值目录
+
+使用 `[AspireValue]` 将集成中不可变的预定义值导出到来宾 SDK，作为带类型的目录对象。当你的集成附带众所周知的常量或配置预设 —— 例如受支持的模型名称列表或区域标识符 —— 且 TypeScript AppHost 作者应能够引用它们而不必手动重建时，这很有用。
+
+### 定义值目录
+
+将 `[AspireValue]` 应用于公共静态字段（优先使用 `static readonly`）或带公共静态 getter 的公共静态属性。必需的 `catalogName` 参数设置来宾 SDK 中生成目录的根名称：
+
+```csharp title="MyModels.cs"
+using Aspire.Hosting;
+
+[AspireDto]
+public sealed class MyModel
+{
+    public required string Name { get; init; }
+    public required string Version { get; init; }
+}
+
+public static class MyModels
+{
+    public static class FastModels
+    {
+        /// <summary>A fast, lightweight model for simple tasks.</summary>
+        [AspireValue("MyModels")]
+        public static readonly MyModel Lite = new() { Name = "my-model-lite", Version = "1" };
+
+        /// <summary>A fast model with extended context support.</summary>
+        [AspireValue("MyModels")]
+        public static readonly MyModel LiteLong = new() { Name = "my-model-lite-long", Version = "1" };
+    }
+
+    public static class PowerModels
+    {
+        /// <summary>A high-capability model for complex tasks.</summary>
+        [AspireValue("MyModels")]
+        public static readonly MyModel Pro = new() { Name = "my-model-pro", Version = "2" };
+    }
+}
+```
+
+扫描器会在扫描时通过将每个字段或属性序列化为 JSON 来捕获值。它还会读取 XML 文档注释，以便在生成的目录中包含描述。
+
+### 在来宾 SDK 中使用目录值
+
+生成 SDK 后（例如使用 `aspire run`），该目录会作为 TypeScript SDK 中的嵌套对象提供。嵌套结构会镜像 C# 源的静态类层次结构：
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+import { MyModels } from './.aspire/modules/my-integration.mjs';
+
+const builder = await createBuilder();
+
+// Use predefined catalog values directly
+await builder.addMyService('svc', { model: MyModels.FastModels.Lite });
+
+await builder.build().run();
+```
+
+### 替代导出的名称
+
+默认情况下，导出的名称与字段或属性名称一致。使用 `Name` 属性替代它：
+
+```csharp title="Override exported name"
+[AspireValue("MyModels", Name = "lite")]
+public static readonly MyModel Lite = new() { Name = "my-model-lite", Version = "1" };
+```
+
+### 值目录约束
+
+- 导出的成员必须是**公共静态**字段或带公共静态 getter 的属性。不支持索引属性，非公共成员会被跳过并给出警告。
+- 目录路径（`catalogName`、嵌套静态类型名称和 `Name`）必须是有效的生成 SDK 标识符：以 ASCII 字母或 `_` 开头，后跟 ASCII 字母、数字或 `_`。
+- 重复的目录路径和父/叶节点路径冲突会被跳过。
+- 值必须是扫描器支持的复制形态：基元、枚举、数组、只读字典，以及递归仅包含受支持复制形态的 DTO。
+- 不要使用可变 `List<T>` 或 `Dictionary<K,V>`、句柄（`IResourceBuilder<T>`、资源实例）、委托、运行时状态或包含不受支持形态的 DTO。即使 `System.Text.Json` 可以序列化它们，这些值也会被跳过。
+- 值在扫描时**仅**捕获一次。它们会作为编译时常量生成到生成的 SDK 中，而不会在运行时刷新。
+
+:::note
+`[AspireValue]` 将预定义常量导出到生成的 SDK 中。它不是共享实时运行时状态的机制。对于运行时交互，请改用 `[AspireExport]` 方法。
+:::
+
+## 处理不兼容的重载
+
+有些 C# 重载使用了无法在生成的 SDK 中表示的类型（例如内插字符串处理程序、不可序列化的回调上下文或 C# 特定类型）。请使用 `[AspireExportIgnore]` 标记它们：
+
+```csharp title="Exclude incompatible overloads"
+// This overload works in generated SDKs — simple parameters
+/// <summary>Sets the maximum number of connections.</summary>
+/// <param name="builder">The resource builder.</param>
+/// <param name="maxConnections">The maximum number of connections.</param>
+/// <returns>The resource builder.</returns>
+[AspireExport]
+public static IResourceBuilder<MyDatabaseResource> WithConnectionStringLimit(
+    this IResourceBuilder<MyDatabaseResource> builder,
+    int maxConnections)
+{
+    // ...
+}
+
+// This overload uses a C#-specific type — exclude it
+[AspireExportIgnore(Reason = "ForwarderConfig is not ATS-compatible. Use the DTO-based overload.")]
+public static IResourceBuilder<MyDatabaseResource> WithConnectionStringLimit(
+    this IResourceBuilder<MyDatabaseResource> builder,
+    ForwarderConfig config)
+{
+    // ...
+}
+```
+
+<Aside type="caution">
+  当导出的类型上的公共扩展方法既缺少 `[AspireExport]` 也缺少 `[AspireExportIgnore]` 时，分析器会发出警告（ASPIREEXPORT008）。每个公共方法都必须被显式导出或排除。
+</Aside>
+
+## 联合类型
+
+当参数接受多种类型时，使用 `[AspireUnion]` 声明有效选项：
+
+```csharp title="Union type parameter"
+/// <summary>Sets an environment variable on the resource.</summary>
+/// <param name="builder">The resource builder.</param>
+/// <param name="name">The environment variable name.</param>
+/// <param name="value">The value, which may be a string, reference expression, or endpoint reference.</param>
+/// <returns>The resource builder.</returns>
+[AspireExport]
+public static IResourceBuilder<T> WithEnvironment<T>(
+    this IResourceBuilder<T> builder,
+    string name,
+    [AspireUnion(
+        typeof(string),
+        typeof(ReferenceExpression),
+        typeof(EndpointReference),
+        typeof(IResourceBuilder<ParameterResource>),
+        typeof(IResourceBuilder<IResourceWithConnectionString>),
+        typeof(IResourceBuilder<ExternalServiceResource>),
+        typeof(IExpressionValue))]
+    object value)
+    where T : IResourceWithEnvironment
+{
+    // ...
+}
+```
+
+联合中的所有类型都必须与 ATS 兼容。分析器（ASPIREEXPORT005、ASPIREEXPORT006）会在生成时验证联合声明。
+
+## 分析器诊断
+
+启用集成分析器后，它会报告以下诊断：
+
+| ID              | 严重性 | 说明                                                                                                                    |
+| --------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| ASPIREEXPORT001 | 错误    | 独立的 `[AspireExport]` 方法必须是静态的                                                                              |
+| ASPIREEXPORT002 | 错误    | 导出 ID 格式无效（必须匹配 `[a-zA-Z][a-zA-Z0-9.]*`）                                                                  |
+| ASPIREEXPORT003 | 错误    | 返回类型与 ATS 不兼容                                                                                              |
+| ASPIREEXPORT004 | 错误    | 参数类型与 ATS 不兼容                                                                                           |
+| ASPIREEXPORT005 | 警告  | `[AspireUnion]` 至少需要 2 个类型                                                                                      |
+| ASPIREEXPORT006 | 警告  | 联合类型与 ATS 不兼容                                                                                               |
+| ASPIREEXPORT007 | 警告  | 同一目标类型的导出 ID 重复                                                                                   |
+| ASPIREEXPORT008 | 警告  | 导出类型上的公共扩展方法缺少 `[AspireExport]` 或 `[AspireExportIgnore]`                                    |
+| ASPIREEXPORT009 | 警告  | 导出名称可能与其他集成冲突                                                                                |
+| ASPIREEXPORT010 | 警告  | 同步回调被内联调用 —— 在多语言 AppHost 中可能导致死锁                                                 |
+| ASPIREEXPORT011 | 警告  | 显式导出 ID 与约定派生名称相同                                                                         |
+| ASPIREEXPORT012 | 警告  | 回调上下文类型缺少 `[AspireExport]`                                                                                 |
+| ASPIREEXPORT013 | 警告  | 同一程序集的多个导出存在重复的多语言能力 ID                                                           |
+| ASPIREEXPORT014 | 错误    | 同一生成 SDK 目标类型上存在重复的生成多语言成员名称；请使用唯一的 `MethodName` 或合并重载 |
+| ASPIREEXPORT015 | 错误    | `[AspireExport(Description = ...)]` 已弃用 —— 请改用 XML 文档注释                                               |
+| ASPIREEXPORT016 | 警告  | DTO 属性是只读可变集合。请添加 init 访问器                                                            |
+
+零分析器警告或错误的干净生成是必需的基线。在发布集成之前，仍请验证生成的模块和签名。
+
+## 使用项目引用进行本地开发
+
+你可以在本地测试集成，而无需发布到 NuGet 源。在 TypeScript AppHost 的 `aspire.config.json` 中，将包的值设置为 `.csproj` 路径而不是版本号：
+
+```json title="aspire.config.json"
+{
+  "appHost": {
+    "path": "apphost.mts",
+    "language": "typescript/nodejs"
+  },
+  "packages": {
+    "Aspire.Hosting.Redis": "%ASPIRE_VERSION%",
+    "MyCompany.Hosting.MyDatabase": "../src/MyCompany.Hosting.MyDatabase/MyCompany.Hosting.MyDatabase.csproj"
+  }
+}
+```
+
+当 CLI 检测到 `.csproj` 路径时，它会在本地生成项目，并从生成的程序集生成 TypeScript SDK。这样你就可以迭代导出，而无需发布到源。
+
+<Aside type="note">
+  项目引用要求安装 .NET SDK（用于 `dotnet build`）。
+  仅 NuGet 路径（版本字符串）不需要 .NET SDK。
+</Aside>
+
+## 测试你的导出
+
+<Steps>
+
+1. 创建一个用于测试的 TypeScript AppHost：
+
+   ```bash title="Create test AppHost"
+   mkdir test-apphost && cd test-apphost
+   aspire init --language typescript
+   ```
+
+2. 在 `aspire.config.json` 中通过项目引用添加你的集成：
+
+   ```json title="aspire.config.json (packages section)"
+   {
+     "packages": {
+       "MyCompany.Hosting.MyDatabase": "../src/MyCompany.Hosting.MyDatabase/MyCompany.Hosting.MyDatabase.csproj"
+     }
+   }
+   ```
+
+3. 运行 `aspire run` 以生成 TypeScript SDK：
+
+   ```bash title="Generate SDK and start"
+   aspire run
+   ```
+
+4. 检查生成的 `.aspire/modules/` 目录中是否存在你的集成的 TypeScript 类型。验证导出的方法是否以正确的签名出现。
+
+5. 在 `apphost.mts` 中使用生成的 API：
+
+   ```typescript title="apphost.mts"
+   import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+   const builder = await createBuilder();
+
+   const db = await builder
+     .addMyDatabase('db', { port: 5432 })
+     .addDatabase('mydata')
+     .withDataVolume();
+
+   await builder.build().run();
+   ```
+
+</Steps>
+
+:::tip[排查生成的 AppHost 问题]
+如果生成的 TypeScript 行为与 C# API 不同，请先检查生成的 `.d.ts` 签名。对于新的 TypeScript AppHost，请检查 `.aspire/modules/*`；对于旧版 AppHost，请检查 `.modules/*`。如果 TypeScript 看不到某个方法，请验证集成包已还原、导出通过分析器检查，并且生成的模块包含该方法。然后使用 `aspire doctor` 排查版本和环境不匹配问题，并在 HTTPS 证书信任错误阻止本地 AppHost 执行时运行 `aspire certs trust`。
+:::
+
+## 受支持的类型
+
+以下类型与 ATS 兼容，可用于导出的方法签名：
+
+| 类别            | 类型                                                                                                                                                                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **基元**      | `string`、`bool`、`int`、`long`、`float`、`double`、`decimal`                                                                                                                                                                    |
+| **值类型**     | `DateTime`、`TimeSpan`、`Guid`、`Uri`                                                                                                                                                                                            |
+| **枚举**           | 任何枚举类型                                                                                                                                                                                                                    |
+| **句柄**         | `IResourceBuilder<T>`、`IDistributedApplicationBuilder`、使用 `[AspireExport]` 标记的资源类型                                                                                                                             |
+| **DTO**            | 使用 `[AspireDto]` 标记的类/结构                                                                                                                                                                                        |
+| **导出的值** | 使用 `[AspireValue]` 标记的静态字段/属性（在来宾 SDK 中作为目录常量生成）                                                                                                                                |
+| **集合**     | `List<T>`、`Dictionary<string, T>`、数组 —— 其中 `T` 与 ATS 兼容                                                                                                                                                         |
+| **委托**       | `Action<T>`、`Func<T>` 以及其他委托类型（对于内联调用同步回调的导出，包括在第一个 `await` 之前调用回调的异步返回导出，请使用 `RunSyncOnBackgroundThread = true`） |
+| **服务**        | `ILogger`、`IServiceProvider`、`IConfiguration`（已由核心框架导出）                                                                                                                                         |
+| **特殊**         | `ParameterResource`、`ReferenceExpression`、`EndpointReference`、`IExpressionValue`、`CancellationToken`                                                                                                                         |
+| **可空**        | 上述任何类型的可空形式（`T?`）                                                                                                                                                                                              |
+
+**不**与 ATS 兼容的类型包括：内插字符串处理程序，以及没有 `[AspireExport]` 或 `[AspireDto]` 的自定义复杂类型。
+
+## 另请参阅
+
+- [构建你的第一个应用](/zh-cn/get-started/first-app/?lang=typescript) —— TypeScript AppHost 入门
+- [用 TypeScript 编写托管集成](/zh-cn/extensibility/typescript-hosting-integrations/) —— 使用 TypeScript 而不是 C# 编写集成（实验性）
+- [自定义资源](/zh-cn/extensibility/custom-resources/) —— 创建自定义资源类型
+- [集成概述](/zh-cn/integrations/overview/) —— 可用的集成
