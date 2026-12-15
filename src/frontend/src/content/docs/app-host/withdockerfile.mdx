@@ -56,6 +56,24 @@ const container = await builder.addDockerfile(
     "mycontainer", "relative/context/path");
 ```
 </TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddDockerfile("mycontainer", "relative/context/path")
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
 </Tabs>
 
 Unless the context path argument is a rooted path the context path is interpreted as being relative to the AppHost project directory.
@@ -87,6 +105,35 @@ const container = (await builder.executionContext.isRunMode())
           "mycontainer", "relative/context/path", "Dockerfile.debug")
     : await builder.addDockerfile(
           "mycontainer", "relative/context/path", "Dockerfile.release");
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+isRunMode, err := builder.ExecutionContext().IsRunMode()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+dockerfile := "Dockerfile.release"
+if isRunMode {
+	dockerfile = "Dockerfile.debug"
+}
+
+builder.AddDockerfile("mycontainer", "relative/context/path",
+	aspire.AddDockerfileDockerfilePath(dockerfile))
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
 ```
 </TabItem>
 </Tabs>
@@ -121,6 +168,28 @@ const pgsql = await builder.addPostgres("pgsql");
 // built from your Dockerfile, while keeping PostgreSQL-specific functionality.
 await pgsql.withDockerfile("path/to/context");
 await pgsql.withPgAdmin(); // Still works because it's still a PostgreSQL resource.
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+// This replaces the default PostgreSQL container image with a custom one
+// built from your Dockerfile, while keeping PostgreSQL-specific functionality
+builder.AddPostgres("pgsql").
+	WithDockerfile("path/to/context").
+	WithPgAdmin() // Still works because it's still a PostgreSQL resource
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
 ```
 </TabItem>
 </Tabs>
@@ -188,6 +257,37 @@ await builder.addDockerfileBuilder("frontend", "../frontend", configureDockerfil
 await builder.build().run();
 ```
 </TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddDockerfileBuilder("frontend", "../frontend", func(ctx aspire.DockerfileBuilderCallbackContext) {
+	dockerfile := ctx.Builder()
+
+	dockerfile.From("node:22-alpine", aspire.FromStageName("build")).
+		WorkDir("/app").
+		Copy("package*.json", "./").
+		Run("npm ci").
+		Copy(".", ".").
+		Run("npm run build")
+
+	dockerfile.From("nginx:alpine", aspire.FromStageName("runtime")).
+		CopyFrom("build", "/app/dist", "/usr/share/nginx/html").
+		Expose(80)
+}, aspire.AddDockerfileBuilderStage("runtime"))
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
 </Tabs>
 
 `WithDockerfileBuilder` applies a generated Dockerfile to an existing container resource. The image name provided when the resource is created is replaced by the generated Dockerfile build during publish:
@@ -234,6 +334,30 @@ await builder
   });
 
 await builder.build().run();
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddContainer("frontend", "nginx:alpine").
+	WithDockerfileBuilder("../frontend", func(ctx aspire.DockerfileBuilderCallbackContext) {
+		ctx.Builder().
+			From("nginx:alpine", aspire.FromStageName("runtime")).
+			Copy(".", "/usr/share/nginx/html").
+			Expose(80)
+	}, aspire.DockerfileBuilderStage("runtime"))
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
 ```
 </TabItem>
 </Tabs>
@@ -289,6 +413,35 @@ await builder.build().run();
 ```
 
 </TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddDockerfileFactory("myapp", "../myapp", func(aspire.DockerfileFactoryContext) string {
+	// Return Dockerfile content as a string.
+	return `FROM node:22-alpine
+WORKDIR /app
+COPY . .
+RUN npm ci
+EXPOSE 3000
+CMD ["node", "server.js"]
+`
+})
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
 </Tabs>
 
 `WithDockerfileFactory` applies a factory-generated Dockerfile to an existing container resource:
@@ -331,6 +484,32 @@ await builder.build().run();
 ```
 
 </TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddContainer("myapp", "placeholder").
+	WithDockerfileFactory("../myapp", func(aspire.DockerfileFactoryContext) string {
+		return `FROM nginx:alpine
+COPY dist/ /usr/share/nginx/html
+EXPOSE 80
+`
+	})
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
 </Tabs>
 
 ## Pass build arguments
@@ -354,6 +533,25 @@ const builder = await createBuilder();
 
 const container = await builder.addDockerfile("mygoapp", "relative/context/path");
 await container.withBuildArg("GO_VERSION", "1.22");
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddDockerfile("mygoapp", "relative/context/path").
+	WithBuildArg("GO_VERSION", "1.22")
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
 ```
 </TabItem>
 </Tabs>
@@ -381,6 +579,27 @@ const goVersion = await builder.addParameter("goversion");
 
 const container = await builder.addDockerfile("mygoapp", "relative/context/path");
 await container.withBuildArg("GO_VERSION", goVersion);
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+goVersion := builder.AddParameter("goversion")
+
+builder.AddDockerfile("mygoapp", "relative/context/path").
+	WithBuildArg("GO_VERSION", goVersion)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
 ```
 </TabItem>
 </Tabs>
@@ -433,6 +652,27 @@ const accessToken = await builder.addParameter("accesstoken", { secret: true });
 
 const container = await builder.addDockerfile("myapp", "relative/context/path");
 await container.withBuildSecret("ACCESS_TOKEN", accessToken);
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+accessToken := builder.AddParameter("accesstoken", aspire.AddParameterSecret(true))
+
+builder.AddDockerfile("myapp", "relative/context/path").
+	WithBuildSecret("ACCESS_TOKEN", accessToken)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
 ```
 </TabItem>
 </Tabs>

@@ -47,6 +47,11 @@ For the Redis examples, install the hosting integration in your AppHost. Running
 <InstallPackage packageName="Aspire.Hosting.Redis" cliOnly />
 
 </TabItem>
+<TabItem id='go' label='Go'>
+
+<InstallPackage packageName="Aspire.Hosting.Redis" cliOnly />
+
+</TabItem>
 </Tabs>
 
 <Tabs syncKey='console-app-lang'>
@@ -61,6 +66,11 @@ Install the .NET hosting integration in your AppHost. It provides `AddDotnetProj
 
 </TabItem>
 <TabItem id='typescript' label='TypeScript'>
+
+<InstallPackage packageName="Aspire.Hosting.Dotnet" cliOnly />
+
+</TabItem>
+<TabItem id='go' label='Go'>
 
 <InstallPackage packageName="Aspire.Hosting.Dotnet" cliOnly />
 
@@ -103,6 +113,30 @@ await builder.build().run();
 ```
 
 </TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+cache := builder.AddRedis("cache")
+
+// Add a console app project to the AppHost
+builder.AddDotnetProject("processor", "../MyConsoleApp/MyConsoleApp.csproj").
+	WithReference(cache)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
 </Tabs>
 
 The `processor` project receives the `ConnectionStrings__cache` environment variable at runtime, just like any other project type.
@@ -126,6 +160,11 @@ Install the JavaScript hosting integration in your AppHost. It provides `AddNode
 
 </TabItem>
 <TabItem id='typescript' label='TypeScript'>
+
+<InstallPackage packageName="Aspire.Hosting.JavaScript" cliOnly />
+
+</TabItem>
+<TabItem id='go' label='Go'>
 
 <InstallPackage packageName="Aspire.Hosting.JavaScript" cliOnly />
 
@@ -165,6 +204,30 @@ await builder
   .withReference(cache);
 
 await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+cache := builder.AddRedis("cache")
+
+// Add a Node.js console app to the AppHost
+builder.AddNodeApp("processor", "../processor", "index.js").
+	WithReference(cache)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
 ```
 
 </TabItem>
@@ -306,6 +369,30 @@ Console apps using the .NET Generic Host can use the same service discovery infr
     ```
 
     </TabItem>
+    <TabItem id='go' label='Go'>
+
+    ```go title="apphost.go"
+    builder, err := aspire.CreateBuilder()
+    if err != nil {
+    	log.Fatal(aspire.FormatError(err))
+    }
+
+    catalog := builder.AddDotnetProject("catalog", "../CatalogService/CatalogService.csproj")
+
+    builder.AddDotnetProject("processor", "../MyConsoleApp/MyConsoleApp.csproj").
+    	WithReference(catalog).
+    	WaitFor(catalog)
+
+    app, err := builder.Build()
+    if err != nil {
+    	log.Fatal(aspire.FormatError(err))
+    }
+    if err := app.Run(); err != nil {
+    	log.Fatal(aspire.FormatError(err))
+    }
+    ```
+
+    </TabItem>
     </Tabs>
 
 </Steps>
@@ -383,6 +470,30 @@ Node.js apps don't use the .NET service discovery resolver. Instead, they read t
     await processor.waitFor(catalog);
 
     await builder.build().run();
+    ```
+
+    </TabItem>
+    <TabItem id='go' label='Go'>
+
+    ```go title="apphost.go"
+    builder, err := aspire.CreateBuilder()
+    if err != nil {
+    	log.Fatal(aspire.FormatError(err))
+    }
+
+    catalog := builder.AddDotnetProject("catalog", "../CatalogService/CatalogService.csproj")
+
+    builder.AddNodeApp("processor", "../processor", "index.js").
+    	WithReference(catalog).
+    	WaitFor(catalog)
+
+    app, err := builder.Build()
+    if err != nil {
+    	log.Fatal(aspire.FormatError(err))
+    }
+    if err := app.Run(); err != nil {
+    	log.Fatal(aspire.FormatError(err))
+    }
     ```
 
     </TabItem>
@@ -540,6 +651,11 @@ The following model also provides a PostgreSQL database. Install its hosting int
 <InstallPackage packageName="Aspire.Hosting.PostgreSQL" cliOnly />
 
 </TabItem>
+<TabItem id='go' label='Go'>
+
+<InstallPackage packageName="Aspire.Hosting.PostgreSQL" cliOnly />
+
+</TabItem>
 </Tabs>
 
 The database reference supplies connection information, but the worker above doesn't yet use it. To add database operations, configure a client as described in [Connect to PostgreSQL](/integrations/databases/postgres/postgres-connect/).
@@ -590,6 +706,32 @@ await builder.build().run();
 ```
 
 </TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+cache := builder.AddRedis("cache")
+db := builder.AddPostgres("postgres").AddDatabase("app-db")
+
+builder.AddDotnetProject("data-worker", "../DataWorker/DataWorker.csproj").
+	WithReference(cache).
+	WithReference(db).
+	WaitFor(db)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
 </Tabs>
 
 </TabItem>
@@ -636,6 +778,32 @@ await worker.withReference(db);
 await worker.waitFor(db);
 
 await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+cache := builder.AddRedis("cache")
+db := builder.AddPostgres("postgres").AddDatabase("app-db")
+
+builder.AddNodeApp("data-worker", "../data-worker", "worker.js").
+	WithReference(cache).
+	WithReference(db).
+	WaitFor(db)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
 ```
 
 </TabItem>
@@ -692,6 +860,27 @@ await builder.build().run();
 ```
 
 </TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddDotnetProject("tool", "../MyInteractiveTool/MyInteractiveTool.csproj").
+	WithExplicitStart()
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
 </Tabs>
 
 </TabItem>
@@ -723,6 +912,27 @@ const tool = await builder.addNodeApp('tool', '../tool', 'index.js');
 await tool.withExplicitStart();
 
 await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddNodeApp("tool", "../tool", "index.js").
+	WithExplicitStart()
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
 ```
 
 </TabItem>

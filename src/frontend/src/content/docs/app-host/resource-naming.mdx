@@ -62,6 +62,29 @@ builder.Build().Run();
 ```
 
 </TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+cache := builder.AddRedis("cache")
+
+builder.AddDotnetProject("api", "../MyApi/MyApi.csproj").
+	WithReference(cache)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
 </Tabs>
 
 The `api` project receives a `ConnectionStrings__cache` environment variable containing the Redis connection string.
@@ -133,6 +156,31 @@ builder.AddDotnetProject("worker", "../Worker/Worker.csproj")
     .WithReference(catalog);
 
 builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+db := builder.AddPostgres("postgres").AddDatabase("app-db")
+catalog := builder.AddDotnetProject("catalog-api", "../CatalogApi/CatalogApi.csproj")
+
+builder.AddDotnetProject("worker", "../Worker/Worker.csproj").
+	WithReference(db).
+	WithReference(catalog)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
 ```
 
 </TabItem>
@@ -228,6 +276,34 @@ var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
     .WithReference(messageBus);
 
 builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+postgres := builder.AddPostgres("postgres")
+appDb := postgres.AddDatabase("app-db")
+cache := builder.AddRedis("cache")
+messageBus := builder.AddRabbitMQ("message-bus")
+
+builder.AddDotnetProject("api", "../Api/Api.csproj").
+	WithReference(appDb).
+	WithReference(cache).
+	WithReference(messageBus)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
 ```
 
 </TabItem>

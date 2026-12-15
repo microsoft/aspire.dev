@@ -58,6 +58,30 @@ const pythonApp = await builder.addExecutable("api", "python", ".", ["-m", "uvic
 await builder.build().run();
 ```
 </TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+// Basic executable without arguments
+builder.AddExecutable("frontend", "node", ".", []string{"server.js"})
+
+// Executable with command-line arguments
+builder.AddExecutable("api", "python", ".", []string{
+	"-m", "uvicorn", "main:app", "--reload", "--host", "0.0.0.0", "--port", "8000",
+})
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
 </Tabs>
 
 This code demonstrates setting up a basic executable resource. The first example runs a Node.js server script, while the second starts a Python application using Uvicorn with specific configuration options passed as arguments directly to the `AddExecutable` method.
@@ -86,6 +110,25 @@ const builder = await createBuilder();
 
 // Arguments provided directly in addExecutable
 const app = await builder.addExecutable("vercel-dev", "vercel", ".", ["dev", "--listen", "3000"]);
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+// Arguments provided directly in AddExecutable
+builder.AddExecutable("vercel-dev", "vercel", ".", []string{"dev", "--listen", "3000"})
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
 ```
 </TabItem>
 </Tabs>
@@ -119,6 +162,29 @@ const postgres = (await builder.addPostgres("postgres")).addDatabase("appdb");
 const app = await builder.addExecutable("worker", "python", ".", ["worker.py"])
     .withReference(redis)      // Provides ConnectionStrings__cache
     .withReference(postgres);  // Provides ConnectionStrings__appdb
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+redis := builder.AddRedis("cache")
+postgres := builder.AddPostgres("postgres").AddDatabase("appdb")
+
+builder.AddExecutable("worker", "python", ".", []string{"worker.py"}).
+	WithReference(redis).   // Provides ConnectionStrings__cache
+	WithReference(postgres) // Provides ConnectionStrings__appdb
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
 ```
 </TabItem>
 </Tabs>
@@ -163,6 +229,31 @@ const app = await builder.addExecutable("app", "node", ".", ["app.js"])
     .withEnvironment("REDIS_PORT", redisPort);
 ```
 </TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+redis := builder.AddRedis("cache")
+redisEndpoint := redis.PrimaryEndpoint()
+
+// Provide individual connection details
+builder.AddExecutable("app", "node", ".", []string{"app.js"}).
+	WithReference(redis).
+	WithEnvironment("REDIS_HOST", redisEndpoint.Property(aspire.EndpointPropertyHost)).
+	WithEnvironment("REDIS_PORT", redisEndpoint.Property(aspire.EndpointPropertyPort))
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
 </Tabs>
 
 ## Practical example: Vercel CLI
@@ -205,6 +296,31 @@ const frontend = await builder.addExecutable("vercel-dev", "vercel", ".", ["dev"
 await builder.build().run();
 ```
 </TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+// Backend API
+api := builder.AddDotnetProject("api", "../Api/Api.csproj").
+	WithExternalHttpEndpoints()
+
+// Frontend with Vercel CLI
+builder.AddExecutable("vercel-dev", "vercel", ".", []string{"dev", "--listen", "3000"}).
+	WithEnvironment("API_URL", api.GetEndpoint("http")).
+	WithHttpEndpoint(aspire.HttpEndpointPort(3000), aspire.HttpEndpointName("http"))
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
 </Tabs>
 
 ## Configure endpoints
@@ -237,6 +353,31 @@ const frontend = await builder.addExecutable("webpack-dev", "npx", ".", ["webpac
 // Another service can reference the frontend
 const e2eTests = await builder.addExecutable("playwright", "npx", ".", ["playwright", "test"])
     .withEnvironment("BASE_URL", frontend.getEndpoint("http"));
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+frontend := builder.AddExecutable("webpack-dev", "npx", ".", []string{
+	"webpack", "serve", "--port", "8080", "--host", "0.0.0.0",
+}).
+	WithHttpEndpoint(aspire.HttpEndpointPort(8080), aspire.HttpEndpointName("http"))
+
+// Another service can reference the frontend
+builder.AddExecutable("playwright", "npx", ".", []string{"playwright", "test"}).
+	WithEnvironment("BASE_URL", frontend.GetEndpoint("http"))
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
 ```
 </TabItem>
 </Tabs>
@@ -273,6 +414,30 @@ const app = await builder.addExecutable("api", "uvicorn", ".", ["main:app", "--r
     .withEnvironment("START_TIME", new Date().toISOString());
 ```
 </TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddExecutable("api", "uvicorn", ".", []string{"main:app", "--reload", "--host", "0.0.0.0"}).
+	WithEnvironment("DEBUG", "true").
+	WithEnvironment("LOG_LEVEL", "info").
+	WithEnvironmentCallback(func(ctx aspire.EnvironmentCallbackContext) {
+		// Dynamic environment variables
+		_ = ctx.Environment().Set("START_TIME", time.Now().UTC().Format(time.RFC3339))
+	})
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
 </Tabs>
 
 ### `withEnvironment` API unification in Aspire 13.3
@@ -306,6 +471,25 @@ const frontend = await builder.addExecutable("frontend", "vercel", ".", ["dev"])
     .withRequiredCommand("vercel", { helpLink: "https://vercel.com/docs/cli" });
 
 await builder.build().run();
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddExecutable("frontend", "vercel", ".", []string{"dev"}).
+	WithRequiredCommand("vercel", aspire.RequiredCommandHelpLink("https://vercel.com/docs/cli"))
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
 ```
 </TabItem>
 </Tabs>
@@ -359,6 +543,34 @@ const worker = await builder.addExecutable("worker", "python", ".", ["worker.py"
 await builder.build().run();
 ```
 </TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddExecutable("worker", "python", ".", []string{"worker.py"}).
+	WithRequiredCommandValidation("python", func(ctx aspire.RequiredCommandValidationContext) aspire.RequiredCommandValidationResult {
+		resolvedPath, err := ctx.ResolvedPath()
+		if err != nil {
+			return ctx.Failure(aspire.FormatError(err))
+		}
+		if strings.Contains(resolvedPath, ".venv") {
+			return ctx.Success()
+		}
+		return ctx.Failure("Activate the project's virtual environment. Found: " + resolvedPath)
+	}, aspire.RequiredCommandValidationHelpLink("https://docs.python.org/3/library/venv.html"))
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
 </Tabs>
 
 A failed validation is reported the same way as a missing command: the warning and notification include your failure message, and the resource still attempts to start.
@@ -385,6 +597,25 @@ const builder = await createBuilder();
 
 const app = await builder.addExecutable("frontend", "npm", ".", ["start", "--port", "3000"])
     .publishAsDockerFile(async () => {});
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddExecutable("frontend", "npm", ".", []string{"start", "--port", "3000"}).
+	PublishAsDockerFile(func(aspire.ContainerResource) {})
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
 ```
 </TabItem>
 </Tabs>
@@ -424,6 +655,27 @@ const builder = await createBuilder();
 
 const app = await builder.addExecutable("frontend", "npm", ".", ["start"])
     .publishAsDockerFile(async () => {});
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddExecutable("frontend", "npm", ".", []string{"start"}).
+	PublishAsDockerFile(func(container aspire.ContainerResource) {
+		container.WithBuildArg("NODE_ENV", "production")
+	})
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
 ```
 </TabItem>
 </Tabs>
