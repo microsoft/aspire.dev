@@ -441,6 +441,23 @@ For JSON configuration:
 ```
 ````
 
+### Example secrets in code samples
+
+Every literal fake secret in docs (passwords, API keys, access keys, account keys, tokens, master keys) **must** start with `placeholder-`. Push-time secret scanning blocks fake credentials that look real; the [documented remediation](https://learn.microsoft.com/azure/devops/repos/security/github-advanced-security-secret-scanning#what-to-do-if-your-push-was-blocked) is to prepend `Placeholder` to example secrets.
+
+- Connection strings: `Password=placeholder-p@ssw0rd1`
+- URIs: `postgresql://postgres:placeholder-p%40ssw0rd1@localhost:5432`
+- Env vars and YAML: `POSTGRES_PASSWORD=placeholder-secret`
+- JSON and CLI values: `"Key": "placeholder-your-api-key"`, `aspire secret set Parameters:db-password placeholder-MySecretPassword123`
+
+Prefer reusing `placeholder-p@ssw0rd1` (URL-encoded `placeholder-p%40ssw0rd1`). Apply the prefix in every locale (`ja`, `zh-cn`). When you introduce a new fake value, add it to `.config/CredScanSuppressions.json`.
+
+Don't prefix:
+
+- Templated tokens such as `{key}`, `<password>`, or `${API_KEY}`, or elisions such as `AccountKey=...`.
+- Well-known public emulator keys (Azurite, Cosmos DB emulator, Azure SignalR emulator) that must stay verbatim to work.
+- Non-secret identifiers such as usernames or S3 access key IDs.
+
 ### Package Installation Components
 
 For hosting packages:
