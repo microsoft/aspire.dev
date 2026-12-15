@@ -273,7 +273,7 @@ var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
 var frontend = builder.AddExecutable(
         "vercel-dev", "vercel", ".", "dev", "--listen", "3000")
     .WithEnvironment("API_URL", api.GetEndpoint("http"))
-    .WithHttpEndpoint(port: 3000, name: "http");
+    .WithHttpEndpoint(port: 3000, name: "http", isProxied: false);
 
 builder.Build().Run();
 ```
@@ -291,7 +291,7 @@ const api = await builder.addDotnetProject("api", "./Api/Api.csproj")
 // Frontend with Vercel CLI
 const frontend = await builder.addExecutable("vercel-dev", "vercel", ".", ["dev", "--listen", "3000"])
     .withEnvironment("API_URL", api.getEndpoint("http"))
-    .withHttpEndpoint({ port: 3000, name: "http" });
+    .withHttpEndpoint({ port: 3000, name: "http", isProxied: false });
 
 await builder.build().run();
 ```
@@ -310,7 +310,7 @@ api := builder.AddDotnetProject("api", "../Api/Api.csproj").
 // Frontend with Vercel CLI
 builder.AddExecutable("vercel-dev", "vercel", ".", []string{"dev", "--listen", "3000"}).
 	WithEnvironment("API_URL", api.GetEndpoint("http")).
-	WithHttpEndpoint(aspire.HttpEndpointPort(3000), aspire.HttpEndpointName("http"))
+	WithHttpEndpoint(aspire.HttpEndpointPort(3000), aspire.HttpEndpointName("http"), aspire.HttpEndpointIsProxied(false))
 
 app, err := builder.Build()
 if err != nil {
@@ -334,7 +334,7 @@ var builder = DistributedApplication.CreateBuilder(args);
 
 var frontend = builder.AddExecutable(
         "webpack-dev", "npx", ".", "webpack", "serve", "--port", "8080", "--host", "0.0.0.0")
-    .WithHttpEndpoint(port: 8080, name: "http");
+    .WithHttpEndpoint(port: 8080, name: "http", isProxied: false);
 
 // Another service can reference the frontend
 var e2eTests = builder.AddExecutable("playwright", "npx", ".", "playwright", "test")
@@ -348,7 +348,7 @@ import { createBuilder } from './.aspire/modules/aspire.mjs';
 const builder = await createBuilder();
 
 const frontend = await builder.addExecutable("webpack-dev", "npx", ".", ["webpack", "serve", "--port", "8080", "--host", "0.0.0.0"])
-    .withHttpEndpoint({ port: 8080, name: "http" });
+    .withHttpEndpoint({ port: 8080, name: "http", isProxied: false });
 
 // Another service can reference the frontend
 const e2eTests = await builder.addExecutable("playwright", "npx", ".", ["playwright", "test"])
@@ -365,7 +365,7 @@ if err != nil {
 frontend := builder.AddExecutable("webpack-dev", "npx", ".", []string{
 	"webpack", "serve", "--port", "8080", "--host", "0.0.0.0",
 }).
-	WithHttpEndpoint(aspire.HttpEndpointPort(8080), aspire.HttpEndpointName("http"))
+	WithHttpEndpoint(aspire.HttpEndpointPort(8080), aspire.HttpEndpointName("http"), aspire.HttpEndpointIsProxied(false))
 
 // Another service can reference the frontend
 builder.AddExecutable("playwright", "npx", ".", []string{"playwright", "test"}).
@@ -381,6 +381,8 @@ if err := app.Run(); err != nil {
 ```
 </TabItem>
 </Tabs>
+
+The endpoint sets `isProxied` to `false` because the command listens on a fixed port. Otherwise, Aspire's proxy uses the same port and the command can't start.
 
 ## Environment configuration
 
@@ -544,6 +546,11 @@ await builder.build().run();
 ```
 </TabItem>
 <TabItem id='go' label='Go'>
+
+:::caution[Known issue]
+This Go example doesn't work in Aspire 17.0.1. The Go SDK can't return a result from a `WithRequiredCommandValidation` callback, so the resource fails to start.
+:::
+
 ```go title="apphost.go"
 builder, err := aspire.CreateBuilder()
 if err != nil {
