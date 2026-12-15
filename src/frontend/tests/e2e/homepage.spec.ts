@@ -11,6 +11,32 @@ test.beforeEach(async ({ page }) => {
   await dismissCookieConsentIfVisible(page);
 });
 
+test('keeps the pixel field in the footer only across navigation', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+
+  const checkFields = async () => {
+    await expect(page.locator('[data-home-hero] canvas')).toHaveCount(0);
+    const banner = page.locator('[data-pixel-banner]');
+    const canvas = banner.locator('canvas');
+    await expect(banner).toHaveCount(1);
+    await banner.scrollIntoViewIfNeeded();
+    await expect(banner.locator('.pixel-wordmark')).toHaveText('Aspire');
+    if (await canvas.evaluate((element) => Boolean(element.getContext('webgl')))) {
+      await expect(canvas).toHaveClass(/is-ready/);
+      await expect(banner).toHaveAttribute('data-gl', '');
+    } else {
+      await expect(banner).not.toHaveAttribute('data-gl');
+    }
+  };
+
+  await checkFields();
+  await page.locator('.home-hero-action.primary').click();
+  await expect(page).toHaveURL(/\/get-started\/first-app\/$/, { timeout: 30_000 });
+  await expect(page.locator('[data-pixel-banner]')).toHaveCount(0);
+  await page.goBack();
+  await checkFields();
+});
+
 test('links directly to local observability and agent debugging guides', async ({ page }) => {
   const links = page.locator('.observability-links a');
   await expect(links).toHaveText([
@@ -243,7 +269,8 @@ test('renders a complete semantic landing page without horizontal overflow', asy
         footerRect !== undefined &&
         footerRect.left >= 0 &&
         footerRect.right <= window.innerWidth &&
-        footerRect.width <= 1080,
+        // Matches the landing .home-shell column (84rem).
+        footerRect.width <= 1344,
       desktopProductEntersViewport:
         window.innerWidth < desktopEdge ||
         (productRect !== undefined && productRect.top < window.innerHeight),
@@ -333,9 +360,12 @@ test('uses concise section copy and a compact editorial rhythm', async ({ page }
 
     return {
       width: window.innerWidth,
-      // Release announcements vary independently of the homepage's editorial spacing.
-      pageHeight: document.documentElement.scrollHeight -
-        (document.querySelector('[data-aspire-banner]')?.getBoundingClientRect().height ?? 0),
+      // Release announcements and the decorative footer banner vary independently of the
+      // homepage's editorial spacing.
+      pageHeight:
+        document.documentElement.scrollHeight -
+        (document.querySelector('[data-aspire-banner]')?.getBoundingClientRect().height ?? 0) -
+        (document.querySelector('[data-pixel-banner]')?.getBoundingClientRect().height ?? 0),
       headingLines,
       modelHeadingOffset:
         sectionIndex && sectionHeading
