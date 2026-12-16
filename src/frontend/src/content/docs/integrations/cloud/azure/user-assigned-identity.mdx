@@ -248,6 +248,62 @@ func main() {
 
 In the preceding example, the managed identity is granted the `KeyVaultSecretsUser` role on the Key Vault resource.
 
+## Add a federated identity credential
+
+Workloads outside Azure, such as an Azure DevOps service connection, GitHub Actions, or a Kubernetes cluster that Aspire doesn't manage, can authenticate as a user-assigned managed identity through workload identity federation. This requires a federated identity credential on the identity. Use the `WithFederatedCredential` (or `withFederatedCredential`) API to add one:
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var issuer = builder.AddParameter("esrp-service-connection-issuer");
+var subject = builder.AddParameter("esrp-service-connection-subject");
+
+var identity = builder.AddAzureUserAssignedIdentity("mi-hashr-esrp")
+    .WithFederatedCredential("azure-devops-esrp-codesign", issuer, subject);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const identity = await builder.addAzureUserAssignedIdentity("mi");
+await identity.withFederatedCredential(
+    "azure-devops",
+    "https://login.microsoftonline.com/<tenant>/v2.0",
+    "/eid1/c/pub/t/<organization>/sc/<service-connection-id>");
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+The `issuer` and `subject` values can be literal strings, AppHost parameters, or reference expressions. C# provides one overload for each shape. TypeScript and other non-C# AppHosts use a single `withFederatedCredential` method that accepts a string, a parameter resource, or a reference expression.
+
+Keep the following behavior in mind:
+
+- **Audience**: The optional `audience` value is a single string, because an Azure federated credential has exactly one audience. When you omit it, the generated Bicep selects the token-exchange audience from `environment().name` for the Azure public, US Government, and China clouds. Deployment to any other cloud fails with a message asking you to specify an explicit audience.
+- **Multiple credentials**: You can add several credentials to one identity. Aspire chains them with `dependsOn`, because Azure rejects concurrent credential writes under the same identity. For more information, see [Workload identity federation considerations](https://learn.microsoft.com/entra/workload-id/workload-identity-federation-considerations#concurrent-updates-arent-supported-user-assigned-managed-identities).
+- **Existing identities**: You can add credentials to an identity that you reference as existing. Aspire creates only the credential resources, in the existing identity's scope.
+- **Bicep parameters**: A parameter keeps its AppHost name in the generated Bicep, and a secret parameter becomes `@secure()`. A reference expression gets a derived parameter name.
+- **Validation**: Azure validates the credential limit (20 per identity), name rules, and issuer and subject uniqueness at deployment.
+
+<Aside type="note">
+  When you omit `audience`, the generated Bicep uses the `fail()` function, which
+  requires Bicep CLI 0.33.13 or later.
+</Aside>
+
 ## See also
 
 - [Manage Azure role assignments](/integrations/cloud/azure/role-assignments/)
