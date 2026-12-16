@@ -386,7 +386,7 @@ test('prerequisites presents runtime choices with Podman setup and WSLc limitati
   );
   await expect(wslcChoice.getByRole('link', { name: 'Set up WSLc' })).toHaveAttribute(
     'href',
-    'https://aka.ms/aspire/containers'
+    'https://learn.microsoft.com/windows/wsl/tutorials/wsl-containers'
   );
 });
 
