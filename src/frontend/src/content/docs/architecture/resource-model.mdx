@@ -4,7 +4,7 @@ seoTitle: Aspire resource model and dependency DAG explained
 description: "Learn how Aspire's resource model represents distributed apps as a directed acyclic graph of services, containers, executables, and integrations in the AppHost."
 ---
 
-import { Aside, Steps } from '@astrojs/starlight/components';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
 import LearnMore from '@components/LearnMore.astro';
 
 Aspire's AppHost represents a collection of resources, known as the "resource model". This model allows developers to define and manage the various components and services that make up their applications, providing a unified way to interact with these resources throughout the development lifecycle.
@@ -15,6 +15,26 @@ The resource model is a **directed acyclic graph (<abbr title="Directed Acyclic 
 
 A quick example that shows the basic usage:
 
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const db = await builder.addPostgres('pg').addDatabase('appdata');
+const api = await builder
+  .addDotnetProject('api', '../Api/Api.csproj')
+  .withReference(db);
+await builder.addJavaScriptApp('web', '../web').withReference(api);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
 ```csharp title="AppHost.cs"
 var builder = DistributedApplication.CreateBuilder(args);
 
@@ -24,6 +44,41 @@ var web = builder.AddJavaScriptApp("web", "../web").WithReference(api);
 
 builder.Build().Run();
 ```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	db := builder.AddPostgres("pg").AddDatabase("appdata")
+	api := builder.AddDotnetProject("api", "../Api/Api.csproj").WithReference(db)
+	builder.AddJavaScriptApp("web", "../web").WithReference(api)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
 
 The preceding `AppHost` code defines an architecture with three resources:
 
@@ -40,7 +95,7 @@ architecture-beta
 
 <Steps>
 
-1. Use `.AddXyz(...)` helper methods to add and declare resources (e.g., `.AddPostgres(...)`, `.AddDotnetProject(...)`).
+1. Use `.AddXyz(...)` helper methods (`.addXyz(...)` in TypeScript) to add and declare resources (e.g., `.AddPostgres(...)`, `.AddDotnetProject(...)`).
 1. Use `.WithReference(...)` (or similar) to represent explicit dependencies between resources.
 1. Call `Build().Run()` - Aspire builds the application model (graph) and executes it handling:
 
@@ -51,7 +106,7 @@ architecture-beta
 </Steps>
 
 <LearnMore>
-Prefer writing your AppHost in TypeScript? Start with [Build your first Aspire app](/get-started/first-app/?lang=typescript).
+Prefer writing your AppHost in TypeScript or Go? Start with [Build your first Aspire app](/get-started/first-app/?lang=typescript) or [Get started with the Go AppHost](/app-host/go-apphost/).
 </LearnMore>
 
 ## Resource basics
@@ -103,6 +158,26 @@ This pattern improves the developer experience by:
 
 To continue from the previous example, here's how you can add resources and wire them together in the `AppHost`:
 
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript '.withReference' title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const db = await builder.addPostgres('pg').addDatabase('appdata');
+const api = await builder
+  .addDotnetProject('api', '../Api/Api.csproj')
+  .withReference(db);
+await builder.addJavaScriptApp('web', '../web').withReference(api);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
 ```csharp '.WithReference' title="AppHost.cs"
 var builder = DistributedApplication.CreateBuilder(args);
 
@@ -112,6 +187,41 @@ var web = builder.AddJavaScriptApp("web", "../web").WithReference(api);
 
 builder.Build().Run();
 ```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go '.WithReference' title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	db := builder.AddPostgres("pg").AddDatabase("appdata")
+	api := builder.AddDotnetProject("api", "../Api/Api.csproj").WithReference(db)
+	builder.AddJavaScriptApp("web", "../web").WithReference(api)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
 
 The preceding example:
 
@@ -270,6 +380,10 @@ logger.LogInformation("Starting provisioning…");
 ```
 
 <Aside type="note">
+The generated TypeScript and Go SDKs don't include `GetLogger`, so you can't get a resource's logger this way. To write to the AppHost log instead, call `getLoggerFactory()` (`GetLoggerFactory()` in Go) on an event's service provider, and then create a logger.
+</Aside>
+
+<Aside type="note">
 A full example demonstrating custom resource logging with the Talking Clock resource can be found in the [Full Examples](/architecture/resource-examples/) section.
 </Aside>
 
@@ -310,51 +424,183 @@ These interfaces are the foundation for Aspire's polymorphic behaviors — enabl
 
 ### Examples per interface
 
+In the C# examples, `builder` is the `IResourceBuilder<T>` for the resource that you're configuring. The TypeScript and Go examples call the same methods on the resource itself.
+
 **`IResourceWithEnvironment`**
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+await api.withEnvironment('MY_SETTING', 'value');
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
 
 ```csharp
 builder.WithEnvironment("MY_SETTING", "value");
 ```
 
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+api.WithEnvironment("MY_SETTING", "value")
+```
+
+</TabItem>
+</Tabs>
+
 Allows setting environment variables that are passed to the resource when it starts.
 
 **`IResourceWithServiceDiscovery`**
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+await web.withReference(api);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
 
 ```csharp
 builder.WithReference(myResourceWithDiscovery);
 ```
 
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+web.WithReference(api)
+```
+
+</TabItem>
+</Tabs>
+
 Exposes the resource via DNS-style service discovery. Downstream resources can refer to it by logical name.
 
 **`IResourceWithEndpoints`**
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const endpoint = await api.getEndpoint('http');
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
 
 ```csharp
 builder.GetEndpoint("http");
 ```
 
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+endpoint := api.GetEndpoint("http")
+```
+
+</TabItem>
+</Tabs>
+
 When a resource implements `IResourceWithEndpoints`, it allows referencing specific endpoints (e.g., `http`, `tcp`) for reverse proxies or connection targets.
 
 **`IResourceWithConnectionString`**
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+await api.withReference(db);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
 
 ```csharp
 builder.WithReference(myDatabaseResource);
 ```
 
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+api.WithReference(db)
+```
+
+</TabItem>
+</Tabs>
+
 Allows wiring a database connection string into environment variables, configurations, or CLI arguments.
 
 **`IResourceWithArgs`**
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+await worker.withArgsCallback(async (context) => {
+  const args = await context.args();
+  await args.add('2');
+  await args.add('--url');
+  await args.add(endpoint);
+});
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
 
 ```csharp
 builder.WithArgs("2", "--url", endpoint);
 ```
 
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+worker.WithArgsCallback(func(context aspire.CommandLineArgsCallbackContext) {
+	args := context.Args()
+	args.Add("2")
+	args.Add("--url")
+	args.Add(endpoint)
+})
+```
+
+</TabItem>
+</Tabs>
+
 Allows setting command-line arguments on the resource.
 
 **`IResourceWithWaitSupport`**
 
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+await api.waitFor(db);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
 ```csharp
 builder.WaitFor(otherResource)
 ```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+api.WaitFor(db)
+```
+
+</TabItem>
+</Tabs>
 
 This resource can wait on other resources. A `ParameterResource` is an example of resources that cannot wait.
 
