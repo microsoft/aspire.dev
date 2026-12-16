@@ -24,41 +24,6 @@ Run [`aspire doctor`](/reference/cli/commands/aspire-doctor/) to check runtime a
   container runtime, these resources can't start.
 </Aside>
 
-### WSLc fails with a Defender for Endpoint plug-in error
-
-**Symptoms**: `aspire doctor` reports `WSLc: installed but not running`, and `wslc` commands that start a session, such as `wslc ps`, fail with:
-
-```text title="Error output"
-A fatal error was returned by plugin 'DefenderforEndpointPlug-in'
-Error code: E_UNEXPECTED
-```
-
-WSL distributions can still start, and `wslc info --format json` can still succeed, because the failure happens only when the WSLc session starts.
-
-**Cause**: On devices where the [Defender for Endpoint plug-in for WSL](https://learn.microsoft.com/defender-endpoint/mde-plugin-wsl) is installed, it runs for every WSL VM, including WSLc sessions. If the plug-in fails while creating the WSLc session, WSL stops the session, and Aspire can't use WSLc.
-
-**Solution**: The plug-in is usually managed by your organization's security policy, so don't uninstall or unregister it. Instead:
-
-<Steps>
-
-1. Check the installed plug-in version:
-
-   ```powershell
-   & "$env:ProgramFiles\Microsoft Defender for Endpoint plug-in for WSL\tools\healthcheck.exe"
-   ```
-
-2. Install the latest plug-in update ([KB5037621](https://www.catalog.update.microsoft.com/Search.aspx?q=5037621)) from Windows Update. Save your work and stop other WSL workloads, because `wsl --shutdown` immediately terminates all running WSL distributions. Then run `wsl --shutdown` and try again.
-
-3. If the error persists, confirm that the plug-in log at `%ProgramData%\Microsoft\Microsoft Defender for Endpoint plug-in for WSL\diag\wsl-plug-in-logs.txt` contains `Exception during WSLC session create`. Then collect a support bundle and share it with your IT or security administrator:
-
-   ```powershell
-   & "$env:ProgramFiles\Microsoft Defender for Endpoint plug-in for WSL\tools\healthcheck.exe" --supportBundle
-   ```
-
-</Steps>
-
-Until the plug-in is fixed, start Docker or Podman and set `ASPIRE_CONTAINER_RUNTIME` to `docker` or `podman` before retrying. If you set `ASPIRE_CONTAINER_RUNTIME=wslc`, Aspire keeps selecting WSLc even when another runtime is running.
-
 ## Port already in use
 
 **Symptoms**: Error message like "Address already in use" or "Port 5000 is already bound."
