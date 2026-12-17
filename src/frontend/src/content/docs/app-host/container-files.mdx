@@ -102,38 +102,48 @@ This Go example doesn't work in Aspire 17.0.1. The Go SDK can't return files fro
 :::
 
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-builder.AddContainer("myapp", "myapp:latest").
-	WithContainerFilesCallback("/app/config", func(context aspire.ContainerFileSystemCallbackContext, _ *aspire.CancellationToken) []aspire.ContainerFileSystemItem {
-		appSettings := context.CreateFile("appsettings.json",
-			aspire.CreateFileContents(`{
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddContainer("myapp", "myapp:latest").
+		WithContainerFilesCallback("/app/config", func(context aspire.ContainerFileSystemCallbackContext, _ *aspire.CancellationToken) []aspire.ContainerFileSystemItem {
+			appSettings := context.CreateFile("appsettings.json",
+				aspire.CreateFileContents(`{
     "Logging": {
         "LogLevel": {
             "Default": "Information"
         }
     }
 }`),
-		)
+			)
 
-		initScript := context.CreateFile("init.sh",
-			aspire.CreateFileContents("#!/bin/bash\necho 'Initializing...'"),
-			aspire.CreateFileMode(0o700), // Owner: read, write, execute
-		)
-		scripts := context.CreateDirectory("scripts", []aspire.ContainerFileSystemItem{initScript})
+			initScript := context.CreateFile("init.sh",
+				aspire.CreateFileContents("#!/bin/bash\necho 'Initializing...'"),
+				aspire.CreateFileMode(0o700), // Owner: read, write, execute
+			)
+			scripts := context.CreateDirectory("scripts", []aspire.ContainerFileSystemItem{initScript})
 
-		return []aspire.ContainerFileSystemItem{appSettings, scripts}
-	})
+			return []aspire.ContainerFileSystemItem{appSettings, scripts}
+		})
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 
@@ -177,20 +187,30 @@ await builder.build().run();
 </TabItem>
 <TabItem id='go' label='Go'>
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-builder.AddContainer("myapp", "myapp:latest").
-	WithContainerFiles("/app/config", "./config-files")
+import (
+	"log"
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddContainer("myapp", "myapp:latest").
+		WithContainerFiles("/app/config", "./config-files")
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 </TabItem>
@@ -261,39 +281,52 @@ This Go example doesn't work in Aspire 17.0.1. The Go SDK can't return files fro
 :::
 
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-hostname, err := os.Hostname()
-if err != nil {
-	log.Fatal(err)
-}
+import (
+	"encoding/json"
+	"log"
+	"os"
+	"time"
 
-builder.AddContainer("worker", "worker:latest").
-	WithContainerFilesCallback("/app/config", func(context aspire.ContainerFileSystemCallbackContext, _ *aspire.CancellationToken) []aspire.ContainerFileSystemItem {
-		config, err := json.Marshal(map[string]string{
-			"MachineName": hostname,
-			"Timestamp":   time.Now().UTC().Format(time.RFC3339),
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	hostname, err := os.Hostname()
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	builder.AddContainer("worker", "worker:latest").
+		WithContainerFilesCallback("/app/config", func(context aspire.ContainerFileSystemCallbackContext, _ *aspire.CancellationToken) []aspire.ContainerFileSystemItem {
+			config, err := json.Marshal(map[string]string{
+				"MachineName": hostname,
+				"Timestamp":   time.Now().UTC().Format(time.RFC3339),
+			})
+			if err != nil {
+				panic(err) // The SDK recovers the panic and fails only this callback.
+			}
+
+			return []aspire.ContainerFileSystemItem{
+				context.CreateFile("runtime-config.json",
+					aspire.CreateFileContents(string(config)),
+				),
+			}
 		})
-		if err != nil {
-			panic(err) // The SDK recovers the panic and fails only this callback.
-		}
 
-		return []aspire.ContainerFileSystemItem{
-			context.CreateFile("runtime-config.json",
-				aspire.CreateFileContents(string(config)),
-			),
-		}
-	})
-
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 </TabItem>
@@ -356,32 +389,42 @@ This Go example doesn't work in Aspire 17.0.1. The Go SDK can't return files fro
 :::
 
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-builder.AddContainer("myapp", "myapp:latest").
-	WithContainerFilesCallback("/app/config", func(context aspire.ContainerFileSystemCallbackContext, _ *aspire.CancellationToken) []aspire.ContainerFileSystemItem {
-		return []aspire.ContainerFileSystemItem{
-			// File with inline contents
-			context.CreateFile("config.yaml",
-				aspire.CreateFileContents("key: value"),
-			),
+import (
+	"log"
 
-			// File sourced from the host file system
-			context.CreateFile("data.csv",
-				aspire.CreateFileSourcePath("/path/to/data.csv"),
-			),
-		}
-	})
+	"apphost/modules/aspire"
+)
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddContainer("myapp", "myapp:latest").
+		WithContainerFilesCallback("/app/config", func(context aspire.ContainerFileSystemCallbackContext, _ *aspire.CancellationToken) []aspire.ContainerFileSystemItem {
+			return []aspire.ContainerFileSystemItem{
+				// File with inline contents
+				context.CreateFile("config.yaml",
+					aspire.CreateFileContents("key: value"),
+				),
+
+				// File sourced from the host file system
+				context.CreateFile("data.csv",
+					aspire.CreateFileSourcePath("/path/to/data.csv"),
+				),
+			}
+		})
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 </TabItem>
@@ -424,27 +467,37 @@ This Go example doesn't work in Aspire 17.0.1. The Go SDK can't return files fro
 :::
 
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-builder.AddContainer("myapp", "myapp:latest").
-	WithContainerFilesCallback("/app/config", func(context aspire.ContainerFileSystemCallbackContext, _ *aspire.CancellationToken) []aspire.ContainerFileSystemItem {
-		return []aspire.ContainerFileSystemItem{
-			context.CreateFile("optional-config.json",
-				aspire.CreateFileContents("{}"),
-				aspire.CreateFileContinueOnError(true),
-			),
-		}
-	})
+import (
+	"log"
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddContainer("myapp", "myapp:latest").
+		WithContainerFilesCallback("/app/config", func(context aspire.ContainerFileSystemCallbackContext, _ *aspire.CancellationToken) []aspire.ContainerFileSystemItem {
+			return []aspire.ContainerFileSystemItem{
+				context.CreateFile("optional-config.json",
+					aspire.CreateFileContents("{}"),
+					aspire.CreateFileContinueOnError(true),
+				),
+			}
+		})
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 </TabItem>
@@ -512,33 +565,43 @@ This Go example doesn't work in Aspire 17.0.1. The Go SDK can't return files fro
 :::
 
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-builder.AddContainer("myapp", "myapp:latest").
-	WithContainerFilesCallback("/app", func(context aspire.ContainerFileSystemCallbackContext, _ *aspire.CancellationToken) []aspire.ContainerFileSystemItem {
-		caCert := context.CreateFile("ca.pem",
-			aspire.CreateFileSourcePath("/path/to/ca.pem"),
-		)
-		serverKey := context.CreateFile("server.key",
-			aspire.CreateFileSourcePath("/path/to/server.key"),
-			aspire.CreateFileMode(0o400), // Owner: read
-		)
-		privateDir := context.CreateDirectory("private", []aspire.ContainerFileSystemItem{serverKey})
+import (
+	"log"
 
-		return []aspire.ContainerFileSystemItem{
-			context.CreateDirectory("certs", []aspire.ContainerFileSystemItem{caCert, privateDir}),
-		}
-	})
+	"apphost/modules/aspire"
+)
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddContainer("myapp", "myapp:latest").
+		WithContainerFilesCallback("/app", func(context aspire.ContainerFileSystemCallbackContext, _ *aspire.CancellationToken) []aspire.ContainerFileSystemItem {
+			caCert := context.CreateFile("ca.pem",
+				aspire.CreateFileSourcePath("/path/to/ca.pem"),
+			)
+			serverKey := context.CreateFile("server.key",
+				aspire.CreateFileSourcePath("/path/to/server.key"),
+				aspire.CreateFileMode(0o400), // Owner: read
+			)
+			privateDir := context.CreateDirectory("private", []aspire.ContainerFileSystemItem{serverKey})
+
+			return []aspire.ContainerFileSystemItem{
+				context.CreateDirectory("certs", []aspire.ContainerFileSystemItem{caCert, privateDir}),
+			}
+		})
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 </TabItem>
@@ -613,31 +676,42 @@ This Go example doesn't work in Aspire 17.0.1. The Go SDK can't return files fro
 :::
 
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-pemCertificate, err := os.ReadFile("/path/to/ca-cert.pem")
-if err != nil {
-	log.Fatal(err)
-}
+import (
+	"log"
+	"os"
 
-builder.AddContainer("myapp", "myapp:latest").
-	WithContainerFilesCallback("/certs", func(context aspire.ContainerFileSystemCallbackContext, _ *aspire.CancellationToken) []aspire.ContainerFileSystemItem {
-		return []aspire.ContainerFileSystemItem{
-			context.CreateCertificateFile("ca-cert.pem",
-				aspire.CreateCertificateFileContents(string(pemCertificate)),
-			),
-		}
-	})
+	"apphost/modules/aspire"
+)
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	pemCertificate, err := os.ReadFile("/path/to/ca-cert.pem")
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	builder.AddContainer("myapp", "myapp:latest").
+		WithContainerFilesCallback("/certs", func(context aspire.ContainerFileSystemCallbackContext, _ *aspire.CancellationToken) []aspire.ContainerFileSystemItem {
+			return []aspire.ContainerFileSystemItem{
+				context.CreateCertificateFile("ca-cert.pem",
+					aspire.CreateCertificateFileContents(string(pemCertificate)),
+				),
+			}
+		})
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 </TabItem>
@@ -709,34 +783,44 @@ This Go example doesn't work in Aspire 17.0.1. The Go SDK can't return files fro
 :::
 
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-builder.AddContainer("myapp", "myapp:latest").
-	WithContainerFilesCallback("/app/data", func(context aspire.ContainerFileSystemCallbackContext, _ *aspire.CancellationToken) []aspire.ContainerFileSystemItem {
-		return []aspire.ContainerFileSystemItem{
-			context.CreateFile("shared.txt",
-				aspire.CreateFileContents("shared data"),
-			),
-			context.CreateFile("user-only.txt",
-				aspire.CreateFileContents("private data"),
-				aspire.CreateFileOwner(1000),
-				aspire.CreateFileGroup(1000),
-			),
-		}
-	}, aspire.ContainerFilesCallbackOptions(&aspire.ContainerFilesOptions{
-		DefaultOwner: aspire.Float64Ptr(33), // www-data
-		DefaultGroup: aspire.Float64Ptr(33),
-	}))
+import (
+	"log"
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddContainer("myapp", "myapp:latest").
+		WithContainerFilesCallback("/app/data", func(context aspire.ContainerFileSystemCallbackContext, _ *aspire.CancellationToken) []aspire.ContainerFileSystemItem {
+			return []aspire.ContainerFileSystemItem{
+				context.CreateFile("shared.txt",
+					aspire.CreateFileContents("shared data"),
+				),
+				context.CreateFile("user-only.txt",
+					aspire.CreateFileContents("private data"),
+					aspire.CreateFileOwner(1000),
+					aspire.CreateFileGroup(1000),
+				),
+			}
+		}, aspire.ContainerFilesCallbackOptions(&aspire.ContainerFilesOptions{
+			DefaultOwner: aspire.Float64Ptr(33), // www-data
+			DefaultGroup: aspire.Float64Ptr(33),
+		}))
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 </TabItem>
@@ -806,29 +890,39 @@ This Go example doesn't work in Aspire 17.0.1. The Go SDK can't return files fro
 :::
 
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-builder.AddContainer("myapp", "myapp:latest").
-	WithContainerFilesCallback("/app/scripts", func(context aspire.ContainerFileSystemCallbackContext, _ *aspire.CancellationToken) []aspire.ContainerFileSystemItem {
-		return []aspire.ContainerFileSystemItem{
-			context.CreateFile("run.sh",
-				aspire.CreateFileContents("#!/bin/bash\necho 'Running'"),
-				aspire.CreateFileMode(0o700), // Owner: read, write, execute
-			),
-		}
-	}, aspire.ContainerFilesCallbackOptions(&aspire.ContainerFilesOptions{
-		Umask: aspire.Float64Ptr(0o007), // Remove all permissions for others
-	}))
+import (
+	"log"
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddContainer("myapp", "myapp:latest").
+		WithContainerFilesCallback("/app/scripts", func(context aspire.ContainerFileSystemCallbackContext, _ *aspire.CancellationToken) []aspire.ContainerFileSystemItem {
+			return []aspire.ContainerFileSystemItem{
+				context.CreateFile("run.sh",
+					aspire.CreateFileContents("#!/bin/bash\necho 'Running'"),
+					aspire.CreateFileMode(0o700), // Owner: read, write, execute
+				),
+			}
+		}, aspire.ContainerFilesCallbackOptions(&aspire.ContainerFilesOptions{
+			Umask: aspire.Float64Ptr(0o007), // Remove all permissions for others
+		}))
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 </TabItem>
@@ -875,22 +969,32 @@ await builder.build().run();
 </TabItem>
 <TabItem id='go' label='Go'>
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-frontend := builder.AddViteApp("frontend", "../frontend")
+import (
+	"log"
 
-builder.AddDotnetProject("api", "../Api/Api.csproj").
-	PublishWithContainerFiles(frontend, "./wwwroot")
+	"apphost/modules/aspire"
+)
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	frontend := builder.AddViteApp("frontend", "../frontend")
+
+	builder.AddDotnetProject("api", "../Api/Api.csproj").
+		PublishWithContainerFiles(frontend, "./wwwroot")
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 </TabItem>
@@ -935,22 +1039,32 @@ await builder.build().run();
 </TabItem>
 <TabItem id='go' label='Go'>
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-frontend := builder.AddViteApp("frontend", "../frontend")
+import (
+	"log"
 
-builder.AddYarp("gateway").
-	PublishWithStaticFiles(frontend)
+	"apphost/modules/aspire"
+)
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	frontend := builder.AddViteApp("frontend", "../frontend")
+
+	builder.AddYarp("gateway").
+		PublishWithStaticFiles(frontend)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 </TabItem>
@@ -991,23 +1105,33 @@ await builder.build().run();
 </TabItem>
 <TabItem id='go' label='Go'>
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-frontend := builder.AddViteApp("frontend", "../frontend").
-	WithContainerFilesSource("/app/dist")
+import (
+	"log"
 
-builder.AddDotnetProject("api", "../Api/Api.csproj").
-	PublishWithContainerFiles(frontend, "./wwwroot")
+	"apphost/modules/aspire"
+)
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	frontend := builder.AddViteApp("frontend", "../frontend").
+		WithContainerFilesSource("/app/dist")
+
+	builder.AddDotnetProject("api", "../Api/Api.csproj").
+		PublishWithContainerFiles(frontend, "./wwwroot")
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 </TabItem>

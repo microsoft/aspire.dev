@@ -76,25 +76,35 @@ await builder.build().run();
 <TabItem id="go" label="Go">
 
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-builder.SubscribeBeforeStart(func(aspire.BeforeStartEvent) {
-	log.Println("BeforeStartEvent")
-})
+import (
+	"log"
 
-builder.SubscribeAfterResourcesCreated(func(aspire.AfterResourcesCreatedEvent) {
-	log.Println("AfterResourcesCreatedEvent")
-})
+	"apphost/modules/aspire"
+)
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.SubscribeBeforeStart(func(aspire.BeforeStartEvent) {
+		log.Println("BeforeStartEvent")
+	})
+
+	builder.SubscribeAfterResourcesCreated(func(aspire.AfterResourcesCreatedEvent) {
+		log.Println("AfterResourcesCreatedEvent")
+	})
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 
@@ -304,39 +314,49 @@ await builder.build().run();
 <TabItem id="go" label="Go">
 
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-cache := builder.AddRedis("cache")
+import (
+	"log"
 
-cache.OnInitializeResource(func(aspire.InitializeResourceEvent) {
-	log.Println("1. OnInitializeResource")
-})
+	"apphost/modules/aspire"
+)
 
-cache.OnResourceEndpointsAllocated(func(aspire.ResourceEndpointsAllocatedEvent) {
-	log.Println("2. OnResourceEndpointsAllocated")
-})
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 
-cache.OnConnectionStringAvailable(func(aspire.ConnectionStringAvailableEvent) {
-	log.Println("3. OnConnectionStringAvailable")
-})
+	cache := builder.AddRedis("cache")
 
-cache.OnBeforeResourceStarted(func(aspire.BeforeResourceStartedEvent) {
-	log.Println("4. OnBeforeResourceStarted")
-})
+	cache.OnInitializeResource(func(aspire.InitializeResourceEvent) {
+		log.Println("1. OnInitializeResource")
+	})
 
-cache.OnResourceReady(func(aspire.ResourceReadyEvent) {
-	log.Println("5. OnResourceReady")
-})
+	cache.OnResourceEndpointsAllocated(func(aspire.ResourceEndpointsAllocatedEvent) {
+		log.Println("2. OnResourceEndpointsAllocated")
+	})
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+	cache.OnConnectionStringAvailable(func(aspire.ConnectionStringAvailableEvent) {
+		log.Println("3. OnConnectionStringAvailable")
+	})
+
+	cache.OnBeforeResourceStarted(func(aspire.BeforeResourceStartedEvent) {
+		log.Println("4. OnBeforeResourceStarted")
+	})
+
+	cache.OnResourceReady(func(aspire.ResourceReadyEvent) {
+		log.Println("5. OnResourceReady")
+	})
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 
@@ -482,30 +502,40 @@ await builder.build().run();
 </TabItem>
 <TabItem id='go' label='Go'>
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-err = builder.AddEventingSubscriber(func(events aspire.EventingSubscriberRegistrationContext) {
-	events.OnBeforeStart(func(aspire.BeforeStartEvent) {
-		log.Println("1. BeforeStartEvent")
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	err = builder.AddEventingSubscriber(func(events aspire.EventingSubscriberRegistrationContext) {
+		events.OnBeforeStart(func(aspire.BeforeStartEvent) {
+			log.Println("1. BeforeStartEvent")
+		})
+
+		events.OnAfterResourcesCreated(func(aspire.AfterResourcesCreatedEvent) {
+			log.Println("3. AfterResourcesCreatedEvent")
+		})
 	})
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 
-	events.OnAfterResourcesCreated(func(aspire.AfterResourcesCreatedEvent) {
-		log.Println("3. AfterResourcesCreatedEvent")
-	})
-})
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 </TabItem>
@@ -640,18 +670,41 @@ await builder.subscribeAfterPublish(async (event) => {
 <TabItem id="go" label="Go">
 
 ```go title="apphost.go"
-builder.SubscribeBeforePublish(func(event aspire.BeforePublishEvent) {
-	resources, err := event.Model().GetResources()
-	if err != nil {
-		log.Println(aspire.FormatError(err))
-		return
-	}
-	log.Printf("Publishing %d resources", len(resources))
-})
+package main
 
-builder.SubscribeAfterPublish(func(aspire.AfterPublishEvent) {
-	log.Println("Publish completed")
-})
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.SubscribeBeforePublish(func(event aspire.BeforePublishEvent) {
+		resources, err := event.Model().GetResources()
+		if err != nil {
+			log.Println(aspire.FormatError(err))
+			return
+		}
+		log.Printf("Publishing %d resources", len(resources))
+	})
+
+	builder.SubscribeAfterPublish(func(aspire.AfterPublishEvent) {
+		log.Println("Publish completed")
+	})
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 
 </TabItem>
@@ -711,28 +764,38 @@ await cache.onResourceStopped(async (event) => {
 <TabItem id="go" label="Go">
 
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-cache := builder.AddRedis("cache")
+import (
+	"log"
 
-cacheName, err := cache.GetResourceName()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+	"apphost/modules/aspire"
+)
 
-cache.OnResourceStopped(func(aspire.ResourceStoppedEvent) {
-	log.Printf("Resource %s stopped", cacheName)
-})
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+	cache := builder.AddRedis("cache")
+
+	cacheName, err := cache.GetResourceName()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	cache.OnResourceStopped(func(aspire.ResourceStoppedEvent) {
+		log.Printf("Resource %s stopped", cacheName)
+	})
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 

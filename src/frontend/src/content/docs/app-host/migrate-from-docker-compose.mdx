@@ -157,37 +157,47 @@ await builder.build().run();
 </TabItem>
 <TabItem id='go' label='Go'>
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-// Add PostgreSQL with explicit version and persistent storage
-database := builder.AddPostgres("postgres").
-	WithImageTag("15").
-	WithDataVolume().
-	AddDatabase("myapp")
+import (
+	"log"
 
-// Add the API project with proper dependencies
-api := builder.AddDotnetProject("api", "../MyApp.Api/MyApp.Api.csproj").
-	WithHttpEndpoint(aspire.HttpEndpointPort(5000)).
-	WithHttpHealthCheck(aspire.HttpHealthCheckPath("/health")).
-	WithReference(database, aspire.ReferenceConnectionName("DefaultConnection")).
-	WaitFor(database)
+	"apphost/modules/aspire"
+)
 
-// Add the frontend project with dependencies
-builder.AddDotnetProject("frontend", "../MyApp.Frontend/MyApp.Frontend.csproj").
-	WithHttpEndpoint(aspire.HttpEndpointPort(3000)).
-	WithReference(api).
-	WithEnvironment("API_URL", api.GetEndpoint("http")).
-	WaitFor(api)
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+	// Add PostgreSQL with explicit version and persistent storage
+	database := builder.AddPostgres("postgres").
+		WithImageTag("15").
+		WithDataVolume().
+		AddDatabase("myapp")
+
+	// Add the API project with proper dependencies
+	api := builder.AddDotnetProject("api", "../MyApp.Api/MyApp.Api.csproj").
+		WithHttpEndpoint(aspire.HttpEndpointPort(5000)).
+		WithHttpHealthCheck(aspire.HttpHealthCheckPath("/health")).
+		WithReference(database, aspire.ReferenceConnectionName("DefaultConnection")).
+		WaitFor(database)
+
+	// Add the frontend project with dependencies
+	builder.AddDotnetProject("frontend", "../MyApp.Frontend/MyApp.Frontend.csproj").
+		WithHttpEndpoint(aspire.HttpEndpointPort(3000)).
+		WithReference(api).
+		WithEnvironment("API_URL", api.GetEndpoint("http")).
+		WaitFor(api)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 </TabItem>
@@ -305,35 +315,45 @@ await builder.build().run();
 </TabItem>
 <TabItem id='go' label='Go'>
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-// Add backing services with explicit versions
-redis := builder.AddRedis("redis").
-	WithImageTag("7").
-	WithHostPort(aspire.IntPtr(6379))
+import (
+	"log"
 
-postgres := builder.AddPostgres("postgres").
-	WithImageTag("15").
-	WithDataVolume().
-	AddDatabase("main")
+	"apphost/modules/aspire"
+)
 
-// Build the web app from a Dockerfile (matches Docker Compose "build: .")
-builder.AddDockerfile("web", ".").
-	WithHttpEndpoint(aspire.HttpEndpointPort(8080), aspire.HttpEndpointTargetPort(8080)).
-	WithReference(redis).
-	WithReference(postgres).
-	WaitFor(redis).
-	WaitFor(postgres)
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+	// Add backing services with explicit versions
+	redis := builder.AddRedis("redis").
+		WithImageTag("7").
+		WithHostPort(aspire.IntPtr(6379))
+
+	postgres := builder.AddPostgres("postgres").
+		WithImageTag("15").
+		WithDataVolume().
+		AddDatabase("main")
+
+	// Build the web app from a Dockerfile (matches Docker Compose "build: .")
+	builder.AddDockerfile("web", ".").
+		WithHttpEndpoint(aspire.HttpEndpointPort(8080), aspire.HttpEndpointTargetPort(8080)).
+		WithReference(redis).
+		WithReference(postgres).
+		WaitFor(redis).
+		WaitFor(postgres)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 </TabItem>
@@ -426,31 +446,41 @@ await builder.build().run();
 </TabItem>
 <TabItem id='go' label='Go'>
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-// Add external parameter for secrets
-apiKey := builder.AddParameter("apiKey", aspire.AddParameterSecret(true))
+import (
+	"log"
 
-database := builder.AddPostgres("db").
-	AddDatabase("myapp")
+	"apphost/modules/aspire"
+)
 
-cache := builder.AddRedis("cache")
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 
-builder.AddContainer("app", "myapp:latest").
-	WithReference(database).
-	WithReference(cache).
-	WithEnvironment("API_KEY", apiKey).
-	WithEnvironment("LOG_LEVEL", "info")
+	// Add external parameter for secrets
+	apiKey := builder.AddParameter("apiKey", aspire.AddParameterSecret(true))
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+	database := builder.AddPostgres("db").
+		AddDatabase("myapp")
+
+	cache := builder.AddRedis("cache")
+
+	builder.AddContainer("app", "myapp:latest").
+		WithReference(database).
+		WithReference(cache).
+		WithEnvironment("API_KEY", apiKey).
+		WithEnvironment("LOG_LEVEL", "info")
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 </TabItem>
@@ -500,14 +530,37 @@ const app = await builder.addContainer("app", "myapp:latest")
 </TabItem>
 <TabItem id='go' label='Go'>
 ```go title="apphost.go"
-dbPassword := builder.AddParameter("dbPassword", aspire.AddParameterSecret(true))
-db := builder.AddPostgres("db", aspire.AddPostgresPassword(dbPassword)).
-	AddDatabase("myapp")
+package main
 
-builder.AddContainer("app", "myapp:latest").
-	WithReference(db).
-	WithEnvironment("DATABASE_URL", db.UriExpression()).
-	WithEnvironment("REDIS_URL", "redis://cache:6379")
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	dbPassword := builder.AddParameter("dbPassword", aspire.AddParameterSecret(true))
+	db := builder.AddPostgres("db", aspire.AddPostgresPassword(dbPassword)).
+		AddDatabase("myapp")
+
+	builder.AddContainer("app", "myapp:latest").
+		WithReference(db).
+		WithEnvironment("DATABASE_URL", db.UriExpression()).
+		WithEnvironment("REDIS_URL", "redis://cache:6379")
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 </TabItem>
 </Tabs>
@@ -572,25 +625,35 @@ await builder.build().run();
 </TabItem>
 <TabItem id='go' label='Go'>
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-// Use the same volume name in both containers to share data
-builder.AddContainer("app", "myapp:latest").
-	WithVolume("/data", aspire.VolumeName("app-data")).
-	WithBindMount("./config", "/app/config", aspire.BindMountIsReadOnly(true))
+import (
+	"log"
 
-builder.AddContainer("worker", "myworker:latest").
-	WithVolume("/shared", aspire.VolumeName("app-data"))
+	"apphost/modules/aspire"
+)
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	// Use the same volume name in both containers to share data
+	builder.AddContainer("app", "myapp:latest").
+		WithVolume("/data", aspire.VolumeName("app-data")).
+		WithBindMount("./config", "/app/config", aspire.BindMountIsReadOnly(true))
+
+	builder.AddContainer("worker", "myworker:latest").
+		WithVolume("/shared", aspire.VolumeName("app-data"))
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 </TabItem>
@@ -731,14 +794,37 @@ const app = await builder.addContainer("app", "myapp:latest")
 </TabItem>
 <TabItem id='go' label='Go'>
 ```go title="apphost.go"
-dbPassword := builder.AddParameter("dbPassword", aspire.AddParameterSecret(true))
-postgres := builder.AddPostgres("db", aspire.AddPostgresPassword(dbPassword)).
-	AddDatabase("myapp")
+package main
 
-builder.AddContainer("app", "myapp:latest").
-	WithReference(postgres).
-	WithEnvironment("DATABASE_URL",
-		aspire.RefExpr("postgresql://postgres:%v@db:5432/myapp", dbPassword))
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	dbPassword := builder.AddParameter("dbPassword", aspire.AddParameterSecret(true))
+	postgres := builder.AddPostgres("db", aspire.AddPostgresPassword(dbPassword)).
+		AddDatabase("myapp")
+
+	builder.AddContainer("app", "myapp:latest").
+		WithReference(postgres).
+		WithEnvironment("DATABASE_URL",
+			aspire.RefExpr("postgresql://postgres:%v@db:5432/myapp", dbPassword))
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 </TabItem>
 </Tabs>
@@ -766,9 +852,35 @@ const api = await builder.addDotnetProject("api", "./Api/Api.csproj", { launchPr
 </TabItem>
 <TabItem id='go' label='Go'>
 ```go title="apphost.go"
-builder.AddDotnetProject("api", "../Api/Api.csproj").
-	WithReference(database). // Service discovery
-	WaitFor(database)        // Startup ordering
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	database := builder.AddPostgres("postgres").
+		AddDatabase("myapp")
+
+	builder.AddDotnetProject("api", "../Api/Api.csproj").
+		WithReference(database). // Service discovery
+		WaitFor(database)        // Startup ordering
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 </TabItem>
 </Tabs>
@@ -800,8 +912,31 @@ const redis = await builder.addRedis("cache")
 </TabItem>
 <TabItem id='go' label='Go'>
 ```go title="apphost.go"
-builder.AddRedis("cache").
-	WithHostPort(aspire.IntPtr(6379))
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddRedis("cache").
+		WithHostPort(aspire.IntPtr(6379))
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 </TabItem>
 </Tabs>
@@ -827,8 +962,31 @@ const api = await builder.addDotnetProject("api", "./Api/Api.csproj", { launchPr
 </TabItem>
 <TabItem id='go' label='Go'>
 ```go title="apphost.go"
-builder.AddDotnetProject("api", "../Api/Api.csproj").
-	WithHttpHealthCheck(aspire.HttpHealthCheckPath("/health"))
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddDotnetProject("api", "../Api/Api.csproj").
+		WithHttpHealthCheck(aspire.HttpHealthCheckPath("/health"))
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 </TabItem>
 </Tabs>
@@ -874,21 +1032,44 @@ const app = await builder.addDotnetProject("app", "./App/App.csproj", { launchPr
 </TabItem>
 <TabItem id='go' label='Go'>
 ```go title="apphost.go"
-err = builder.AddHealthCheck("rabbitmq-health", func(...any) *aspire.HealthCheckResult {
-	// Implement your custom health check logic here,
-	// for example, attempting a TCP connection to the service
-	return &aspire.HealthCheckResult{Status: aspire.HealthStatusHealthy}
-})
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	err = builder.AddHealthCheck("rabbitmq-health", func(...any) *aspire.HealthCheckResult {
+		// Implement your custom health check logic here,
+		// for example, attempting a TCP connection to the service
+		return &aspire.HealthCheckResult{Status: aspire.HealthStatusHealthy}
+	})
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	rabbit := builder.AddContainer("rabbitmq", "rabbitmq:4.1.4-management-alpine").
+		WithHealthCheck("rabbitmq-health")
+
+	// WaitFor uses the registered health check to determine readiness
+	builder.AddDotnetProject("app", "../App/App.csproj").
+		WaitFor(rabbit)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
-
-rabbit := builder.AddContainer("rabbitmq", "rabbitmq:4.1.4-management-alpine").
-	WithHealthCheck("rabbitmq-health")
-
-// WaitFor uses the registered health check to determine readiness
-builder.AddDotnetProject("app", "../App/App.csproj").
-	WaitFor(rabbit)
 ```
 </TabItem>
 </Tabs>

@@ -58,19 +58,29 @@ const container = await builder.addDockerfile(
 </TabItem>
 <TabItem id='go' label='Go'>
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-builder.AddDockerfile("mycontainer", "relative/context/path")
+import (
+	"log"
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddDockerfile("mycontainer", "relative/context/path")
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 </TabItem>
@@ -109,30 +119,40 @@ const container = (await builder.executionContext.isRunMode())
 </TabItem>
 <TabItem id='go' label='Go'>
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-isRunMode, err := builder.ExecutionContext().IsRunMode()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+import (
+	"log"
 
-dockerfile := "Dockerfile.release"
-if isRunMode {
-	dockerfile = "Dockerfile.debug"
-}
+	"apphost/modules/aspire"
+)
 
-builder.AddDockerfile("mycontainer", "relative/context/path",
-	aspire.AddDockerfileDockerfilePath(dockerfile))
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+	isRunMode, err := builder.ExecutionContext().IsRunMode()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	dockerfile := "Dockerfile.release"
+	if isRunMode {
+		dockerfile = "Dockerfile.debug"
+	}
+
+	builder.AddDockerfile("mycontainer", "relative/context/path",
+		aspire.AddDockerfileDockerfilePath(dockerfile))
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 </TabItem>
@@ -172,23 +192,33 @@ await pgsql.withPgAdmin(); // Still works because it's still a PostgreSQL resour
 </TabItem>
 <TabItem id='go' label='Go'>
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-// This replaces the default PostgreSQL container image with a custom one
-// built from your Dockerfile, while keeping PostgreSQL-specific functionality
-builder.AddPostgres("pgsql").
-	WithDockerfile("path/to/context").
-	WithPgAdmin() // Still works because it's still a PostgreSQL resource
+import (
+	"log"
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	// This replaces the default PostgreSQL container image with a custom one
+	// built from your Dockerfile, while keeping PostgreSQL-specific functionality
+	builder.AddPostgres("pgsql").
+		WithDockerfile("path/to/context").
+		WithPgAdmin() // Still works because it's still a PostgreSQL resource
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 </TabItem>
@@ -259,32 +289,42 @@ await builder.build().run();
 </TabItem>
 <TabItem id='go' label='Go'>
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-builder.AddDockerfileBuilder("frontend", "../frontend", func(ctx aspire.DockerfileBuilderCallbackContext) {
-	dockerfile := ctx.Builder()
+import (
+	"log"
 
-	dockerfile.From("node:22-alpine", aspire.FromStageName("build")).
-		WorkDir("/app").
-		Copy("package*.json", "./").
-		Run("npm ci").
-		Copy(".", ".").
-		Run("npm run build")
+	"apphost/modules/aspire"
+)
 
-	dockerfile.From("nginx:alpine", aspire.FromStageName("runtime")).
-		CopyFrom("build", "/app/dist", "/usr/share/nginx/html").
-		Expose(80)
-}, aspire.AddDockerfileBuilderStage("runtime"))
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+	builder.AddDockerfileBuilder("frontend", "../frontend", func(ctx aspire.DockerfileBuilderCallbackContext) {
+		dockerfile := ctx.Builder()
+
+		dockerfile.From("node:22-alpine", aspire.FromStageName("build")).
+			WorkDir("/app").
+			Copy("package*.json", "./").
+			Run("npm ci").
+			Copy(".", ".").
+			Run("npm run build")
+
+		dockerfile.From("nginx:alpine", aspire.FromStageName("runtime")).
+			CopyFrom("build", "/app/dist", "/usr/share/nginx/html").
+			Expose(80)
+	}, aspire.AddDockerfileBuilderStage("runtime"))
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 </TabItem>
@@ -338,25 +378,35 @@ await builder.build().run();
 </TabItem>
 <TabItem id='go' label='Go'>
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-builder.AddContainer("frontend", "nginx:alpine").
-	WithDockerfileBuilder("../frontend", func(ctx aspire.DockerfileBuilderCallbackContext) {
-		ctx.Builder().
-			From("nginx:alpine", aspire.FromStageName("runtime")).
-			Copy(".", "/usr/share/nginx/html").
-			Expose(80)
-	}, aspire.DockerfileBuilderStage("runtime"))
+import (
+	"log"
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddContainer("frontend", "nginx:alpine").
+		WithDockerfileBuilder("../frontend", func(ctx aspire.DockerfileBuilderCallbackContext) {
+			ctx.Builder().
+				From("nginx:alpine", aspire.FromStageName("runtime")).
+				Copy(".", "/usr/share/nginx/html").
+				Expose(80)
+		}, aspire.DockerfileBuilderStage("runtime"))
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 </TabItem>
@@ -416,28 +466,38 @@ await builder.build().run();
 <TabItem id='go' label='Go'>
 
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-builder.AddDockerfileFactory("myapp", "../myapp", func(aspire.DockerfileFactoryContext) string {
-	// Return Dockerfile content as a string.
-	return `FROM node:22-alpine
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddDockerfileFactory("myapp", "../myapp", func(aspire.DockerfileFactoryContext) string {
+		// Return Dockerfile content as a string.
+		return `FROM node:22-alpine
 WORKDIR /app
 COPY . .
 RUN npm ci
 EXPOSE 3000
 CMD ["node", "server.js"]
 `
-})
+	})
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 
@@ -487,25 +547,35 @@ await builder.build().run();
 <TabItem id='go' label='Go'>
 
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-builder.AddContainer("myapp", "placeholder").
-	WithDockerfileFactory("../myapp", func(aspire.DockerfileFactoryContext) string {
-		return `FROM nginx:alpine
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddContainer("myapp", "placeholder").
+		WithDockerfileFactory("../myapp", func(aspire.DockerfileFactoryContext) string {
+			return `FROM nginx:alpine
 COPY dist/ /usr/share/nginx/html
 EXPOSE 80
 `
-	})
+		})
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 
@@ -537,20 +607,30 @@ await container.withBuildArg("GO_VERSION", "1.22");
 </TabItem>
 <TabItem id='go' label='Go'>
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-builder.AddDockerfile("mygoapp", "relative/context/path").
-	WithBuildArg("GO_VERSION", "1.22")
+import (
+	"log"
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddDockerfile("mygoapp", "relative/context/path").
+		WithBuildArg("GO_VERSION", "1.22")
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 </TabItem>
@@ -583,22 +663,32 @@ await container.withBuildArg("GO_VERSION", goVersion);
 </TabItem>
 <TabItem id='go' label='Go'>
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-goVersion := builder.AddParameter("goversion")
+import (
+	"log"
 
-builder.AddDockerfile("mygoapp", "relative/context/path").
-	WithBuildArg("GO_VERSION", goVersion)
+	"apphost/modules/aspire"
+)
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	goVersion := builder.AddParameter("goversion")
+
+	builder.AddDockerfile("mygoapp", "relative/context/path").
+		WithBuildArg("GO_VERSION", goVersion)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 </TabItem>
@@ -656,22 +746,32 @@ await container.withBuildSecret("ACCESS_TOKEN", accessToken);
 </TabItem>
 <TabItem id='go' label='Go'>
 ```go title="apphost.go"
-builder, err := aspire.CreateBuilder()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
+package main
 
-accessToken := builder.AddParameter("accesstoken", aspire.AddParameterSecret(true))
+import (
+	"log"
 
-builder.AddDockerfile("myapp", "relative/context/path").
-	WithBuildSecret("ACCESS_TOKEN", accessToken)
+	"apphost/modules/aspire"
+)
 
-app, err := builder.Build()
-if err != nil {
-	log.Fatal(aspire.FormatError(err))
-}
-if err := app.Run(); err != nil {
-	log.Fatal(aspire.FormatError(err))
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	accessToken := builder.AddParameter("accesstoken", aspire.AddParameterSecret(true))
+
+	builder.AddDockerfile("myapp", "relative/context/path").
+		WithBuildSecret("ACCESS_TOKEN", accessToken)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 </TabItem>
