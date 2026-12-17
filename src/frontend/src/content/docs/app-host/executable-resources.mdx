@@ -626,50 +626,6 @@ const worker = await builder.addExecutable("worker", "python", ".", ["worker.py"
 await builder.build().run();
 ```
 </TabItem>
-<TabItem id='go' label='Go'>
-
-:::caution[Known issue]
-This Go example doesn't work in Aspire 17.0.1. The Go SDK can't return a result from a `WithRequiredCommandValidation` callback, so the resource fails to start.
-:::
-
-```go title="apphost.go"
-package main
-
-import (
-	"log"
-	"strings"
-
-	"apphost/modules/aspire"
-)
-
-func main() {
-	builder, err := aspire.CreateBuilder()
-	if err != nil {
-		log.Fatal(aspire.FormatError(err))
-	}
-
-	builder.AddExecutable("worker", "python", ".", []string{"worker.py"}).
-		WithRequiredCommandValidation("python", func(ctx aspire.RequiredCommandValidationContext) aspire.RequiredCommandValidationResult {
-			resolvedPath, err := ctx.ResolvedPath()
-			if err != nil {
-				return ctx.Failure(aspire.FormatError(err))
-			}
-			if strings.Contains(resolvedPath, ".venv") {
-				return ctx.Success()
-			}
-			return ctx.Failure("Activate the project's virtual environment. Found: " + resolvedPath)
-		}, aspire.RequiredCommandValidationHelpLink("https://docs.python.org/3/library/venv.html"))
-
-	app, err := builder.Build()
-	if err != nil {
-		log.Fatal(aspire.FormatError(err))
-	}
-	if err := app.Run(); err != nil {
-		log.Fatal(aspire.FormatError(err))
-	}
-}
-```
-</TabItem>
 </Tabs>
 
 A failed validation is reported the same way as a missing command: the warning and notification include your failure message, and the resource still attempts to start.
