@@ -255,7 +255,7 @@ var ep = api.GetEndpoint("http");
 
 builder.WithEnvironment("HEALTH_URL",
     ReferenceExpression.Create(
-        $"https://{ep.Property(EndpointProperty.Host)}:{ep.Property(EndpointProperty.Port)}/health"
+        $"{ep.Property(EndpointProperty.Scheme)}://{ep.Property(EndpointProperty.Host)}:{ep.Property(EndpointProperty.Port)}/health"
     )
 );
 ```
@@ -267,10 +267,14 @@ builder.WithEnvironment("HEALTH_URL",
 import { EndpointProperty, refExpr } from './.aspire/modules/aspire.mjs';
 
 const ep = await api.getEndpoint('http');
+const scheme = await ep.property(EndpointProperty.Scheme);
 const host = await ep.property(EndpointProperty.Host);
 const port = await ep.property(EndpointProperty.Port);
 
-await web.withEnvironment('HEALTH_URL', refExpr`https://${host}:${port}/health`);
+await web.withEnvironment(
+  'HEALTH_URL',
+  refExpr`${scheme}://${host}:${port}/health`
+);
 ```
 
 </TabItem>
@@ -297,7 +301,8 @@ func main() {
 	ep := api.GetEndpoint("http")
 
 	web.WithEnvironment("HEALTH_URL", aspire.RefExpr(
-		"https://%v:%v/health",
+		"%v://%v:%v/health",
+		ep.Property(aspire.EndpointPropertyScheme),
 		ep.Property(aspire.EndpointPropertyHost),
 		ep.Property(aspire.EndpointPropertyPort),
 	))
@@ -318,13 +323,13 @@ func main() {
 _Publish manifest excerpt:_
 
 ```ini
-HEALTH_URL=https://{api.bindings.http.host}:{api.bindings.http.port}/health
+HEALTH_URL={api.bindings.http.scheme}://{api.bindings.http.host}:{api.bindings.http.port}/health
 ```
 
 _Run-time value:_
 
 ```ini
-HEALTH_URL=https://localhost:5000/health
+HEALTH_URL=http://localhost:5000/health
 ```
 
 <Aside type="tip">
@@ -342,16 +347,19 @@ HEALTH_URL=https://localhost:5000/health
 ```csharp title="AppHost.cs"
 var ep = api.GetEndpoint("http");
 
-if (builder.ExecutionContext.IsRunMode)
+web.WithEnvironment(context =>
 {
-    builder.WithEnvironment("HEALTH_URL",
-        $"{ep.Url}/health"); // concrete
-}
-else
-{
-    builder.WithEnvironment("HEALTH_URL",
-        ReferenceExpression.Create($"{ep}/health")); // structured
-}
+    if (context.ExecutionContext.IsRunMode)
+    {
+        context.EnvironmentVariables["HEALTH_URL"] =
+            $"{ep.Url}/health"; // concrete
+    }
+    else
+    {
+        context.EnvironmentVariables["HEALTH_URL"] =
+            ReferenceExpression.Create($"{ep}/health"); // structured
+    }
+});
 ```
 
 </TabItem>
@@ -431,7 +439,7 @@ func main() {
 </TabItem>
 </Tabs>
 
-The TypeScript and Go examples read the URL in an environment callback because the endpoint isn't allocated until the AppHost starts.
+All three examples read the URL inside an environment callback because the endpoint isn't allocated until the AppHost starts. In any of these languages, reading the URL before then fails.
 
 ### Pattern used by `IResourceWithConnectionString`
 
@@ -1179,7 +1187,7 @@ For details about how Aspire projects host-process endpoints into the container 
 
 Aspire resolves endpoints differently based on the execution context (e.g., run mode vs. publish mode, container vs. executable). Sometimes you need to override that resolution behavior to get an endpoint from a different perspective than the default.
 
-Consider a scenario where a project resource needs to configure Grafana and Keycloak containers. The project must provide container-to-container URLs for these services to communicate with each other, even though the project itself would normally receive host-based URLs.
+Consider a scenario where a project resource needs to configure Grafana and Keycloak containers. The project must provide container-to-container URLs for these services to communicate with each other, even though the project itself would normally receive host-based URLs. The project only passes those URLs on to the containers. Because it runs on the host, it can't use them for its own requests.
 
 ### Explicit context resolution with ValueProviderContext
 
@@ -1300,7 +1308,10 @@ var url = await endpoint.GetValueAsync(new ValueProviderContext {
   You can't choose a network explicitly in a TypeScript or Go AppHost. To give
   a project or executable a container network URL, build the URL from the target
   container's resource name and target port, as shown in [Cross-Context
-  Communication Example](#cross-context-communication-example).
+  Communication Example](#cross-context-communication-example). The project or
+  executable can only pass that URL to a container. It runs on the host, so it
+  can't use the URL to call the target itself. For its own calls, give it a
+  separate URL from the endpoint reference.
 </Aside>
 
 The `KnownNetworkIdentifiers` class provides predefined network identifiers:
@@ -1327,7 +1338,14 @@ The `KnownNetworkIdentifiers` class provides predefined network identifiers:
 
 ### Cross-Context Communication Example
 
-The following code demonstrates how to set environment variables for a project that needs to communicate with other resources like Grafana and Keycloak. It ensures that the URLs are correctly resolved based on the execution context (run mode vs. publish mode).
+The following code demonstrates how to set environment variables for an `api` project that configures Grafana to use Keycloak. It ensures that the URLs are correctly resolved based on the execution context (run mode vs. publish mode).
+
+In run mode, the two URLs are for different callers:
+
+- `Grafana__Url` is a host URL that `api` uses to call Grafana.
+- `Keycloak__AuthServerUrl` is a container network URL, such as `http://keycloak:8080`, for Grafana to use. Your `api` code must pass this value to Grafana. Because `api` runs on the host, it can't resolve the `keycloak` host name or use this URL to call Keycloak itself.
+
+If `api` also needs to call Keycloak, set a separate environment variable, such as `Keycloak__Url`, to the Keycloak endpoint reference. Aspire then resolves that value to a URL that `api` can reach.
 
 With Aspire 13.2, you can simplify this in C# using `ValueProviderContext`. The TypeScript and Go examples build the URL from the resource name and the target port instead:
 
