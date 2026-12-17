@@ -75,17 +75,40 @@ const resource = await builder.addRedis("name" /*, optional params */);
 <TabItem id="go" label="Go">
 
 ```go title="apphost.go"
-// Resources are added via builder methods:
-resource := builder.AddRedis("name" /*, optional params */)
+package main
 
-// The builder handles validation, instantiation,
-// and registration internally. Optional wiring:
-//    .WithEndpoint(...)
-//    .WithHealthCheck(...)
-//    .WithImage(...)
-//    .WithEnvironment(...)
-//    .WithArgs(...)
-//    .OnResourceReady(...)
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	// Resources are added via builder methods:
+	builder.AddRedis("name" /*, optional params */)
+
+	// The builder handles validation, instantiation,
+	// and registration internally. Optional wiring:
+	//    .WithEndpoint(...)
+	//    .WithHealthCheck(...)
+	//    .WithImage(...)
+	//    .WithEnvironment(...)
+	//    .WithArgs(...)
+	//    .OnResourceReady(...)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 
 </TabItem>
@@ -113,11 +136,39 @@ resource.withEndpoint({ port: hostPort, targetPort: containerPort, name: endpoin
 <TabItem id="go" label="Go">
 
 ```go title="apphost.go"
-resource.WithEndpoint(
-	aspire.EndpointPort(hostPort),
-	aspire.EndpointTargetPort(containerPort),
-	aspire.EndpointName(endpointName),
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
 )
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	hostPort := 6380
+	containerPort := 6379
+	endpointName := "tcp"
+
+	resource := builder.AddContainer("cache", "redis")
+	resource.WithEndpoint(
+		aspire.EndpointPort(hostPort),
+		aspire.EndpointTargetPort(containerPort),
+		aspire.EndpointName(endpointName),
+	)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 
 </TabItem>
@@ -143,7 +194,41 @@ resource.withHealthCheck(healthCheckKey);
 <TabItem id="go" label="Go">
 
 ```go title="apphost.go"
-resource.WithHealthCheck(healthCheckKey)
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	healthCheckKey := "cache-check"
+
+	// Register the health check before a resource refers to it by key
+	err = builder.AddHealthCheck(healthCheckKey, func(...any) *aspire.HealthCheckResult {
+		return &aspire.HealthCheckResult{Status: aspire.HealthStatusHealthy}
+	})
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	resource := builder.AddContainer("cache", "redis")
+	resource.WithHealthCheck(healthCheckKey)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 
 </TabItem>
@@ -171,8 +256,36 @@ resource.withImageRegistry(registryUrl);
 <TabItem id="go" label="Go">
 
 ```go title="apphost.go"
-resource.WithImage(imageName, aspire.ImageTag(imageTag))
-resource.WithImageRegistry(registryUrl)
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	registryUrl := "docker.io"
+	imageName := "library/redis"
+	imageTag := "7.4"
+
+	resource := builder.AddContainer("cache", "redis")
+	resource.WithImage(imageName, aspire.ImageTag(imageTag))
+	resource.WithImageRegistry(registryUrl)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 
 </TabItem>
@@ -200,8 +313,32 @@ resource.withArgs(["--flag", "value"]);
 <TabItem id="go" label="Go">
 
 ```go title="apphost.go"
-resource.WithEntrypoint("/bin/sh")
-resource.WithArgs([]string{"--flag", "value"})
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	resource := builder.AddContainer("cache", "redis")
+	resource.WithEntrypoint("/bin/sh")
+	resource.WithArgs([]string{"-c", "redis-server --loglevel verbose"})
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 
 </TabItem>
@@ -227,7 +364,33 @@ resource.withEnvironment("ENV_VAR", value);
 <TabItem id="go" label="Go">
 
 ```go title="apphost.go"
-resource.WithEnvironment("ENV_VAR", value)
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	value := "my-value"
+
+	resource := builder.AddContainer("cache", "redis")
+	resource.WithEnvironment("ENV_VAR", value)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 
 </TabItem>
@@ -255,9 +418,33 @@ resource.onResourceReady(async (event) => {
 <TabItem id="go" label="Go">
 
 ```go title="apphost.go"
-resource.OnResourceReady(func(event aspire.ResourceReadyEvent) {
-	// Handle event
-})
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	resource := builder.AddContainer("cache", "redis")
+	resource.OnResourceReady(func(event aspire.ResourceReadyEvent) {
+		// Handle event
+	})
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 
 </TabItem>
@@ -398,7 +585,33 @@ resource.withEnvironment("REDIS_CONNECTION_STRING", redis);
 <TabItem id="go" label="Go">
 
 ```go title="apphost.go"
-resource.WithEnvironment("REDIS_CONNECTION_STRING", redis)
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	redis := builder.AddRedis("cache")
+	resource := builder.AddDotnetProject("api", "../Api/Api.csproj")
+
+	resource.WithEnvironment("REDIS_CONNECTION_STRING", redis)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 
 </TabItem>

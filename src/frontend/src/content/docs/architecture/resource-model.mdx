@@ -446,7 +446,31 @@ builder.WithEnvironment("MY_SETTING", "value");
 <TabItem id='go' label='Go'>
 
 ```go title="apphost.go"
-api.WithEnvironment("MY_SETTING", "value")
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+	api.WithEnvironment("MY_SETTING", "value")
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 
 </TabItem>
@@ -474,7 +498,33 @@ builder.WithReference(myResourceWithDiscovery);
 <TabItem id='go' label='Go'>
 
 ```go title="apphost.go"
-web.WithReference(api)
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+	web := builder.AddJavaScriptApp("web", "../web")
+
+	web.WithReference(api)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 
 </TabItem>
@@ -502,7 +552,36 @@ builder.GetEndpoint("http");
 <TabItem id='go' label='Go'>
 
 ```go title="apphost.go"
-endpoint := api.GetEndpoint("http")
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+	web := builder.AddJavaScriptApp("web", "../web")
+
+	endpoint := api.GetEndpoint("http")
+
+	// Use the endpoint, for example as an environment variable value
+	web.WithEnvironment("API_URL", endpoint)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 
 </TabItem>
@@ -530,7 +609,33 @@ builder.WithReference(myDatabaseResource);
 <TabItem id='go' label='Go'>
 
 ```go title="apphost.go"
-api.WithReference(db)
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	db := builder.AddPostgres("pg").AddDatabase("appdata")
+	api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+
+	api.WithReference(db)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 
 </TabItem>
@@ -563,12 +668,40 @@ builder.WithArgs("2", "--url", endpoint);
 <TabItem id='go' label='Go'>
 
 ```go title="apphost.go"
-worker.WithArgsCallback(func(context aspire.CommandLineArgsCallbackContext) {
-	args := context.Args()
-	args.Add("2")
-	args.Add("--url")
-	args.Add(endpoint)
-})
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+	worker := builder.AddDotnetProject("worker", "../Worker/Worker.csproj")
+
+	endpoint := api.GetEndpoint("http")
+
+	worker.WithArgsCallback(func(context aspire.CommandLineArgsCallbackContext) {
+		args := context.Args()
+		args.Add("2")
+		args.Add("--url")
+		args.Add(endpoint)
+	})
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 
 </TabItem>
@@ -596,7 +729,33 @@ builder.WaitFor(otherResource)
 <TabItem id='go' label='Go'>
 
 ```go title="apphost.go"
-api.WaitFor(db)
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	db := builder.AddPostgres("pg").AddDatabase("appdata")
+	api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+
+	api.WaitFor(db)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 
 </TabItem>

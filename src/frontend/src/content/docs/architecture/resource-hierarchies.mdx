@@ -277,13 +277,39 @@ await web.withEnvironment('HEALTH_URL', refExpr`https://${host}:${port}/health`)
 <TabItem id='go' label='Go'>
 
 ```go title="apphost.go"
-ep := api.GetEndpoint("http")
+package main
 
-web.WithEnvironment("HEALTH_URL", aspire.RefExpr(
-	"https://%v:%v/health",
-	ep.Property(aspire.EndpointPropertyHost),
-	ep.Property(aspire.EndpointPropertyPort),
-))
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+	web := builder.AddJavaScriptApp("web", "../web")
+
+	ep := api.GetEndpoint("http")
+
+	web.WithEnvironment("HEALTH_URL", aspire.RefExpr(
+		"https://%v:%v/health",
+		ep.Property(aspire.EndpointPropertyHost),
+		ep.Property(aspire.EndpointPropertyPort),
+	))
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 
 </TabItem>
@@ -352,28 +378,54 @@ await web.withEnvironmentCallback(async (context) => {
 <TabItem id='go' label='Go'>
 
 ```go title="apphost.go"
-ep := api.GetEndpoint("http")
+package main
 
-web.WithEnvironmentCallback(func(context aspire.EnvironmentCallbackContext) {
-	env := context.Environment()
+import (
+	"log"
 
-	isRunMode, err := context.ExecutionContext().IsRunMode()
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
 	if err != nil {
-		log.Println(aspire.FormatError(err))
-		return
+		log.Fatal(aspire.FormatError(err))
 	}
 
-	if isRunMode {
-		url, err := ep.Url()
+	api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+	web := builder.AddJavaScriptApp("web", "../web")
+
+	ep := api.GetEndpoint("http")
+
+	web.WithEnvironmentCallback(func(context aspire.EnvironmentCallbackContext) {
+		env := context.Environment()
+
+		isRunMode, err := context.ExecutionContext().IsRunMode()
 		if err != nil {
 			log.Println(aspire.FormatError(err))
 			return
 		}
-		env.Set("HEALTH_URL", url+"/health") // concrete
-	} else {
-		env.Set("HEALTH_URL", aspire.RefExpr("%v/health", ep)) // structured
+
+		if isRunMode {
+			url, err := ep.Url()
+			if err != nil {
+				log.Println(aspire.FormatError(err))
+				return
+			}
+			env.Set("HEALTH_URL", url+"/health") // concrete
+		} else {
+			env.Set("HEALTH_URL", aspire.RefExpr("%v/health", ep)) // structured
+		}
+	})
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
 	}
-})
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 
 </TabItem>
@@ -428,6 +480,14 @@ async function buildConnectionString(
 <TabItem id='go' label='Go'>
 
 ```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
 func buildConnectionString(
 	endpoint aspire.EndpointReference,
 	passwordParameter aspire.ParameterResource,
@@ -439,6 +499,32 @@ func buildConnectionString(
 		"Server=%v,%v;User ID=sa;Password=%v;TrustServerCertificate=true",
 		host, port, passwordParameter,
 	)
+}
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	password := builder.AddParameter("sql-password", aspire.AddParameterSecret(true))
+
+	sql := builder.AddContainer("sql", "mcr.microsoft.com/mssql/server:2022-latest").
+		WithEnvironment("ACCEPT_EULA", "Y").
+		WithEnvironment("MSSQL_SA_PASSWORD", password).
+		WithEndpoint(aspire.EndpointName("tcp"), aspire.EndpointTargetPort(1433))
+
+	builder.AddDotnetProject("api", "../Api/Api.csproj").
+		WithEnvironment("ConnectionStrings__sql",
+			buildConnectionString(sql.GetEndpoint("tcp"), password))
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
 
@@ -1012,10 +1098,37 @@ await worker.withEnvironment('REDIS_URL', refExpr`redis://${hostAndPort}`);
 <TabItem id='go' label='Go'>
 
 ```go title="apphost.go"
-ep := redis.GetEndpoint("tcp")
+package main
 
-worker.WithEnvironment("REDIS_URL",
-	aspire.RefExpr("redis://%v", ep.Property(aspire.EndpointPropertyHostAndPort)))
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	redis := builder.AddContainer("redis", "redis").
+		WithEndpoint(aspire.EndpointName("tcp"), aspire.EndpointTargetPort(6379))
+	worker := builder.AddDotnetProject("worker", "../Worker/Worker.csproj")
+
+	ep := redis.GetEndpoint("tcp")
+
+	worker.WithEnvironment("REDIS_URL",
+		aspire.RefExpr("redis://%v", ep.Property(aspire.EndpointPropertyHostAndPort)))
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 
 </TabItem>
