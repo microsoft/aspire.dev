@@ -493,8 +493,8 @@ public sealed class LiveEndpointsTests
         };
         if (signature != "missing")
         {
-            request.Headers.Add("X-Hub-Signature", signature == "invalid" ? "sha1=invalid" :
-                "sha1=" + Convert.ToHexStringLower(HMACSHA1.HashData(
+            request.Headers.Add("X-Hub-Signature", signature == "invalid" ? "sha256=invalid" :
+                "sha256=" + Convert.ToHexStringLower(HMACSHA256.HashData(
                     Encoding.UTF8.GetBytes(LiveHttpServer.WebhookSecret), Encoding.UTF8.GetBytes(body))));
         }
         return request;
