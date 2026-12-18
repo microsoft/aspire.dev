@@ -592,6 +592,42 @@ const basicRenderCases: BasicRenderCase[] = [
     ],
   },
   {
+    name: 'ContainerRuntimeChoices renders per-choice runtime setup',
+    Component: ContainerRuntimeChoices,
+    props: {
+      ariaLabel: 'Container runtime choices',
+      intro: 'Pick a runtime.',
+      choices: [
+        {
+          id: 'wslc',
+          title: 'WSLc',
+          href: 'https://learn.microsoft.com/windows/wsl/tutorials/wsl-containers',
+          linkLabel: 'Set up WSLc',
+          statusLabel: 'Windows only',
+          statusHref: '#wslc-limitations',
+          description: 'Built into WSL.',
+          setup: {
+            heading: 'Use WSLc with Aspire',
+            body: 'Run `wsl --update`, then set `ASPIRE_CONTAINER_RUNTIME` to `wslc`.',
+            value: 'wslc',
+            bashTitle: 'Set WSLc runtime (Bash)',
+            powershellTitle: 'Set WSLc runtime (PowerShell)',
+          },
+        },
+      ],
+    },
+    slots: { wslc: '<p>WSLc limitations</p>' },
+    includes: [
+      'Use WSLc with Aspire',
+      'href="#wslc-limitations"',
+      '>wsl --update</code>',
+      'ASPIRE_CONTAINER_RUNTIME=wslc',
+      '&#x22;wslc&#x22;',
+      'Set WSLc runtime (PowerShell)',
+      '<p>WSLc limitations</p>',
+    ],
+  },
+  {
     name: 'FluidGrid renders slot content',
     Component: FluidGrid,
     props: { minColumnWidth: '18rem', gap: '1rem' },
