@@ -353,7 +353,7 @@ test('prerequisites presents runtime choices with Podman setup and WSLc limitati
   const wslcChoice = runtimeChoices.locator('.runtime-wslc');
 
   await expect(main).toContainText('Install an OCI-compliant container runtime');
-  await expect(main).toContainText('Install only one container runtime.');
+  await expect(main).toContainText('You only need one container runtime');
   await expect(runtimeChoices).toBeVisible();
   await expect(runtimeChoices).toContainText('Docker Desktop');
   await expect(runtimeChoices).toContainText('Podman');
@@ -379,7 +379,15 @@ test('prerequisites presents runtime choices with Podman setup and WSLc limitati
 
   await expect(wslcChoice).toBeVisible();
   await expect(podmanChoice).toBeHidden();
-  await expect(wslcChoice).toContainText('Windows only; limited publish support');
+  await expect(wslcChoice).toContainText('Limited support');
+  await expect(wslcChoice.locator('a.runtime-status-link')).toHaveAttribute(
+    'href',
+    '#wslc-limitations'
+  );
+  await expect(wslcChoice).toContainText('Use WSLc with Aspire');
+  await expect(wslcChoice).toContainText('ASPIRE_CONTAINER_RUNTIME');
+  await expect(wslcChoice.locator('starlight-tabs[data-sync-key="terminal"]')).toBeVisible();
+  await expect(wslcChoice).toContainText('WSLc limitations');
   await expect(wslcChoice).toContainText('Requires WSLc version 3.0.4.0 or later.');
   await expect(wslcChoice).toContainText(
     'Publishing has limited support, and Docker Compose deployment is not supported.'
