@@ -209,7 +209,7 @@ export async function paintRegion(
   }
   ctx.fillStyle =
     background ||
-    (getComputedStyle(document.documentElement).colorScheme.includes('dark') ? '#000' : '#fff');
+    (getComputedStyle(document.documentElement).colorScheme.includes('dark') ? 'black' : 'white');
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   ctx.scale(scale, scale);
