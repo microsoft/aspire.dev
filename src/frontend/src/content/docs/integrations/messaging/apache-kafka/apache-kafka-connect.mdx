@@ -225,7 +225,7 @@ The Aspire Confluent Kafka client integration automatically configures logging, 
 
 - `Aspire.Confluent.Kafka`
 
-**Tracing:** The Apache Kafka integration doesn't currently emit distributed traces.
+**Tracing:** Producer, receive, and processing spans are emitted by the `OpenTelemetry.Instrumentation.ConfluentKafka` source. See [Kafka client instrumentation telemetry](#kafka-client-instrumentation-telemetry).
 
 **Metrics** emitted through OpenTelemetry:
 
@@ -237,6 +237,24 @@ The Aspire Confluent Kafka client integration automatically configures logging, 
 - `messaging.kafka.message.transmitted`
 - `messaging.receive.messages`
 - `messaging.kafka.message.received`
+
+The `Aspire.Confluent.Kafka` statistics meter keeps its existing schema, including `messaging.publish.messages`, `messaging.receive.messages`, and `messaging.client_id`. These counters reflect librdkafka broker-traffic statistics, so don't sum them with the client operation metrics described below.
+
+#### Kafka client instrumentation telemetry
+
+The integration also records client telemetry from the `OpenTelemetry.Instrumentation.ConfluentKafka` source, which follows the OpenTelemetry messaging semantic conventions v1.45.0.
+
+<Aside type="caution" title="Breaking change">
+Starting with the Aspire release that updates this instrumentation to `0.6.0-alpha.1`, the telemetry emitted by the `OpenTelemetry.Instrumentation.ConfluentKafka` meter and its spans changed. Update any dashboards, alerts, and queries that depend on the old names. The public .NET registration APIs, settings, and connection-string handling are unchanged.
+</Aside>
+
+- **Metrics:** `messaging.publish.duration` and `messaging.receive.duration` are replaced by `messaging.client.operation.duration`. Filter on `messaging.operation.name=send` or `poll` to keep separate latency distributions. The message counters are now `messaging.client.sent.messages` and `messaging.client.consumed.messages`.
+- **Spans:** Producer spans are named `send <topic>`, receive spans are named `poll <topic>` with the `Client` kind, and processing spans are named `process <topic>`. Error spans keep their error status and `error.type`, but the status description no longer contains the exception message.
+- **Attributes:** `messaging.system.name`, `messaging.client.id`, `messaging.operation.name`, `messaging.operation.type`, `messaging.consumer.group.name`, and `messaging.destination.partition.id` (a string), plus the Kafka-specific `kafka.offset`, `kafka.message.key`, `kafka.message.tombstone`, and `kafka.cluster.id`. Recorded string message keys are length-bounded, and the cluster ID is added on a best-effort basis.
+
+The `EnableAspire8ConfluentKafkaMetrics` setting enables the additional `Aspire.Confluent.Kafka` statistics meter. It doesn't restore the old default duration histograms or span schema.
+
+The Aspire dashboard recognizes both the current and older messaging attributes, so traces from other integrations that use the older attribute names still show summaries, search results, and span icons.
 
 ### Read environment variables in C\#
 
