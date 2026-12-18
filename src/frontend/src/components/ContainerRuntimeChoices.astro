@@ -2,33 +2,48 @@
 import { Badge, Code, TabItem, Tabs } from '@astrojs/starlight/components';
 import OsAwareTabs from '@components/OsAwareTabs.astro';
 
+interface RuntimeSetup {
+  heading: string;
+  body: string;
+  value: string;
+  bashTitle: string;
+  powershellTitle: string;
+}
+
 interface RuntimeChoice {
   id: string;
   title: string;
   href: string;
   linkLabel: string;
   statusLabel: string;
+  statusVariant?: 'default' | 'note';
+  statusHref?: string;
   description: string;
+  setup?: RuntimeSetup;
 }
 
-interface PodmanSetup {
-  heading: string;
-  body: string;
-  bashTitle: string;
-  powershellTitle: string;
-}
+type PodmanSetup = Omit<RuntimeSetup, 'value'>;
 
 interface Props {
   heading?: string;
   intro: string;
   ariaLabel: string;
   choices: RuntimeChoice[];
-  podmanSetup: PodmanSetup;
+  podmanSetup?: PodmanSetup;
 }
 
 const { heading, intro, ariaLabel, choices, podmanSetup } = Astro.props;
-const podmanRuntimeVariable = 'ASPIRE_CONTAINER_RUNTIME';
-const podmanBodyParts = podmanSetup.body.split(podmanRuntimeVariable);
+const runtimeVariable = 'ASPIRE_CONTAINER_RUNTIME';
+const getSetup = (choice: RuntimeChoice): RuntimeSetup | undefined =>
+  choice.setup ??
+  (choice.id === 'podman' && podmanSetup ? { ...podmanSetup, value: 'podman' } : undefined);
+const choiceDetails = new Map(
+  await Promise.all(
+    choices
+      .filter((choice) => Astro.slots.has(choice.id))
+      .map(async (choice) => [choice.id, await Astro.slots.render(choice.id)] as const)
+  )
+);
 ---
 
 <section class="runtime-choices" aria-label={ariaLabel}>
@@ -37,48 +52,56 @@ const podmanBodyParts = podmanSetup.body.split(podmanRuntimeVariable);
   <div class="runtime-tabs">
     <Tabs>
       {
-        choices.map((choice) => (
+        choices.map((choice) => {
+          const setup = getSetup(choice);
+          return (
           <TabItem label={choice.title} icon={choice.id === 'docker' ? 'seti:docker' : undefined}>
             <div class:list={['runtime-panel', `runtime-${choice.id}`]}>
               <div class="runtime-panel-actions">
-                <Badge variant={choice.id === 'docker' ? 'default' : 'note'} text={choice.statusLabel} size='large' />
+                {
+                  choice.statusHref ? (
+                    <a class="runtime-status-link" href={choice.statusHref}>
+                      <Badge variant={choice.statusVariant ?? 'note'} text={choice.statusLabel} size='large' />
+                    </a>
+                  ) : (
+                    <Badge variant={choice.statusVariant ?? 'note'} text={choice.statusLabel} size='large' />
+                  )
+                }
                 <a class="runtime-link" href={choice.href} target="_blank" rel="noopener noreferrer">
                   {choice.linkLabel}
                 </a>
               </div>
               <p class="runtime-description">{choice.description}</p>
               {
-                choice.id === 'podman' && (
-                  <div class="podman-setup">
-                    <div class="podman-setup-copy">
-                      <h5>{podmanSetup.heading}</h5>
-                      <p class="podman-copy">
+                setup && (
+                  <div class="runtime-setup">
+                    <div class="runtime-setup-copy">
+                      <h5>{setup.heading}</h5>
+                      <p class="runtime-setup-body">
                         {
-                          podmanBodyParts.map((part, index) => (
-                            <>
-                              {part}
-                              {index < podmanBodyParts.length - 1 && (
-                                <code>{podmanRuntimeVariable}</code>
-                              )}
-                            </>
-                          ))
+                          (setup.body.includes('`')
+                            ? setup.body.split('`')
+                            : setup.body.split(runtimeVariable).flatMap((part, index) =>
+                                index === 0 ? [part] : [runtimeVariable, part]
+                              )
+                          ).map((part, index) => (index % 2 === 1 ? <code>{part}</code> : part))
                         }
                       </p>
                     </div>
                     <OsAwareTabs syncKey="terminal">
                       <Code
                         slot="unix"
-                        title={podmanSetup.bashTitle}
-                        code="export ASPIRE_CONTAINER_RUNTIME=podman"
+                        title={setup.bashTitle}
+                        code={`export ${runtimeVariable}=${setup.value}`}
                         lang="bash"
                       />
                       <Code
                         slot="windows"
-                        title={podmanSetup.powershellTitle}
+                        title={setup.powershellTitle}
                         code={[
                           '[System.Environment]::SetEnvironmentVariable(',
-                          '    "ASPIRE_CONTAINER_RUNTIME",',
-                          '    "podman",',
+                          `    "${runtimeVariable}",`,
+                          `    "${setup.value}",`,
                           '    "User"',
                           ')',
                         ].join('\n')}
@@ -88,9 +111,15 @@ const podmanBodyParts = podmanSetup.body.split(podmanRuntimeVariable);
                   </div>
                 )
               }
+              {
+                choiceDetails.has(choice.id) && (
+                  <div class="runtime-details" set:html={choiceDetails.get(choice.id)} />
+                )
+              }
             </div>
           </TabItem>
-        ))
+          );
+        })
       }
     </Tabs>
   </div>
@@ -145,6 +174,31 @@ const podmanBodyParts = podmanSetup.body.split(podmanRuntimeVariable);
     line-height: 1.6;
   }
 
+  .runtime-status-link {
+    display: inline-flex;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .runtime-status-link :global(.sl-badge) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35em;
+  }
+
+  .runtime-status-link :global(.sl-badge)::after {
+    content: '';
+    width: 1.1em;
+    height: 1.1em;
+    background-color: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16Zm0-8.5a1 1 0 0 0-1 1v3a1 1 0 0 0 2 0v-3a1 1 0 0 0-1-1Zm0-4a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5Z'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+
+  .runtime-status-link:hover :global(.sl-badge),
+  .runtime-status-link:focus-visible :global(.sl-badge) {
+    filter: brightness(1.15);
+  }
+
   .runtime-link {
     font-size: inherit;
     font-weight: 400;
@@ -153,36 +207,40 @@ const podmanBodyParts = podmanSetup.body.split(podmanRuntimeVariable);
   }
 
   .runtime-description,
-  .podman-copy {
+  .runtime-setup-body {
     margin: 0;
     color: inherit;
     font-size: inherit;
     line-height: 1.6;
   }
 
-  .podman-setup {
+  .runtime-setup {
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
     margin-top: 0.1rem;
   }
 
-  .podman-setup-copy {
+  .runtime-setup-copy {
     display: flex;
     flex-direction: column;
     gap: 0.25rem;
   }
 
-  .podman-setup-copy h5 {
+  .runtime-setup-copy h5 {
     margin: 0;
   }
 
-  .podman-setup :global(starlight-tabs) {
+  .runtime-setup :global(starlight-tabs) {
     margin: 0;
   }
 
-  .podman-setup :global(figure.frame) {
+  .runtime-setup :global(figure.frame) {
     margin: 0;
+  }
+
+  .runtime-details :global(> :first-child) {
+    margin-top: 0;
   }
 
 </style>
