@@ -966,18 +966,9 @@ const basicRenderCases: BasicRenderCase[] = [
     ],
   },
   {
-    name: 'ThemeTransition renders the Aspire reveal controller and mascot hooks',
+    name: 'ThemeTransition renders the Aspire theme wave controller',
     Component: ThemeTransition,
-    props: {
-      sunglassesSrc: '/aspiry-sunglasses.svg',
-      nightVisionSrc: '/aspiry-night-vision.svg',
-    },
-    includes: [
-      'id="aspire-theme-transition"',
-      'data-sunglasses-src="/aspiry-sunglasses.svg"',
-      'data-night-vision-src="/aspiry-night-vision.svg"',
-      'ThemeTransition.astro?astro&type=script',
-    ],
+    includes: ['ThemeTransition.astro?astro&type=script'],
   },
   {
     name: 'AccessibleCodeButtons renders accessibility enhancement script',
