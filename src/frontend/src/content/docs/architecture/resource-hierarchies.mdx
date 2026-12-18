@@ -1195,7 +1195,7 @@ Consider a scenario where a project resource needs to configure Grafana and Keyc
 
 ### Explicit context resolution with ValueProviderContext
 
-Starting with Aspire 13.2, you can explicitly control endpoint resolution context using `ValueProviderContext`. This provides a cleaner alternative to manually constructing URLs when you need endpoints resolved from a specific resource's perspective or network context.
+Use `ValueProviderContext` to control the context in which Aspire resolves an endpoint. Its `Caller` and `Network` properties have been public since Aspire 13.0, but container-network resolution became reliable in Aspire 13.2. That release made endpoint resolution context aware: the orchestrator now allocates a `DefaultAspireContainerNetwork` endpoint for every container alongside its localhost endpoint, so `GetValueAsync` can return the address for the requested context. For details, see [microsoft/aspire#14278](https://github.com/microsoft/aspire/pull/14278).
 
 #### Resolve from a specific resource (Caller)
 
@@ -1334,9 +1334,9 @@ The `KnownNetworkIdentifiers` class provides predefined network identifiers:
 </Aside>
 
 <Aside type="note">
-  These APIs existed in Aspire 13.1 but did not behave as expected. In Aspire
-  13.2, they now correctly resolve endpoints based on the specified context. For
-  more details, see [What's new in Aspire
+  These APIs existed in Aspire 13.0 and 13.1 but did not behave as expected. In
+  Aspire 13.2, they now correctly resolve endpoints based on the specified
+  context. For more details, see [What's new in Aspire
   13.2](/whats-new/aspire-13-2/#contextual-endpoint-resolution).
 </Aside>
 
@@ -1347,9 +1347,9 @@ The following code demonstrates how to set environment variables for an `api` pr
 In run mode, the two URLs are for different callers:
 
 - `Grafana__Url` is a host URL that `api` uses to call Grafana.
-- `Keycloak__AuthServerUrl` is a container network URL, such as `http://keycloak:8080`, for Grafana to use. Your `api` code must pass this value to Grafana. Because `api` runs on the host, it can't resolve the `keycloak` host name or use this URL to call Keycloak itself.
+- `Keycloak__AuthServerUrl` is a container network URL, such as `https://keycloak:8443`, for Grafana to use. Your `api` code must pass this value to Grafana. Because `api` runs on the host, it can't resolve the `keycloak` host name or use this URL to call Keycloak itself.
 
-If `api` also needs to call Keycloak, set a separate environment variable, such as `Keycloak__Url`, to the Keycloak endpoint reference. Aspire then resolves that value to a URL that `api` can reach.
+For `api`'s own calls to Keycloak, each example also sets `Keycloak__Url` to the Keycloak endpoint reference. Aspire resolves that value for `api` as the caller, so it gets a host URL that `api` can reach. Keep the two variables separate: `Keycloak__Url` is for `api`, and `Keycloak__AuthServerUrl` is only for Grafana.
 
 With Aspire 13.2, you can simplify this in C# using `ValueProviderContext`. The TypeScript and Go examples build the URL from the resource name and the target port instead.
 
@@ -1372,9 +1372,13 @@ var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
 
         ctx.EnvironmentVariables["Grafana__Url"] = grafanaEndpoint;
 
+        // For api's own calls: Aspire resolves this to a host URL
+        ctx.EnvironmentVariables["Keycloak__Url"] = keyCloakEndpoint;
+
         if (ctx.ExecutionContext.IsRunMode)
         {
-            // Resolve from container network perspective
+            // For Grafana only: api passes this container network URL on
+            // to Grafana and can't use it to reach Keycloak itself
             var keycloakUrl = await keyCloakEndpoint.GetValueAsync(new ValueProviderContext
             {
                 Network = KnownNetworkIdentifiers.DefaultAspireContainerNetwork
@@ -1417,8 +1421,12 @@ await builder
     const executionContext = await context.executionContext();
     await env.set('Grafana__Url', grafanaEndpoint);
 
+    // For api's own calls: Aspire resolves this to a host URL
+    await env.set('Keycloak__Url', keycloakEndpoint);
+
     if (await executionContext.isRunMode()) {
-      // Use the resource name and target port on the container network
+      // For Grafana only: api passes this container network URL on
+      // to Grafana and can't use it to reach Keycloak itself
       await env.set(
         'Keycloak__AuthServerUrl',
         refExpr`${scheme}://keycloak:${targetPort}`
@@ -1462,6 +1470,9 @@ func main() {
 			env := context.Environment()
 			env.Set("Grafana__Url", grafanaEndpoint)
 
+			// For api's own calls: Aspire resolves this to a host URL
+			env.Set("Keycloak__Url", keycloakEndpoint)
+
 			isRunMode, err := context.ExecutionContext().IsRunMode()
 			if err != nil {
 				log.Println(aspire.FormatError(err))
@@ -1469,7 +1480,8 @@ func main() {
 			}
 
 			if isRunMode {
-				// Use the resource name and target port on the container network
+				// For Grafana only: api passes this container network URL on
+				// to Grafana and can't use it to reach Keycloak itself
 				env.Set("Keycloak__AuthServerUrl", aspire.RefExpr(
 					"%v://keycloak:%v",
 					keycloakEndpoint.Property(aspire.EndpointPropertyScheme),
@@ -1494,9 +1506,9 @@ func main() {
 </TabItem>
 </Tabs>
 
-In a C# AppHost **before Aspire 13.2**, you would need to manually construct the URL:
+Before Aspire 13.2, a C# AppHost couldn't count on `ValueProviderContext` to return a container-network address. So when a host-side project needed to pass a container-to-container URL to another container, as in this Keycloak example, the AppHost built that URL itself from the resource name and target port:
 
-```csharp title="Manual URL construction (pre-13.2)"
+```csharp title="Manual container-network URL (pre-13.2 workaround)"
 var builder = DistributedApplication.CreateBuilder(args);
 
 var keycloak = builder.AddKeycloak("keycloak", 8080);
@@ -1510,9 +1522,13 @@ var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
 
         ctx.EnvironmentVariables["Grafana__Url"] = grafanaEndpoint;
 
+        // For api's own calls: Aspire resolves this to a host URL
+        ctx.EnvironmentVariables["Keycloak__Url"] = keyCloakEndpoint;
+
         if (ctx.ExecutionContext.IsRunMode)
         {
-            // Manual URL construction required in pre-13.2
+            // For Grafana only: build the container network URL from the
+            // resource name and target port. api can't use it itself.
             var keycloakUrl = new UriBuilder(keyCloakEndpoint.Url)
             {
                 Host = keycloak.Resource.Name,
