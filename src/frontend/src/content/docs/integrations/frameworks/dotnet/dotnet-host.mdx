@@ -356,6 +356,20 @@ When the `dotnet` SDK selected for a build (honoring `global.json`) supports the
 Project and traversal builds use `-mt` with .NET SDK `11.0.100-rc.1` or later. File-based app builds require .NET SDK `11.0.100` or later.
 :::
 
+### MSBuild worker isolation between runs
+
+On Windows, coordinated builds and rebuilds can reuse MSBuild workers within an AppHost run. Aspire gives each run its own MSBuild handshake salt (`MSBUILDNODEHANDSHAKESALT`), so these builds normally can't reuse workers from another run or an external build. This avoids connecting to workers that are being terminated at the end of a previous run, but it can increase warm-start time. Node reuse isn't disabled. No configuration is required.
+
+On Linux and macOS, MSBuild workers outlive the run, so Aspire leaves the handshake salt unchanged. Those workers are shared with other builds and can be stopped with `dotnet build-server shutdown --msbuild`.
+
+If you configure or inherit `MSBUILDNODEHANDSHAKESALT`, Aspire composes that value with the run's salt in the coordinated build or rebuild process only. The build and Aspire's query of the built project's launch properties both receive your original value as an MSBuild global property, so `$(MSBUILDNODEHANDSHAKESALT)` evaluates to that value and ignores a value assigned in the project or its imports.
+
+:::caution
+Don't assign `MSBUILDNODEHANDSHAKESALT` in a project whose output paths depend on it. IDE launches and file-based app launches (`dotnet run --file --no-build`) don't receive the global property for an inherited salt and use a project-assigned value instead.
+:::
+
+The handshake salt is an MSBuild implementation detail, not a security boundary.
+
 ## Publishing
 
 Resources created with `AddDotnetProject` are automatically configured for the .NET SDK container-publishing pipeline. Use them with your [deployment target](/deployment/deploy-with-aspire/).
