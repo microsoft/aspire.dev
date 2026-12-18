@@ -91,6 +91,10 @@ export const docsTopics = {
       collapsed: true,
       items: [
         {
+          label: 'Aspire 17.1',
+          slug: 'whats-new/aspire-17-1',
+        },
+        {
           label: 'Aspire 17.0',
           slug: 'whats-new/aspire-17',
         },
