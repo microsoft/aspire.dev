@@ -32,7 +32,7 @@ async function sidebarOn(page: Page): Promise<Locator> {
   )).toBe(true);
   await dismissCookieConsentIfVisible(page);
   await setMobileMenuOpen(page, true);
-  const expandButton = page.locator('#sidebar-expand-btn');
+  const expandButton = page.locator('#sidebar-toggle[aria-expanded="false"]');
   if (await expandButton.isVisible()) await expandButton.click();
   return page.locator(sidebarSelector);
 }
@@ -124,4 +124,37 @@ test('a large module renders a spine per page and loads its catalog tree once', 
   await expect(page.locator(`#pkg-search-results a[title="VirtualNetworkProxy"][href="${modulePath}virtualnetworkproxy/"]`)).toBeVisible();
   expect(new Set(treeRequests).size).toBe(1);
   expect(errors).toEqual([]);
+});
+
+test('truncated API names show their full name in a tooltip above the row', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-chromium', 'Needs a hover-capable pointer.');
+  await page.goto('/reference/api/typescript/');
+  await dismissCookieConsentIfVisible(page);
+  const links = page.locator(` a`);
+  await expect(links.first()).toBeVisible();
+  const index = await links.evaluateAll((all) =>
+    all.findIndex((link) => link.checkVisibility() && link.scrollWidth > link.clientWidth + 1)
+  );
+  expect(index).toBeGreaterThanOrEqual(0);
+  const truncated = links.nth(index);
+  const name = (await truncated.textContent())!.trim();
+  await truncated.scrollIntoViewIfNeeded();
+  await truncated.hover();
+  const tooltip = page.locator('.tippy-box');
+  await expect(tooltip).toHaveText(name);
+  await expect(tooltip).toHaveAttribute('data-placement', 'top');
+
+  // The next row that fits, so it isn't tucked under the pinned filter row.
+  const fits = links.nth(
+    await links.evaluateAll(
+      (all, after) =>
+        all.findIndex(
+          (link, i) => i > after && link.checkVisibility() && link.scrollWidth <= link.clientWidth
+        ),
+      index
+    )
+  );
+  await fits.scrollIntoViewIfNeeded();
+  await fits.hover();
+  await expect(tooltip).toHaveCount(0);
 });

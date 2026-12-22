@@ -1,0 +1,217 @@
+---
+title: 在 AppHost 中设置 Deno 应用
+description: 在 Aspire 中配置 Deno 脚本和任务资源、权限、终结点、运行状况检查、包安装和发布行为。
+---
+
+import { Badge, TabItem, Tabs } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+import LearnMore from '@components/LearnMore.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+import denoIcon from '@assets/icons/deno-icon.png';
+import denoLightIcon from '@assets/icons/deno-light-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<ThemeImage
+  light={denoLightIcon}
+  dark={denoIcon}
+  alt="Deno 徽标"
+  width={100}
+  height={100}
+  zoomable={false}
+  classOverride="float-inline-left icon"
+/>
+
+本参考介绍 [Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire) 中的 Deno AppHost API。有关简介，请参阅 [Deno 集成入门](/zh-cn/integrations/frameworks/deno/deno-get-started/)。
+
+## 安装
+
+在 AppHost 中安装托管包：
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.Deno" />
+
+当 Aspire 运行该资源时，Deno 可执行文件必须位于 `PATH` 上。
+
+## 添加 Deno 脚本
+
+<ApiReference name="Aspire.Hosting.DenoAppHostingExtensions.AddDenoApp" /> 创建一个可执行资源，该资源运行 `deno run`，随后是权限标志、脚本路径和应用程序参数。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddDenoApp(
+    name: "deno-api",
+    scriptPath: "main.ts",
+    workingDirectory: "../deno-api",
+    permissionFlags: ["--allow-env", "--allow-net"],
+    args: ["--verbose"]);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addDenoApp(
+  'deno-api',
+  'main.ts',
+  '../deno-api',
+  ['--allow-env', '--allow-net'],
+  ['--verbose']
+);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+`name` 用于标识仪表板资源。`scriptPath` 会传递给 `deno run`。`workingDirectory` 从 AppHost 目录解析；省略时默认为 `../<name>`。`permissionFlags` 和 `args` 是可选数组。请使用适合应用程序的 Deno 权限标志，例如用于网络访问的 `--allow-net`，以及在其读取环境变量时使用的 `--allow-env`。
+
+脚本资源在开发环境中将 `DENO_ENV` 设置为 `development`，否则设置为 `production`。它们还会配置 OTLP 导出器。
+
+## 添加 Deno 任务
+
+<ApiReference name="Aspire.Hosting.DenoAppHostingExtensions.AddDenoTask" /> 运行 `deno task <taskName>`，并使用资源工作目录中的任务配置。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var web = builder.AddDenoTask(
+    name: "web",
+    workingDirectory: "../web",
+    taskName: "dev",
+    args: ["--host", "0.0.0.0"]);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const web = await builder.addDenoTask('web', '../web', 'dev', [
+  '--host',
+  '0.0.0.0',
+]);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+`taskName` 默认为 `start`；工作目录默认值也是 `../<name>`。任务资源使用 `deno` 命令运行 `task`、任务名称以及所提供的参数。
+
+## 在启动前安装 Deno 包
+
+<ApiReference name="Aspire.Hosting.DenoAppHostingExtensions.WithDenoPackageInstallation" /> 会添加一个名为 `<resource-name>-deno-install` 的 `deno install` 设置资源。应用程序会等待该设置资源完成。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddDenoApp("deno-api", "main.ts")
+    .WithDenoPackageInstallation();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder
+  .addDenoApp('deno-api', 'main.ts')
+  .withDenoPackageInstallation();
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+在 C# 中，还有一个重载接受用于配置安装器资源的回调。它被标记为 `[AspireExportIgnore]`，因为 `Action<IResourceBuilder<DenoInstallerResource>>` 不兼容 ATS；TypeScript 使用不带 `configureInstaller` 的导出重载。
+
+## 配置终结点、环境和运行状况检查
+
+Deno 资源是可执行资源，支持终结点、环境、参数、等待和服务发现。使用标准 AppHost API 传递侦听端口、配置其他环境变量并定义探测：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddDenoApp(
+    "deno-api",
+    "main.ts",
+    permissionFlags: ["--allow-env", "--allow-net"])
+    .WithHttpEndpoint(port: 8000, env: "PORT")
+    .WithEnvironment("LOG_LEVEL", "debug")
+    .WithHttpHealthCheck("/health");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder
+  .addDenoApp('deno-api', 'main.ts', undefined, ['--allow-env', '--allow-net'])
+  .withHttpEndpoint({ port: 8000, env: 'PORT' })
+  .withEnvironment('LOG_LEVEL', 'debug')
+  .withHttpHealthCheck({ path: '/health' });
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+应用程序必须读取 `PORT` 变量并在该端口上侦听。它还必须具有读取其环境和服务网络流量所需的 Deno 权限。<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpHealthCheck" /> 使 Aspire 轮询指定的 HTTP 路径。当你需要额外的终结点定义时（如工具包 Deno 示例中那样），请添加 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEndpoint" />。
+
+## 资源操作和引用
+
+仪表板会为 Deno 资源公开常规的可执行资源生命周期控件。其他 AppHost 资源可以对 Deno 资源使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 和依赖项 API，因为它支持服务发现。请在使用方需要地址之前添加显式终结点。
+
+## 发布行为
+
+`WithDenoPackageInstallation` 仅在运行模式下创建其安装器资源。安装器会从应用程序清单中排除，并且在发布期间不会创建。该集成不实现 Deno 专用的容器生成或发布工件；请提供适合你的 Deno 应用程序的部署打包。
+
+<LearnMore>
+  有关部署指南，请参阅 [Aspire 部署概述](/zh-cn/deployment/)。
+</LearnMore>
+
+## 另请参阅
+
+- [Deno 文档](https://docs.deno.com/)
+- [📦 CommunityToolkit.Aspire.Hosting.Deno](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.Deno)
+- [Deno 集成入门](/zh-cn/integrations/frameworks/deno/deno-get-started/)

@@ -1,0 +1,76 @@
+---
+title: 编译器错误 ASPIREAZURE005
+seoTitle: "ASPIREAZURE005：输出引用提供程序为实验性"
+description: 了解导致 Aspire 编译器错误 ASPIREAZURE005 的原因，以及在你实现实验性 IBicepOutputReferenceProvider 接口时如何抑制它。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 17.0"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> 'Aspire.Hosting.Azure.IBicepOutputReferenceProvider' is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+`IBicepOutputReferenceProvider` 接口表示以 Bicep 输出引用形式发布的值，即使在该值创建时输出尚不可知。例如，某个值可能引用托管标识的客户端 ID，而该托管标识是 Aspire 仅在为发布准备应用模型时创建的。该接口只有一个方法 `GetOutputReference`，它返回要使用的 `BicepOutputReference`，或者在无可用输出时返回 `null`。Azure 发布器会将实现此接口的值视为其返回的输出。
+
+此接口为实验性，可能会在未来版本中发生变化。当你的代码使用它时，C# 编译器会报告 `ASPIREAZURE005`。
+
+## 示例
+
+以下代码会生成 `ASPIREAZURE005`：
+
+```csharp title="DeferredOutputValue.cs"
+using Aspire.Hosting.Azure;
+
+// Implementing IBicepOutputReferenceProvider generates ASPIREAZURE005
+internal sealed class DeferredOutputValue(Func<BicepOutputReference?> resolve)
+    : IBicepOutputReferenceProvider
+{
+    public BicepOutputReference? GetOutputReference() => resolve();
+}
+```
+
+TypeScript AppHost 无法使用此接口，因此不会报告此诊断。
+
+## 更正此错误
+
+可通过以下任一方法抑制此错误：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREAZURE005.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREAZURE005</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 将以下属性指令添加到基于文件的 AppHost：
+
+  ```csharp title="AppHost.cs"
+  #:property NoWarn=ASPIREAZURE005
+  ```
+
+- 在代码中使用 `#pragma warning disable ASPIREAZURE005` 指令抑制：
+
+  ```csharp title="Suppressing the error"
+  #pragma warning disable ASPIREAZURE005
+  internal sealed class DeferredOutputValue(Func<BicepOutputReference?> resolve)
+      : IBicepOutputReferenceProvider
+  {
+      public BicepOutputReference? GetOutputReference() => resolve();
+  }
+  #pragma warning restore ASPIREAZURE005
+  ```

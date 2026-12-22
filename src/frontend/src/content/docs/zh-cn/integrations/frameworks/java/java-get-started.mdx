@@ -1,0 +1,109 @@
+---
+title: Java 集成入门
+seoTitle: '在 Aspire 中开始使用 Java：Spring Boot 和 Quarkus'
+description: 借助 Maven 或 Gradle 构建、OpenTelemetry、调试和生成的 Dockerfile，从 Aspire AppHost 运行 Spring Boot、Quarkus 及其他 Java 应用。
+category: quickstart
+prev: false
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import javaIcon from '@assets/icons/java-icon.png';
+
+<Image
+  src={javaIcon}
+  alt="Java 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Java](https://dev.java/) 是一种通用的面向对象语言，其应用运行在 Java 虚拟机（JVM）上。它支撑着 [Spring Boot](https://spring.io/projects/spring-boot) 和 [Quarkus](https://quarkus.io/) 等流行框架。Aspire Java 托管集成让你能够在 AppHost 中将 Java 应用建模为一等资源，无论是通过 [Maven](https://maven.apache.org/) 或 [Gradle](https://gradle.org/) 包装器运行、从预构建 JAR 运行，还是从在别处构建的容器映像运行，并将它们连接到应用的其余部分，无论每个部分使用哪种语言编写。
+
+:::note[Aspire 13.6 新增]
+[📦 Aspire.Hosting.Java](https://www.nuget.org/packages/Aspire.Hosting.Java) 是官方 Java 托管集成。从 Aspire 13.6 起，它取代 [📦 CommunityToolkit.Aspire.Hosting.Java](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.Java)。如果你使用 Community Toolkit 包，请参阅[从 Community Toolkit 迁移](/zh-cn/integrations/frameworks/java/java-host/#从-community-toolkit-迁移)。
+:::
+
+## 为什么将 Java 与 Aspire 一起使用
+
+通过 Aspire 添加 Java 应用，而不是手动启动每个 JVM 并自行配置端口、URL 和凭据，可带来以下好处：
+
+- **感知框架的默认值。** 只需一次调用即可添加 Spring Boot 和 Quarkus 应用。Aspire 从项目的构建文件中检测 Maven 或 Gradle，启动框架自身的运行目标，并通过框架已读取的环境变量传递应用的端口。
+- **自动执行构建。** Aspire 使用签入各项目的 Maven 或 Gradle 包装器启动和构建应用，这与 CI 和已发布映像使用的固定工具版本相同；当应用需要构建时会先运行构建，例如必须在启动前生成的 JAR。
+- **仪表板中的遥测。** 每个 Java 资源都会收到标准的 OpenTelemetry 导出器设置。附加 OpenTelemetry Java 代理可实现自动插桩，或使用 Quarkus OpenTelemetry 扩展，Aspire 会在本地运行期间将其指向仪表板。
+- **服务发现和连接信息。** 从其他资源引用 Java 应用，或从 Java 应用引用数据库、缓存和其他服务，Aspire 会将 URL 和连接详细信息作为环境变量注入，你的框架配置系统可直接读取。
+- **受信任的开发证书。** Aspire 为每个 JVM 提供一个信任存储，其中包含开发证书和系统根证书，因此本地资源之间的 HTTPS 调用无需关闭证书验证即可工作。
+- **调试和发布。** 使用标准的 Aspire 调试流程在 VS Code 中调试 Java 应用，并将它们发布为容器映像，可从你自己的 Dockerfile 或 Aspire 生成的 Dockerfile 构建。
+
+## 先决条件
+
+- 对于 AppHost 在本地运行的每个 Java 应用，需要与其目标 Java 版本匹配的 JDK，且 `PATH` 上要有 `java`。Aspire 不安装 JDK；一种选择是 [Eclipse Temurin](https://adoptium.net/)。从容器映像运行的 Java 应用使用该映像内的 JDK。
+- 对于使用 Maven 或 Gradle 构建或启动的应用，需要项目的包装器（`mvnw` 或 `gradlew`），它应签入应用目录或其多模块构建的根目录。Aspire 不会回退到全局安装的 `mvn` 或 `gradle`。若要使用 Aspire 生成的 Dockerfile 发布应用，其包装器必须位于应用目录中。运行预构建 JAR 的应用不需要包装器。
+- 要在 VS Code 中调试，需要 [Language Support for Java](https://marketplace.visualstudio.com/items?itemName=redhat.java) 和 [Debugger for Java](https://marketplace.visualstudio.com/items?itemName=vscjava.vscode-java-debug) 扩展。
+- [Aspire CLI](/zh-cn/get-started/install-cli/)，以及其他 [Aspire 先决条件](/zh-cn/get-started/prerequisites/)。
+
+:::note
+C# 或 TypeScript AppHost 可以托管面向任何 JDK 版本的 Java 应用。用 Java 编写 AppHost 本身是一个独立场景，需要 JDK 25 或更高版本。
+:::
+
+## 各部分如何协同工作
+
+Java 集成是一个**托管集成**。你将其安装在 AppHost 中，并为每个 Java 应用添加一个资源。Java 应用启动时，Aspire 通过项目的包装器或 `java` 启动器运行它，以环境变量形式提供其配置，并在仪表板中显示其日志、状态和遥测。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group javaapp(iconoir:app-window)[Java app]
+
+  service hosting(iconoir:puzzle)[Java hosting integration] in apphost
+  service resource(logos:java)[Java app resource] in apphost
+  service launcher(iconoir:terminal)[Wrapper or java launcher] in javaapp
+  service app(logos:java)[JVM process] in javaapp
+
+  hosting:R --> L:resource
+  resource:R --> L:launcher
+  launcher:R --> L:app
+```
+
+Java 没有 Aspire 客户端包。你的应用通过框架的标准配置系统（Spring Boot 属性、Quarkus 配置或普通的 `System.getenv` 调用）读取 Aspire 注入的环境变量，并使用 OpenTelemetry Java 代理或 Quarkus OpenTelemetry 扩展导出遥测。
+
+这分为两步：先在 AppHost 中为 Java 应用建模，然后将它们与应用中的其他资源双向连接。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Java 应用建模
+
+    将 Java 托管集成添加到 AppHost，然后为每个 Java 应用声明一个资源。[在 AppHost 中设置 Java 应用](/zh-cn/integrations/frameworks/java/java-host/)一文通过并排的 TypeScript 和 C# 示例，介绍了每项功能：Spring Boot 和 Quarkus 应用、Maven 目标和 Gradle 任务、预构建 JAR 和容器、JVM 选项、OpenTelemetry Java 代理、调试和发布。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/frameworks/java/java-host/'>
+        在 AppHost 中设置 Java 应用
+    </LinkButton>
+
+2. ### 与 Java 应用双向连接
+
+    当从其他资源引用 Java 应用时，Aspire 会将应用的 URL 注入该资源。当从 Java 应用引用其他资源时，Aspire 会将这些资源的连接信息注入 JVM。有关环境变量参考、C#、Go、Python 和 TypeScript 示例，以及 Spring Boot、Quarkus 和普通 Java 应用如何读取 Aspire 配置，请参阅[连接到 Java 应用](/zh-cn/integrations/frameworks/java/java-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/frameworks/java/java-connect/'>
+        连接到 Java 应用
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [学习 Java](https://dev.java/learn/)
+- [Spring Boot 文档](https://docs.spring.io/spring-boot/)
+- [Quarkus 指南](https://quarkus.io/guides/)
+- [OpenTelemetry Java 代理](https://opentelemetry.io/docs/zero-code/java/agent/)
+- [Aspire 集成概述](/zh-cn/integrations/overview/)

@@ -1,0 +1,140 @@
+---
+title: 将 OpenAPI 导入 Azure API Management
+description: 将操作从 OpenAPI 文件或从 AppHost 中已部署 Aspire 工作负载的 OpenAPI 终结点导入到 Azure API Management API。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Azure API Management (APIM) 可以从 OpenAPI 文档导入操作、参数、架构和说明，而不使用捕获所有请求的代理操作。Aspire Azure API Management 托管集成支持两种文档来源：与 AppHost 一起保存的文件，以及已部署的 Aspire 工作负载公开的终结点。一个 API 只能使用一种来源。
+
+本页假设你已按照 [Azure API Management 入门](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-get-started/#添加服务并路由工作负载)创建了 `apim` 资源和 `catalog` 工作负载。
+
+## 从文件导入
+
+调用 `WithOpenApiDocument` 导入 JSON 或 YAML 文档。除非使用绝对路径，否则该路径相对于 AppHost 目录。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const catalogApi = await apim.addApi("catalog-api", catalog, "catalog");
+await catalogApi.withOpenApiDocument("../Catalog/openapi.json");
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+apim.AddApi("catalog-api", catalog, path: "catalog")
+    .WithOpenApiDocument("../Catalog/openapi.json");
+```
+
+</TabItem>
+</Tabs>
+
+Aspire 根据文件扩展名推断文档格式：
+
+| 扩展名 | 格式 | `AzureApiManagementOpenApiFormat` 值 |
+| --------- | ------ | --------------------------------------- |
+| `.json` | OpenAPI 3.x JSON | `OpenApiJson` |
+| `.yaml`、`.yml` | OpenAPI YAML | `OpenApi` |
+
+对于任何其他扩展名以及 Swagger 2.0 文档，请显式传递格式。Swagger 2.0 文档使用 `SwaggerJson`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { AzureApiManagementOpenApiFormat } from './.aspire/modules/aspire.mjs';
+
+const legacyApi = await apim.addApi("legacy-api", catalog, "legacy");
+await legacyApi.withOpenApiDocument("../Catalog/swagger.json", {
+    format: AzureApiManagementOpenApiFormat.SwaggerJson,
+});
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+apim.AddApi("legacy-api", catalog, path: "legacy")
+    .WithOpenApiDocument(
+        "../Catalog/swagger.json",
+        AzureApiManagementOpenApiFormat.SwaggerJson);
+```
+
+</TabItem>
+</Tabs>
+
+Aspire 在生成用于发布或部署的基础结构时读取文件，而不是在 `aspire run` 期间读取。本地开发时该文件无需存在。发布或部署时，如果文件不存在，Aspire 会引发 `FileNotFoundException`；如果文件为空或仅包含空白，则会引发 `InvalidOperationException`。
+
+`WithOpenApiDocument` 适用于每个 API，包括使用你所配置后端的 API。当工作负载的终结点无法从 APIM 控制平面访问（例如工作负载位于内部 Container Apps 环境中），或者当你在部署前生成文档时，请使用文件。
+
+## 从已部署的工作负载导入
+
+调用 `WithOpenApiEndpoint`，让 APIM 在工作负载部署后从该工作负载检索 OpenAPI 文档。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const catalogApi = await apim.addApi("catalog-api", catalog, "catalog", {
+    subscriptionRequired: false,
+});
+await catalogApi.withOpenApiEndpoint({ documentPath: "/openapi/v1.json" });
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+apim.AddApi("catalog-api", catalog, path: "catalog", subscriptionRequired: false)
+    .WithOpenApiEndpoint("/openapi/v1.json");
+```
+
+</TabItem>
+</Tabs>
+
+该方法具有以下参数：
+
+| 参数 | 默认值 | 说明 |
+| --------- | ------- | ----------- |
+| `documentPath` | `/openapi/v1.json` | OpenAPI 终结点的绝对路径。必须以 `/` 开头。 |
+| `endpointName` | 外部 HTTP 或 HTTPS 终结点 | 要使用的工作负载终结点名称。 |
+| `format` | 根据路径扩展名推断 | 文档格式。 |
+
+当你调用 `MapOpenApi` 时，ASP.NET Core 会在 `/openapi/v1.json` 提供其生成的文档，这就是该路径为默认值的原因。
+
+Aspire 解析工作负载已部署的外部终结点，追加文档路径，并将生成的链接传递给 APIM。APIM 在部署期间通过其控制平面检索文档，因此终结点在此时必须可公开访问。Aspire 将 APIM 部署排在工作负载部署之后，以便文档可用。
+
+`WithOpenApiEndpoint` 要求 API 以计算资源为目标。在以下情况下，Aspire 会引发 `InvalidOperationException`：
+
+- API 没有目标计算资源。
+- 工作负载没有合适的外部 HTTP 或 HTTPS 终结点。
+- 工作负载部署到内部 Container Apps 环境。
+- 工作负载的计算发布者不是 Aspire 可以在 APIM 部署之前排序的 Azure 预配资源。
+
+在每种情况下，请改用 `WithOpenApiDocument`。
+
+## 导入如何改变 API
+
+配置 OpenAPI 来源后：
+
+- 导入的操作会替换生成的捕获所有请求的代理操作。
+- 通过 `AddOperation` 添加的操作仍会在导入的操作之外进行预配。
+- 显式操作可以使用否则保留给生成的代理操作的 `/` 和 `/{*path}` 路由。
+- 对于终结点导入，后端 URL 来自 APIM 从文档解析的 `servers` 条目，因此非根服务器路径会保留。如果文档没有服务器 URL，Aspire 会回退到工作负载的终结点。
+
+一个 API 只能有一个 OpenAPI 来源。允许重复相同的配置。配置不同的来源、路径、终结点名称或格式会引发 `InvalidOperationException`，而不是替换现有来源。
+
+:::caution
+OpenAPI 导入定义了 APIM 接受的操作。与导入操作不匹配的请求会从网关返回错误，因此请使文档与工作负载保持同步。
+:::
+
+## 另请参阅
+
+- [API 和操作](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-apis/)
+- [虚拟网络](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-networking/)
+- [在 Azure API Management 中导入 OpenAPI 规范](https://learn.microsoft.com/azure/api-management/import-api-from-oas)

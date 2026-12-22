@@ -1,0 +1,1140 @@
+---
+title: 交互服务
+seoTitle: 面向 AppHost 作者的 Aspire 交互服务
+description: 使用 Aspire 交互服务从 AppHost 扩展、集成和自定义资源中提示用户输入、请求确认并显示消息。
+---
+
+import ThemeImage from '@components/ThemeImage.astro';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import messageDialog from '@assets/extensibility/interaction-service-message-dialog.png';
+import messageDialogLight from '@assets/extensibility/interaction-service-message-dialog-light.png';
+import messageBar from '@assets/extensibility/interaction-service-message-bar.png';
+import messageBarLight from '@assets/extensibility/interaction-service-message-bar-light.png';
+import confirmation from '@assets/extensibility/interaction-service-confirmation.png';
+import confirmationLight from '@assets/extensibility/interaction-service-confirmation-light.png';
+import multipleInput from '@assets/extensibility/interaction-service-multiple-input.png';
+import multipleInputLight from '@assets/extensibility/interaction-service-multiple-input-light.png';
+import multipleInputFilled from '@assets/extensibility/interaction-service-multiple-input-filled.png';
+import multipleInputFilledLight from '@assets/extensibility/interaction-service-multiple-input-filled-light.png';
+import multipleInputLogs from '@assets/extensibility/interaction-service-multiple-input-logs.png';
+import multipleInputLogsLight from '@assets/extensibility/interaction-service-multiple-input-logs-light.png';
+import ApiReference from '@components/ApiReference.astro';
+
+交互服务（`Aspire.Hosting.IInteractionService`）允许你提示用户输入、请求确认并显示消息。它适用于两种不同的上下文：
+
+- **Aspire 仪表板**：运行 `aspire run` 或直接启动 AppHost 时，交互会以对话框和通知的形式显示在仪表板 UI 中。
+- **Aspire CLI**：运行 `aspire publish` 或 `aspire deploy` 时，交互通过命令行界面提示。
+
+无论应用是以何种方式启动或部署的，这都适用于你需要从用户那里收集信息或就操作状态提供反馈的场景。
+
+<Aside type="tip">
+如果需要为[自定义资源命令](/zh-cn/fundamentals/custom-resource-commands/)收集输入，请考虑使用[命令参数](/zh-cn/fundamentals/custom-resource-commands/#命令参数)而不是交互服务。命令参数会在仪表板中显示相同的输入 UI，但在从 Aspire CLI 运行命令时也能工作。
+
+命令在执行时还可以显示[进度对话框](/zh-cn/fundamentals/custom-resource-commands/#命令进度)。
+
+</Aside>
+
+## 交互服务 API
+
+`IInteractionService` 接口提供用于提示用户的方法。在 C# 中，它从依赖注入容器中获取。在 TypeScript 中，它从命令上下文的服务提供程序中解析。使用前请始终检查该服务是否可用 —— 如果在不可用时尝试调用方法，将抛出异常。例如，当命令由 CLI 触发时，交互服务不可用。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var interactionService = serviceProvider.GetRequiredService<IInteractionService>();
+if (interactionService.IsAvailable)
+{
+    var result = await interactionService.PromptConfirmationAsync(
+        title: "Delete confirmation",
+        message: "Are you sure you want to delete the data?");
+
+    if (result.Data)
+    {
+        // Run your resource/command logic.
+    }
+}
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const interactionService = await context.services().getInteractionService();
+
+if (await interactionService.isAvailable()) {
+  const result = await interactionService.promptConfirmation(
+    'Delete confirmation',
+    'Are you sure you want to delete the data?'
+  );
+
+  if (!result.canceled) {
+    // Run your resource/command logic.
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+交互服务提供若干用于与用户交互或显示消息的方法。这些方法的行为取决于执行上下文：
+
+- **仪表板上下文**（`aspire run` 或直接启动 AppHost）：交互会以模态对话框、通知和表单输入的形式显示在 [Aspire 仪表板 Web 界面](/zh-cn/dashboard/overview/)中。
+- **CLI 上下文**（`aspire publish` 或 `aspire deploy`）：交互通过命令行界面以基于文本的提示和响应方式进行。
+
+以下各节介绍如何在这两种上下文中有效使用这些 API：
+
+| 方法                    | 说明                                                                                         | 支持的上下文 |
+| ------------------------- | --------------------------------------------------------------------------------------------------- | ------------------ |
+| `PromptMessageBoxAsync`   | 显示带消息和按钮的模态对话框，供用户交互。                        | 仅仪表板     |
+| `PromptNotificationAsync` | 在仪表板中显示非模态通知（消息栏）。                                | 仅仪表板     |
+| `PromptConfirmationAsync` | 显示确认对话框，供用户确认或取消操作。            | 仅仪表板     |
+| `PromptInputAsync`        | 提示用户输入单个值，例如文本或机密。                                  | 仪表板、CLI     |
+| `PromptInputsAsync`       | 在单个对话框（仪表板）或依次（CLI）提示用户输入多个值。    | 仪表板、CLI     |
+| `PromptProgressAsync`     | 在长时间运行的操作期间显示带不确定进度指示器的进度对话框。 | 仅仪表板     |
+| `PromptTerminalAsync`     | 在可选工作运行期间，借用一个调用方拥有的终端用于对话框。                              | 仅仪表板     |
+
+<Aside type="caution">
+  在 `aspire publish` 和 `aspire deploy` 操作期间，只有
+  `PromptInputAsync` 和 `PromptInputsAsync` 可用。其他交互
+  方法（`PromptMessageBoxAsync`、`PromptNotificationAsync`、
+  `PromptConfirmationAsync` 和 `PromptProgressAsync`）如果在 CLI 上下文中调用将抛出异常。
+  `PromptTerminalAsync` 旨在用于仪表板工作流，不会
+  被呈现为 CLI 提示。
+</Aside>
+
+
+## 在何处使用交互服务
+
+`IResourceBuilder<T>` 的任何可用的基于回调的扩展方法都可以使用交互服务来提示用户输入或确认。请在以下场景中使用交互服务：
+
+- **自定义资源类型**：在创建自定义资源类型时收集用户输入或确认操作。资源类型可以自由定义仪表板交互，例如提示用户输入或显示消息。
+
+- **自定义资源命令**：向 Aspire 仪表板或 CLI 中的资源添加命令。当这些命令运行时，使用交互服务提示用户输入或确认。当你在目标 `IResourceBuilder<T>` 上链式调用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithCommand" /> 时，回调可以使用交互服务来收集输入或确认操作。有关详细信息，请参阅[自定义资源命令](/zh-cn/fundamentals/custom-resource-commands/)。
+
+  从 Aspire CLI 触发时，命令可能不具备交互性。在提示之前请始终检查 `IInteractionService.IsAvailable`，并在其返回 `false` 时提供回退路径。[命令参数](/zh-cn/fundamentals/custom-resource-commands/#命令参数)是在命令中收集输入的最佳方式，因为它们在仪表板和 CLI 中都能工作。
+
+- **发布和部署工作流**：在 `aspire publish` 或 `aspire deploy` 操作期间，使用交互服务通过 CLI 收集部署特定的配置并确认破坏性操作。
+
+这些方法有助于你为本地开发、仪表板交互和部署工作流创建交互式、友好的用户体验。
+
+<Aside type="tip">
+例如，下面的代码在资源上订阅 `ResourceStoppedEvent`，并在资源以非零退出代码退出时显示通知：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder
+    .AddDotnetProject("api", "../Api/Api.csproj")
+    .OnResourceStopped(async (resource, stoppedEvent, cancellationToken) =>
+    {
+        if (stoppedEvent.ResourceEvent.Snapshot.ExitCode is not (null or 0))
+        {
+            var interactionService = stoppedEvent.Services.GetRequiredService<IInteractionService>();
+            if (interactionService.IsAvailable)
+            {
+                var result = await interactionService.PromptNotificationAsync(
+                    title: $"Resource '{resource.Name}' crashed",
+                    message: $"Exited with code {stoppedEvent.ResourceEvent.Snapshot.ExitCode}.",
+                    options: new NotificationInteractionOptions
+                    {
+                        Intent = MessageIntent.Warning,
+                        PrimaryButtonText = "Report issue"
+                    },
+                    cancellationToken);
+
+                if (result.Data)
+                {
+                    // Run custom logic when the user clicks the Report issue button.
+                }
+            }
+        }
+    });
+```
+
+对于 CLI 特定的上下文，交互服务根据正在执行的操作从 `PublishingContext` 或 `PipelineStepContext` 中获取。
+
+</Aside>
+
+<Aside type="caution">
+  不要在启动前逻辑中提示，例如 `BeforeStartEvent` 订阅器、`IDistributedApplicationLifecycleHook.BeforeStartAsync` 实现或 `before-start` 管道步骤。响应交互的仪表板和 CLI 尚未启动，因此从 AppHost 构建开始直到启动前完成，`IsAvailable` 都返回 `false`。在该窗口期内调用提示方法会抛出 `InvalidOperationException`，而不是等待响应。请改为从后续事件或资源命令中提示。
+</Aside>
+
+## 显示消息
+
+有几种方式可以向用户显示消息：
+
+- **对话框消息**：在对话框中显示重要信息。
+- **通知消息**：在通知中显示不太重要的信息。
+
+<Aside type="note">
+  消息显示方法（`PromptMessageBoxAsync` 和
+  `PromptNotificationAsync`）仅在仪表板上下文中可用。如果在
+  `aspire publish` 或 `aspire deploy` 操作期间调用，这些方法会抛出异常。
+</Aside>
+
+### 显示对话框消息框
+
+对话框消息提供需要用户注意的重要信息。
+
+`PromptMessageBoxAsync` 方法显示一条带有可自定义响应选项的消息。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var interactionService = services.GetRequiredService<IInteractionService>();
+var result = await interactionService.PromptMessageBoxAsync(
+    "Apply migrations",
+    """
+    The database schema is out of date.
+    Would you like to apply pending migrations now?
+
+    [Learn more about migrations](/extensibility/custom-resources/)
+    """,
+    new MessageBoxInteractionOptions
+    {
+        EnableMessageMarkdown = true,
+        PrimaryButtonText = "Apply",
+        SecondaryButtonText = "Skip",
+        ShowSecondaryButton = true
+    },
+    cancellationToken
+);
+
+if (result.Data)
+{
+    // User clicked "Apply"
+    // Run migrations.
+}
+else
+{
+    // User either dismissed the dialog without making a choice, or clicked "Skip".
+    // Continue without migrating.
+}
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const interactionService = await context.services().getInteractionService();
+
+const result = await interactionService.promptMessageBox(
+  'Apply migrations',
+  'The database schema is out of date.\nWould you like to apply pending migrations now?',
+  {
+    enableMessageMarkdown: true,
+    primaryButtonText: 'Apply',
+    secondaryButtonText: 'Skip',
+    showSecondaryButton: true,
+  }
+);
+
+if (!result.canceled) {
+  // User clicked "Apply"
+  // Run migrations.
+}
+```
+
+</TabItem>
+</Tabs>
+
+**仪表板视图：**
+
+<ThemeImage
+  dark={messageDialog} light={messageDialogLight}
+  alt="Aspire 仪表板界面，显示带有标题、消息和按钮的消息对话框。"
+/>
+
+**CLI 视图：**
+
+`PromptMessageBoxAsync` 方法仅在仪表板上下文中有效。如果在 `aspire publish` 或 `aspire deploy` 期间调用它，该方法会抛出异常，并且不会在 CLI 中显示消息。
+
+
+### 显示通知消息
+
+通知消息提供非模态通知。
+
+<Aside type="tip">
+  在仪表板中，通知消息会堆叠显示在顶部，因此你可以
+  同时显示多条消息。你可以在显示下一条之前等待上一条被关闭，
+  也可以同时显示多条通知而不必等待每一条都被关闭。
+</Aside>
+
+`PromptNotificationAsync` 方法在仪表板上下文中显示带可选操作链接的信息性消息。如果不需要，你不必等待通知消息的结果。这对通知特别有用，因为你可能想显示通知然后继续，而不等待用户关闭它。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var interactionService = services.GetRequiredService<IInteractionService>();
+
+await interactionService.PromptNotificationAsync(
+    title: "Success",
+    message: "Your operation completed successfully.",
+    options: new NotificationInteractionOptions
+    {
+        Intent = MessageIntent.Success,
+        LinkText = "View Details",
+        LinkUrl = "/"
+    });
+
+await interactionService.PromptNotificationAsync(
+    title: "Warning",
+    message: "Your SSL certificate will expire soon.",
+    options: new NotificationInteractionOptions
+    {
+        Intent = MessageIntent.Warning,
+        LinkText = "Renew Certificate",
+        LinkUrl = "https://portal.azure.com/certificates"
+    });
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const interactionService = await context.services().getInteractionService();
+
+await interactionService.promptNotification(
+  'Success',
+  'Your operation completed successfully.',
+  {
+    intent: MessageIntent.Success,
+    linkText: 'View Details',
+    linkUrl: '/',
+  }
+);
+
+await interactionService.promptNotification(
+  'Warning',
+  'Your SSL certificate will expire soon.',
+  {
+    intent: MessageIntent.Warning,
+    linkText: 'Renew Certificate',
+    linkUrl: 'https://portal.azure.com/certificates',
+  }
+);
+```
+
+</TabItem>
+</Tabs>
+
+上一个示例演示了如何使用带不同意图和可选操作链接的通知 API。
+
+**仪表板视图：**
+
+<ThemeImage
+  dark={messageBar} light={messageBarLight}
+  alt="Aspire 仪表板界面，显示堆叠在页面顶部附近的多条通知消息。共有五条通知，每条都是不同类型的通知。"
+/>
+
+**CLI 视图：**
+
+`PromptNotificationAsync` 方法在 CLI 上下文中不可用。如果在 `aspire publish` 或 `aspire deploy` 期间调用它，会抛出异常。
+
+## 提示用户确认
+
+当你需要用户在执行操作前确认时，请使用交互服务。`PromptConfirmationAsync` 方法在仪表板上下文中显示确认提示。确认提示对于破坏性操作或有重大后果的操作至关重要。它们有助于防止意外操作，并让用户有机会重新考虑其决定。
+
+### 在破坏性操作前提示确认
+
+对于无法撤销的操作（例如删除资源），请始终提示确认：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var interactionService = services.GetRequiredService<IInteractionService>();
+// Prompt for confirmation before resetting database
+var resetConfirmation = await interactionService.PromptConfirmationAsync(
+    title: "Confirm Reset",
+    message: "Are you sure you want to reset the `development-database`? This action **cannot** be undone.",
+    options: new MessageBoxInteractionOptions
+    {
+        Intent = MessageIntent.Confirmation,
+        PrimaryButtonText = "Reset",
+        SecondaryButtonText = "Cancel",
+        ShowSecondaryButton = true,
+        EnableMessageMarkdown = true
+    });
+
+if (resetConfirmation.Data)
+{
+    // Perform the reset operation...
+}
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const interactionService = await context.services().getInteractionService();
+
+const resetConfirmation = await interactionService.promptConfirmation(
+  'Confirm Reset',
+  'Are you sure you want to reset the database? This action cannot be undone.',
+  {
+    intent: MessageIntent.Confirmation,
+    primaryButtonText: 'Reset',
+    secondaryButtonText: 'Cancel',
+    showSecondaryButton: true,
+    enableMessageMarkdown: true,
+  }
+);
+
+if (!resetConfirmation.canceled) {
+  // Perform the reset operation...
+}
+```
+
+</TabItem>
+</Tabs>
+
+**仪表板视图：**
+
+<ThemeImage
+  dark={confirmation} light={confirmationLight}
+  alt="Aspire 仪表板界面，显示带有标题、消息以及确认或取消操作按钮的确认对话框。"
+/>
+
+**CLI 视图：**
+
+`PromptConfirmationAsync` 方法在 CLI 上下文中不可用。如果在 `aspire publish` 或 `aspire deploy` 期间调用它，该方法会抛出异常。
+
+
+## 提示用户输入
+
+交互服务 API 允许你以多种方式提示用户输入。你可以收集单个值或多个值，支持多种输入类型，包括文本、机密、选项、布尔值、数字和文件。呈现方式会根据执行上下文自动调整。
+
+| 类型         | 仪表板                 | CLI 提示            |
+| ------------ | ------------------------- | --------------------- |
+| `Text`       | 文本框                   | 文本提示           |
+| `SecretText` | 带掩码输入的文本框 | 掩码文本提示    |
+| `Choice`     | 选项下拉框           | 选项提示         |
+| `Boolean`    | 复选框                  | 布尔选项提示 |
+| `Number`     | 数字文本框            | 文本提示           |
+| `File`       | 文件选取对话框        | 文件路径提示      |
+
+每个 `InteractionInput` 都有 `Name` 和 `Label` 属性：
+
+- `Label` 是显示在仪表板或 CLI 提示中的面向用户的文本。
+- `Name` 是程序化标识符，用于从结果集合中访问输入的值（例如 `result.Data["MyInputName"].Value`）。
+
+### 提示用户输入值
+
+你可以使用 `PromptInputAsync` 方法提示输入单个值，或使用 `PromptInputsAsync` 收集多条信息。在仪表板中，多个输入会显示在同一个对话框中。在 CLI 中，每个输入会依次请求。
+
+<Aside type="caution">
+  使用交互服务可以创建类似向导的流程。通过链接多个提示 ——
+  在处理完一个提示的结果后再继续下一个 ——
+  你可以引导用户完成一系列相关问题，
+  从而更容易收集所有必要信息。
+</Aside>
+
+考虑下面的示例，它提示用户输入多个值：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var interactionService = services.GetRequiredService<IInteractionService>();
+var loggerService = services.GetRequiredService<ResourceLoggerService>();
+var logger = loggerService.GetLogger(fakeResource);
+
+var inputs = new List<InteractionInput>
+{
+    new()
+    {
+        Name = "AppName",
+        Label = "Application Name",
+        InputType = InputType.Text,
+        Required = true,
+        Placeholder = "my-app"
+    },
+    new()
+    {
+        Name = "Environment",
+        Label = "Environment",
+        InputType = InputType.Choice,
+        Required = true,
+        Options =
+        [
+            new("dev", "Development"),
+            new("staging", "Staging"),
+            new("test", "Testing")
+        ]
+    },
+    new()
+    {
+        Name = "InstanceCount",
+        Label = "Instance Count",
+        InputType = InputType.Number,
+        Required = true,
+        Placeholder = "1"
+    },
+    new()
+    {
+        Name = "EnableMonitoring",
+        Label = "Enable Monitoring",
+        InputType = InputType.Boolean,
+        Required = false
+    }
+};
+
+var appConfigurationInput = await interactionService.PromptInputsAsync(
+    title: "Application Configuration",
+    message: "Configure your application deployment settings:",
+    inputs: inputs);
+
+if (!appConfigurationInput.Canceled)
+{
+    // Process the collected input values
+    var appName = appConfigurationInput.Data["AppName"].Value;
+    var environment = appConfigurationInput.Data["Environment"].Value;
+    var instanceCount = int.Parse(appConfigurationInput.Data["InstanceCount"].Value ?? "1");
+    var enableMonitoring = bool.Parse(appConfigurationInput.Data["EnableMonitoring"].Value ?? "false");
+
+    logger.LogInformation("""
+        Application Name: {AppName}
+        Environment: {Environment}
+        Instance Count: {InstanceCount}
+        Monitoring Enabled: {EnableMonitoring}
+        """,
+        appName, environment, instanceCount, enableMonitoring);
+
+    // Use the collected values as needed
+}
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const interactionService = await context.services().getInteractionService();
+
+const appName = await interactionService.createTextInput('AppName', {
+  label: 'Application Name',
+  required: true,
+  placeholder: 'my-app',
+});
+
+const environment = await interactionService.createChoiceInput('Environment', {
+  choices: [
+    { value: 'dev', label: 'Development' },
+    { value: 'staging', label: 'Staging' },
+    { value: 'test', label: 'Testing' },
+  ],
+  options: { required: true },
+});
+
+const instanceCount = await interactionService.createNumberInput(
+  'InstanceCount',
+  {
+    label: 'Instance Count',
+    required: true,
+    placeholder: '1',
+  }
+);
+
+const enableMonitoring = await interactionService.createBooleanInput(
+  'EnableMonitoring',
+  { label: 'Enable Monitoring' }
+);
+
+const result = await interactionService.promptInputs(
+  'Application Configuration',
+  'Configure your application deployment settings:',
+  [appName, environment, instanceCount, enableMonitoring]
+);
+
+if (!(await result.canceled())) {
+  const name = await result.inputs().value('AppName');
+  const env = await result.inputs().value('Environment');
+  const count = await result.inputs().value('InstanceCount');
+  const monitoring = await result.inputs().value('EnableMonitoring');
+
+  // Use the collected values as needed
+}
+```
+
+</TabItem>
+</Tabs>
+
+**仪表板视图：**
+
+它在仪表板中的呈现如下图所示：
+
+<ThemeImage
+  dark={multipleInput} light={multipleInputLight}
+  alt="Aspire 仪表板界面，显示包含标签、输入字段以及确认或取消输入按钮的多输入对话框。"
+/>
+
+假设你用以下值填写该对话框：
+
+<ThemeImage
+  dark={multipleInputFilled} light={multipleInputFilledLight}
+  alt="Aspire 仪表板界面，显示已填写输入字段以及确认或取消输入按钮的多输入对话框。"
+/>
+
+选择 **Ok** 按钮后，资源日志会显示以下输出：
+
+<ThemeImage
+  dark={multipleInputLogs} light={multipleInputLogsLight}
+  alt="Aspire 仪表板界面，显示包含多输入对话框中输入值的日志。"
+/>
+
+**CLI 视图：**
+
+在 CLI 上下文中，相同的输入会依次请求：
+
+```plaintext data-disable-copy
+aspire deploy
+
+Step 1: Analyzing model.
+
+       ✓ DONE: Analyzing the distributed application model for publishing and deployment capabilities. 00:00:00
+       Found 1 resources that support deployment. (FakeResource)
+
+✅ COMPLETED: Analyzing model. completed successfully
+
+══════════════════════════════════════════════════════════════════════════════════════════════════════════════
+Configure your application deployment settings:
+Application Name: example-app
+Environment:  Staging
+Instance Count: 3
+Enable Monitoring: [y/n] (n): y
+✓ DEPLOY COMPLETED: Deploying completed successfully
+```
+
+根据输入类型的不同，CLI 可能会显示其他提示。例如，`Enable Monitoring` 输入是布尔选项，因此 CLI 会提示是/否响应。如果输入 `y`，则启用监视；如果输入 `n`，则禁用监视。对于环境输入，CLI 会显示可用环境列表供选择：
+
+```plaintext data-disable-copy
+Configure your application deployment settings:
+Application Name: example-app
+Environment:
+
+> Development
+  Staging
+  Testing
+
+(Type to search)
+```
+
+#### 动态加载输入选项
+
+交互服务支持动态输入，以便你可以根据先前的响应填充选项。这样就能在仪表板和 CLI 体验中实现级联下拉框和其他依赖提示。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+要配置动态输入，请将 `InteractionInput.DynamicLoading` 属性设置为 `InputLoadOptions` 的实例。`InputLoadOptions` 有一系列属性：
+
+- **LoadCallback**：用于填充或刷新输入选项的回调函数。当输入需要加载或刷新时会调用该函数。你可以通过 `context.AllInputs` 字典访问其他输入的当前值。
+- **DependsOnInputs**：动态输入所依赖的输入名称列表。当其中任一输入发生变化时，会触发 `LoadCallback` 刷新动态输入的选项。如果未指定依赖项，则在交互开始时触发回调。
+- **AlwaysLoadOnStart**：如果设置为 `true`，则无论动态输入是否有依赖项，在交互开始时都会调用 `LoadCallback`。
+
+```csharp title="AppHost.cs"
+var inputs = new List<InteractionInput>
+{
+    new()
+    {
+        Name = "DatabaseType",
+        InputType = InputType.Choice,
+        Label = "Database Type",
+        Required = true,
+        Options =
+        [
+            KeyValuePair.Create("postgres", "PostgreSQL"),
+            KeyValuePair.Create("mysql", "MySQL"),
+            KeyValuePair.Create("sqlserver", "SQL Server")
+        ]
+    },
+
+    new()
+    {
+        Name = "DatabaseVersion",
+        InputType = InputType.Choice,
+        Label = "Database Version",
+        Required = true,
+        DynamicLoading = new InputLoadOptions
+        {
+            LoadCallback = async context =>
+            {
+                var dbType = context.AllInputs["DatabaseType"].Value;
+                context.Input.Options = await GetAvailableVersionsAsync(dbType);
+            },
+            DependsOnInputs = ["DatabaseType"]
+        }
+    }
+};
+
+var result = await interactionService.PromptInputsAsync(
+    title: "Database configuration",
+    message: "Select a database type and version",
+    inputs: inputs);
+
+if (!result.Canceled)
+{
+    var version = result.Data["DatabaseVersion"].Value;
+    // Use version-specific configuration...
+}
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+使用 `withDynamicLoading` 根据其他输入填充选项。回调在服务器端运行，接收 `loadContext`，并通过 `loadContext.input()` 更新正在加载的输入：
+
+```typescript title="apphost.mts"
+const interactionService = await context.services().getInteractionService();
+
+const dbType = await interactionService.createChoiceInput('DatabaseType', {
+  label: 'Database Type',
+  choices: [
+    { value: 'postgres', label: 'PostgreSQL' },
+    { value: 'mysql', label: 'MySQL' },
+    { value: 'sqlserver', label: 'SQL Server' },
+  ],
+  options: { required: true },
+});
+
+const dbVersion = await (
+  await interactionService.createChoiceInput('DatabaseVersion', {
+    label: 'Database Version',
+    options: { required: true },
+  })
+).withDynamicLoading(
+  async (loadContext) => {
+    const selectedType = await loadContext.inputs().value('DatabaseType');
+    const versions = await getAvailableVersions(selectedType);
+    await loadContext.input().setChoiceOptions(versions);
+  },
+  { dependsOnInputs: ['DatabaseType'] }
+);
+
+const result = await interactionService.promptInputs(
+  'Database configuration',
+  'Select a database type and version',
+  [dbType, dbVersion]
+);
+
+if (!(await result.canceled())) {
+  const version = await result.inputs().value('DatabaseVersion');
+  // Use version-specific configuration...
+}
+```
+
+</TabItem>
+</Tabs>
+
+在上面的示例中，数据库版本输入会根据所选的数据库类型动态填充。
+
+#### 输入验证
+
+可以通过使用 `Required` 和 `MaxLength` 属性配置输入来提供基本输入验证。对于复杂场景，你可以提供自定义验证回调，该回调在用户提交对话框时在服务器端运行。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+使用 `InputsDialogInteractionOptions.ValidationCallback` 属性：
+
+```csharp title="AppHost.cs"
+// Multiple inputs with custom validation
+var databaseInputs = new List<InteractionInput>
+{
+    new()
+    {
+        Name = "DatabaseName",
+        Label = "Database Name",
+        InputType = InputType.Text,
+        Required = true,
+        Placeholder = "myapp-db"
+    },
+    new()
+    {
+        Name = "Username",
+        Label = "Username",
+        InputType = InputType.Text,
+        Required = true,
+        Placeholder = "admin"
+    },
+    new()
+    {
+        Name = "Password",
+        Label = "Password",
+        InputType = InputType.SecretText,
+        Required = true,
+        Placeholder = "Enter a strong password"
+    },
+    new()
+    {
+        Name = "ConfirmPassword",
+        Label = "Confirm password",
+        InputType = InputType.SecretText,
+        Required = true,
+        Placeholder = "Confirm your password"
+    }
+};
+
+var validationOptions = new InputsDialogInteractionOptions
+{
+    ValidationCallback = async context =>
+    {
+        var passwordInput = context.Inputs["Password"];
+        var confirmPasswordInput = context.Inputs["ConfirmPassword"];
+
+        // Validate password strength
+        if (passwordInput.Value is { Length: < 8 })
+        {
+            context.AddValidationError(passwordInput, "Password must be at least 8 characters long");
+        }
+
+        // Validate password confirmation
+        if (passwordInput.Value != confirmPasswordInput.Value)
+        {
+            context.AddValidationError(confirmPasswordInput, "Passwords do not match");
+        }
+
+        await Task.CompletedTask;
+    }
+};
+
+var dbResult = await interactionService.PromptInputsAsync(
+    title: "Database configuration",
+    message: "Configure your PostgreSQL database connection:",
+    inputs: databaseInputs,
+    options: validationOptions);
+
+if (!dbResult.Canceled && dbResult.Data != null)
+{
+    // Use the validated configuration
+}
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+在选项对象上提供 `validationCallback`。该回调通过 `validationContext.inputs().value(name)` 读取提交的值，并通过 `validationContext.addValidationError(field, message)` 注册逐字段错误：
+
+```typescript title="apphost.mts"
+const interactionService = await context.services().getInteractionService();
+
+const password = await interactionService.createSecretInput('password', {
+  label: 'Password',
+  required: true,
+  placeholder: 'Enter a strong password',
+});
+
+const confirmPassword = await interactionService.createSecretInput(
+  'confirmPassword',
+  {
+    label: 'Confirm password',
+    required: true,
+    placeholder: 'Confirm your password',
+  }
+);
+
+const result = await interactionService.promptInputs(
+  'Database configuration',
+  'Configure your PostgreSQL database connection:',
+  [password, confirmPassword],
+  {
+    validationCallback: async (validationContext) => {
+      const pw = await validationContext.inputs().value('password');
+      const cpw = await validationContext.inputs().value('confirmPassword');
+
+      if (pw && pw.length < 8) {
+        await validationContext.addValidationError(
+          'password',
+          'Password must be at least 8 characters long'
+        );
+      }
+      if (pw !== cpw) {
+        await validationContext.addValidationError(
+          'confirmPassword',
+          'Passwords do not match'
+        );
+      }
+    },
+  }
+);
+
+if (!(await result.canceled())) {
+  // Use the validated configuration
+}
+```
+
+</TabItem>
+</Tabs>
+
+提示用户输入密码并确认二者一致，称为「双重独立验证」输入。这种方法在你希望确保用户输入两次相同密码以避免笔误或不一致时很常见。
+
+
+### 提示用户上传文件
+
+`File` 输入类型允许用户通过仪表板中的原生操作系统/浏览器文件选取器选择并上传文件，或在 CLI 中提供文件路径。文件会上传到 AppHost 并存储到磁盘，元数据可通过 `InteractionFile` 类获取。
+
+:::danger[文件上传安全注意事项]
+
+文件上传功能是常见的可利用漏洞来源。接受或处理上传内容时请谨慎：
+
+- **验证上传内容**：将每个上传的文件视为不可信输入。在处理之前，使用适合预期格式的检查来验证其大小和内容。文件名称、扩展名或 `FileFilter` 匹配并不能证明内容是安全或有效的。
+- **限制文件大小**：在提示处于活动状态时，AppHost 会临时将上传的文件存储到磁盘。请将 `MaxFileSize` 设置为适合预期内容的限制，以约束磁盘使用并拒绝过大的上传。
+- **使用安全的文件名称**：将上传文件保存到物理存储时，不要直接使用其名称。如果工作流需要特定的文件名称，请针对确切的预期值进行验证；否则，请生成由应用程序控制的安全名称。在 .NET 中，可以将 [`Path.GetRandomFileName()`](https://learn.microsoft.com/dotnet/api/system.io.path.getrandomfilename) 与受信任的存储目录结合使用，或使用 [`Path.GetTempFileName()`](https://learn.microsoft.com/dotnet/api/system.io.path.gettempfilename) 为临时存储创建完整路径。在其他语言中请使用等效的安全 API。
+- **安全地处理文件**：安全地配置下游解析器和工具，在适当的情况下隔离处理，并且不要仅仅因为已上传文件的名称或扩展名符合预期就执行它。
+
+:::
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var interactionService = services.GetRequiredService<IInteractionService>();
+
+var fileInput = new InteractionInput
+{
+    Name = "ConfigFile",
+    InputType = InputType.File,
+    Label = "Configuration file",
+    Placeholder = "Select a file to import",
+    Required = true,
+    FileFilter = ".json,.yaml,.yml",
+    MaxFileSize = 10 * 1024 * 1024 // 10 MB
+};
+
+var result = await interactionService.PromptInputAsync(
+    "Import configuration",
+    "Select a configuration file to import.",
+    fileInput,
+    cancellationToken: cancellationToken);
+
+if (result.Canceled)
+{
+    return CommandResults.Failure("Canceled");
+}
+
+using var files = result.Data.GetFiles();
+if (files.Count == 0)
+{
+    return CommandResults.Failure("No file uploaded");
+}
+
+var file = files[0];
+
+// Read all file content as bytes
+var content = await file.ReadAllBytesAsync(cancellationToken);
+
+// Or open as a stream for large files
+await using var stream = file.OpenRead();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const interactionService = await context.services().getInteractionService();
+
+const fileInput = await interactionService.createFileInput('ConfigFile', {
+  label: 'Configuration file',
+  description: 'Select a file to import',
+  required: true,
+  maxFileSize: 10 * 1024 * 1024, // 10 MB
+});
+
+const result = await interactionService.promptInput(
+  'Import configuration',
+  'Select a configuration file to import.',
+  fileInput,
+  { primaryButtonText: 'Upload' }
+);
+
+if (result.canceled) {
+  return { success: false, message: 'Canceled' };
+}
+
+const files = result.input?.files ?? [];
+if (files.length === 0) {
+  return { success: false, message: 'No file uploaded' };
+}
+
+try {
+  const file = files[0];
+  // file.name - original filename
+  // file.filePath - path to uploaded file on disk
+} finally {
+  // Delete the uploaded temporary files from the AppHost.
+  await fileInput.releaseFiles();
+}
+```
+
+</TabItem>
+</Tabs>
+
+在处理完上传的文件后调用 `releaseFiles()` 以删除 AppHost 上的临时文件。该调用是幂等的，因此 `finally` 块是放置它的好位置。从未释放的文件会在 AppHost 关闭时删除。
+
+文件上传的 `InteractionInput` 支持以下附加属性：
+
+- **`FileFilter`**：使用与 HTML `accept` 属性相同的格式限制可选文件（例如 `".pem,.pfx,.crt"` 或 `"image/*"`）。
+- **`MaxFileSize`**：最大文件大小（以字节为单位）。超过此限制的文件会被拒绝并返回验证错误。
+- **`AllowMultipleFiles`**：当为 `true` 时，用户可以选择多个文件。
+
+### 用户输入的最佳实践
+
+提示用户输入时，请考虑以下最佳实践：
+
+<Steps>
+
+1. **对相关输入进行分组**：使用多个输入提示收集相关的配置值。在仪表板中它们显示在单个对话框中；在 CLI 中它们会依次请求，但在概念上仍然分组。
+1. **提供清晰的标签和占位符**：帮助用户了解需要提供哪些信息，无论在何种上下文中。
+1. **使用合适的输入类型**：为你收集的数据选择合适的输入类型（密码使用机密、预定义选项使用选项等）。两种上下文都能恰当地支持这些输入类型。
+1. **实现验证**：验证用户输入并在验证失败时提供清晰的错误消息。两种上下文都支持验证反馈。
+1. **明确必填字段**：标记必填字段，并为可选字段提供合适的默认值。
+1. **处理取消**：始终检查用户是否取消了输入提示，并妥善处理。用户在仪表板和 CLI 上下文中都可以取消。
+
+</Steps>
+
+## 显示进度
+
+交互服务可以在长时间运行的操作期间显示进度对话框。进度对话框显示不确定进度指示器，并可带有可选标题、消息和取消按钮。这适用于资源部署、数据处理或 Azure 预配等需要用户等待操作完成的场景。
+
+:::caution[实验性 API]
+`PromptProgressAsync` 及其关联类型（`ProgressInteractionOptions`、`ProgressContext`）是实验性的，需要抑制 [`ASPIREINTERACTION001`](/zh-cn/diagnostics/aspireinteraction001/) 诊断。API 形态在稳定之前可能会发生变化。
+:::
+
+:::note
+`PromptProgressAsync` 方法仅在仪表板上下文中可用。如果在 `aspire publish` 或 `aspire deploy` 操作期间调用，会抛出异常。
+:::
+
+### 使用工作回调显示进度
+
+最简单的方法是通过 `ProgressInteractionOptions` 提供 `Work` 回调。调用 `PromptProgressAsync` 时进度对话框会打开，并在回调完成时自动关闭：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREINTERACTION001
+
+var interactionService = services.GetRequiredService<IInteractionService>();
+var result = await interactionService.PromptProgressAsync(
+    "Please wait while resources are being downloaded...",
+    "Downloading resources",
+    new ProgressInteractionOptions
+    {
+        PrimaryButtonText = "Cancel",
+        Work = async progress =>
+        {
+            await DownloadResourcesAsync(progress.CancellationToken);
+        }
+    },
+    cancellationToken);
+
+if (result.Canceled)
+{
+    // User clicked the cancel button.
+}
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const interactionService = await context.services().getInteractionService();
+
+const result = await interactionService.promptProgress(
+  'Please wait while resources are being downloaded...',
+  {
+    title: 'Downloading resources',
+    options: {
+      primaryButtonText: 'Cancel',
+      work: async () => {
+        await downloadResources();
+      },
+    },
+  }
+);
+
+if (result.canceled) {
+  // User clicked the cancel button.
+}
+```
+
+</TabItem>
+</Tabs>
+
+提供 `Work` 回调时：
+
+- 回调运行期间对话框保持打开。
+- 如果显示了取消按钮（通过 `PrimaryButtonText`），点击它会触发 `ProgressContext.CancellationToken`，你可以在回调中观察该令牌。
+- 如果用户点击取消，该方法返回 `Canceled = true` 的 `InteractionResult<bool>`。
+
+### 不提供工作回调时显示进度
+
+如果你不提供 `Work` 回调，进度对话框会保持打开，直到传递给 `PromptProgressAsync` 的 `cancellationToken` 被取消，或用户点击取消按钮（如果设置了 `PrimaryButtonText`）。当你自行管理工作并希望在特定时间点关闭对话框时，这种模式很有用：
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREINTERACTION001
+
+var interactionService = services.GetRequiredService<IInteractionService>();
+using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+var progressTask = interactionService.PromptProgressAsync(
+    "Processing data...",
+    "Processing",
+    cancellationToken: cts.Token);
+
+// Do work, then close the dialog by canceling the token.
+await DoWorkAsync(cancellationToken);
+cts.Cancel();
+
+await progressTask;
+```
+
+因为没有设置 `PrimaryButtonText`，所以对话框没有取消按钮，用户无法将其关闭。
+
+## 终端交互
+
+使用 `PromptTerminalAsync` 在仪表板对话框中显示交互式终端。有关终端的创建、取消、所有权和示例，请参阅[在对话框中显示交互式终端](/zh-cn/dashboard/terminal-interactions/)。
+
+## 交互上下文
+
+交互服务的行为取决于 Aspire 解决方案的启动方式：
+
+### 仪表板上下文
+
+当你使用 `aspire run` 或直接启动 AppHost 项目运行应用程序时，交互会显示在 Aspire 仪表板 Web 界面中：
+
+- **模态对话框**：消息框和输入提示以需要用户交互的覆盖对话框形式出现。
+- **通知消息**：信息性消息以可关闭的横幅形式显示在仪表板顶部。
+- **进度对话框**：长时间运行的操作显示不可关闭的进度指示器，并可带有取消按钮。
+- **终端对话框**：调用方拥有的终端在可选工作运行期间出现，并可带有取消按钮。
+- **丰富的 UI**：完全支持交互式表单元素、验证和视觉反馈。
+- **所有方法都可用**：仪表板上下文中支持所有交互服务方法。
+
+### CLI 上下文
+
+当你运行 `aspire publish` 或 `aspire deploy` 时，交互会通过命令行界面提示：
+
+- **文本提示**：只有输入提示（`PromptInputAsync` 和 `PromptInputsAsync`）可用，并以基于文本的提示形式出现在终端中。
+- **依次输入**：多个输入会一次请求一个，而不是在单个对话框中请求。
+- **功能有限**：消息框、通知、确认对话框和进度对话框不可用，如果调用会抛出异常。CLI 不会呈现终端对话框；请仅在仪表板工作流中使用它们。
+
+<Aside type="caution">
+  交互服务会自动适应仪表板和 CLI 上下文。在
+  CLI 模式下，仅支持与输入相关的方法 —— `PromptInputAsync` 和
+  `PromptInputsAsync`。在 `aspire publish` 或 `aspire deploy` 等 CLI 操作中调用
+  `PromptMessageBoxAsync`、
+  `PromptNotificationAsync`、`PromptConfirmationAsync` 或 `PromptProgressAsync`
+  会导致异常。CLI 不会呈现 `PromptTerminalAsync`，但仅凭这些操作
+  模式并不能保证它会抛出异常。
+</Aside>
+
+## 另请参阅
+
+- [AppHost 终端服务](/zh-cn/dashboard/ephemeral-terminals/) —— 创建、拥有并自动化终端
+- [仪表板终端](/zh-cn/dashboard/terminals/) —— 使用终端视图和终端停靠区
+- [自定义资源命令](/zh-cn/fundamentals/custom-resource-commands/) —— 向仪表板与 CLI 中的资源添加带参数的命令
+- [AppHost 事件](/zh-cn/app-host/eventing/) —— 订阅资源生命周期事件
+- [自定义资源](/zh-cn/extensibility/custom-resources/) —— 为 AppHost 构建自定义资源类型

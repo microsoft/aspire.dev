@@ -1,0 +1,383 @@
+---
+title: 使用社区扩展进行 PostgreSQL 托管
+description: 使用 Community Toolkit 管理界面和 Flyway 迁移命令修饰官方 Aspire PostgreSQL 资源。
+---
+
+import { Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+import { Image } from 'astro:assets';
+import postgresqlIcon from '@assets/icons/postgresql-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<Image
+  src={postgresqlIcon}
+  alt="PostgreSQL 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+Aspire Community Toolkit PostgreSQL 托管扩展包为 [Aspire.Hosting.PostgreSQL](https://www.nuget.org/packages/Aspire.Hosting.PostgreSQL) 托管包提供了额外功能。
+
+此包提供以下功能：
+
+- [Adminer](https://adminer.org/) 管理 UI
+- [DbGate](https://dbgate.org/) 管理 UI
+- dbx 管理 UI
+- [Flyway](https://documentation.red-gate.com/fd) 迁移和修复命令
+
+## 托管集成
+
+若要开始使用 Aspire Community Toolkit PostgreSQL 托管扩展，请在 AppHost 项目中安装 [CommunityToolkit.Aspire.Hosting.PostgreSQL.Extensions](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.PostgreSQL.Extensions) NuGet 包。
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.PostgreSQL.Extensions" />
+
+对于 TypeScript 和 Go AppHost，请将 Community Toolkit PostgreSQL 扩展包添加到 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.PostgreSQL.Extensions": "*"
+  }
+}
+```
+
+## 添加管理 UI
+
+### DbGate 管理 UI
+
+若要添加 DbGate 管理 UI，请使用 <ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.WithDbGate" /> 修饰官方 `PostgresServerResource` 生成器：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres")
+    .WithDbGate();
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(postgres);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+await postgres.withDbGate();
+
+const exampleProject = await builder.addDotnetProject(
+  'example-project',
+  '../ExampleProject/ExampleProject.csproj'
+);
+await exampleProject.withReference(postgres);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+postgres := builder.AddPostgres("postgres").
+	WithDbGate()
+
+builder.AddGoApp("api", "./api").
+	WithReference(postgres)
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+这会向 AppHost 添加一个新的 DbGate 资源，可从 Aspire 仪表板中使用。DbGate 是一款全面的数据库管理工具，提供基于 Web 的界面来管理你的 PostgreSQL 数据库。
+
+### Adminer 管理 UI
+
+若要添加 Adminer 管理 UI，请使用 <ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.WithAdminer" /> 修饰官方 `PostgresServerResource` 生成器：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres")
+    .WithAdminer();
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(postgres);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+await postgres.withAdminer();
+
+const exampleProject = await builder.addDotnetProject(
+  'example-project',
+  '../ExampleProject/ExampleProject.csproj'
+);
+await exampleProject.withReference(postgres);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+postgres := builder.AddPostgres("postgres").
+	WithAdminer()
+
+builder.AddGoApp("api", "./api").
+	WithReference(postgres)
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+这会向 AppHost 添加一个新的 Adminer 资源，可从 Aspire 仪表板中使用。Adminer 是一款轻量级数据库管理工具，提供用于数据库操作的简单 Web 界面。
+
+### 同时使用两个管理 UI
+
+你可以在同一个 PostgreSQL 资源上同时使用两个管理 UI：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres")
+    .WithDbGate()
+    .WithAdminer();
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(postgres);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+await postgres.withDbGate();
+await postgres.withAdminer();
+
+const exampleProject = await builder.addDotnetProject(
+  'example-project',
+  '../ExampleProject/ExampleProject.csproj'
+);
+await exampleProject.withReference(postgres);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+postgres := builder.AddPostgres("postgres").
+	WithDbGate().
+	WithAdminer()
+
+builder.AddGoApp("api", "./api").
+	WithReference(postgres)
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+</Tabs>
+
+### dbx 管理 UI
+
+[dbx](https://github.com/t8y2/dbx) 是一款轻量级、基于 Web 的数据库客户端，也是 DbGate 和 Adminer 的替代管理 UI。使用 <ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.WithDbx" /> 添加为 PostgreSQL 服务器配置的 dbx 子资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres")
+    .WithDbx();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+await postgres.withDbx({
+  containerName: 'postgres-dbx',
+  imageTag: '0.5.33',
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddPostgres("postgres").
+	WithDbx(aspire.DbxContainerName("postgres-dbx"),
+		aspire.DbxImageTag("0.5.33"))
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+C# 重载接受可选的容器配置回调和 `containerName`。TypeScript 和 Go 绑定接受可选的 `containerName` 和 `imageTag` 值。
+
+## 运行 Flyway 命令
+
+Flyway 修饰器适用于官方 `PostgresDatabaseResource`，而不是 PostgreSQL 服务器资源。
+
+### 运行迁移
+
+在 C# 中，添加 Flyway 资源并将其传递给 `WithFlywayMigration`。在 TypeScript 和 Go 中，`withFlywayMigration`/`WithFlywayMigration` 会根据名称和迁移脚本路径创建 Flyway 资源。
+
+将 `V1__init.sql` 等版本化 SQL 文件放在 `./migrations` 中；Flyway 会按照其版本化迁移命名约定发现它们。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var migrations = builder.AddFlyway("migrations", "./migrations");
+var postgres = builder.AddPostgres("postgres");
+var database = postgres.AddDatabase("appdb")
+    .WithFlywayMigration(migrations);
+
+migrations.WaitFor(database);
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(database)
+    .WaitFor(database)
+    .WaitForCompletion(migrations);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const database = await postgres.addDatabase('appdb');
+await database.withFlywayMigration('flyway-migration', './migrations');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+postgres := builder.AddPostgres("postgres")
+database := postgres.AddDatabase("appdb")
+database.WithFlywayMigration("flyway-migration", "./migrations")
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+<ApiReference name="Aspire.Hosting.PostgresDatabaseResourceBuilderExtensions.WithFlywayMigration" /> 会配置 Flyway 连接参数和 `migrate` 命令；它不会添加资源排序。在 C# 示例中，`migrations.WaitFor(database)` 确保 Flyway 仅在 PostgreSQL 就绪后启动，而 `api.WaitForCompletion(migrations)` 会根据迁移资源的完成情况来约束 API。
+
+TypeScript 重载会在内部创建并配置 Flyway 资源，但不会添加 `waitFor` 关系，也不会返回 Flyway 资源生成器。因此，TypeScript 绑定无法为这个在内部创建的资源表达 C# 示例中的启动和完成依赖关系。
+
+当你需要 Flyway 的 `repair` 命令而不是 `migrate` 时，请在 C# 中使用 `WithFlywayRepair(migrations)`，或在 TypeScript 中使用 `withFlywayRepair("flyway-repair", "./migrations")`。相同的排序行为和 TypeScript 限制同样适用。
+
+## 另请参阅
+
+- [Adminer 文档](https://www.adminer.org/)
+- [DbGate 文档](https://dbgate.org/)
+- [Flyway 文档](https://documentation.red-gate.com/fd)
+- [PostgreSQL 集成](/zh-cn/integrations/databases/postgres/postgres-host/)
+- [Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire)
+- [Aspire 集成概述](/zh-cn/integrations/overview/)
+- [Aspire GitHub 仓库](https://github.com/microsoft/aspire)

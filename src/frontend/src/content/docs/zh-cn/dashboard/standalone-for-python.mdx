@@ -1,0 +1,248 @@
+---
+title: 使用 Aspire 仪表板的 Python OpenTelemetry
+category: tutorial
+description: 把 Python FastAPI 日志、跟踪和指标发送到本地 Aspire 仪表板。无需运行 AppHost 即可配置 OpenTelemetry 和 OTLP 导出器。
+---
+
+import { Image } from 'astro:assets';
+import { Kbd } from 'starlight-kbd/components'
+import { Steps } from '@astrojs/starlight/components';
+import FileTree from 'starlight-plugin-icons/components/FileTree.astro';
+import OsAwareTabs from '@components/OsAwareTabs.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+
+import aspireDashboardPythonLogs from '@assets/dashboard/standalone/aspire-dashboard-python-logs.png';
+import aspireDashboardPythonLogsLight from '@assets/dashboard/standalone/aspire-dashboard-python-logs-light.png';
+
+使用[独立 Aspire 仪表板](/zh-cn/dashboard/standalone/)在本地查看 Python 应用遥测数据。本教程配置 OpenTelemetry Python SDK 和 FastAPI 插桩，通过 OTLP 导出日志、跟踪和指标。Python 应用直接运行，没有 AppHost；仪表板不会自动为其插桩。
+
+在本文中，你将了解如何：
+
+- 以独立模式启动 Aspire 仪表板。
+- 配置并检查 Python FastAPI 应用的遥测数据。
+
+## 先决条件
+
+要完成本教程，你需要以下内容：
+
+- 正在运行的独立仪表板。有关仪表板的先决条件和启动选项，请参阅[独立 Aspire 仪表板](/zh-cn/dashboard/standalone/#启动仪表板)。
+- 安装 [Aspire 13.0 或更高版本](/zh-cn/get-started/install-cli/)以创建示例应用。
+- 安装 [Python 3.10 或更高版本](https://www.python.org/downloads/)以及 [uv](https://docs.astral.sh/uv/)。
+
+## 创建示例应用
+
+本教程使用 Aspire 13.0 的 Python 入门模板，其中包含 FastAPI 后端和 React 前端。你将重点关注 FastAPI 应用，以演示独立模式下的仪表板集成。
+
+<Steps>
+
+1. 从 Python 入门模板创建新的 Aspire 解决方案：
+
+    ```bash title="Create a new Aspire Python solution"
+    aspire new aspire-py-starter -n aspire-dashboard-sample -o aspire-dashboard-sample
+    ```
+
+1. 导航到应用文件夹：
+
+    ```bash title="Change directory"
+    cd aspire-dashboard-sample/app
+    ```
+
+1. 查看生成的 FastAPI 应用结构。该模板包含：
+
+    <FileTree>
+
+   - `.dockerignore` 常用的 Docker 忽略模式
+   - `.python-version`  Python 版本规范
+   - `main.py` 带基本终结点的 FastAPI 应用
+   - `pyproject.toml` Python 依赖项
+   - `telemetry.py` 基本遥测配置
+
+    </FileTree>
+
+1. 入门模板已经包含基本依赖项。请安装它们：
+
+    ```bash title="Install dependencies with uv"
+    uv sync
+    ```
+
+</Steps>
+
+## 启动 Aspire 仪表板
+
+在运行 Python 应用之前，请以独立模式启动 Aspire 仪表板，使其准备好接收遥测数据。你可以使用 Aspire CLI 或独立容器映像启动它。详细信息请参阅[启动仪表板](/zh-cn/dashboard/standalone/#启动仪表板)。
+
+让仪表板保持运行，并为后续步骤打开一个新终端。
+
+## 增强 OpenTelemetry 配置
+
+入门模板在 `telemetry.py` 中包含基本遥测配置。让我们增强它，使其能与独立 Aspire 仪表板配合工作。
+
+<Steps>
+
+1. 安装额外的 OpenTelemetry 包以获得更好的插桩：
+
+    ```bash title="Install OpenTelemetry packages"
+    uv add opentelemetry-instrumentation-fastapi opentelemetry-instrumentation-httpx
+    ```
+
+1. 更新 `telemetry.py` 文件，把 OpenTelemetry 配置为向仪表板发送数据：
+
+    ```python title="app/telemetry.py"
+    import logging
+    import os
+    from opentelemetry import metrics, trace
+    from opentelemetry._logs import set_logger_provider
+    from opentelemetry.exporter.otlp.proto.grpc._log_exporter import OTLPLogExporter
+    from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
+    from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
+    from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+    from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+    from opentelemetry.sdk.metrics import MeterProvider
+    from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
+    from opentelemetry.sdk.resources import Resource
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import BatchSpanProcessor
+    from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+
+    def configure_telemetry(app, service_name: str = "app"):
+        """Configure OpenTelemetry for FastAPI application."""
+        
+        # Get OTLP endpoint from environment or use default for standalone dashboard
+        otlp_endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317")
+        
+        # Create resource with service name
+        resource = Resource.create({"service.name": service_name})
+        
+        # Configure Tracing
+        trace_provider = TracerProvider(resource=resource)
+        trace_provider.add_span_processor(
+            BatchSpanProcessor(OTLPSpanExporter(endpoint=otlp_endpoint))
+        )
+        trace.set_tracer_provider(trace_provider)
+        
+        # Configure Metrics
+        metric_reader = PeriodicExportingMetricReader(
+            OTLPMetricExporter(endpoint=otlp_endpoint)
+        )
+        meter_provider = MeterProvider(resource=resource, metric_readers=[metric_reader])
+        metrics.set_meter_provider(meter_provider)
+        
+        # Configure Logging
+        logger_provider = LoggerProvider(resource=resource)
+        logger_provider.add_log_record_processor(
+            BatchLogRecordProcessor(OTLPLogExporter(endpoint=otlp_endpoint))
+        )
+        set_logger_provider(logger_provider)
+        
+        # Add logging handler
+        handler = LoggingHandler(level=logging.NOTSET, logger_provider=logger_provider)
+        logging.getLogger().addHandler(handler)
+        
+        # Instrument FastAPI application
+        FastAPIInstrumentor.instrument_app(app)
+        
+        return trace.get_tracer(__name__)
+    ```
+
+1. 更新 `main.py` 以使用增强后的遥测配置。请用以下代码替换整个文件内容，其中包含遥测设置和示例终结点：
+
+    ```python title="app/main.py"
+    import logging
+    from fastapi import FastAPI
+    from telemetry import configure_telemetry
+
+    logging.basicConfig(level=logging.INFO)
+
+    app = FastAPI()
+
+    # Configure telemetry for standalone dashboard
+    tracer = configure_telemetry(app, service_name="weather-api")
+    logger = logging.getLogger(__name__)
+
+    # Example endpoints (replace or extend these based on your application needs)
+    @app.get("/")
+    async def root():
+        logger.info("Root endpoint called")
+        return {"message": "Hello from FastAPI with Aspire dashboard!"}
+
+    @app.get("/health")
+    async def health():
+        logger.info("Health check called")
+        return {"status": "healthy"}
+
+    @app.get("/simulate-error")
+    async def simulate_error():
+        logger.warning("This is a simulated warning.")
+        logger.error("This is a simulated error.")
+        return {"message": "Simulated warning and error logs generated"}
+    ```
+    
+    :::tip
+    如果你想保留模板原有的终结点，请在替换文件内容之前从生成的 `main.py` 中复制它们，然后把它们与上面展示的遥测配置合并。
+    :::
+
+1. 运行 FastAPI 应用（注意：不要使用 `--reload`，以避免遥测问题）：
+
+    <OsAwareTabs syncKey="terminal">
+    <div slot="unix">
+    ```bash
+    uv run uvicorn main:app --host 127.0.0.1 --port 8000
+    ```
+    </div>
+    <div slot="windows">
+    ```powershell
+    uv run uvicorn main:app --host 127.0.0.1 --port 8000
+    ```
+    </div>
+    </OsAwareTabs>
+
+1. 浏览到 `http://localhost:8000` 和 `http://localhost:8000/health` 来测试应用并生成遥测数据。
+
+</Steps>
+
+## 在仪表板中查看遥测数据
+
+仪表板和 Python 应用都在运行后，你就可以实时查看遥测数据了：
+
+<Steps>
+
+1. 导航到位于 `http://localhost:18888` 的 Aspire 仪表板（如果尚未打开）。
+2. 向 FastAPI 应用发出请求：
+   - 浏览到 `http://localhost:8000` 访问根终结点
+   - 浏览到 `http://localhost:8000/health` 进行健康检查
+   - 浏览到 `http://localhost:8000/simulate-error` 生成警告和错误日志
+3. 在仪表板中浏览各个部分：
+   - **结构化日志**：查看支持筛选和搜索的应用日志
+   - **跟踪**：查看 HTTP 请求的分布式跟踪
+   - **指标**：监视应用性能指标
+
+</Steps>
+
+`/simulate-error` 终结点会写入警告和错误日志，但返回成功的 HTTP 响应。错误级别的日志本身并不代表请求失败。有关同时通过仪表板和 CLI 排查请求失败的示例，请参阅[使用 AI 编码代理调试应用故障](/zh-cn/dashboard/ai-coding-agents/)。
+
+结构化日志页面会以强大的筛选和搜索功能显示来自应用的日志：
+
+<ThemeImage 
+    dark={aspireDashboardPythonLogs}
+    light={aspireDashboardPythonLogsLight}
+    alt="Aspire 仪表板显示 Python 应用日志的截图" />
+
+## 停止 Python 应用和仪表板
+
+完成 Aspire 仪表板与 Python 应用的探索后，请同时停止 FastAPI 应用和仪表板：
+
+<Steps>
+
+1. 在运行 FastAPI 应用的终端中按 <Kbd windows='Ctrl+C' mac='⌃+C' linux='Ctrl+C' /> 停止它。
+2. 在运行仪表板的终端中按 <Kbd windows='Ctrl+C' mac='⌃+C' linux='Ctrl+C' /> 停止 Aspire 仪表板。
+
+</Steps>
+
+## 后续步骤
+
+你已经成功地把 Aspire 仪表板与 Python 应用配合使用。要了解更多内容：
+
+- [Aspire 仪表板概述](/zh-cn/dashboard/overview/) - 了解所有仪表板功能
+- [OpenTelemetry 与分布式跟踪](/zh-cn/fundamentals/telemetry/) - 关联已插桩服务之间的遥测数据
+- [向现有应用添加 Aspire](/zh-cn/get-started/add-aspire-existing-app/) - 在一个 AppHost 中为 Python 服务、前端、容器和共享基础结构建模
+- [语言与运行时](/zh-cn/languages-and-runtimes/) - 对比当前的 Python 指南与 Aspire 其余语言方案的进展

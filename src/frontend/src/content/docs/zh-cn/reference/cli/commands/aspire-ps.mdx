@@ -1,0 +1,129 @@
+---
+title: aspire ps 命令
+seoTitle: Aspire CLI 的 aspire ps 命令参考
+description: 了解 aspire ps 命令，它列出所有正在运行的 Aspire AppHost 进程及其进程 ID 和仪表板 URL。
+---
+
+import Include from '@components/Include.astro';
+
+## 名称
+
+`aspire ps` - 列出正在运行的 Aspire AppHost。
+
+## 语法
+
+```bash title="Aspire CLI"
+aspire ps [options]
+```
+
+## 描述
+
+`aspire ps` 命令列出所有正在运行的 Aspire AppHost 进程。输出包括每个正在运行实例的 AppHost 项目路径、进程 ID 和仪表板 URL。
+
+该命令通过检查 `~/.aspire/backchannels/` 目录中的反向通道连接来扫描正在运行的 AppHost。这种方法很快，因为它不需要递归搜索项目文件。
+
+`aspire ps` 提供 AppHost 级别的信息。使用 `--follow` 可持续流式传输 AppHost 生命周期更新。若要检查每个资源的详细信息或流式传输特定 AppHost 内的资源状态更改，请使用 [`aspire describe --follow`](/zh-cn/reference/cli/commands/aspire-describe/)。
+
+默认输出是一个人类可读的表格，包含以下列：
+
+| 列 | 描述 |
+| --- | --- |
+| `PATH` | AppHost 项目的文件路径 |
+| `SDK` | AppHost 使用的 Aspire SDK 版本 |
+| `PID` | 正在运行的 AppHost 的进程 ID |
+| `CLI_PID` | 启动该 AppHost 的 CLI 的进程 ID |
+| `DASHBOARD` | 带登录令牌的仪表板 URL |
+
+:::note
+表格输出中不显示日志文件路径。使用 `aspire ps --format Json` 以编程方式检索日志文件路径。
+:::
+
+范围内的 AppHost（当前目录内的 AppHost）会首先显示，随后是范围外的 AppHost。
+
+在列出之前，`aspire ps` 还会检测并停止启动它们的 CLI 进程已终止的任何孤立 AppHost（例如在崩溃或强制终止之后），以便输出仅反映实际正在运行的 AppHost。此清理是尽力而为的：如果对某个 AppHost 清理失败，`aspire ps` 仍会继续列出其余 AppHost。
+
+## 选项
+
+以下选项可用：
+
+- **`-f, --follow`**
+
+  持续流式传输 AppHost 生命周期更新。需要 `--format Json`。每当 AppHost 启动、停止或更改状态时，输出都会以 [换行分隔的 JSON (NDJSON)](https://github.com/ndjson/ndjson-spec) 格式每行发射一个紧凑的 JSON 对象。每行遵循与快照 JSON 输出中单个 AppHost 条目相同的架构，另加一个 `status` 字段（`running` 或 `stopped`）。
+
+- **`--format <Json|Table>`**
+
+  输出结果格式。使用 `Json` 可获得适合脚本和自动化的机器可读输出。JSON 输出包含 AppHost 对象数组，这些对象具有 `appHostPath`、`appHostPid`、`cliPid`、`logFilePath` 和 `dashboardUrl` 属性。当没有可用的日志路径时，`logFilePath` 字段为 `null`。默认为 `Table`。
+
+- **`--output <Default|Snapshot>`**
+
+  `--follow` 流式传输的输出模式。`Default` 每行 NDJSON 发射一条更改的 AppHost 记录，如上面 `--follow` 所述。`Snapshot` 发射完整的 AppHost 快照，其中还包括资源运行状况和检测信号更新，适用于监视工具和本机托盘，而不是交互式使用。`Snapshot` 需要同时指定 `--follow` 和 `--format Json`。默认为 `Default`。
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-help.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-log-level.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-non-interactive.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-nologo.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-banner.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-wait.md" />
+
+## 示例
+
+- 以表格格式列出所有正在运行的 AppHost：
+
+  ```bash title="Aspire CLI"
+  aspire ps
+  ```
+
+  示例输出：
+
+  ```text title="Output"
+  PATH                                                SDK     PID    CLI_PID  DASHBOARD
+  ./src/MyApp.AppHost/MyApp.AppHost.csproj            %ASPIRE_VERSION%  12345  12340    https://localhost:17244/login?t=abc123
+  /home/user/other/OtherApp.AppHost.csproj            %ASPIRE_VERSION%  67890  67885    https://localhost:17250/login?t=def456
+  ```
+
+- 以 JSON 输出正在运行的 AppHost 以便编写脚本：
+
+  ```bash title="Aspire CLI"
+  aspire ps --format Json
+  ```
+
+  示例输出：
+
+  ```json title="Output"
+  [
+    {
+      "appHostPath": "./src/MyApp.AppHost/MyApp.AppHost.csproj",
+      "appHostPid": 12345,
+      "cliPid": 12340,
+      "logFilePath": "~/.aspire/logs/cli_20260516T123456_abc12345.log",
+      "dashboardUrl": "https://localhost:17244/login?t=abc123"
+    }
+  ]
+  ```
+
+  当该 AppHost 没有可用的日志路径时，`logFilePath` 属性为 `null`。
+
+- 将 AppHost 生命周期更新以 NDJSON 流式传输并管道到 `jq`：
+
+  ```bash title="Aspire CLI"
+  aspire ps --follow --format Json | jq -c '{ appHostPath, status }'
+  ```
+
+- 为监视工具流式传输完整的 AppHost 快照，包括资源运行状况和检测信号：
+
+  ```bash title="Aspire CLI"
+  aspire ps --output Snapshot --follow --format Json --non-interactive --nologo
+  ```
+
+  此流的正常关闭（包括使用者断开连接或命令被取消）以代码 `0` 退出。终端错误（包括 AppHost 发现失败以及超出 AppHost 数量或消息大小限制）以非零代码退出。
+
+## 另请参阅
+
+- [aspire run](/zh-cn/reference/cli/commands/aspire-run/)
+- [aspire stop](/zh-cn/reference/cli/commands/aspire-stop/)
+- [aspire describe](/zh-cn/reference/cli/commands/aspire-describe/)

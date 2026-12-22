@@ -1,0 +1,223 @@
+---
+title: 安装 Aspire CLI
+seoTitle: 使用包管理器或脚本安装 Aspire CLI
+description: 使用包管理器或安装脚本安装 Aspire CLI，然后在构建分布式应用之前用 aspire --version 验证环境。
+lastUpdated: true
+tableOfContents: true
+---
+
+import LearnMore from '@components/LearnMore.astro';
+import OsAwareTabs from '@components/OsAwareTabs.astro';
+import {
+  Aside,
+  Code,
+  Icon,
+  TabItem,
+  Tabs,
+} from '@astrojs/starlight/components';
+
+Aspire 提供命令行接口（CLI）工具，帮助你创建和管理基于 Aspire 的应用。CLI 以交互优先的体验简化你的开发工作流。本指南介绍如何在你的系统上安装 Aspire CLI。请选择适合你环境的包管理器——Homebrew、npm、NuGet、WinGet、mise 或 Nix——或使用安装脚本直接安装。
+
+:::tip[使用 VS Code？]
+[Aspire VS Code 扩展](/zh-cn/get-started/aspire-vscode-extension/) 可以为你安装 CLI。在命令面板中运行：
+
+```text title="命令面板"
+> Aspire: Install Aspire CLI (stable)
+```
+
+:::
+
+<LearnMore>
+  安装 Aspire CLI 之前，请确保已配置好[所需的
+  先决条件](/zh-cn/get-started/prerequisites/)。
+</LearnMore>
+
+## 使用包管理器安装
+
+使用包管理器安装 Aspire CLI，以便与其他开发工具一起管理。请选择适合你环境的选项：
+
+<Tabs syncKey='install-pkg'>
+<TabItem label='Homebrew'>
+
+在 macOS（Apple 芯片和 Intel）上使用 [Homebrew](https://brew.sh/) 安装 Aspire CLI。
+
+```bash title="使用 Homebrew 安装"
+brew install --cask microsoft/aspire/aspire
+```
+
+</TabItem>
+<TabItem label='npm'>
+
+当你使用 npm 管理开发工具时，从 [npm](https://www.npmjs.com/package/@microsoft/aspire-cli) 安装 Aspire CLI。此选项需要 [Node.js](/zh-cn/get-started/prerequisites/)。
+
+```bash title="使用 npm 安装"
+npm install -g @microsoft/aspire-cli
+```
+
+同一命令适用于 Windows、macOS 和 Linux（包括基于 musl 的发行版，如 Alpine）。npm 会自动为你的操作系统和架构选择正确的本机二进制文件。
+
+要更新基于 npm 的安装，请运行：
+
+```bash title="使用 npm 更新"
+npm install -g @microsoft/aspire-cli@latest
+```
+
+:::note
+从 npm 安装时，Aspire CLI 通过 npm 执行自更新。运行 `aspire update --self` 会打印 npm 更新命令，而不是直接下载新的二进制文件。有关详细信息，请参阅 [`aspire update`](/zh-cn/reference/cli/commands/aspire-update/)。
+:::
+
+</TabItem>
+<TabItem label='NuGet'>
+
+当你使用 .NET SDK 管理开发工具时，将 Aspire CLI 安装为 .NET 全局工具。此选项需要 [.NET SDK](/zh-cn/get-started/prerequisites/)。
+
+```bash title="使用 .NET CLI 安装"
+dotnet tool install -g Aspire.Cli
+```
+
+CLI 以 [Aspire.Cli](https://www.nuget.org/packages/Aspire.Cli) 全局工具的形式发布到 NuGet.org，适用于 Windows、macOS 和 Linux。
+
+</TabItem>
+<TabItem label='WinGet'>
+
+在 Windows（x64 和 Arm64）上使用 [Windows 程序包管理器](https://learn.microsoft.com/windows/package-manager/)（WinGet）安装 Aspire CLI。
+
+```powershell title="使用 WinGet 安装"
+winget install Microsoft.Aspire
+```
+
+</TabItem>
+<TabItem label='mise'>
+
+当你使用共享的工具版本管理器管理开发工具时，使用 [mise](https://mise.jdx.dev/) 安装 Aspire CLI。Aspire CLI 可从 mise 注册表以 `aspire` 名称获取。
+
+```bash title="使用 mise 安装"
+mise use -g aspire
+```
+
+</TabItem>
+<TabItem label='Nix'>
+
+在 Linux 和 macOS 上，从官方 Nix flake 安装或运行 Aspire CLI。需要 Nix 2.4 或更高版本并启用 flakes。
+
+直接运行 Aspire CLI 而无需安装：
+
+```bash title="使用 Nix 运行"
+nix run github:microsoft/aspire#aspire-cli
+```
+
+将 Aspire CLI 添加到 Nix profile 以获得持久访问：
+
+```bash title="添加到 Nix profile"
+nix profile add github:microsoft/aspire#aspire-cli
+```
+
+要在项目的 `flake.nix` 中使用 Aspire CLI，请直接使用包输出：
+
+```nix title="flake.nix — 包输出"
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/";
+    aspire.url = "github:microsoft/aspire";
+    aspire.inputs.nixpkgs.follows = "nixpkgs";
+  };
+
+  outputs =
+    { nixpkgs, aspire, ... }:
+    let
+      systems = [
+        "aarch64-darwin"
+        "aarch64-linux"
+        "x86_64-darwin"
+        "x86_64-linux"
+      ];
+      forAllSystems = nixpkgs.lib.genAttrs systems;
+    in
+    {
+      devShells = forAllSystems (
+        system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+        in
+        {
+          default = pkgs.mkShell {
+            packages = [
+              aspire.packages.${system}.aspire-cli
+            ];
+          };
+        }
+      );
+    };
+}
+```
+
+Aspire CLI 的版本由 `aspire` flake 输入的修订版本以及该提交处的 `eng/nix/versions.json` 清单固定。将 `aspire` 输入锁定到特定 Git 修订版本，即可固定具体的 CLI 版本。
+
+:::note
+通过 Nix 安装时，`aspire update --self` 会打印要执行的 Nix 更新命令，而不是下载新的二进制文件，因为 Nix store 是只读的。有关详细信息，请参阅 [`aspire update`](/zh-cn/reference/cli/commands/aspire-update/)。
+:::
+
+</TabItem>
+</Tabs>
+
+## 使用安装脚本安装
+
+用一条命令下载并运行安装脚本：
+
+<OsAwareTabs syncKey="terminal">
+  <Code
+    slot="unix"
+    lang="bash"
+    title="安装脚本（macOS/Linux）"
+    code="curl -sSL https://aspire.dev/install.sh | bash"
+  />
+  <Code
+    slot="windows"
+    lang="powershell"
+    title="安装脚本（Windows）"
+    code="irm https://aspire.dev/install.ps1 | iex"
+  />
+</OsAwareTabs>
+
+该脚本会安装 Aspire CLI 的最新稳定版。安装过程中，你可能会被问到 `Do you want to continue?`。请回复 `Y` 表示是，或回复 `A` 表示全部同意，以继续下载并运行安装脚本。要验证安装，请参阅[验证](#验证)。
+
+:::tip
+你随时可以从顶部导航（下载图标 <Icon name='download' class='d-inline' size='large' />）重新打开 **安装 Aspire CLI** 命令对话框。该对话框会显示适用于你操作系统的下载与安装命令，方便你在需要时再次运行安装程序。
+:::
+
+只有当你想要检查脚本内容或以独立命令运行安装程序时，才需要单独下载脚本。有关详细信息，请参阅 [aspire-install 脚本参考](/zh-cn/reference/cli/install-script/)。
+
+## 验证
+
+要验证 Aspire CLI 是否已安装，请使用 `aspire --version` 查询 Aspire CLI 的版本号：
+
+```bash title="检查已安装版本"
+aspire --version
+```
+
+如果该命令可用，你将看到 Aspire CLI 工具的版本：
+
+```bash title="Aspire CLI — 输出" data-disable-copy
+%ASPIRE_VERSION%+{commitSHA}
+```
+
+`+{commitSHA}` 后缀表示构建该 Aspire CLI 的具体提交。
+
+<LearnMore>
+  阅读 [Aspire CLI 参考](/zh-cn/reference/cli/overview/)
+  文档以了解更多。
+</LearnMore>
+
+<Aside type="caution" title="故障排除">
+  如果你没有看到版本号，可能是你的终端会话需要重启才能加载 PATH 环境
+  变量的更改。只需关闭并重新打开终端，然后再次尝试运行 `aspire
+  --version` 命令。
+</Aside>
+
+## 另请参阅
+
+- [aspire-install 脚本参考](/zh-cn/reference/cli/install-script/)
+- [npm 上的 `@microsoft/aspire-cli`](https://www.npmjs.com/package/@microsoft/aspire-cli) — 使用 `npm` 或 `npx` 运行 CLI
+- [Shell 补全](/zh-cn/reference/cli/shell-completion/) — 为 `aspire` 命令启用 Tab 补全
+- [`aspire` 命令参考](/zh-cn/reference/cli/commands/aspire/)
+- [Aspire VS Code 扩展](/zh-cn/get-started/aspire-vscode-extension/) — 安装 CLI 并在 VS Code 中使用 Aspire 命令

@@ -1,0 +1,935 @@
+---
+title: Floci 集成
+seoTitle: 适用于 AWS、Azure 和 GCP 的 Aspire Floci 集成
+description: 了解如何使用 Aspire Floci 托管集成，在开发环境中本地模拟 AWS、Azure 和 GCP 服务。
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import ThemeImage from '@components/ThemeImage.astro';
+import flociIcon from '@assets/icons/floci-icon.svg';
+import flociLightIcon from '@assets/icons/floci-icon-light.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<ThemeImage
+  light={flociIcon}
+  dark={flociLightIcon}
+  alt="Floci 徽标"
+  width={100}
+  height={100}
+  zoomable={false}
+  classOverride="float-inline-left icon"
+/>
+
+Aspire Floci 托管集成使你能够将 [Floci](https://floci.io)——一系列高性能的本地云模拟器——建模为 Aspire 应用程序中的容器资源。Floci 为每个云提供一个映像，每个映像都与其对应的提供程序 API 兼容：
+
+- **`floci/floci`** — AWS，包括 Lambda、S3、DynamoDB、SQS 和 SNS 在内的 65+ 项服务
+- **`floci/floci-az`** — Azure，包括 Blob/Queue/Table 存储、Cosmos DB、Functions、Event Hubs 和 Service Bus
+- **`floci/floci-gcp`** — GCP，包括 Pub/Sub、Firestore、Datastore、Storage、Secret Manager 和 Cloud Functions
+
+每个 API 都可在 C#、TypeScript 和 Go AppHost 中使用。该集成支持：
+
+- 在同一个 Aspire 应用程序中以容器资源形式运行 AWS、Azure 和 GCP 模拟器的任意组合。
+- 为依赖服务自动注入环境变量，以便连接到模拟的云。
+- 可自定义端口和各云特定的默认值（区域、账户 ID、项目 ID）。
+- 使用命名卷或绑定挂载实现数据持久化。
+- 为基于容器的服务（Lambda、Azure Functions、Cloud Run/Cloud SQL）提供 Docker 套接字访问权限。
+- 可选的 [Floci UI](https://github.com/floci-io/floci-ui) Web 控制台，可附加到任意一个或全部三个云。
+- 适用于 AWS 模拟器的自定义 Quarkus 配置文件。
+- 为 AWS 和 Azure 模拟器提供由 Aspire 管理的证书的 HTTPS 支持。
+
+## 安装
+
+若要开始构建使用 Floci 的 Aspire 应用，请安装 [📦 CommunityToolkit.Aspire.Hosting.Floci](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.Floci) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add communitytoolkit-floci
+```
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package CommunityToolkit.Aspire.Hosting.Floci@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="CommunityToolkit.Aspire.Hosting.Floci" Version="*" />
+```
+
+</TabItem>
+
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add communitytoolkit-floci
+```
+
+这会将 Floci 托管集成包更新到你的 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.Floci": "*"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add communitytoolkit-floci
+```
+
+这会将 Floci 托管集成包更新到你的 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.Floci": "*"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+### 添加 Floci 资源
+
+每个云都有各自专用的方法 — <ApiReference name="Aspire.Hosting.FlociHostingExtension.AddFlociAws" />/`addFlociAws`、<ApiReference name="Aspire.Hosting.FlociHostingExtension.AddFlociAzure" />/`addFlociAzure` 和 <ApiReference name="Aspire.Hosting.FlociHostingExtension.AddFlociGcp" />/`addFlociGcp` — 并且每个方法都返回各自的资源类型。添加应用所依赖的任意云；它们可以在同一个 AppHost 中共存。
+
+#### 为 AWS 添加 Floci 资源
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var aws = builder.AddFlociAws("floci-aws");
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(aws)
+    .WaitFor(aws);
+
+builder.Build().Run();
+```
+
+</TabItem>
+
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const aws = await builder.addFlociAws('floci-aws');
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withFlociAwsReference(aws).waitFor(aws);
+
+await builder.build().run();
+```
+
+</TabItem>
+
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+aws := builder.AddFlociAws("floci-aws")
+
+api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+api.WithFlociAwsReference(aws).WaitFor(aws)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+`WithReference(aws)`/`withFlociAwsReference(aws)` 使用标准的 Aspire 连接字符串注入，并自动将[环境变量](#环境变量)中列出的 AWS 环境变量注入到依赖资源中。
+
+#### 为 Azure 添加 Floci 资源
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var azure = builder.AddFlociAzure("floci-az");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(azure)
+    .WaitFor(azure);
+```
+
+</TabItem>
+
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const azure = await builder.addFlociAzure('floci-az');
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withFlociAzureReference(azure).waitFor(azure);
+```
+
+</TabItem>
+
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+azure := builder.AddFlociAzure("floci-az")
+
+api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+api.WithFlociAzureReference(azure).WaitFor(azure)
+```
+
+</TabItem>
+</Tabs>
+
+#### 为 GCP 添加 Floci 资源
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var gcp = builder.AddFlociGcp("floci-gcp", defaultProjectId: "my-project");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(gcp)
+    .WaitFor(gcp);
+```
+
+</TabItem>
+
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const gcp = await builder.addFlociGcp('floci-gcp', {
+  defaultProjectId: 'my-project',
+});
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withFlociGcpReference(gcp).waitFor(gcp);
+```
+
+</TabItem>
+
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+gcp := builder.AddFlociGcp("floci-gcp", aspire.AddFlociGcpDefaultProjectId("my-project"))
+
+api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+api.WithFlociGcpReference(gcp).WaitFor(gcp)
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+  在 C# 中，每个云都提供一个 `WithReference` 重载，因此编译器会根据资源类型选择正确的重载。TypeScript 绑定不支持重载解析，因此请使用 `withFlociAwsReference`、`withFlociAzureReference` 或 `withFlociGcpReference`。
+</Aside>
+
+### 配置资源属性
+
+**AWS** 接受以下可自定义属性：
+
+- **端口**：Floci 侦听的主机端口（默认值：4566）
+- **默认区域**：模拟器的 AWS 区域（默认值：`us-east-1`）
+- **默认账户 ID**：模拟器的 AWS 账户 ID（默认值：`000000000000`）
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var aws = builder.AddFlociAws("floci-aws",
+    defaultRegion: "eu-west-1",
+    defaultAccountId: "123456789012");
+```
+
+</TabItem>
+
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const aws = await builder.addFlociAws('floci-aws', {
+  defaultRegion: 'eu-west-1',
+  defaultAccountId: '123456789012',
+});
+```
+
+</TabItem>
+
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+aws := builder.AddFlociAws("floci-aws", aspire.AddFlociAwsDefaultRegion("eu-west-1"),
+	aspire.AddFlociAwsDefaultAccountId("123456789012"))
+```
+
+</TabItem>
+</Tabs>
+
+**GCP** 接受以下可自定义属性：
+
+- **端口**：Floci 侦听的主机端口（默认值：4588）
+- **默认项目 ID**：模拟器的 GCP 项目 ID（默认值：`floci-local`）
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var gcp = builder.AddFlociGcp("floci-gcp",
+    defaultProjectId: "my-project");
+```
+
+</TabItem>
+
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const gcp = await builder.addFlociGcp('floci-gcp', {
+  defaultProjectId: 'my-project',
+});
+```
+
+</TabItem>
+
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+gcp := builder.AddFlociGcp("floci-gcp", aspire.AddFlociGcpDefaultProjectId("my-project"))
+```
+
+</TabItem>
+</Tabs>
+
+**Azure** 仅接受自定义端口；没有可配置的区域/账户/项目等效项。
+
+### 启用 Lambda、Azure Functions 和基于容器的服务
+
+每个模拟器都需要访问 Docker 套接字，以便为其基于容器的服务（AWS Lambda、Azure Functions、GCP Cloud Run/Cloud SQL）启动同级容器。`WithDockerSocket`/`withDockerSocket` 在全部三个云上的工作方式相同：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var aws = builder.AddFlociAws("floci-aws")
+    .WithDockerSocket();
+
+var azure = builder.AddFlociAzure("floci-az")
+    .WithDockerSocket();
+
+var gcp = builder.AddFlociGcp("floci-gcp")
+    .WithDockerSocket();
+```
+
+</TabItem>
+
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const aws = await builder.addFlociAws('floci-aws');
+await aws.withDockerSocket();
+
+const azure = await builder.addFlociAzure('floci-az');
+await azure.withDockerSocket();
+
+const gcp = await builder.addFlociGcp('floci-gcp');
+await gcp.withDockerSocket();
+```
+
+</TabItem>
+
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+aws := builder.AddFlociAws("floci-aws")
+aws.WithDockerSocket()
+
+azure := builder.AddFlociAzure("floci-az")
+azure.WithDockerSocket()
+
+gcp := builder.AddFlociGcp("floci-gcp")
+gcp.WithDockerSocket()
+```
+
+</TabItem>
+</Tabs>
+
+在非标准 Docker 安装（例如 Podman、Rancher Desktop）中，请显式传递套接字路径：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var aws = builder.AddFlociAws("floci-aws")
+    .WithDockerSocket("/run/user/1000/podman/podman.sock");
+```
+
+</TabItem>
+
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const aws = await builder.addFlociAws('floci-aws');
+await aws.withDockerSocket({ socketPath: '/run/user/1000/podman/podman.sock' });
+```
+
+</TabItem>
+
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+aws := builder.AddFlociAws("floci-aws")
+aws.WithDockerSocket(aspire.DockerSocketSocketPath("/run/user/1000/podman/podman.sock"))
+```
+
+</TabItem>
+</Tabs>
+
+### 为 Floci 添加数据持久化
+
+默认情况下，每个模拟器将所有状态存储在内存中。重启应用程序时，这些信息会丢失。如果希望状态在应用重启后保持持久，可以使用数据卷或数据绑定挂载。它们可用于全部三个云。
+
+<Aside type="note">
+  有关数据卷的更多信息以及相较于绑定挂载更受青睐的原因，请参阅 [Docker 文档：卷](https://docs.docker.com/engine/storage/volumes)。
+</Aside>
+
+#### 数据卷（推荐）
+
+数据卷会自动将 Floci 从内存模式切换为持久模式：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var aws = builder.AddFlociAws("floci-aws")
+    .WithDataVolume("floci-data");
+
+var azure = builder.AddFlociAzure("floci-az")
+    .WithDataVolume("floci-az-data");
+
+var gcp = builder.AddFlociGcp("floci-gcp")
+    .WithDataVolume("floci-gcp-data");
+```
+
+</TabItem>
+
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const aws = await builder.addFlociAws('floci-aws');
+await aws.withDataVolume('floci-data');
+
+const azure = await builder.addFlociAzure('floci-az');
+await azure.withDataVolume('floci-az-data');
+
+const gcp = await builder.addFlociGcp('floci-gcp');
+await gcp.withDataVolume('floci-gcp-data');
+```
+
+</TabItem>
+
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+aws := builder.AddFlociAws("floci-aws")
+aws.WithDataVolume("floci-data")
+
+azure := builder.AddFlociAzure("floci-az")
+azure.WithDataVolume("floci-az-data")
+
+gcp := builder.AddFlociGcp("floci-gcp")
+gcp.WithDataVolume("floci-gcp-data")
+```
+
+</TabItem>
+</Tabs>
+
+#### 绑定挂载
+
+或者，使用主机绑定挂载进行基于目录的存储：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var aws = builder.AddFlociAws("floci-aws")
+    .WithDataBindMount("/path/to/data");
+```
+
+</TabItem>
+
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const aws = await builder.addFlociAws('floci-aws');
+await aws.withDataBindMount('/path/to/data');
+```
+
+</TabItem>
+
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+aws := builder.AddFlociAws("floci-aws")
+aws.WithDataBindMount("/path/to/data")
+```
+
+</TabItem>
+</Tabs>
+
+无论采用哪种方法，资源状态都会在容器重启后保持持久，并且可以在本地检查存储的状态。
+
+### 使用云 SDK 与 Floci 交互
+
+Floci 资源运行并被服务引用后，请照常使用匹配的云 SDK。C# 中的 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 或 TypeScript 中特定于云的 `withFloci*Reference` 方法会将提供程序特定的设置注入到依赖资源中。
+
+AWS 和 GCP SDK 从注入的环境变量中读取其模拟器终结点以及区域或项目设置。Azure 存储客户端不会自动读取 `AZURE_STORAGE_CONNECTION_STRING`；请根据注入的值构造客户端：
+
+```csharp title="Program.cs"
+using Azure.Storage.Blobs;
+
+var builder = WebApplication.CreateBuilder(args);
+
+var azureStorageConnectionString =
+    builder.Configuration["AZURE_STORAGE_CONNECTION_STRING"]
+    ?? throw new InvalidOperationException(
+        "AZURE_STORAGE_CONNECTION_STRING is not configured.");
+
+builder.Services.AddSingleton(
+    new BlobServiceClient(azureStorageConnectionString));
+```
+
+配置提供程序的 SDK 客户端后，像使用相应云服务一样与 Floci 交互。例如，针对 AWS 模拟器：
+
+```csharp title="Service.cs"
+using Amazon.S3;
+using Amazon.S3.Model;
+
+public class StorageService
+{
+    private readonly IAmazonS3 _s3Client;
+
+    public StorageService(IAmazonS3 s3Client)
+    {
+        _s3Client = s3Client;
+    }
+
+    public async Task CreateBucketAsync(string bucketName)
+    {
+        await _s3Client.PutBucketAsync(new PutBucketRequest
+        {
+            BucketName = bucketName
+        });
+    }
+
+    public async Task UploadObjectAsync(string bucketName, string key, Stream stream)
+    {
+        await _s3Client.PutObjectAsync(new PutObjectRequest
+        {
+            BucketName = bucketName,
+            Key = key,
+            InputStream = stream
+        });
+    }
+}
+```
+
+### Floci UI Web 控制台
+
+在模拟器旁运行 [Floci UI](https://github.com/floci-io/floci-ui) Web 控制台，以浏览其托管的资源。`WithFlociUI`/`withFlociUI` 可用于全部三种云资源类型：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var floci = builder.AddFlociAws("floci")
+    .WithFlociUI();
+```
+
+</TabItem>
+
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const floci = await builder.addFlociAws('floci');
+await floci.withFlociUI();
+```
+
+</TabItem>
+
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+floci := builder.AddFlociAws("floci")
+floci.WithFlociUI()
+```
+
+</TabItem>
+</Tabs>
+
+自定义容器名称或固定主机端口：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var floci = builder.AddFlociAws("floci")
+    .WithFlociUI(ui => ui.WithHostPort(14500), containerName: "my-floci-ui");
+```
+
+</TabItem>
+
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const floci = await builder.addFlociAws('floci');
+await floci.withFlociUI({
+  containerName: 'my-floci-ui',
+  configureContainer: async (ui) => {
+    await ui.withHostPort({ port: 14500 });
+  },
+});
+```
+
+</TabItem>
+
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+floci := builder.AddFlociAws("floci")
+floci.WithFlociUI(aspire.FlociUIContainerName("my-floci-ui"),
+	aspire.FlociUIConfigureContainer(func(ui aspire.FlociUIContainerResource) {
+		ui.WithHostPort(aspire.IntPtr(14500))
+	}))
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+  Floci 还内置了按需将 UI 作为 sidecar 容器启动的机制，但这依赖于 Floci 自身与 Docker 套接字以及自动发现的终结点通信，这与 Aspire 由 DCP 管理的容器网络配合不佳。`WithFlociUI`/`withFlociUI` 改为将 UI 作为 Aspire 的一等资源运行。
+</Aside>
+
+#### 将全部三个云附加到同一个控制台
+
+单个 UI 控制台可以附加到任意云组合。在创建控制台的云上调用 `WithFlociUI`/`withFlociUI`，然后使用 C# 中的 `WithReference` 或 TypeScript 中提供程序特定的引用方法附加其余云：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var aws = builder.AddFlociAws("floci-aws");
+var azure = builder.AddFlociAzure("floci-az");
+var gcp = builder.AddFlociGcp("floci-gcp");
+
+aws.WithFlociUI(configureContainer: ui =>
+{
+    ui.WithReference(azure);
+    ui.WithReference(gcp);
+});
+```
+
+</TabItem>
+
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const aws = await builder.addFlociAws('floci-aws');
+const azure = await builder.addFlociAzure('floci-az');
+const gcp = await builder.addFlociGcp('floci-gcp');
+
+await aws.withFlociUI({
+  configureContainer: async (ui) => {
+    await ui.withAzureReference(azure);
+    await ui.withGcpReference(gcp);
+  },
+});
+```
+
+</TabItem>
+
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+aws := builder.AddFlociAws("floci-aws")
+azure := builder.AddFlociAzure("floci-az")
+gcp := builder.AddFlociGcp("floci-gcp")
+
+aws.WithFlociUI(aspire.FlociUIConfigureContainer(func(ui aspire.FlociUIContainerResource) {
+	ui.WithAzureReference(azure)
+	ui.WithGcpReference(gcp)
+}))
+```
+
+</TabItem>
+</Tabs>
+
+UI 容器（`floci/floci-ui`）会作为创建它的云资源的子资源添加，通过容器网络（`FLOCI_ENDPOINT`/`FLOCI_AZURE_ENDPOINT`/`FLOCI_GCP_ENDPOINT`）连接到每个已附加云的终结点，并从部署清单中排除 — 它仅是一个本地开发工具。
+
+<Aside type="note">
+  在 C# 中，`WithReference` 针对每种 Floci UI 云类型进行了重载。TypeScript 使用 `withAwsReference`、`withAzureReference` 或 `withGcpReference`。
+</Aside>
+
+### Quarkus 配置文件（仅限 AWS）
+
+挂载自定义 `application.yml` 以调整任何没有专用扩展方法的 Floci 设置。该文件以只读方式注入到 `/deployments/config/application.yml` — 标准的 Quarkus Docker 配置覆盖位置。目前仅在 AWS 模拟器上可用：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var floci = builder.AddFlociAws("floci")
+    .WithConfigFile("./floci.yml");
+```
+
+</TabItem>
+
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const floci = await builder.addFlociAws('floci');
+await floci.withConfigFile('./floci.yml');
+```
+
+</TabItem>
+
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+floci := builder.AddFlociAws("floci")
+floci.WithConfigFile("./floci.yml")
+```
+
+</TabItem>
+</Tabs>
+
+启用调试日志记录并禁用签名验证的示例 `floci.yml`：
+
+```yaml title="floci.yml"
+floci:
+  auth:
+    validate-signatures: false
+quarkus:
+  log:
+    level: DEBUG
+```
+
+所有 Floci 设置也可以通过带 `FLOCI_` 前缀的环境变量进行设置 — 只有没有专用扩展方法的设置才需要使用 <ApiReference name="Aspire.Hosting.FlociHostingExtension.WithConfigFile" />。
+
+### 为 AWS 和 Azure 配置 TLS
+
+AWS 和 Azure 模拟器在同一端口上提供 HTTP 和 HTTPS。使用 Aspire 的证书 API 配置证书，集成会将预配的证书路径映射到匹配的 Floci 设置：
+
+<Aside type="caution">
+  HTTPS 终结点 API 是实验性的。C# 示例在这些调用周围抑制了[`ASPIRECERTIFICATES001`](/zh-cn/diagnostics/aspirecertificates001/)。
+</Aside>
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIRECERTIFICATES001
+
+var aws = builder.AddFlociAws("floci-aws")
+    .WithHttpsDeveloperCertificate();
+
+var azure = builder.AddFlociAzure("floci-az")
+    .WithHttpsDeveloperCertificate();
+
+#pragma warning restore ASPIRECERTIFICATES001
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(aws)
+    .WithReference(azure);
+```
+
+</TabItem>
+
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const aws = await builder.addFlociAws('floci-aws');
+await aws.withHttpsDeveloperCertificate();
+
+const azure = await builder.addFlociAzure('floci-az');
+await azure.withHttpsDeveloperCertificate();
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withFlociAwsReference(aws);
+await api.withFlociAzureReference(azure);
+```
+
+</TabItem>
+
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+aws := builder.AddFlociAws("floci-aws")
+aws.WithHttpsDeveloperCertificate()
+
+azure := builder.AddFlociAzure("floci-az")
+azure.WithHttpsDeveloperCertificate()
+
+api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+api.WithFlociAwsReference(aws)
+api.WithFlociAzureReference(azure)
+```
+
+</TabItem>
+</Tabs>
+
+主机进程依赖项无需额外的客户端配置即可验证受信任的开发证书。对于容器依赖项，请使用 C# 中的 `WithDeveloperCertificateTrust(true)` 或 TypeScript 中的 `withDeveloperCertificateTrust(true)` 安装信任捆绑包。
+
+<Aside type="note">
+  在你显式配置证书之前，纯 HTTP 仍为默认值。Floci UI 继续通过容器网络使用 HTTP，而 GCP 模拟器不公开 HTTPS 侦听器。
+</Aside>
+
+### 连接字符串/终结点属性
+
+可用于全部三种云资源类型：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var endpoint = floci.PrimaryEndpoint;
+var host = floci.Host;
+var port = floci.Port;
+var connectionString = floci.ConnectionStringExpression;
+```
+
+</TabItem>
+
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const endpoint = await floci.primaryEndpoint();
+const host = await floci.host();
+const port = await floci.port();
+const connectionString = await floci.connectionStringExpression();
+```
+
+</TabItem>
+
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+endpoint := floci.PrimaryEndpoint()
+host := floci.Host()
+port := floci.Port()
+connectionString := floci.ConnectionStringExpression()
+```
+
+</TabItem>
+</Tabs>
+
+`connectionStringExpression` 是一个未解析的终结点表达式。Aspire 会针对依赖资源所使用的网络解析它。
+
+### 终结点解析
+
+集成注入的每个携带终结点的环境变量都包含 Aspire 终结点表达式，而不是硬编码的地址：
+
+| 依赖资源         | 解析后的地址                                    |
+| ---------------- | ----------------------------------------------- |
+| 项目或可执行文件 | `localhost:{hostPort}`                          |
+| 同级容器         | 容器网络上的 `{flociResourceName}:{targetPort}` |
+
+除非你[配置证书](#为-aws-和-azure-配置-tls)，否则方案为 `http`；在这种情况下，AWS 和 Azure 在同一端口上使用 `https`。
+
+## 环境变量
+
+当应用资源使用 C# 中的 `WithReference` 或 TypeScript 中特定于云的 `withFloci*Reference` 方法引用 Floci 时，集成会注入以下环境变量：
+
+### AWS
+
+| 变量                        | 值                                                              |
+| --------------------------- | --------------------------------------------------------------- |
+| `ConnectionStrings__{name}` | 为依赖资源解析的模拟器 URL                                      |
+| `AWS_ENDPOINT_URL`          | 为依赖资源解析的模拟器 URL                                      |
+| `AWS_DEFAULT_REGION`        | 传递给 `AddFlociAws`/`addFlociAws` 的区域（默认值：`us-east-1`） |
+| `AWS_ACCESS_KEY_ID`         | `test`                                                          |
+| `AWS_SECRET_ACCESS_KEY`     | `test`                                                          |
+
+### Azure
+
+| 变量                              | 值                                                                                                                                    |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `ConnectionStrings__{name}`       | 为依赖资源解析的模拟器 URL                                                                                                            |
+| `AZURE_STORAGE_CONNECTION_STRING` | 开发存储连接字符串，其 Blob、Queue 和 Table 终结点针对依赖资源解析，并使用众所周知的 `devstoreaccount1` 凭据                            |
+
+### GCP
+
+| 变量                           | 值                                                                    |
+| ------------------------------ | --------------------------------------------------------------------- |
+| `ConnectionStrings__{name}`    | 为依赖资源解析的模拟器 URL                                            |
+| `PUBSUB_EMULATOR_HOST`         | 为依赖资源解析的模拟器主机和端口                                      |
+| `FIRESTORE_EMULATOR_HOST`      | 为依赖资源解析的模拟器主机和端口                                      |
+| `DATASTORE_EMULATOR_HOST`      | 为依赖资源解析的模拟器主机和端口                                      |
+| `STORAGE_EMULATOR_HOST`        | 为依赖资源解析的完整模拟器 URL                                        |
+| `SECRET_MANAGER_EMULATOR_HOST` | 为依赖资源解析的模拟器主机和端口                                      |
+| `GOOGLE_CLOUD_PROJECT`         | 传递给 `AddFlociGcp`/`addFlociGcp` 的项目 ID（默认值：`floci-local`） |
+| `CLOUDSDK_CORE_PROJECT`        | 相同的项目 ID，供读取 `gcloud` CLI 配置变量的工具使用                 |
+
+你可以通过标准的 Aspire 环境变量配置覆盖其中任何设置。所有 Floci 特定设置也可以通过带 `FLOCI_` 前缀的环境变量进行设置。
+
+## 集成测试
+
+Floci 非常适合对依赖云的代码进行集成测试，无需真实的云凭据，也不会产生费用。由于每个 Floci 资源都作为标准 Aspire 资源进行管理，你可以像使用其他 Aspire 资源一样在集成测试中使用它。
+
+## 支持的服务
+
+- **AWS**（`floci/floci`）— 65+ 项服务，包括 S3、DynamoDB、Lambda、EC2、SQS、SNS、Kinesis、RDS、CloudFormation、CloudWatch、IAM 以及更多服务
+- **Azure**（`floci/floci-az`）— Blob/Queue/Table 存储、Cosmos DB、Functions、Event Hubs、Service Bus
+- **GCP**（`floci/floci-gcp`）— Pub/Sub、Firestore、Datastore、Storage、Secret Manager、Cloud Functions
+
+有关各云所支持服务的完整列表，请访问 [Floci 文档](https://floci.io)。
+
+## 故障排除
+
+### 容器无法启动
+
+- 确保 Docker 正在运行并且有足够的资源。
+- 检查指定的端口是否已被占用。
+- 确认 Floci 容器映像在本地可用，或可从 Docker Hub 拉取。
+
+### 连接被拒绝错误
+
+- 确认 Floci 容器正在运行：`docker ps | grep floci`
+- 检查终结点 URL 是否与配置的端口匹配。
+- 确保应用资源具有正确的 `WithReference` 或特定于云的 `withFloci*Reference` 调用。
+
+### 数据持久化问题
+
+- 确认绑定挂载目录具有正确的权限。
+- 在启动容器之前，检查主机路径是否存在。
+- 对绑定挂载使用绝对路径，以避免路径解析问题。
+
+## 另请参阅
+
+- [Floci 文档](https://floci.io)
+- [Floci GitHub 存储库](https://github.com/floci-io/floci)
+- [Floci UI GitHub 存储库](https://github.com/floci-io/floci-ui)
+- [.NET 的 AWS SDK](https://docs.aws.amazon.com/sdk-for-net/)
+- [Aspire 托管文档](/zh-cn/architecture/overview/)
+- [CommunityToolkit.Aspire.Hosting.Floci GitHub](https://github.com/CommunityToolkit/Aspire)
+- [CommunityToolkit.Aspire.Hosting.Floci NuGet 包](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.Floci)

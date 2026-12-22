@@ -1,0 +1,237 @@
+---
+title: Aspire 部署的工作方式
+description: 了解 Aspire 部署的工作方式——目标会添加管道步骤，命令会进入管道，组件会组合成可发布到任何环境的产物。
+---
+
+import {
+  CardGrid,
+  LinkCard,
+  TabItem,
+  Tabs,
+} from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+import LearnMore from '@components/LearnMore.astro';
+
+Aspire 部署基于管道。向 AppHost 添加一个部署目标，Aspire 就会获得该目标所需的步骤。`aspire publish`、`aspire deploy` 和 `aspire do <step>` 是进入该管道的不同方式。
+
+## Aspire 部署模型
+
+部署行为并不存在于 AppHost 之外。它来自应用模型中的资源。任何资源都可以贡献管道步骤，但诸如 Docker Compose、Kubernetes 和 Azure 环境之类的目标资源是添加部署行为最常见的方式。通常，你先添加相应的托管集成包，然后把它的目标资源添加到 AppHost，从而让某个目标可用。
+
+### 资源会添加管道步骤
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDockerComposeEnvironment("env");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj");
+
+builder.Build().Run();
+
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addDockerComposeEnvironment('env');
+
+await builder.addDotnetProject('api', '../Api/Api.csproj');
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+在此示例中，Docker Compose 环境资源贡献了发布或部署 Docker Compose 兼容计算资源所需的步骤。其他资源可以贡献不同的步骤，但它们都接入同一套管道模型。
+
+<LearnMore>
+  有关添加目标并部署应用的分步演练，请参阅
+  [部署你的第一个 Aspire 应用](/zh-cn/get-started/deploy-first-app/)。
+</LearnMore>
+
+## 管道入口点
+
+管道步骤是 Aspire 管道中一个有名字的工作单元。任何资源都可以贡献步骤并声明依赖关系，以便 Aspire 按正确顺序执行工作。
+
+| 命令                                                        | 进入的位置          | 用途                                                       |
+| ----------------------------------------------------------- | ------------------- | ---------------------------------------------------------- |
+| [`aspire publish`](/zh-cn/reference/cli/commands/aspire-publish/) | 发布入口点     | 以一次性交接的方式产出特定于目标的产物，并保留未解析的参数 |
+| [`aspire deploy`](/zh-cn/reference/cli/commands/aspire-deploy/)   | 部署入口点     | 生成特定于目标的输出、解析参数，并直接应用部署变更         |
+| [`aspire do <step>`](/zh-cn/reference/cli/commands/aspire-do/)    | 某个具名步骤及其依赖 | 直接运行某个特定步骤                                |
+
+如果没有资源为 `publish` 或 `deploy` 贡献工作，Aspire 就没有为那个入口点要执行的内容。在当前的 Aspire CLI 构建中，该入口点会作为空操作完成。这通常意味着你的 AppHost 尚未添加目标，也没有添加为该路径贡献步骤的其他资源。
+
+这些是彼此独立的入口点。当你希望从 Aspire 一次性交接到外部时，使用 `aspire publish`：它会产出产物，由另一个工具或手动步骤稍后应用。当你希望 Aspire 保持控制、在后台生成特定于目标的输出、解析参数值并在一次操作中应用部署时，使用 `aspire deploy`。`aspire deploy` 不会使用先前发布的资产。
+
+<LearnMore>
+  有关管道概念和 `aspire do` 的详细信息，请参阅
+  [管道](/zh-cn/deployment/pipelines/)和 [aspire do
+  命令](/zh-cn/reference/cli/commands/aspire-do/)。
+</LearnMore>
+
+## 计算环境
+
+**计算环境**是一个资源，它代表某个部署目标，并为项目、容器和可执行文件等兼容计算资源贡献步骤。
+
+计算环境回答的是**这个资源要去哪里？** 兼容的计算资源默认会附加到匹配的计算环境上。当你添加多个匹配的计算环境时，需要显式地把资源绑定到应该拥有它们的那个目标环境。
+
+这使得混合部署成为可能：同一个 AppHost 中不同的计算资源可以前往不同的目标，同时仍参与同一条整体管道。一个资源图可以为不同的目标产出不同的部署输出，而无需在每个部署工作流中重复拓扑。
+
+<LearnMore>
+  有关计算环境的具体示例，请参阅 [Docker
+  Compose](/zh-cn/deployment/docker-compose/)、[Kubernetes](/zh-cn/deployment/kubernetes/)
+  和 [Azure](/zh-cn/deployment/azure/)。
+</LearnMore>
+
+## 参数
+
+参数是管道需要从 AppHost 外部获取的值，例如机密信息、连接信息、映像名称或注册表设置。
+
+参数把 AppHost 代码与管道行为连接起来。在发布路径中，目标会把该需求保留在产出的产物里，以便另一个工具或手动步骤稍后提供值。在部署路径中，Aspire 会在生成并应用部署的过程中自行解析该值。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var apiKey = builder.AddParameter("apiKey", secret: true);
+builder.AddDockerComposeEnvironment("env");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithEnvironment("API_KEY", apiKey);
+
+builder.Build().Run();
+
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const apiKey = await builder.addParameter('apiKey', { secret: true });
+await builder.addDockerComposeEnvironment('env');
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withEnvironment('API_KEY', apiKey);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+在此示例中：
+
+- `apiKey` 是 AppHost 中的 Aspire 参数名。
+- `API_KEY` 是部署后的应用接收到的环境变量。
+- `Parameters__apiKey` 是你可以用来在管道运行时向 AppHost 提供值的环境变量。
+- `APIKEY` 是 Docker Compose 在生成的 _.env_ 和 `${...}` 引用中产出的发布时占位符名称。
+
+当 Docker Compose 目标发布产物时，发布路径会在特定于目标的输出中保留这种关系：
+
+```yaml title="docker-compose.yaml"
+services:
+  api:
+    image: '${API_IMAGE}'
+    environment:
+      API_KEY: '${APIKEY}'
+```
+
+```dotenv title=".env"
+# Parameter apiKey
+APIKEY=
+```
+
+在这个 Docker Compose 输出中，占位符名称是 `APIKEY` 而不是 `API_KEY`。应用仍然会收到 `API_KEY`；`APIKEY` 只是生成的发布时占位符，供产出的产物稍后使用。
+
+已发布输出中的占位符名称是特定于目标的，但映射关系保持不变：
+
+| 阶段         | 示例                    | 含义                                                       |
+| ------------ | ----------------------- | ---------------------------------------------------------- |
+| AppHost 输入 | `Parameters__apiKey`    | 在管道运行时向 AppHost 提供 `apiKey` 参数                  |
+| 发布产物     | `API_KEY: '${APIKEY}'`  | 告诉目标把解析后的值作为 `API_KEY` 注入应用                |
+| 发布时输入   | _.env_ 中的 `APIKEY=...` | 为 Docker Compose 提供已发布产物的占位符                  |
+
+这个 _.env_ 示例特定于 Docker Compose 的发布输出。它说明的是**发布产物交接**路径。`aspire deploy` 不会使用这个 _.env_ 文件；Aspire 会先解析参数，然后直接应用变更。
+
+由于此示例只有一个匹配的计算环境，项目资源会自动附加到它。仅当你需要在多个匹配的目标之间消除歧义时，才需要使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithComputeEnvironment" />。
+
+参数回答的是**这条管道需要哪些值？**
+
+<LearnMore>
+  有关参数解析与来源的详细信息，请参阅[外部
+  参数](/zh-cn/fundamentals/external-parameters/)。
+</LearnMore>
+
+## 环境
+
+Aspire 环境标识一次管道运行的上下文，例如 `Development`、`Staging` 或 `Production`。它回答的是**这条管道在哪个上下文中运行？**
+
+环境（environment）与计算环境（compute environment）是不同的概念：
+
+- **environment** = 本次运行的上下文
+- **compute environment** = 接收兼容计算资源的目标资源
+
+当管道行为或 AppHost 行为需要随上下文变化时，请传入 `--environment`。
+
+```bash title="Aspire CLI"
+aspire publish --environment staging
+aspire deploy --environment production
+aspire do publish --environment staging
+```
+
+<LearnMore>
+  有关详细信息，请参阅[环境](/zh-cn/deployment/environments/)和 [CI/CD
+  概述](/zh-cn/deployment/ci-cd/)。
+</LearnMore>
+
+## 内置目标能力
+
+| 集成                                                                                                             | 目标                    | 发布    | 部署    | 说明                                                    |
+| ---------------------------------------------------------------------------------------------------------------- | ----------------------- | ------- | ------- | ------------------------------------------------------- |
+| [📦 Aspire.Hosting.Docker](/zh-cn/integrations/compute/docker/)                                                  | Docker / Docker Compose | ✅ 支持 | ✅ 支持 | 使用生成的 Compose 配合你自己的脚本或工具。             |
+| [📦 Aspire.Hosting.Kubernetes](/zh-cn/integrations/compute/kubernetes/)                                          | Kubernetes              | ✅ 支持 | ✅ 支持 | 通过当前的 `kubectl` 上下文部署到任何集群。             |
+| [📦 Aspire.Hosting.Azure.Kubernetes](/zh-cn/integrations/cloud/azure/aks/)                                       | Azure Kubernetes (AKS)  | ✅ 支持 | ✅ 支持 | 完整的 AKS 预配，并通过 `aspire deploy` 部署。          |
+| [📦 Aspire.Hosting.Azure.AppContainers](/zh-cn/integrations/cloud/azure/configure-container-apps/)               | Azure Container Apps    | ✅ 支持 | ✅ 支持 | 通过 `aspire deploy` 提供完整的发布和部署支持。         |
+| [📦 Aspire.Hosting.Azure.AppService](/zh-cn/integrations/cloud/azure/azure-app-service/azure-app-service-get-started/) | Azure App Service  | ✅ 支持 | ✅ 支持 | 通过 `aspire deploy` 提供完整的发布和部署支持。         |
+
+对部署的支持是特定于目标的。当某个目标不支持部署时，请发布其产物，并使用外部工具应用它们。
+
+<LearnMore>
+  在[集成
+  概述](/zh-cn/integrations/overview/)中进一步了解托管集成。
+</LearnMore>
+
+## 继续学习
+
+<CardGrid>
+  <LinkCard
+    title="CI/CD 概述"
+    description="了解同一套 Aspire 管道如何融入本地验证和 CI/CD 工作流。"
+    href="/zh-cn/deployment/ci-cd/"
+  />
+  <LinkCard
+    title="管道"
+    description="了解底层的管道模型以及具名步骤的工作方式。"
+    href="/zh-cn/deployment/pipelines/"
+  />
+  <LinkCard
+    title="自定义部署管道"
+    description="使用自定义步骤、回调和报告 API 扩展管道。"
+    href="/zh-cn/deployment/custom-deployments/"
+  />
+  <LinkCard
+    title="JavaScript 应用"
+    description="为 JavaScript 前端选择合适的生产托管模型。"
+    href="/zh-cn/deployment/javascript-apps/"
+  />
+</CardGrid>

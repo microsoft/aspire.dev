@@ -1,0 +1,90 @@
+---
+title: Azure Cache for Redis 集成入门
+description: 了解为何使用 Aspire Azure Cache for Redis 集成，以及它们如何融入你的 Aspire AppHost。
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import cacheRedisIcon from '@assets/icons/azure-cacheredis-icon.png';
+
+<Image
+  src={cacheRedisIcon}
+  alt="Azure Cache for Redis 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Azure Cache for Redis](https://learn.microsoft.com/azure/azure-cache-for-redis/cache-overview) 提供基于 [Redis](https://redis.io/) 的完全托管、内存中数据存储。它通过将频繁访问的数据缓存在服务器内存中，提高应用程序性能和可伸缩性。Aspire Azure Cache for Redis 集成让你在 AppHost 中将托管 Redis 缓存建模为一等资源，然后把连接信息交给任何使用方应用——无论使用哪种语言。
+
+## 为什么将 Azure Cache for Redis 与 Aspire 一起使用
+
+通过 Aspire 添加 Azure Cache for Redis——而不是手动装配连接字符串——可为你带来：
+
+- **零配置本地开发。** Aspire 在开发期间于本地运行 Redis 容器，因此在你准备好部署之前无需预配 Azure 资源。
+- **跨语言一致的连接信息。** 一旦你从使用方应用引用该缓存，Aspire 就会以可预测的格式将连接属性作为环境变量注入，这些属性可用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **默认使用托管标识。** 托管集成开箱即用地配置 Microsoft Entra ID（基于角色）身份验证，避免在连接字符串中出现密码。
+- **自动 Azure 预配。** Aspire 会为 Azure Cache for Redis 资源生成 Bicep，因此你可以部署到 Azure 而无需手动编写基础结构代码。
+- **仪表板可观测性。** 缓存资源会与其他服务一起显示在 Aspire 仪表板中，并带有日志、状态和遥测。
+- **复用 C# Redis 客户端集成。** C# 应用使用 `Aspire.StackExchange.Redis` 包实现自动依赖注入、运行状况检查和 OpenTelemetry——该客户端与用于自托管 Redis 和 Valkey 的是同一个。
+
+## 各部分如何协同工作
+
+Azure Cache for Redis 集成有两个方面：你在 AppHost 中用来为托管 Redis 资源建模的**托管集成**，以及引用该资源的使用方应用的**连接方案**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service redis(logos:redis)[Azure Managed Redis] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:redis
+  redis:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，为 Azure Cache for Redis 资源建模。**连接方案**位于每个使用方应用中，使用 Aspire 注入的连接信息与缓存通信。
+
+达成目标需要两个步骤：在 AppHost 中为 Azure Cache for Redis 资源建模，然后从每个需要它的应用连接到该缓存。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Azure Cache for Redis 建模
+
+   将 Azure Cache for Redis 托管集成添加到你的 AppHost，然后声明一个托管 Redis 资源，并从需要与该缓存通信的应用中引用它。[Azure Cache for Redis 托管集成](/zh-cn/integrations/cloud/azure/azure-cache-redis/azure-cache-redis-host/)一文通过并排的 C# 和 TypeScript 示例介绍了每一项能力——在开发时作为本地容器运行、Entra ID 与访问密钥身份验证、连接到现有实例以及 Bicep 预配自定义。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-cache-redis/azure-cache-redis-host/'>
+        在 AppHost 中设置 Azure Cache for Redis
+    </LinkButton>
+
+2. ### 从使用方应用连接
+
+   当你从使用方应用引用 Azure Cache for Redis 资源时，Aspire 会将其连接信息作为环境变量注入。请参阅[连接到 Azure Cache for Redis](/zh-cn/integrations/cloud/azure/azure-cache-redis/azure-cache-redis-connect/)，了解连接属性参考以及 C#、Go、Python 和 TypeScript 的分语言示例——包括基于 `Aspire.StackExchange.Redis` 构建的完整 C# 客户端集成。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-cache-redis/azure-cache-redis-connect/'>
+        连接到 Azure Cache for Redis
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Redis 集成](/zh-cn/integrations/caching/redis/redis-get-started/)——Azure Cache for Redis 与 Redis 共享同一 C# 客户端集成。
+- [Redis 分布式缓存](/zh-cn/integrations/caching/redis-distributed/redis-distributed-get-started/)
+- [Redis 输出缓存](/zh-cn/integrations/caching/redis-output/redis-output-get-started/)
+- [Valkey 集成](/zh-cn/integrations/caching/valkey/valkey-get-started/)——兼容 RESP 的开源 Redis 替代方案。

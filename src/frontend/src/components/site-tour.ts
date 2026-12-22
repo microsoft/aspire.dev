@@ -1,3 +1,4 @@
+import { MEDIA, matchesMedia } from '@utils/breakpoints';
 declare global {
   interface Window {
     __aspireSiteTour?: AspireSiteTour;
@@ -121,7 +122,7 @@ interface TippyLike {
 type TooltipElement = HTMLElement & { _tippy?: TippyLike };
 
 export const SITE_TOUR_STORAGE_KEY = 'aspire-site-tour-v1';
-export const SITE_TOUR_MOBILE_MEDIA_QUERY = '(max-width: 49.999rem)';
+export const SITE_TOUR_MOBILE_MEDIA_QUERY = MEDIA.mobile;
 export const SITE_TOUR_STEP_ORDER = [
   'sidebar-toggle',
   'topics-list',
@@ -738,7 +739,7 @@ class AspireSiteTour {
     }
 
     const availableSteps = this.stepDefinitions.filter((step) => {
-      if (step.id === 'install-cli' && window.innerWidth < 800) {
+      if (step.id === 'install-cli' && matchesMedia(MEDIA.mobile)) {
         return false;
       }
 
@@ -1615,7 +1616,7 @@ class AspireSiteTour {
 
     const margin = 16;
     const cardRect = this.card.getBoundingClientRect();
-    const isCompactViewport = window.innerWidth <= 768;
+    const isCompactViewport = matchesMedia(MEDIA.mobile);
 
     if (isCompactViewport) {
       const left = clamp(

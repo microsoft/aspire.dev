@@ -1,0 +1,415 @@
+---
+title: Aspire 技能
+seoTitle: 面向 AI 编码代理和 AppHost 项目的 Aspire 技能
+description: 了解 Aspire 技能如何教会 AI 编码代理初始化、操作、观察、部署和连接 Aspire 应用。
+---
+
+import { TabItem, Tabs } from '@astrojs/starlight/components';
+import FileTree from 'starlight-plugin-icons/components/FileTree.astro';
+import LearnMore from '@components/LearnMore.astro';
+import OsAwareTabs from '@components/OsAwareTabs.astro';
+import { Kbd } from 'starlight-kbd/components';
+
+Aspire 技能是教会 AI 编码代理如何使用 Aspire 工具的 Markdown 指令。每个技能的 `SKILL.md` 文件都会说明何时使用该技能以及要遵循哪个工作流。
+
+[`microsoft/aspire-skills`](https://github.com/microsoft/aspire-skills) 仓库发布了 `aspire` 插件，其中包含适用于 Copilot 代理环境的工作流技能和画布扩展。可用的技能和画布取决于插件版本。
+
+<LearnMore>
+  若要端到端配置 AI 编码代理，请参阅[使用 AI 编码代理](/zh-cn/get-started/ai-coding-agents/)。
+</LearnMore>
+
+## 安装 Aspire 指导
+
+Aspire CLI 会编辑代理设置，以启用 GitHub Copilot 和 Claude Code 的插件，或 OpenCode 的技能目录。每个代理会下载并加载其配置的内容。
+
+:::note[为什么使用插件]
+从 Aspire 17 开始，`aspire agent init` 会注册 `aspire@aspire-skills` 插件，而不是将技能文件复制到你的仓库中：
+
+- **单一事实来源**：早期的 CLI 内置了自己的技能副本，因而与 [`microsoft/aspire-skills`](https://github.com/microsoft/aspire-skills) 仓库产生偏差。现在 CLI 将该仓库配置为唯一来源。
+- **无需发布 CLI 即可修复技能**：技能更新从 `microsoft/aspire-skills` 发布，因此你不需要新的 Aspire CLI 就能获取它们。
+- **由代理管理的更新**：你的代理通过自己的插件或目录系统下载技能。其更新设置（例如自动更新或固定版本）控制你何时获得更新的技能。
+:::
+
+### 设置或刷新代理指导
+
+```bash title="Aspire CLI"
+aspire agent init
+```
+
+在你的 Aspire 项目中运行此命令。选择你的代理和 `aspire`，然后选择项目作用域（用于仓库设置）或全局作用域（用于用户级设置）。
+
+选择 `aspire` 会应用已启用的 `skillSources` 条目。没有该设置时，安装程序会使用内置的 `microsoft/aspire-skills` 源。添加自定义源不会排除内置的 `default` 源。若要排除它，请将 `skillSources.default.enabled` 设置为 `false`。
+
+MCP 是可选的。可在独立设置提示中启用它，或使用 `--mcp` 启用；`aspire new` 和 `aspire init` 会跳过 MCP 设置。
+
+<LearnMore>
+  有关命令选项和示例，请参阅 [`aspire agent init` 命令参考](/zh-cn/reference/cli/commands/aspire-agent-init/)。
+</LearnMore>
+
+### 创建新的 Aspire 应用
+
+```bash title="Aspire CLI"
+aspire new
+```
+
+当提示配置 AI 代理环境时，请按 <Kbd windows="Y" mac="Y" linux="Y" />，然后按 <Kbd windows="Enter" mac="Return" linux="Enter" />。
+
+<LearnMore>
+  有关模板和命令选项，请参阅 [`aspire new` 命令参考](/zh-cn/reference/cli/commands/aspire-new/)。
+</LearnMore>
+
+### 将 Aspire 添加到现有仓库
+
+```bash title="Aspire CLI"
+aspire init
+```
+
+当提示配置 AI 代理环境时，请按 <Kbd windows="Y" mac="Y" linux="Y" />，然后按 <Kbd windows="Enter" mac="Return" linux="Enter" />。
+
+<LearnMore>
+  有关命令选项和示例，请参阅 [`aspire init` 命令参考](/zh-cn/reference/cli/commands/aspire-init/)。
+</LearnMore>
+
+### 配置非交互式设置
+
+通过选择非交互式设置，你可以指定要配置的代理、设置选项和作用域。此示例为当前项目中的 GitHub Copilot 启用技能源：
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash title="Aspire CLI"
+aspire agent init \
+  --non-interactive \
+  --agents copilot \
+  --skills aspire \
+  --scope project
+```
+
+</div>
+<div slot="windows">
+
+```powershell title="Aspire CLI"
+aspire agent init `
+  --non-interactive `
+  --agents copilot `
+  --skills aspire `
+  --scope project
+```
+
+</div>
+</OsAwareTabs>
+
+若要同时更新 GitHub Copilot 和 Claude Code 的项目设置，请选择两个代理：
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash title="Aspire CLI"
+aspire agent init \
+  --non-interactive \
+  --agents copilot,claude \
+  --skills aspire \
+  --scope project
+```
+
+</div>
+<div slot="windows">
+
+```powershell title="Aspire CLI"
+aspire agent init `
+  --non-interactive `
+  --agents copilot,claude `
+  --skills aspire `
+  --scope project
+```
+
+</div>
+</OsAwareTabs>
+
+### 选择插件和技能源
+
+使用 `skillSources` 添加你的团队的插件或 OpenCode 目录、自定义内置源，或排除 Aspire 的插件和目录。在项目设置、全局默认值或共享 Git 配置源中定义条目，然后在选中 `aspire` 的情况下重新运行 `aspire agent init`。
+
+<LearnMore>
+  有关字段和示例，请参阅[配置 AI 代理插件和技能源](/zh-cn/reference/cli/configuration/#配置-ai-代理插件和技能源)，有关设置文件路径，请参阅[代理配置文件](/zh-cn/reference/cli/commands/aspire-agent-init/#代理配置文件)。
+</LearnMore>
+
+### 其他安装选项
+
+当你需要从编码代理的市场或兼容 skills 的安装程序安装，而不是使用 Aspire CLI 时，请使用这些选项卡。
+
+<Tabs syncKey='agent-install'>
+<TabItem id='copilot-cli' label='Copilot CLI'>
+
+先添加一次 Aspire 技能市场，然后按名称安装 Aspire 插件。
+
+```bash title="GitHub Copilot CLI"
+copilot plugin marketplace add microsoft/aspire-skills
+copilot plugin install aspire@aspire-skills
+```
+
+若要稍后更新插件，请运行：
+
+```bash title="GitHub Copilot CLI"
+copilot plugin update aspire@aspire-skills
+```
+
+若要使用 Ollama 模型，请运行 `ollama launch copilot`，然后在打开的 Copilot 会话中运行等效的斜杠命令：`/plugin marketplace add microsoft/aspire-skills`、`/plugin install aspire@aspire-skills` 和 `/plugin update aspire@aspire-skills`。
+
+此路径适用于 GitHub Copilot 在 AppHost、生命周期、部署和诊断任务中需要 Aspire 特定指导的终端工作流。
+
+<LearnMore>
+  有关插件安装的详细信息，请参阅[查找并安装 GitHub Copilot CLI 插件](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/plugins-finding-installing)。
+</LearnMore>
+
+</TabItem>
+<TabItem id='copilot-app' label='GitHub Copilot app'>
+
+GitHub Copilot 应用插件会为当前用户安装 Aspire 技能和画布扩展。
+
+#### 先决条件
+
+安装之前，请确保你具备：
+
+- 已安装 [GitHub Copilot 应用](https://gh.io/app)。
+- 一个 GitHub Copilot 订阅（付费或免费）。
+
+#### 安装
+
+通过 GitHub Copilot 应用安装 `microsoft/aspire-skills` 市场：
+
+1. 打开 [`aspire-skills` 市场安装链接](https://github.com/copilot/app/launch?entry_point=aspire_skills_docs&open=ghapp%3A%2F%2Fplugins%2Fmarketplace%2Fadd%3Fsource%3Dmicrosoft%2Faspire-skills)，以自动打开 GitHub Copilot 应用中的 **设置** > **插件** 窗口。
+2. 在 **添加插件市场？** 对话框中，选择 **允许**。
+3. **插件** 窗口会打开并显示 `microsoft/aspire-skills` 市场。选择 **添加市场**。
+4. 展开 `aspire-skills` 条目，然后在 `aspire` 插件上选择 **安装**。
+
+</TabItem>
+<TabItem id='claude-code' label='Claude Code'>
+
+在终端中启动 Claude Code，添加 Aspire 市场，然后安装 Aspire 插件。
+
+```bash title="Terminal"
+claude
+```
+
+```text title="Claude Code CLI session"
+/plugin marketplace add microsoft/aspire-skills
+/plugin install aspire@aspire-skills
+```
+
+在 Claude Code CLI 会话中运行这些斜杠命令。若要稍后更新，请运行 `/plugin update aspire@aspire-skills`。
+
+<LearnMore>
+  有关插件市场的详细信息，请参阅[通过市场发现并安装预构建插件](https://code.claude.com/docs/en/discover-plugins)。
+</LearnMore>
+
+</TabItem>
+<TabItem id='codex-cli' label='Codex CLI'>
+
+添加 Aspire 市场，然后打开 Codex 插件目录，并从插件浏览器安装 Aspire 插件。
+
+```bash title="Terminal"
+codex plugin marketplace add microsoft/aspire-skills
+codex
+```
+
+```text title="Codex CLI session"
+/plugins
+```
+
+此路径适用于需要可重复的 Aspire 设置、编排和诊断指导的终端优先 Codex 工作。
+
+<LearnMore>
+  有关插件安装的详细信息，请参阅 [Codex 插件文档](https://developers.openai.com/codex/plugins)。
+</LearnMore>
+
+</TabItem>
+<TabItem id='gemini-cli' label='Gemini CLI'>
+
+将 Aspire 技能安装为 Gemini 扩展。
+
+```bash title="Gemini CLI"
+gemini extensions install https://github.com/microsoft/aspire-skills
+```
+
+</TabItem>
+<TabItem id='cursor-cli' label='Cursor CLI'>
+
+将仓库克隆到你的 Cursor 技能目录，然后启动 Cursor CLI。
+
+```bash title="Terminal"
+mkdir -p ~/.cursor/skills
+git clone https://github.com/microsoft/aspire-skills ~/.cursor/skills/aspire-skills
+agent
+```
+
+</TabItem>
+<TabItem id='opencode' label='OpenCode'>
+
+使用 APM 将 Aspire 技能安装到支持与 OpenCode 兼容的技能位置的代理宿主中。
+
+```bash title="OpenCode"
+apm install microsoft/aspire-skills
+opencode
+```
+
+当 APM 是你管理代理技能的首选方式时，请使用此路径。
+
+作为 APM 的替代方案，你可以配置 OpenCode 从 HTTP 目录加载技能。将适用于你的 OpenCode 版本的配置添加到 `opencode.json` 或 `opencode.jsonc`，并保留任何现有设置。
+
+```json title="opencode.json (OpenCode V2)"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "skills": [
+    "https://raw.githubusercontent.com/microsoft/aspire-skills/main/opencode/v2/"
+  ]
+}
+```
+
+```json title="opencode.json (OpenCode V1)"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "skills": {
+    "urls": [
+      "https://raw.githubusercontent.com/microsoft/aspire-skills/main/opencode/v1/"
+    ]
+  }
+}
+```
+
+<LearnMore>
+  有关 APM 安装的详细信息，请参阅 [Agent Package Manager 快速入门](https://microsoft.github.io/apm/quickstart/)。
+</LearnMore>
+
+</TabItem>
+<TabItem id='npx' label='skills.sh'>
+
+当你的代理宿主支持由 skills.sh 管理的技能位置时，请使用兼容 Skills 的安装程序。
+
+```bash title="skills.sh NPX"
+npx skills add microsoft/aspire-skills
+```
+
+对于需要显式技能目录和目标代理的宿主，请从 `skills/` 文件夹安装：
+
+```bash title="skills.sh NPX with explicit target"
+npx skills add https://github.com/microsoft/aspire-skills/tree/main/skills -a github-copilot -g -y
+```
+
+在该命令中，`-a github-copilot` 选择目标代理，`-g` 全局安装，`-y` 接受提示。
+
+<LearnMore>
+  有关安装程序选项，请参阅 [skills.sh CLI 文档](https://www.skills.sh/docs/cli)。
+</LearnMore>
+
+</TabItem>
+</Tabs>
+
+## Aspire 工作流技能
+
+| 技能                          | 用于                                                                                                   | 它教什么                                                                                                                                                                 |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `aspire`                      | 将 Aspire 任务路由到正确的工作流                                                                       | 检测 AppHost、应用 Aspire 安全护栏，并为用户的请求选择适当的工作流                                                                                                       |
+| `aspire-init`                 | 启动新的 Aspire 应用或将 Aspire 添加到现有仓库                                                         | 选择 `aspire new` 或 `aspire init`、创建 AppHost 骨架，并将现有代码库的接线交给 `aspireify`                                                                            |
+| `aspire-orchestration`        | 管理本地 AppHost 生命周期                                                                              | 启动、停止、重启、等待和检查 Aspire 资源，包括从端口冲突和孤立进程恢复                                                                                                   |
+| `aspire-monitoring`           | 观察正在运行的 Aspire 应用                                                                             | 在做出更改之前检查资源状态、日志、跟踪、指标、浏览器遥测和仪表板数据                                                                                                     |
+| `aspire-deployment`           | 发布、部署和拆除 Aspire 应用                                                                           | 对 Docker Compose、Kubernetes、Azure 和 AWS 等目标使用 AppHost 建模的部署                                                                                                |
+| `aspire-project-v2-migration` | 将符合条件的 AppHost 迁移到 Project v2 资源 API                                                       | 评估旧版项目资源、要求对精确编辑进行审批，并在迁移到 `DotnetProjectResource` API 时保留受支持的行为                                                                     |
+| `aspire-terminals`            | 编写和自动化 Aspire 终端                                                                               | 使用 `WithTerminal`/`WithRepl` 配置资源终端，使用 `TerminalService` 运行 AppHost 拥有的停靠式、对话框式和无头终端，复用 REPL，提示终端输入，并使用 VHS 子集磁带自动化终端输入 |
+| `aspireify`                   | 在 `aspire init` 放置 AppHost 骨架之后，在现有代码库中完成 Aspire 初始化                               | 扫描仓库、提出资源图、将项目和容器连接到 AppHost、连接资源、在适当时配置遥测，并验证接线                                                                                 |
+
+当请求与 Aspire 应用相关但正确的工作流不明显时，请使用顶层的 `aspire` 技能。当任务明确时，请直接使用特定于工作流的技能，例如本地生命周期工作使用 `aspire-orchestration`、遥测调查使用 `aspire-monitoring`、发布和部署工作流使用 `aspire-deployment`、符合条件的旧版项目资源使用 `aspire-project-v2-migration`、终端编写和自动化使用 `aspire-terminals`，或现有代码库的 AppHost 接线使用 `aspireify`。
+
+<a id="github-copilot-app-canvas-extensions"></a>
+
+## Copilot 画布扩展
+
+`aspire` 插件在 Copilot 代理环境中提供画布扩展（`aspire-doctor`、`aspire-apphosts` 和 `aspireify`），包括 Copilot CLI、VS Code 和 GitHub Copilot 应用。启用插件后，你的环境会加载它们。
+
+| 画布            | 用于                            | 它显示什么                                                         |
+| --------------- | ------------------------------- | ------------------------------------------------------------------ |
+| Aspire Doctor   | 诊断你的 Aspire 开发设置        | 环境检查、建议的修复以及检测到的 Aspire CLI 安装                   |
+| Aspire AppHosts | 检查和管理的 AppHost            | 工作区和全局资源、终结点、运行状况、命令以及资源关系               |
+| Aspireify       | 查看 AppHost 接线               | 建议的资源图，以及在代理编辑 AppHost 之前进行确认                  |
+
+## 配套技能和工具
+
+Aspire CLI 的设置流程可以提示配套选项，但它们不属于 `microsoft/aspire-skills` 插件。
+
+| 技能             | 用于                                 | 它教什么                                                                     |
+| ---------------- | ------------------------------------ | ---------------------------------------------------------------------------- |
+| `playwright-cli` | 在浏览器中测试正在运行的 Web 资源    | 使用 Playwright CLI 进行浏览器自动化，包括导航、表单交互、屏幕截图和视觉检查 |
+| `dotnet-inspect` | 检查你的服务调用的 .NET API          | 查询不属于 Aspire 的 NuGet 包和 .NET 平台库的 API 表面                       |
+
+当代理需要测试或检查正在运行的前端时，请使用 `playwright-cli`。有关 Playwright 命令和选项，请参阅 [Playwright 命令行文档](https://playwright.dev/docs/test-cli)。
+
+[`dotnet-inspect`](https://github.com/richlander/dotnet-inspect) 是用于查询包 API 的 .NET 工具。[`aspire agent init`](/zh-cn/reference/cli/commands/aspire-agent-init/)仅在包含 C# AppHost 的工作区中提供它。
+
+:::caution[在 aspire docs api 和 dotnet-inspect 之间选择]
+Aspire 应用中的大多数工作都会同时涉及 Aspire API 和你的服务所用的库。请根据代理需要查找的 API 来选择工具：
+
+- **Aspire API**：使用 `aspire docs api`，例如查找 AppHost 可以调用哪些 `AddRedis` 重载。它涵盖 C#、TypeScript 和 Go 的 AppHost API。不要对 Aspire 宿主或客户端集成包使用 `dotnet-inspect`。
+- **其他 .NET API**：使用 `dotnet-inspect`，例如检查你的 AppHost 中某个服务所调用的 NuGet 包 API 的签名。
+:::
+
+<LearnMore>
+  有关详细信息，请参阅 [`aspire docs api` 命令参考](/zh-cn/reference/cli/commands/aspire-docs-api/)。
+</LearnMore>
+
+## Playwright 交接
+
+`playwright-cli` 技能最好与 `aspire` 技能配合使用。代理会先使用 Aspire 发现正在运行的应用和正确的前端终结点，尤其是在存在多个 Web 资源时。获取目标 URL 后，它可以使用 Playwright CLI 自动化浏览器测试。
+
+## 技能位置
+
+兼容 Skills 的安装程序会将工作流文件复制到代理识别的目录中，例如 `.agents/skills/`。同时包含工作流和配套技能的工作区可能包含：
+
+:::note[优先选择一个位置]
+请为你在使用的代理环境将技能安装到单个位置。仅当同一仓库有意在不同代理宿主之间共享时，才选择多个位置。
+:::
+
+<FileTree>
+
+- .agents/skills/
+  - aspire/
+    - SKILL.md
+  - aspire-init/
+    - SKILL.md
+  - aspire-orchestration/
+    - SKILL.md
+  - aspire-monitoring/
+    - SKILL.md
+  - aspire-deployment/
+    - SKILL.md
+  - aspire-project-v2-migration/
+    - SKILL.md
+  - aspire-terminals/
+    - SKILL.md
+  - aspireify/
+    - SKILL.md
+  - playwright-cli/
+    - SKILL.md
+  - dotnet-inspect/
+    - SKILL.md
+
+</FileTree>
+
+代理还会识别使用相同技能文件夹名称的其他位置：
+
+| 位置              | 目录               | 说明                                               |
+| ----------------- | ------------------ | -------------------------------------------------- |
+| **标准**          | `.agents/skills/`  | 受 VS Code、GitHub Copilot 和 OpenCode 支持        |
+| **Claude Code**   | `.claude/skills/`  | Claude Code 专用                                   |
+| **GitHub Skills** | `.github/skills/`  | VS Code / GitHub Copilot 专用                      |
+| **OpenCode**      | `.opencode/skill/` | OpenCode 专用                                      |
+
+:::caution[现有的本地技能]
+本地 Aspire 技能文件可以覆盖插件指导。`aspire agent init` 会列出由较早的 CLI 写入的副本，并询问是否删除它们，而 `--remove-skill-copies` 会在无提示的情况下删除它们。仅出于有意覆盖的目的才保留副本。有关详细信息，请参阅[删除复制的 Aspire 技能](/zh-cn/reference/cli/commands/aspire-agent-init/#删除复制的-aspire-技能)。
+:::
+
+## 另请参阅
+
+- [使用 AI 编码代理](/zh-cn/get-started/ai-coding-agents/) — 为 AI 代理设置你的项目
+- [aspire agent init 命令](/zh-cn/reference/cli/commands/aspire-agent-init/)
+- [aspire init 命令](/zh-cn/reference/cli/commands/aspire-init/)
+- [配置 AI 代理插件和技能源](/zh-cn/reference/cli/configuration/#配置-ai-代理插件和技能源)

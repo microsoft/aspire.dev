@@ -1,0 +1,592 @@
+---
+title: 健康检查
+seoTitle: Aspire 健康检查与资源就绪门槛
+description: 为 Aspire 资源添加健康检查，以控制启动顺序、在仪表板中呈现就绪状态，并把 WaitFor / WaitForCompletion 的行为与真实的应用程序信号关联起来。
+---
+
+import ThemeImage from '@components/ThemeImage.astro';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import healthChecksDashboardStatus from '@assets/fundamentals/health-checks-dashboard-status.png';
+import healthChecksDashboardStatusLight from '@assets/fundamentals/health-checks-dashboard-status-light.png';
+import ApiReference from '@components/ApiReference.astro';
+
+健康检查提供应用的可用性和状态信息。健康检查通常以 HTTP 终结点的形式公开，但也可以供应用内部使用，根据当前健康状况写入日志或执行其他任务。健康检查通常与外部监视服务或容器编排器结合使用，以检查应用状态。
+
+## 两种类型的健康检查
+
+Aspire 在两个不同上下文中使用健康检查。理解这一区别至关重要：
+
+| 健康检查类型           | 运行位置    | 检查内容            | 用途                           |
+| --------------------------- | ---------------- | ------------------------- | ---------------------------------- |
+| **AppHost 资源检查** | AppHost 项目  | "我的依赖项就绪了吗？" | 启动编排、<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitFor" /> |
+| **服务终结点检查** | 你的应用程序 | "我健康吗？"           | 负载均衡器、Kubernetes 探测  |
+
+<Aside type="tip" title="关键认识">
+  AppHost 健康检查回答的是："我应该启动依赖此资源的服务吗？"
+  服务终结点健康检查回答的是："应该把流量发送到这个实例吗？"
+</Aside>
+
+## 就绪与存活
+
+这两种终结点类型用途不同：
+
+- **就绪（`/health`）** - "我准备好接收流量了吗？"检查依赖项是否已连接、初始化是否完成、服务能否处理请求。就绪检查失败意味着"暂时不要给我发送流量"。
+
+- **存活（`/alive`）** - "我还在运行吗？"检查进程是否死锁或崩溃。存活检查失败意味着"重启我"。
+
+## Aspire 健康检查终结点
+
+在 _Program.cs_ 文件中调用 `AddServiceDefaults` 和 `MapDefaultEndpoints` 方法后，Aspire 会在**开发**环境中公开两个默认的健康检查 HTTP 终结点：
+
+- `/health` 终结点指示应用是否正常运行、可以接收请求。应用启动后，所有健康检查都必须通过，才能被视为准备好接收流量。
+
+  ```http title="HTTP"
+  GET /health
+  ```
+
+  当应用_健康_时，`/health` 终结点返回 HTTP 状态码 200 和 `text/plain` 值 `Healthy`。
+
+- `/alive` 指示应用是在运行，还是已崩溃且必须重启。只有带有 _live_ 标记的健康检查必须通过，才能将应用视为存活。
+
+  ```http title="HTTP"
+  GET /alive
+  ```
+
+  当应用_存活_时，`/alive` 终结点返回 HTTP 状态码 200 和 `text/plain` 值 `Healthy`。
+
+除健康检查之外，`AddServiceDefaults` 和 `MapDefaultEndpoints` 方法还会对应用应用各种配置，例如 OpenTelemetry 和[服务发现](/zh-cn/fundamentals/service-discovery/)配置。
+
+### 非开发环境
+
+在非开发环境中，`/health` 和 `/alive` 终结点默认禁用。如果需要启用它们，建议使用各种路由功能保护这些终结点，例如主机筛选和/或授权。有关详细信息，请参阅 [ASP.NET Core 中的健康检查](https://learn.microsoft.com/aspnet/core/host-and-deploy/health-checks#use-health-checks-routing)。
+
+此外，为这些终结点配置请求超时和输出缓存也可能有益，可防止滥用或拒绝服务攻击。为此，可考虑下面修改后的 `AddDefaultHealthChecks` 方法：
+
+<Tabs syncKey="consuming-lang">
+<TabItem label="C#">
+
+```csharp title="Extensions.cs"
+public static IHostApplicationBuilder AddDefaultHealthChecks(
+    this IHostApplicationBuilder builder)
+{
+    builder.Services.AddRequestTimeouts(
+        configure: static timeouts =>
+            timeouts.AddPolicy("HealthChecks", TimeSpan.FromSeconds(5)));
+
+    builder.Services.AddOutputCache(
+        configureOptions: static caching =>
+            caching.AddPolicy("HealthChecks",
+            build: static policy => policy.Expire(TimeSpan.FromSeconds(10))));
+
+    builder.Services.AddHealthChecks()
+        // Add a default liveness check to ensure app is responsive
+        .AddCheck("self", () => HealthCheckResult.Healthy(), ["live"]);
+
+    return builder;
+}
+```
+
+</TabItem>
+<TabItem label="Go">
+
+```go title="health.go"
+package main
+
+import (
+    "net/http"
+)
+
+// healthHandler returns HTTP 200 when the app is healthy.
+func healthHandler(w http.ResponseWriter, r *http.Request) {
+    w.Header().Set("Content-Type", "text/plain")
+    w.WriteHeader(http.StatusOK)
+    w.Write([]byte("Healthy"))
+}
+
+// aliveHandler returns HTTP 200 when the app is running.
+func aliveHandler(w http.ResponseWriter, r *http.Request) {
+    w.Header().Set("Content-Type", "text/plain")
+    w.WriteHeader(http.StatusOK)
+    w.Write([]byte("Healthy"))
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python title="health.py"
+from fastapi import FastAPI
+
+app = FastAPI()
+
+@app.get("/health")
+async def health():
+    """Readiness check — returns 200 when the app is ready for traffic."""
+    return {"status": "Healthy"}
+
+@app.get("/alive")
+async def alive():
+    """Liveness check — returns 200 when the app is running."""
+    return {"status": "Healthy"}
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+```typescript title="health.ts"
+import express from 'express';
+
+const app = express();
+
+// Readiness check — returns 200 when the app is ready for traffic
+app.get('/health', (req, res) => {
+  res.type('text/plain').send('Healthy');
+});
+
+// Liveness check — returns 200 when the app is running
+app.get('/alive', (req, res) => {
+  res.type('text/plain').send('Healthy');
+});
+```
+
+</TabItem>
+</Tabs>
+
+前面的代码：
+
+- 使用名为 `HealthChecks` 的策略为健康检查请求添加 5 秒超时。
+- 使用名为 `HealthChecks` 的策略为健康检查响应添加 10 秒缓存。
+
+再来看更新后的 `MapDefaultEndpoints` 方法：
+
+<Tabs syncKey="consuming-lang">
+<TabItem label="C#">
+
+```csharp title="Extensions.cs"
+public static WebApplication MapDefaultEndpoints(
+    this WebApplication app)
+{
+    var healthChecks = app.MapGroup("");
+
+    healthChecks
+        .CacheOutput("HealthChecks")
+        .WithRequestTimeout("HealthChecks");
+
+    // All health checks must pass for app to be
+    // considered ready to accept traffic after starting
+    healthChecks.MapHealthChecks("/health");
+
+    // Only health checks tagged with the "live" tag
+    // must pass for app to be considered alive
+    healthChecks.MapHealthChecks("/alive", new()
+    {
+        Predicate = static r => r.Tags.Contains("live")
+    });
+
+    return app;
+}
+```
+
+</TabItem>
+<TabItem label="Go">
+
+```go title="health.go"
+package main
+
+import (
+    "net/http"
+    "time"
+)
+
+func main() {
+    mux := http.NewServeMux()
+    mux.HandleFunc("/health", healthHandler)
+    mux.HandleFunc("/alive", aliveHandler)
+
+    server := &http.Server{
+        Addr:         ":8080",
+        Handler:      mux,
+        ReadTimeout:  5 * time.Second,
+        WriteTimeout: 5 * time.Second,
+    }
+
+    server.ListenAndServe()
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python title="main.py"
+import uvicorn
+
+# The /health and /alive endpoints defined above
+# are automatically available when running the FastAPI app
+if __name__ == "__main__":
+    uvicorn.run("health:app", host="0.0.0.0", port=8080)
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+```typescript title="server.ts"
+// The /health and /alive endpoints defined above
+// are automatically available when the Express app starts
+app.listen(8080, () => {
+  console.log('Server running on port 8080');
+});
+```
+
+</TabItem>
+</Tabs>
+
+前面的代码：
+
+- 把健康检查终结点分组到 `/` 路径下。
+- 使用相应的 `HealthChecks` 策略缓存输出并指定请求超时。
+
+除了更新后的 `AddDefaultHealthChecks` 和 `MapDefaultEndpoints` 方法之外，还必须为请求超时和输出缓存添加相应的服务。
+
+在使用方应用的适当入口点（通常是 _Program.cs_ 文件）中添加以下代码：
+
+<Tabs syncKey="consuming-lang">
+<TabItem label="C#">
+
+```csharp
+// Wherever your services are being registered.
+// Before the call to Build().
+builder.Services.AddRequestTimeouts();
+builder.Services.AddOutputCache();
+
+var app = builder.Build();
+
+// Wherever your app has been built, before the call to Run().
+app.UseRequestTimeouts();
+app.UseOutputCache();
+
+app.Run();
+```
+
+</TabItem>
+<TabItem label="Go">
+
+```go title="main.go"
+import (
+    "context"
+    "net/http"
+    "time"
+)
+
+// In Go, use context timeouts for request timeout control
+func healthHandler(w http.ResponseWriter, r *http.Request) {
+    ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+    defer cancel()
+    // Use the ctx for your health check logic
+    _ = ctx
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python title="main.py"
+from starlette.middleware import Middleware
+from starlette.middleware.base import BaseHTTPMiddleware
+import asyncio
+
+# FastAPI supports request timeouts via middleware or
+# server-level configuration (e.g., uvicorn --timeout-keep-alive)
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+```typescript title="server.ts"
+// In Express, use middleware for request timeouts
+import timeout from 'connect-timeout';
+
+app.use('/health', timeout('5s'));
+app.use('/alive', timeout('5s'));
+```
+
+</TabItem>
+</Tabs>
+
+有关详细信息，请参阅 [ASP.NET Core 中的请求超时中间件](https://learn.microsoft.com/aspnet/core/performance/timeouts)和 [ASP.NET Core 中的输出缓存中间件](https://learn.microsoft.com/aspnet/core/performance/caching/output)。
+
+## 集成健康检查
+
+Aspire 集成也可以为应用注册额外的健康检查。这些健康检查会影响 `/health` 和 `/alive` 终结点返回的状态。例如，Aspire PostgreSQL 集成会自动添加健康检查以验证以下条件：
+
+- 能够建立数据库连接。
+- 能够成功执行数据库查询。
+
+如果其中任一操作失败，相应的健康检查也会失败。
+
+### 配置健康检查
+
+你可以使用可用的配置选项之一禁用某个集成的健康检查。Aspire 集成支持 [Microsoft.Extensions.Configurations](https://learn.microsoft.com/dotnet/api/microsoft.extensions.configuration)，可通过 _appsettings.json_ 等配置文件应用设置：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Npgsql": {
+      "DisableHealthChecks": true
+    }
+  }
+}
+```
+
+也可以使用内联委托配置健康检查：
+
+<Tabs syncKey="consuming-lang">
+<TabItem label="C#">
+
+```csharp title="Program.cs"
+builder.AddNpgsqlDbContext<MyDbContext>(
+    "postgresdb",
+    static settings => settings.DisableHealthChecks  = true);
+```
+
+</TabItem>
+<TabItem label="Go">
+
+```go title="main.go"
+package main
+
+import (
+    "net/http"
+    "os"
+    "context"
+    "github.com/jackc/pgx/v4"
+)
+
+connStr := os.Getenv("ConnectionStrings__postgresdb")
+conn, err := pgx.Connect(context.Background(), connStr)
+
+// Health endpoint returns healthy without checking
+// the database. In Go, health checks are explicit —
+// omit a database ping to disable them.
+http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+    w.WriteHeader(http.StatusOK)
+    w.Write([]byte("Healthy"))
+})
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python title="app.py"
+import os
+import psycopg2
+
+if __name__ == "__main__":
+    uvicorn.run("health:app", host="0.0.0.0", port=8080)
+
+conn_str = os.environ.get("ConnectionStrings__postgresdb")
+conn = psycopg2.connect(conn_str)
+
+# Health endpoint returns healthy without checking
+# the database. In Python, health checks are explicit —
+# omit a database ping to disable them.
+@app.get("/health")
+async def health():
+    return {"status": "Healthy"}
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+```typescript title="app.ts"
+import pg from 'pg';
+import express from 'express';
+
+const app = express();
+
+const pool = new pg.Pool({
+    connectionString: process.env.ConnectionStrings__postgresdb,
+});
+
+// Health endpoint returns healthy without checking
+// the database. In TypeScript, health checks are explicit —
+// omit a database ping to disable them.
+app.get('/health', (req, res) => {
+    res.type('text/plain').send('Healthy');
+});
+```
+
+</TabItem>
+</Tabs>
+
+## AppHost 资源健康检查
+
+AppHost 资源健康检查与前面介绍的终结点健康检查不同。这些健康检查在 AppHost 项目中配置，从编排器的角度确定资源的就绪状态。它们在通过 `WaitFor` 功能控制依赖资源何时启动时尤为重要，并会显示在 Aspire 仪表板中。
+
+### 使用健康检查判断资源就绪
+
+当资源配置了健康检查时，AppHost 会在启动依赖资源之前用它们判断该资源是否就绪。如果资源没有注册健康检查，AppHost 会等待资源进入 `Running` 状态。
+
+### 资源的 HTTP 健康检查
+
+对于公开 HTTP 终结点的资源，可以添加轮询特定路径的健康检查：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var catalogApi = builder.AddContainer("catalog-api", "catalog-api")
+                        .WithHttpEndpoint(targetPort: 8080)
+                        .WithHttpHealthCheck("/health");
+
+builder.AddDotnetProject("webapp", "../WebApp/WebApp.csproj")
+       .WithReference(catalogApi)
+       .WaitFor(catalogApi); // Waits for /health to return HTTP 200
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const catalogApi = await builder.addContainer('catalog-api', {
+  image: 'catalog-api',
+  tag: 'latest',
+});
+await catalogApi.withHttpEndpoint({ targetPort: 8080 });
+await catalogApi.withHttpHealthCheck('/health');
+
+const webapp = await builder.addNodeApp('webapp', './webapp', 'index.js');
+await webapp.withReference(catalogApi);
+await webapp.waitFor(catalogApi); // Waits for /health to return HTTP 200
+```
+
+</TabItem>
+</Tabs>
+
+<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpHealthCheck" /> 方法也可以应用于项目资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var backend = builder.AddDotnetProject("backend", "../Backend/Backend.csproj")
+                     .WithHttpHealthCheck("/health");
+
+builder.AddDotnetProject("frontend", "../Frontend/Frontend.csproj")
+       .WithReference(backend)
+       .WaitFor(backend);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const backend = await builder.addNodeApp('backend', './backend', 'index.js');
+await backend.withHttpHealthCheck('/health');
+
+const frontend = await builder.addNodeApp('frontend', './frontend', 'index.js');
+await frontend.withReference(backend);
+await frontend.waitFor(backend);
+```
+
+</TabItem>
+</Tabs>
+
+### 用于部署的 HTTP 探测
+
+使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpProbe" /> 声明启动、就绪或存活探测，部署目标会在已部署资源上配置这些探测。传入 `ProbeType`（`Startup`、`Readiness` 或 `Liveness`）以及要探测的路径。你可以为容器、可执行文件或项目资源各添加每种类型的一个探测；再添加同类型的探测会替换原有探测：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddContainer("api", "myregistry/api")
+                 .WithHttpEndpoint(targetPort: 8080)
+                 .WithHttpProbe(ProbeType.Readiness, "/health")
+                 .WithHttpProbe(ProbeType.Liveness, "/alive", periodSeconds: 10);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder, ProbeType } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addContainer('api', 'myregistry/api')
+  .withHttpEndpoint({ targetPort: 8080 })
+  .withHttpProbe(ProbeType.Readiness, { path: '/health' })
+  .withHttpProbe(ProbeType.Liveness, { path: '/alive', periodSeconds: 10 });
+```
+
+</TabItem>
+</Tabs>
+
+默认情况下，探测以资源的第一个 HTTP 或 HTTPS 终结点为目标；可设置 `endpointName` 选择其他终结点。可选的 `initialDelaySeconds`、`periodSeconds`、`timeoutSeconds`、`failureThreshold` 和 `successThreshold` 参数默认分别为 `5`、`5`、`1`、`3`、`1`，路径默认为 `/`。每个探测还会为相同的终结点和路径添加一个 HTTP 健康检查，因此在本地运行时，`WaitFor` 和仪表板都会使用它。
+
+部署目标按以下方式应用探测：
+
+- **Azure Container Apps** 和 **Kubernetes**：每个探测会成为容器目标端口上对应的启动、就绪或存活探测，并使用配置的时序。
+- **Azure App Service**：只使用路径，作为站点的健康检查路径。优先使用存活探测；如果没有，则使用第一个探测。
+- **Azure Front Door**：源的运行状况探测使用资源存活探测的路径和方案；如果没有存活探测，则使用其第一个探测。
+
+其他部署目标（例如 Docker Compose）不使用探测。
+
+### 自定义资源健康检查
+
+你可以为更复杂的就绪场景创建自定义健康检查。首先在 AppHost 的服务集合中定义健康检查，然后把它与资源关联：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var startAfter = DateTime.Now.AddSeconds(30);
+
+builder.Services.AddHealthChecks().AddCheck("mycheck", () =>
+    {
+        return DateTime.Now > startAfter
+            ? HealthCheckResult.Healthy()
+            : HealthCheckResult.Unhealthy();
+    });
+
+var pg = builder.AddPostgres("pg")
+    .WithHealthCheck("mycheck");
+
+builder.AddDotnetProject("myapp", "../MyApp/MyApp.csproj")
+    .WithReference(pg)
+    .WaitFor(pg); // Waits for both the Postgres container to be running
+                  // AND the custom "mycheck" health check to be healthy
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+  TypeScript AppHost 尚不支持通过
+  `builder.Services.AddHealthChecks()` 注册自定义健康检查。
+</Aside>
+
+`AddCheck` 方法注册健康检查，<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHealthCheck" /> 把它与特定资源关联。有关创建和注册自定义健康检查的详细信息，请参阅[创建健康检查](https://learn.microsoft.com/aspnet/core/host-and-deploy/health-checks#create-health-checks)。
+
+### 仪表板集成
+
+资源健康检查状态会显示在 Aspire 仪表板中，实时呈现资源的就绪情况。当资源正在等待健康检查通过时，仪表板会显示当前状态和任何失败详情。
+
+<ThemeImage
+  dark={healthChecksDashboardStatus} light={healthChecksDashboardStatusLight}
+  alt="Aspire 仪表板截图，显示资源的健康检查状态"
+/>

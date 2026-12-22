@@ -1,0 +1,156 @@
+---
+title: 使用 Ngrok 集成托管服务
+description: 配置 Aspire Community Toolkit Ngrok 资源、身份验证、上游终结点、隧道 URL 和本地 API 端口。
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+import ngrokIcon from '@assets/icons/ngrok-icon.png';
+import ngrokLightIcon from '@assets/icons/ngrok-light-icon.png';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<ThemeImage
+  light={ngrokLightIcon}
+  dark={ngrokIcon}
+  alt="ngrok 徽标"
+  width={100}
+  height={100}
+  zoomable={false}
+  classOverride="float-inline-left icon"
+/>
+
+本页介绍 [Aspire Community Toolkit Ngrok 集成](https://github.com/CommunityToolkit/Aspire) 中的 AppHost API。使用这些 API 可以运行 ngrok 容器，并为其他 AppHost 资源公开的终结点配置隧道。
+
+有关简介，请参阅 [Ngrok 集成入门](/zh-cn/integrations/reverse-proxies/ngrok/ngrok-get-started/)。
+
+## 安装包
+
+在 AppHost 项目中安装托管包：
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.Ngrok" />
+
+该集成同时为 C# 和 TypeScript 导出 AppHost API。Community Toolkit 包中包含 TypeScript 支持。
+
+## 添加 Ngrok 资源
+
+添加 ngrok 资源，将身份验证令牌作为机密参数提供，并选择要公开的终结点。此示例在主机上为 ngrok 的本地检查 API 保留端口 `59600`：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const authToken = await builder.addParameter('ngrok-auth-token', {
+  secret: true,
+});
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+
+const ngrok = await builder.addNgrok('ngrok', {
+  endpointPort: 59600,
+  configurationVersion: 3,
+});
+
+await ngrok.withAuthToken(authToken);
+await ngrok.withTunnelEndpoint(api, 'http', {
+  ngrokUrl: 'https://example.ngrok.app',
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var authToken = builder.AddParameter("ngrok-auth-token", secret: true);
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj");
+
+builder.AddNgrok("ngrok", endpointPort: 59600, configurationVersion: 3)
+    .WithAuthToken(authToken)
+    .WithTunnelEndpoint(api, "http", "https://example.ngrok.app");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+将 `https://example.ngrok.app` 替换为 ngrok 账户可用的 URL。若要允许 ngrok 选择 URL，请在 C# 中省略第三个参数，或在 TypeScript 中调用 `await ngrok.withTunnelEndpoint(api, 'http')`。
+
+该集成使用 `ngrok/ngrok:3` 容器映像创建 `NgrokResource`。它在资源启动之前生成 ngrok YAML 配置文件，然后在配置了隧道终结点时使用 `--all` 启动代理，在没有任何隧道终结点时使用 `--none` 启动。
+
+## 配置 Ngrok 资源
+
+### 导出的 AppHost API
+
+该集成导出以下 AppHost 方法：
+
+- `AddNgrok(name, configurationFolder?, endpointPort?, endpointName?, configurationVersion?)` 添加 ngrok 容器资源。
+- `WithAuthToken(parameter)` 或 `WithAuthToken(string)` 配置 ngrok 身份验证令牌。TypeScript 使用 `withAuthToken(parameter)` 或 `withAuthTokenValue(string)`。
+- `WithTunnelEndpoint(resource, endpointName, ngrokUrl?, labels?)` 将上游终结点添加到隧道。TypeScript 在选项对象中传递可选的 URL 和标签。
+
+必需的参数包括：
+
+- `name`：传递给 `AddNgrok` 的资源名称。
+- `resource`：要对其终结点建立隧道的 AppHost 资源。
+- `endpointName`：该资源上终结点的名称。
+
+### `AddNgrok` 选项
+
+`AddNgrok` 接受以下参数：
+
+| 参数 | 说明 |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name` | 必需的资源名称。该集成在生成的配置文件名中使用它。 |
+| `configurationFolder` | 生成的 ngrok 配置文件的目录。默认为 AppHost 目录中的 `.ngrok`。该文件夹以绑定装载方式装入容器的 `/var/tmp/ngrok`。 |
+| `endpointPort` | ngrok HTTP 检查终结点的可选主机端口，其容器目标端口为 `4040`。如果省略，Aspire 会分配一个主机端口。有效值为 `1` 到 `65535`。 |
+| `endpointName` | 检查终结点的可选名称。默认为 `http`。 |
+| `configurationVersion` | 可选的 ngrok 配置格式版本。默认为 `3`；该集成接受 `2` 或 `3`。 |
+
+如果希望将生成的配置放在默认 `.ngrok` 目录之外，请使用自定义 `configurationFolder`。如果目录不存在，该集成会创建它，并在其中写入 `{resource-name}.yml` 文件。
+
+### 添加上游隧道终结点
+
+为要公开的每个终结点调用 `WithTunnelEndpoint`。它接受带终结点的资源、终结点名称和可选的 ngrok URL。省略 URL 时，ngrok 会选择其中一个。终结点名称必须与目标资源上的终结点匹配。
+
+在 C# 中，传递可选的 ngrok URL，随后是可选标签字典。在 TypeScript 中，在具有 `ngrokUrl` 和 `labels` 属性的选项对象中传递这些值。
+
+配置版本 `2` 仅在提供标签时写入上游 `addr`，并且不写入配置的 `ngrokUrl`。版本 `3` 写入上游 URL 和可选的 `ngrokUrl`，但忽略标签。需要预留 URL 时，请使用版本 `3`（默认值）。
+
+### 配置身份验证令牌
+
+如资源示例所示，为 ngrok 身份验证令牌使用机密 Aspire 参数。C# API 还接受通过 `WithAuthToken(string)` 传递的字符串令牌。TypeScript 对字符串令牌使用 `withAuthTokenValue(string)`。避免在 AppHost 源代码中存储字面量令牌。
+
+令牌通过 `NGROK_AUTHTOKEN` 环境变量传递给 ngrok 容器。
+
+## 查询隧道 URL
+
+Ngrok 的本地检查 API 返回有关活动隧道的信息，包括每个隧道的 `public_url`。如果将 `endpointPort` 设置为 `59600`，请在 Aspire 应用运行时查询它：
+
+```bash title="Terminal"
+curl -H "Accept: application/json" -s http://localhost:59600/api/tunnels
+```
+
+省略 `endpointPort` 时，请使用分配给 ngrok 检查终结点的主机端口，而不是 `59600`。响应包含一个 `tunnels` 数组，其中为每个配置的隧道提供公共 URL 和上游地址。
+
+<Aside type="caution">
+  公共隧道使所选服务可通过 ngrok URL 访问。仅公开可以安全访问的终结点，并在需要时使用应用程序自己的身份验证和授权。
+</Aside>
+
+## 托管集成运行状况检查
+
+Ngrok 集成不添加单独的特定于 Ngrok 的运行状况检查 API。该集成配置 ngrok 容器和生成的配置；它不为上游应用程序配置运行状况检查。
+
+## 另请参阅
+
+- [Ngrok 集成入门](/zh-cn/integrations/reverse-proxies/ngrok/ngrok-get-started/)
+- [用于 Aspire 的 Ngrok 集成](https://learn.microsoft.com/dotnet/aspire/community-toolkit/ngrok)
+- [ngrok 文档](https://ngrok.com/docs)

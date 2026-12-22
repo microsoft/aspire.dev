@@ -1,0 +1,74 @@
+---
+title: Posta 集成入门
+description: 在 Aspire 中结合 PostgreSQL 和 Redis 运行 Posta 电子邮件投递平台，然后从使用方应用调用其 HTTP API。
+---
+
+import { Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+[Posta](https://docs.goposta.dev/) 是一个自托管的电子邮件投递平台。Community Toolkit 提供 AppHost 集成，可将 Posta 与 PostgreSQL 和 Redis 配置在一起；还提供用于其面向应用程序的 HTTP API 的 .NET 客户端集成。
+
+## 先决条件
+
+- 一个 Aspire AppHost 项目
+- 供 Posta 存储数据和队列的 PostgreSQL 与 Redis 资源
+
+## 将 Posta 添加到 AppHost
+
+在 AppHost 中安装 [📦 CommunityToolkit.Aspire.Hosting.Posta](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.Posta) 包。添加 Posta，并引用其数据库和 Redis 资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.Posta
+```
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const postgres = await builder.addPostgres('postgres');
+const database = await postgres.addDatabase('posta-db', 'posta');
+const redis = await builder.addRedis('redis');
+
+const posta = await builder.addPostaWithReferences('posta', database, redis);
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(posta);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.Posta
+```
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+var postgres = builder.AddPostgres("postgres");
+var database = postgres.AddDatabase("posta-db", "posta");
+var redis = builder.AddRedis("redis");
+
+var posta = builder.AddPosta("posta", database, redis);
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(posta);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+默认情况下，Posta 容器在主容器中运行其工作进程。有关机密、存储、SMTP 设置和可选终结点，请参阅[在 AppHost 中设置 Posta](../posta-host/)。要注册 .NET 客户端，请参阅[连接到 Posta](../posta-connect/)。
+
+## 另请参阅
+
+- [在 AppHost 中设置 Posta](../posta-host/)
+- [连接到 Posta](../posta-connect/)
+- [Posta 文档](https://docs.goposta.dev/)
+- [CommunityToolkit.Aspire.Hosting.Posta 源代码和测试](https://github.com/CommunityToolkit/Aspire/tree/main/src/CommunityToolkit.Aspire.Hosting.Posta)

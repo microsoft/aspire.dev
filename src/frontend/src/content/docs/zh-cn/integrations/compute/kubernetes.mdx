@@ -1,0 +1,685 @@
+---
+title: Kubernetes 集成
+seoTitle: "Kubernetes 与 Aspire 的集成：托管和客户端连接"
+description: 了解如何使用 Aspire.Hosting.Kubernetes 托管集成，为你的 Aspire 应用添加 Kubernetes 部署支持。
+---
+
+import { Image } from 'astro:assets';
+import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import kubernetesIcon from '@assets/icons/kubernetes.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={kubernetesIcon}
+  alt="Kubernetes 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Kubernetes 托管集成的参考文档。它列举了 AppHost API（附 `AppHost.cs` 和 `apphost.mts` 示例），你可以使用这些 API 在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Kubernetes 环境资源建模。该集成使你能够将 Aspire 应用发布并部署到任何 Kubernetes 集群：既可以基于应用程序模型生成 Helm 图表，也可以使用当前 `kubectl` 上下文直接部署到集群。
+
+## 安装
+
+:::note[先决条件：Helm v4.0.0 或更高版本]
+Aspire 的 Kubernetes 部署管道会调用 `helm upgrade --install`，并在执行前验证已安装的 Helm 版本。你的 `PATH` 中必须包含 **[Helm](https://helm.sh/docs/intro/install/) v4.0.0 或更高版本**。如果缺少 Helm 或版本过旧，Aspire 会报告清晰、可操作的错误，而不是难以理解的命令行标志错误。
+:::
+
+要开始构建支持 Kubernetes 部署的 Aspire 应用，请安装 [📦 Aspire.Hosting.Kubernetes](https://www.nuget.org/packages/Aspire.Hosting.Kubernetes) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add kubernetes
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Kubernetes@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Kubernetes" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add kubernetes
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会使用 Kubernetes 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Kubernetes": "*"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add kubernetes
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会使用 Kubernetes 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Kubernetes": "*"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Kubernetes 环境
+
+安装包后，向你的 AppHost 添加一个 Kubernetes 环境：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var k8s = builder.AddKubernetesEnvironment("k8s");
+
+var api = builder.AddDotnetProject("api", "../MyApi/MyApi.csproj");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const k8s = await builder.addKubernetesEnvironment('k8s');
+
+const api = await builder
+    .addNodeApp('api', './api', 'src/index.ts')
+    .withHttpEndpoint({ env: 'PORT' })
+    .withExternalHttpEndpoints();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddKubernetesEnvironment("k8s")
+
+	builder.AddNodeApp("api", "./api", "src/index.ts").
+		WithHttpEndpoint(aspire.HttpEndpointEnv("PORT")).
+		WithExternalHttpEndpoints()
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+生成的 Helm 图表中包含的仪表板容器默认禁用仪表板使用情况和错误遥测（`ASPIRE_DASHBOARD_TELEMETRY_OPTOUT=true`）。此设置仅影响仪表板自身的产品遥测——发送到仪表板的应用程序 OpenTelemetry 数据不受影响。
+
+<Aside type="tip">
+  分配了 `k8s` 变量后，你可以将其传递给计算环境 API，以在定义多个计算环境的解决方案中消除计算资源的歧义。否则，`k8s`
+  变量不是必需的。此 API 在 C# AppHost 中命名为 `WithComputeEnvironment`，在 TypeScript AppHost 中为
+  <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithComputeEnvironment" />。
+
+  <Tabs syncKey="aspire-lang">
+  <TabItem id="csharp" label="C#">
+  ```csharp title="AppHost.cs"
+  var k8s = builder.AddKubernetesEnvironment("k8s");
+
+  builder.AddDotnetProject("api", "../MyApi/MyApi.csproj")
+      .WithComputeEnvironment(k8s);
+  ```
+  </TabItem>
+  <TabItem id="typescript" label="TypeScript">
+  ```typescript title="apphost.mts"
+  const k8s = await builder.addKubernetesEnvironment('k8s');
+
+  const api = await builder.addNodeApp('api', './api', 'src/index.ts');
+  await api.withComputeEnvironment(k8s);
+  ```
+  </TabItem>
+  <TabItem id="go" label="Go">
+  ```go title="apphost.go"
+  k8s := builder.AddKubernetesEnvironment("k8s")
+
+  api := builder.AddNodeApp("api", "./api", "src/index.ts")
+  api.WithComputeEnvironment(k8s)
+  ```
+  </TabItem>
+  </Tabs>
+</Aside>
+
+## 配置 Helm 图表选项
+
+你可以使用 <ApiReference name="Aspire.Hosting.KubernetesEnvironmentExtensions.WithHelm" /> 方法配置生成的 Helm 图表，该方法提供了一个 Fluent 风格的 `HelmChartOptions` 生成器：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+builder.AddKubernetesEnvironment("k8s")
+    .WithHelm(helm =>
+    {
+        helm.WithChartName("my-aspire-app")
+            .WithChartVersion("1.0.0")
+            .WithChartDescription("My Aspire application deployed to Kubernetes")
+            .WithReleaseName("my-release")
+            .WithNamespace("my-namespace");
+    });
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const k8s = await builder.addKubernetesEnvironment('k8s');
+await k8s.withHelm(async (helm) => {
+  await helm.withNamespace('my-namespace');
+  await helm.withReleaseName('my-release');
+  await helm.withChartName('my-aspire-app');
+  await helm.withChartVersion('1.0.0');
+  await helm.withChartDescription('My Aspire application deployed to Kubernetes');
+});
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+k8s := builder.AddKubernetesEnvironment("k8s")
+k8s.WithHelm(aspire.HelmConfigure(func(helm aspire.HelmChartOptions) {
+	helm.WithNamespace("my-namespace")
+	helm.WithReleaseName("my-release")
+	helm.WithChartName("my-aspire-app")
+	helm.WithChartVersion("1.0.0")
+	helm.WithChartDescription("My Aspire application deployed to Kubernetes")
+}))
+```
+
+</TabItem>
+</Tabs>
+
+Helm 是默认的部署引擎。仅当你需要自定义默认值时，才调用 `WithHelm`。
+
+`WithHelm` 方法是 Helm 图表设置的单一配置入口。可用的选项包括：
+
+| 方法 | 描述 |
+|---|---|
+| `WithChartName(string)` | 设置 Helm 图表名称（默认为应用程序名称）。 |
+| `WithChartVersion(string)` | 设置 Helm 图表版本。接受字面量字符串或 Aspire 参数。 |
+| `WithChartDescription(string)` | 设置写入 `Chart.yaml` 的描述。 |
+| `WithReleaseName(string)` | 设置部署期间使用的 Helm 发行版名称。 |
+| `WithNamespace(string)` | 设置部署的 Kubernetes 命名空间。 |
+
+## 配置容器注册表
+
+原生 Kubernetes 集群不知道要为你的应用程序映像使用哪个容器注册表。使用 <ApiReference name="Aspire.Hosting.ContainerRegistryResourceBuilderExtensions.AddContainerRegistry" /> 和 <ApiReference name="Aspire.Hosting.ContainerRegistryResourceBuilderExtensions.WithContainerRegistry" /> 指定一个既可从本地计算机访问、也可从集群访问的注册表：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var registry = builder.AddContainerRegistry("registry", "myregistry.example.com:5000");
+builder.AddKubernetesEnvironment("k8s").WithContainerRegistry(registry);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const registry = await builder.addContainerRegistry('registry', 'myregistry.example.com:5000');
+const k8s = await builder.addKubernetesEnvironment('k8s');
+await k8s.withContainerRegistry(registry);
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+registry := builder.AddContainerRegistry("registry", "myregistry.example.com:5000")
+k8s := builder.AddKubernetesEnvironment("k8s")
+k8s.WithContainerRegistry(registry)
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+  容器注册表 API 目前处于预览阶段。在 C# 中，请抑制 `ASPIRECOMPUTE003` 诊断以使用它们。
+</Aside>
+
+## 持久卷
+
+要在 Kubernetes 集群中创建持久存储，请使用 <ApiReference name="Aspire.Hosting.KubernetesPersistentVolumeExtensions.AddPersistentVolume" /> 将其建模为一等资源 `KubernetesPersistentVolumeResource`。然后配置其存储类、容量和访问模式，并将其绑定到工作负载。发布时，该卷会呈现为 `v1.PersistentVolumeClaim`，任何绑定到它的工作负载都会提升为 `StatefulSet`。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Kubernetes;
+
+var k8s = builder.AddKubernetesEnvironment("k8s");
+
+var pgData = k8s.AddPersistentVolume("pg-data")
+    .WithStorageClass("managed-csi")
+    .WithCapacity("20Gi");
+
+builder.AddPostgres("pg")
+    .WithDataVolume("pg-data")
+    .WithPersistentVolume(pgData);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const k8s = await builder.addKubernetesEnvironment('k8s');
+
+const pgData = await k8s.addPersistentVolume('pg-data');
+await pgData.withStorageClass('managed-csi');
+await pgData.withCapacity('20Gi');
+
+const pg = await builder.addPostgres('pg');
+await pg.withDataVolume({ name: 'pg-data' });
+await pg.withKubernetesPersistentVolume(pgData);
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+k8s := builder.AddKubernetesEnvironment("k8s")
+
+pgData := k8s.AddPersistentVolume("pg-data")
+pgData.WithStorageClass("managed-csi")
+pgData.WithCapacity("20Gi")
+
+pg := builder.AddPostgres("pg")
+pg.WithDataVolume(aspire.DataVolumeName("pg-data"))
+pg.WithKubernetesPersistentVolume(pgData)
+```
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  有关完整的配置面、绑定重载、访问模式和生成的输出，请参阅 [Kubernetes 上的持久卷](/zh-cn/deployment/kubernetes/persistent-volumes/)。
+</LearnMore>
+
+## 内联临时 CSI 卷
+
+在 C# 中，使用 `CsiVolumeSourceV1` 和 `VolumeV1.Csi` 属性为内联 CSI 卷建模。与持久卷声明不同，内联 CSI 卷直接在 Pod 中声明，其生命周期与该 Pod 相同。驱动程序可以使用它在装载时投射外部机密、证书或存储。
+
+请先在集群中安装 CSI 驱动程序，并创建任何驱动程序特定的配置。对于 Secrets Store CSI 驱动程序，以下示例假定工作负载命名空间中存在名为 `app-secrets` 的 `SecretProviderClass`：
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Kubernetes.Resources;
+
+var builder = DistributedApplication.CreateBuilder(args);
+builder.AddKubernetesEnvironment("k8s");
+
+builder.AddContainer("web", "nginx")
+    .PublishAsKubernetesService(resource =>
+    {
+        if (resource.Workload is Deployment deployment)
+        {
+            var pod = deployment.Spec.Template.Spec;
+            pod.Volumes.Add(new VolumeV1
+            {
+                Name = "secrets-store",
+                Csi = new CsiVolumeSourceV1
+                {
+                    Driver = "secrets-store.csi.k8s.io",
+                    ReadOnly = true,
+                    VolumeAttributes = { ["secretProviderClass"] = "app-secrets" }
+                }
+            });
+            pod.Containers.Single().VolumeMounts.Add(new VolumeMountV1
+            {
+                Name = "secrets-store",
+                MountPath = "/mnt/secrets",
+                ReadOnly = true
+            });
+        }
+    });
+
+builder.Build().Run();
+```
+
+`Driver` 标识已安装的驱动程序。`VolumeAttributes` 携带驱动程序特定的值，`FsType` 在驱动程序支持时选择文件系统，`NodePublishSecretRef` 可以引用同一命名空间中的 Kubernetes Secret 内的装载凭据。`ReadOnly` 在省略时默认为 Kubernetes 的读/写行为；对于机密投射场景，请显式设置。
+
+此 C# 资源模型类型未作为类型化的 TypeScript AppHost API 导出。如需从任一语言添加自定义清单，请参阅[添加自定义 Kubernetes 清单](#添加自定义-kubernetes-清单)。声明该卷不会安装驱动程序、创建 `SecretProviderClass`，也不会授予工作负载读取外部机密存储的权限。
+
+## 自定义单个资源
+
+使用 <ApiReference name="Aspire.Hosting.KubernetesServiceExtensions.PublishAsKubernetesService" /> 为单个服务修改生成的 Kubernetes 资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Kubernetes.Resources;
+
+builder.AddContainer("service", "nginx")
+    .PublishAsKubernetesService(resource =>
+    {
+        // Scale to 3 replicas
+        if (resource.Workload is Deployment deployment)
+        {
+            deployment.Spec.Replicas = 3;
+        }
+    });
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const service = await builder.addContainer('service', 'nginx');
+await service.publishAsKubernetesService(async (resource) => {
+  // Scale to 3 replicas
+  await resource.workload.spec.replicas.set(3);
+});
+```
+
+</TabItem>
+</Tabs>
+
+### 配置 CPU 和内存请求与限制
+
+使用 `PublishAsKubernetesService` 回调为生成的 Pod 容器设置 CPU 和内存需求：
+
+- **请求**：为调度预留容量。Kubernetes 使用请求来选择具有足够可用容量的节点。当资源可用时，容器可以使用超过其请求的资源。
+- **限制**：在运行时约束资源使用。CPU 限制会导致节流；超过内存限制可能导致容器因内存不足错误而被终止。
+
+以下 C# AppHost 示例请求四分之一个 CPU 和 256 MiB 内存，限制为一个 CPU 和 512 MiB：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddKubernetesEnvironment("k8s");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .PublishAsKubernetesService(resource =>
+    {
+        var container = resource.Workload!.PodTemplate.Spec.Containers[0];
+        container.Resources ??= new();
+
+        container.Resources.Requests["cpu"] = "250m";
+        container.Resources.Requests["memory"] = "256Mi";
+        container.Resources.Limits["cpu"] = "1";
+        container.Resources.Limits["memory"] = "512Mi";
+    });
+
+builder.Build().Run();
+```
+
+`Workload.PodTemplate` 用于访问 Deployment 或 StatefulSet 的 Pod 模板。该示例配置第一个生成的容器，而不是 Pod 中的每个容器。对于 [AKS 环境](/zh-cn/integrations/cloud/azure/aks/)，请将 `AddKubernetesEnvironment("k8s")` 替换为 `AddAzureKubernetesEnvironment("aks")`。这两个目标都使用 Kubernetes 发布路径，因此该回调对两者都适用。它更改的是发布的工作负载，而不是本地 `aspire run` 的资源限制。
+
+值使用 Kubernetes 数量语法，并以字符串形式存储：
+
+| 数量 | 含义 |
+| -------- | ------- |
+| `250m` CPU | 250 毫核，相当于 `0.25` CPU |
+| `1` CPU | 一个物理或虚拟 CPU 核心 |
+| `256Mi` 内存 | 256 MiB（二进制兆字节） |
+| `512Mi` 内存 | 512 MiB（二进制兆字节） |
+
+内存后缀区分大小写：`Mi` 表示二进制兆字节（mebibyte），而 `M` 表示十进制兆字节（megabyte）。不要对内存使用 `m`，它表示毫字节（millibyte）。
+
+CPU 和内存请求与限制是可选的。只设置你需要的字典条目；Aspire 不会添加默认的 CPU 或内存请求或限制。Kubernetes 准入策略（例如命名空间的 `LimitRange`）可以提供默认值或强制执行约束。如果你为同一资源配置了限制但没有请求，并且没有适用的准入时默认值，Kubernetes 会将限制用作请求。
+
+:::note
+此示例使用 C# 工作负载资源模型。TypeScript AppHost 目前尚不提供相同的类型化 CPU 和内存自定义功能。
+:::
+
+<LearnMore>
+  有关数量语法和强制执行细节，请参阅 [Pod 和容器的资源管理](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/)。
+</LearnMore>
+
+### 从 init 容器的 env 文件设置环境变量
+
+当某个值只有在 Pod 启动时才能确定——例如 init 容器获取或计算出的令牌或设置——init 容器可以将其写入 `emptyDir` 卷上的 env 文件，应用容器则可以使用 `FileKeyRef` 读取各个键。该文件不会挂载到应用容器中，你也无需覆盖应用的入口点。
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Kubernetes.Resources;
+
+builder.AddContainer("myapp", "nginx:alpine")
+    .PublishAsKubernetesService(resource =>
+    {
+        var pod = resource.Workload!.PodTemplate.Spec;
+        pod.Volumes.Add(new VolumeV1 { Name = "generated-env", EmptyDir = new() });
+
+        pod.InitContainers.Add(new ContainerV1
+        {
+            Name = "prepare-env",
+            Image = "docker.io/library/busybox:1.37",
+            Command = { "sh", "-ec" },
+            Args = { "printf \"SOURCE_KEY='generated-value'\\n\" > /out/app.env" },
+            VolumeMounts = { new VolumeMountV1 { Name = "generated-env", MountPath = "/out" } }
+        });
+
+        pod.Containers[0].Env.Add(new EnvVarV1
+        {
+            Name = "APP_VALUE",
+            ValueFrom = new EnvVarSourceV1
+            {
+                FileKeyRef = new FileKeySelectorV1
+                {
+                    VolumeName = "generated-env",
+                    Path = "app.env",
+                    Key = "SOURCE_KEY",
+                    Optional = false
+                }
+            }
+        });
+    });
+```
+
+`FileKeySelectorV1` 会从 `Path` 处文件中选取 `Key`，路径相对于 `VolumeName` 指定的 `emptyDir` 卷根目录。当 `Optional` 为 `true` 时，缺少文件或键会使该变量保持未设置；否则容器不会启动。该值在容器启动时读取一次，因此之后对文件的更改不会更新正在运行的容器。init 容器映像必须能够被集群拉取。
+
+:::note
+`FileKeyRef` 需要 Kubernetes 1.34 或更高版本，并启用 `EnvFiles` 特性门控；从 Kubernetes 1.35 开始默认启用。此 C# 资源模型 API 未向 TypeScript AppHost 公开。
+:::
+
+## 添加自定义 Kubernetes 清单
+
+在 `PublishAsKubernetesService` 回调中，你可以将任意 Kubernetes 清单——例如 [cert-manager](https://cert-manager.io/) 的 `Certificate` 定义、额外的 `ConfigMap` 对象或任何其他 Kubernetes 资源——附加到生成的 Helm 图表中，与你的服务并列。
+
+各语言提供的 API 有所不同：
+
+- **C#**：将 `BaseKubernetesResource` 的子类直接添加到 `AdditionalResources` 集合。`Aspire.Hosting.Kubernetes.Resources` 命名空间中提供了若干内置类型（例如 `ConfigMap`），你也可以继承 `BaseKubernetesResource` 来为任何自定义资源定义（CRD）建模。
+- **TypeScript**：在资源上调用 `addManifest`。它接收清单的 `apiVersion`、`kind` 和 `metadata.name`，并返回一个句柄，用于使用点号路径设置标签、注释、命名空间和任意字段值。
+- **Go**：在资源上调用 `AddManifest`，它提供与 TypeScript 相同的句柄。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+通过继承 `BaseKubernetesResource` 为自定义资源定义一个类，然后向 `AdditionalResources` 添加实例。以下示例为 cert-manager `Certificate` CRD 建模：
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Kubernetes.Resources;
+using YamlDotNet.Serialization;
+
+builder.AddContainer("service", "nginx")
+    .PublishAsKubernetesService(resource =>
+    {
+        var certificate = new Certificate
+        {
+            Metadata = { Name = "service-tls" },
+            Spec =
+            {
+                SecretName = "service-tls",
+                DnsNames = { "service.example.com" },
+                IssuerRef = { Name = "letsencrypt-prod", Kind = "ClusterIssuer" },
+            },
+        };
+        certificate.Metadata.Labels["example.com/managed-by"] = "aspire";
+        resource.AdditionalResources.Add(certificate);
+    });
+
+public sealed class Certificate() : BaseKubernetesResource("cert-manager.io/v1", "Certificate")
+{
+    [YamlMember(Alias = "spec")]
+    public CertificateSpec Spec { get; set; } = new();
+}
+
+public sealed class CertificateSpec
+{
+    [YamlMember(Alias = "secretName")]
+    public string SecretName { get; set; } = "";
+
+    [YamlMember(Alias = "dnsNames")]
+    public List<string> DnsNames { get; } = [];
+
+    [YamlMember(Alias = "issuerRef")]
+    public IssuerRef IssuerRef { get; set; } = new();
+}
+
+public sealed class IssuerRef
+{
+    [YamlMember(Alias = "name")]
+    public string Name { get; set; } = "";
+
+    [YamlMember(Alias = "kind")]
+    public string Kind { get; set; } = "Issuer";
+}
+```
+
+对于映射到内置类型的简单情况，直接实例化该类型——例如 `new ConfigMap { Metadata = { Name = "extra-config" }, Data = { ["key"] = "value" } }`——并将其添加到 `AdditionalResources`。
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const service = await builder.addContainer('service', 'nginx');
+await service.publishAsKubernetesService(async (resource) => {
+    await resource.addManifest('cert-manager.io/v1', 'Certificate', 'service-tls', {
+        configure: async (manifest) => {
+            await manifest.withLabel('example.com/managed-by', 'aspire');
+            await manifest.withField('spec.secretName', 'service-tls');
+            await manifest.withField('spec.dnsNames', ['service.example.com']);
+            await manifest.withField('spec.issuerRef.name', 'letsencrypt-prod');
+            await manifest.withField('spec.issuerRef.kind', 'ClusterIssuer');
+        },
+    });
+});
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+service := builder.AddContainer("service", "nginx")
+service.PublishAsKubernetesService(func(resource aspire.KubernetesResource) {
+	resource.AddManifest("cert-manager.io/v1", "Certificate", "service-tls", aspire.AddManifestConfigure(func(manifest aspire.KubernetesManifestResource) {
+		manifest.WithLabel("example.com/managed-by", "aspire")
+		manifest.WithField("spec.secretName", "service-tls")
+		manifest.WithField("spec.dnsNames", []string{"service.example.com"})
+		manifest.WithField("spec.issuerRef.name", "letsencrypt-prod")
+		manifest.WithField("spec.issuerRef.kind", "ClusterIssuer")
+	}))
+})
+```
+</TabItem>
+</Tabs>
+
+由 <ApiReference name="Aspire.Hosting.KindManifestResourceBuilderExtensions.AddManifest" /> 返回的清单句柄支持以下配置方法：
+
+| 方法 | 描述 |
+|---|---|
+| `withNamespace` | 设置清单的 Kubernetes 命名空间。 |
+| `withLabel` | 向清单添加元数据标签。 |
+| `withAnnotation` | 向清单添加元数据注释。 |
+| `withField` | 使用点号表示法路径设置任意字段（例如 `spec.maxReplicaCount`）。 |
+
+每个清单都会作为单独的模板文件生成到生成的 Helm 图表中。
+
+### 结构化字段值
+
+`withField` 接受 JSON 兼容的基元、对象和数组，包括对象数组。路径以点号分隔，因此要保留包含点号或斜杠的键，请将它们放在父路径处的对象中：
+
+```typescript title="apphost.mts"
+await manifest.withField('spec.endpointSelector.matchLabels', {
+    'app.kubernetes.io/component': 'api',
+});
+await manifest.withField('spec.ingress', [{
+    fromEndpoints: [{
+        matchLabels: { 'app.kubernetes.io/component': 'frontend' },
+    }],
+}]);
+```
+
+每次调用都会替换该路径处的值，而不是合并到现有子树中。资源句柄等非 JSON 对象不支持作为字段值，包括在对象和数组内部。请使用 `withNamespace`、`withLabel` 和 `withAnnotation` 设置清单元数据。
+
+<Aside type="note">
+`addManifest` 是从 TypeScript AppHost 附加自定义 Kubernetes 资源的推荐方式，因为那里没有针对任意 CRD 的强类型模型。C# AppHost 可以直接访问资源模型，因此它们改为将 `BaseKubernetesResource` 实例添加到 `AdditionalResources`。
+</Aside>
+
+## 发布和部署
+
+Kubernetes 集成同时支持 [`aspire publish`](/zh-cn/reference/cli/commands/aspire-publish/)（生成 Helm 图表产物）和 [`aspire deploy`](/zh-cn/reference/cli/commands/aspire-deploy/)（直接部署到你当前的集群上下文）。
+
+有关完整的端到端演练，请参阅[部署到 Kubernetes 集群](/zh-cn/deployment/kubernetes/clusters/)。
+
+## 另请参阅
+
+- [部署到 Kubernetes](/zh-cn/deployment/kubernetes/)
+- [Kubernetes 上的持久卷](/zh-cn/deployment/kubernetes/persistent-volumes/)
+- [使用 Ingress 和 Gateway API 公开服务](/zh-cn/deployment/kubernetes-ingress/)
+- [在 AKS 上配置 Ingress](/zh-cn/deployment/kubernetes-ingress-aks/)
+- [在 AKS 上配置 Gateway API](/zh-cn/deployment/kubernetes-gateway-aks/)
+- [部署到 AKS](/zh-cn/deployment/kubernetes/aks/)
+- [AKS 集成](/zh-cn/integrations/cloud/azure/aks/)
+- [Kubernetes 文档](https://kubernetes.io/docs/)
+- [Helm 文档](https://helm.sh/docs/)

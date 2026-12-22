@@ -1,0 +1,79 @@
+---
+title: 编译器警告 ASPIREEXPORT007
+seoTitle: "ASPIREEXPORT007：检测到同一目标类型的重复导出 ID"
+description: 了解导致 Aspire 编译器警告 ASPIREEXPORT007 的原因 —— 检测到同一目标类型的重复导出 ID —— 以及如何在 AppHost 中修复它。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 13.2"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> Export ID '{0}' is already defined for target type '{1}'. Each export ID must be unique per target type.
+
+当同一程序集中的两个或多个 `[AspireExport]` 方法对同一目标类型使用相同的导出 ID 时，会报告此诊断警告。由于导出 ID 会成为为其他语言运行时生成的代码中的方法名，同一目标类型的重复导出 ID 会导致 API 成员产生歧义或被覆盖。
+
+## 示例
+
+以下代码会生成 `ASPIREEXPORT007`：
+
+```csharp title="Integration.cs"
+[AspireExport("withCache")]
+public static IResourceBuilder<RedisResource> WithCache(
+    IResourceBuilder<RedisResource> builder)
+{
+    return builder;
+}
+
+[AspireExport("withCache")]  // Duplicate ID for the same target type
+public static IResourceBuilder<RedisResource> WithCacheAndPersistence(
+    IResourceBuilder<RedisResource> builder)
+{
+    return builder.WithPersistence();
+}
+```
+
+## 更正此警告
+
+为以同一类型为目标的每个方法使用唯一的导出 ID：
+
+```csharp title="Integration.cs"
+[AspireExport("withCache")]
+public static IResourceBuilder<RedisResource> WithCache(
+    IResourceBuilder<RedisResource> builder)
+{
+    return builder;
+}
+
+[AspireExport("withCacheAndPersistence")]
+public static IResourceBuilder<RedisResource> WithCacheAndPersistence(
+    IResourceBuilder<RedisResource> builder)
+{
+    return builder.WithPersistence();
+}
+```
+
+## 抑制警告
+
+可通过以下方法之一抑制此警告：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREEXPORT007.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREEXPORT007</NoWarn>
+  </PropertyGroup>
+  ```

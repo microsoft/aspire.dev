@@ -1,0 +1,200 @@
+---
+title: Aspire 架构概述
+description: 了解 Aspire 的整体架构 —— AppHost、资源模型、编排、网络、仪表板，以及多语言集成如何协同工作。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import { Kbd } from 'starlight-kbd/components';
+
+Aspire 汇集了一套强大的工具和库，旨在为开发者提供无缝且直观的体验。其模块化且可扩展的架构让你能够精确地定义应用模型，编排由服务、容器和可执行文件构成的复杂系统。无论你的组件跨越不同的编程语言、平台、技术栈还是操作系统，Aspire 都能确保它们协同工作，简化现代云原生应用开发的复杂性。
+
+## 应用模型架构
+
+资源是应用模型的构建基块。它们用于表示服务、容器、可执行文件和外部集成等抽象概念。特定的资源使开发者能够定义对这些概念具体实现的依赖关系。例如，`Redis` 资源可用于表示 Redis 缓存，而 `Postgres` 资源可表示 PostgreSQL 数据库。
+
+虽然应用模型通常等同于资源集合，但它也是整个应用程序拓扑的高层表示。这一点很重要，因为它的架构是为了“下层化”（lowering）而设计的。因此，可以把 Aspire 看作应用程序拓扑的编译器。
+
+### 将模型下层化
+
+在传统编译器中，“下层化”过程涉及将高层编程语言转换为逐步简化的表示形式：
+
+- **中间表示 (IR)：** 第一步是抽象掉语言特定的特性，创建平台中立的表示形式。
+- **机器码：** 随后将 IR 转换为针对特定 CPU 架构定制的机器指令。
+
+同样，Aspire 将这一概念应用于应用程序，把应用模型视为高层语言：
+
+- **中间构造：** 应用模型首先会被下层化为中间构造，例如云开发工具包 (CDK) 风格的对象图。这些构造可能与平台无关，也可能是针对特定目标部分定制的。
+- **目标运行时表示：** 最后，发布器会生成目标平台所需的、可直接部署的产物 —— YAML、HCL、JSON 或其他格式。
+
+这种分层方法带来了几项关键优势：
+
+- **验证与扩充：** 模型可以在转换过程中被验证和扩充，从而确保正确性和完整性。
+- **多目标支持：** Aspire 支持多种部署目标，跨不同环境提供灵活性。
+- **可自定义的工作流：** 开发者可以挂接到流程的每个阶段来自定义行为，使输出符合特定需求。
+- **干净且可移植的模型：** 高层应用模型保持表现力、可移植性，并且不受平台特定问题的影响。
+
+最重要的是，转换过程本身高度可扩展。你可以定义自定义转换、扩充和输出格式，让 Aspire 无缝适应你特有的基础结构和部署需求。这种可扩展性确保 Aspire 始终是一个强大而多用途的工具，能够与应用程序的需求一同演进。
+
+### 模式与可扩展性
+
+Aspire 有两种主要工作模式，各自为简化你的特定需求而量身定制 —— 下一节将详细说明。这两种模式都使用一组稳健且熟悉的 API，以及丰富的[集成](/zh-cn/integrations/gallery/)生态系统。每个集成都简化了与常见服务、框架或平台的协作，例如 Redis、PostgreSQL、Azure 服务或 Orleans。这些集成像拼图一样协同工作，让你可以毫不费力地定义资源、表达依赖关系并配置行为 —— 无论是在本地运行还是部署到生产环境。
+
+为什么模式对 AppHost 的执行上下文很重要？因为它允许你使用合适的 API 一次性定义应用模型，并指定资源在每种模式下的运行方式。考虑以下资源集合：
+
+- 数据库：PostgreSQL
+- 缓存：Redis
+- AI 服务：Ollama 或 OpenAI
+- 后端：ASP.NET Core 最小 API
+- 前端：React 应用
+
+根据模式的不同，AppHost 可能会以不同方式处理这些资源。例如，在运行模式下，AppHost 可能使用本地 PostgreSQL 数据库和 Redis 缓存（通过容器），而在发布模式下，它可能会为 Azure PostgreSQL 和 Redis 缓存生成部署产物。
+
+#### 运行模式
+
+默认模式是运行模式，非常适合本地开发和测试。在此模式下，Aspire AppHost 会编排你的应用模型，包括进程、容器和云仿真器，以支持快速迭代开发。资源的行为就像真实的运行时实体，其生命周期与生产环境一致。只需按 <Kbd windows="F5" />，AppHost 就会启动应用模型中的所有内容 —— 存储、数据库、缓存、消息传递、作业、API、前端 —— 全部已配置完毕并可在本地调试。让我们看看上一节中的应用模型 —— AppHost 会在本地编排以下资源：
+
+import ThemeImage from '@components/ThemeImage.astro';
+
+import LocalAppTopology from '@assets/architecture/overview/local-app-topology.svg';
+import LocalAppTopologyLight from '@assets/architecture/overview/local-app-topology-light.svg';
+
+<ThemeImage
+  dark={LocalAppTopology}
+  light={LocalAppTopologyLight}
+  alt="用于开发时编排的本地应用拓扑"
+/>
+
+有关运行模式工作原理的详细信息，请参阅[开发时编排](#开发时编排)。
+
+#### 发布模式
+
+发布模式会生成针对目标环境量身定制的、可部署的产物。Aspire AppHost 会将应用模型编译为 Kubernetes 清单、Terraform 配置、Bicep/ARM 模板、Docker Compose 文件或 CDK 构造等输出 —— 可直接集成到任何部署管道中。输出格式取决于所选的发布器，让你在各种部署场景中都能灵活应对。回顾上一节中的应用模型，此时 AppHost 不编排任何内容 —— 而是发出发布产物，用于将应用程序部署到云提供商。例如，假设你要部署到 Azure —— AppHost 会发出定义以下资源的 Bicep 模板：
+
+import PublishAppTopology from '@assets/architecture/overview/publish-app-topology.svg';
+import PublishAppTopologyLight from '@assets/architecture/overview/publish-app-topology-light.svg';
+
+<ThemeImage
+  dark={PublishAppTopology}
+  light={PublishAppTopologyLight}
+  alt="已发布的应用拓扑"
+/>
+
+## 开发时编排
+
+在运行模式下，[AppHost 会编排](/zh-cn/get-started/app-host/)应用模型中定义的所有资源。但它是如何做到这一点的？
+
+<Aside type="caution">
+  AppHost 不是生产运行时。它是一个开发时编排工具，用于简化在本地运行和调试应用程序的过程。
+</Aside>
+
+本节回答几个关键问题，帮助你理解 AppHost 如何编排你的应用模型：
+
+- **编排由什么提供支持？**
+
+  编排被委托给 [Microsoft 开发人员控制平面](#开发人员控制平面) (DCP)，它管理整个应用拓扑中资源的生命周期、启动顺序、依赖关系和网络配置。
+
+- **如何使用应用模型？**
+
+  应用模型通过 `IResource` 的实现定义所有资源，包括容器、进程、数据库和外部服务 —— 构成了编排的蓝图。
+
+- **AppHost 扮演什么角色？**
+
+  AppHost 提供所需应用程序状态的高层声明。它将执行委托给 DCP，由 DCP 解释应用模型并相应地执行编排。
+
+- **监视哪些资源？**
+
+  所有已声明的资源 —— 包括容器、可执行文件和集成 —— 都会受到监视，以确保行为正确，并支持快速可靠的开发工作流。
+
+- **容器和可执行文件如何管理？**
+
+  容器和进程使用各自的配置初始化并并发启动，同时遵循应用模型中定义的依赖关系图。DCP 在编排期间确保它们的就绪状态和连接性，在保持依赖关系所要求正确顺序的前提下尽快启动资源。
+
+- **资源依赖关系如何处理？**
+
+  依赖关系在应用模型中定义，并由 DCP 评估，以确定正确的启动顺序，确保依赖方启动前相关资源已可用。
+
+- **网络如何配置？**
+
+  除非显式定义，否则网络（如端口绑定）会自动配置。DCP 会解决冲突并确保可用性，从而实现服务之间的无缝通信。
+
+编排过程遵循分层架构。其核心是，AppHost 代表开发者对分布式应用程序资源所期望的视图。DCP 通过编排资源并保持一致性来确保这一所需状态得以实现。
+
+[应用模型](/zh-cn/get-started/app-host/)充当 DCP 编排你的应用程序的蓝图。在底层，AppHost 是一个 .NET 控制台应用，由 [`📦 Aspire.Hosting.AppHost`](https://www.nuget.org/packages/Aspire.Hosting.AppHost) NuGet 包提供支持。该包包含的生成目标会注册编排依赖项，从而实现无缝的开发时编排。
+
+DCP 是一个 Kubernetes 兼容的 API 服务器，这意味着它使用与 Kubernetes 相同的网络协议和约定。这种兼容性使 Aspire AppHost 能够利用现有的 Kubernetes 库进行通信。具体来说，AppHost 包含 `k8s.KubernetesClient` 的实现（来自 [`📦 KubernetesClient`](https://www.nuget.org/packages/KubernetesClient) NuGet 包），这是一个面向 Kubernetes 的 .NET 客户端。该客户端用于与 DCP API 服务器通信，使 AppHost 能够将编排任务委托给 DCP。
+
+运行 AppHost 时，它会执行“下层化”的第一步，将通用的 Aspire 应用模型转换为针对运行模式本地执行而定制的 DCP 特定模型。该 DCP 模型随后被交给 DCP，由 DCP 评估并相应地编排资源。这种分离确保 AppHost 专注于为本地执行调整 Aspire 应用模型，而 DCP 专注于执行调整后的模型。下图有助于直观展示这一编排过程：
+
+import AppHostDcpFlow from '@assets/architecture/overview/app-host-dcp-flow.svg';
+import AppHostDcpFlowLight from '@assets/architecture/overview/app-host-dcp-flow-light.svg';
+
+<ThemeImage
+  dark={AppHostDcpFlow}
+  light={AppHostDcpFlowLight}
+  alt="显示 AppHost 委托给 DCP 的流程图"
+  label={'AppHost 流程图'}
+/>
+
+### 开发人员控制平面
+
+DCP 是 Aspire AppHost 编排功能的核心。它负责编排应用模型中定义的所有资源、启动开发人员仪表板，并确保为本地开发和测试正确完成所有设置。DCP 管理资源的生命周期、应用网络配置并解决依赖关系。
+
+DCP 用 Go 编写，这与同样基于 Go 的 Kubernetes 及其生态系统保持一致。这一选择带来了与 Kubernetes API 的深度原生集成、高效的并发能力，以及对 Kubebuilder 等成熟工具的访问。DCP 以单个 `dcp` 二进制文件形式发布，在 Windows 上命名为 `dcp.exe`。用于启动它的子命令决定其运行模式：
+
+- **`dcp start-apiserver`**：运行 API 服务器，公开一个 Kubernetes 兼容的 API 终结点供 AppHost 通信。它还会向 AppHost 公开日志流，AppHost 再将日志转发到开发人员仪表板。
+- **`dcp run-controllers`**：运行控制器，监视 API 服务器中的新对象和变更，确保现实环境与指定模型保持一致。
+
+AppHost 使用 `start-apiserver` 启动 DCP。随后 API 服务器使用同一二进制文件并通过 `run-controllers` 在子进程中启动控制器。其他子命令（如 `monitor-process` 和 `monitor-container`）会运行资源监视进程。
+
+<Aside type="note">
+  DCP 遵循“最终一致性”原则，这意味着对模型和现实环境的更改是异步应用的。虽然这种方法可能带来明显延迟，但 DCP 被设计为勤勉地同步这两种状态。与遇到问题时可能立即失败的“强一致性”系统不同，DCP 会持续重试，直到达到所需状态或最终确定错误，这通常会在模型与现实世界之间带来更稳健的对齐。
+</Aside>
+
+当 AppHost 运行时，它使用 Kubernetes 客户端库与 DCP 通信。它通过将模型的资源转换为规范，把应用模型翻译为 DCP 可处理的格式。具体而言，这涉及生成表示应用程序所需状态的 Kubernetes 自定义资源定义 (CRD)。
+
+DCP 执行以下任务：
+
+- 准备资源以执行：
+  - 配置服务终结点。
+    - 除非显式设置，否则动态分配名称和端口（DCP 确保端口可用且未被其他进程占用）。
+  - 初始化容器网络。
+  - 根据应用的 `ImagePullPolicy` 拉取容器映像。
+  - 创建并启动容器。
+  - 使用所需的参数和环境变量运行可执行文件。
+- 监视资源：
+  - 提供 DCP 内所管理对象的变更通知，包括进程 ID、运行状态和退出代码（AppHost 订阅这些变更，以有效管理[应用程序生命周期](/zh-cn/app-host/eventing/)）。
+- 启动开发人员仪表板。
+
+承接上一节的图示，下图有助于直观展示 DCP 的职责：
+
+import DcpArch from '@assets/architecture/overview/dcp-arch.svg';
+import DcpArchLight from '@assets/architecture/overview/dcp-arch-light.svg';
+
+<ThemeImage
+  dark={DcpArch}
+  light={DcpArchLight}
+  alt="显示 DCP 组件的架构图"
+  label={'DCP 架构图'}
+/>
+
+DCP 日志会被流式传输回 AppHost，AppHost 随后将其转发到开发人员仪表板。虽然开发人员仪表板公开了启动、停止和重启等命令，但这些命令并不属于 DCP 本身，而是由应用模型运行时实现，具体位于其“仪表板服务”组件中。这些命令通过操作 DCP 对象来工作 —— 创建新对象、删除旧对象或更新其属性。例如，重启 .NET 项目涉及停止并删除代表该项目的现有 `ExecutableResource`，然后使用相同的规范创建一个新对象。
+
+## 开发人员仪表板
+
+Aspire 开发人员仪表板是一个强大的工具，旨在简化本地开发和资源管理。它还支持独立模式，并在发布到 Azure 容器应用时无缝集成。凭借直观的界面，仪表板让开发者能够毫不费力地监视、管理和与应用程序资源交互。
+
+### 监视和管理资源
+
+仪表板提供了用户友好的界面，用于检查资源状态、查看日志和执行命令。无论你是在本地调试还是部署到云，仪表板都能确保你对应用程序行为拥有完全可见性。
+
+### 内置命令和自定义命令
+
+仪表板提供了一组用于管理资源的命令，例如启动、停止和重启。虽然这些命令在仪表板 UI 中显示为直观的操作，但在底层，它们是通过操作 DCP 对象来实现的。有关详细信息，请参阅*停止或启动资源*。
+
+除这些内置命令外，你还可以定义适合应用程序需求的自定义命令。这些自定义命令在应用模型中注册，并无缝集成到仪表板中，提供了更强的灵活性和控制力。
+
+### 实时日志流式传输
+
+通过仪表板的实时日志流式传输功能随时掌握情况。应用模型中所有资源的日志都会从 DCP 流式传输到 AppHost，并显示在仪表板中。借助高级筛选选项（按资源类型、严重性等），你可以快速定位相关信息并进行有效故障排查。
+
+开发人员仪表板不仅仅是一个工具 —— 它还是你自信、轻松地构建、调试和管理 Aspire 应用程序的指挥中心。

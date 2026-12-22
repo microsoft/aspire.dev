@@ -1,0 +1,179 @@
+---
+title: 使用 tape 文件自动化资源终端
+description: 使用 aspire terminal tape play 运行可重复的 shell 和 REPL 检查、等待应用输出，并把终端屏幕录制为文本。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+使用 [`aspire terminal tape play`](/zh-cn/reference/cli/commands/aspire-terminal-tape-play/)向现有资源终端发送脚本化输入、等待预期输出，并保存文本录制。tape 是一个纯文本 `.tape` 文件，包含 `Type`、`Enter` 和 `Wait+Screen` 等命令。
+
+:::caution[Aspire 13.6 中的实验性功能]
+tape 回放需要 Aspire CLI 13.6 或更高版本，以及支持终端的 AppHost。较早安装的 CLI 无法识别 `terminal tape`。
+:::
+
+回放会作为次要对等方加入正在运行的 [`WithTerminal()`](/zh-cn/app-host/with-terminal/)资源。它不会创建 shell、接管主控制权、调整终端大小，也不会在 tape 完成或失败时停止资源。它无法针对 AppHost 拥有的停靠区终端或交互终端，包括由 `WithRepl()` 打开的客户端。有关不同的终端界面，请参阅[仪表板终端](/zh-cn/dashboard/terminals/)。
+
+:::caution[输入是共享的]
+在回放期间，其他仪表板和 CLI 对等方可以保持连接并发送输入。运行 tape 之前请与它们协调。只运行受信任的 tape：向 shell 输入内容可能会以资源的权限执行命令。
+:::
+
+## 运行 shell 冒烟测试
+
+此示例在你自己的 AppHost 中运行交互式 Bash shell，不需要容器运行时。
+
+### 设置 shell 资源
+
+使用现有 AppHost，或[使用 `aspire init` 创建一个](/zh-cn/reference/cli/commands/aspire-init/)。用下面的完整示例替换其应用程序代码。对于基于文件的 C# AppHost，请保留代码上方生成的 `#:package` 指令。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const shell = await builder.addExecutable('shell', '/bin/bash', '.', [
+  '--noprofile',
+  '--norc',
+  '-i',
+]);
+await shell.withTerminal();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIRETERMINAL001
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddExecutable("shell", "/bin/bash", ".", "--noprofile", "--norc", "-i")
+    .WithTerminal();
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+这会创建一个不加载用户启动脚本的交互式 Bash 资源。[`WithTerminal()`](/zh-cn/app-host/with-terminal/)会公开其现有终端以供回放；你不需要终端库或适配器。
+
+在包含应用 `aspire.config.json` 的目录中启动 AppHost：
+
+```bash title="Start your app"
+aspire run
+```
+
+让该终端保持运行。在同一目录的第二个终端中，确认 `shell` 处于活动状态：
+
+```bash title="Check the shell resource"
+aspire terminal ps
+```
+
+请从空闲提示符开始，确保没有输入到一半的内容。要检查它，可运行 `aspire terminal attach shell`，然后在回放前用 `Ctrl+B D` 分离。如果你有多个正在运行的 AppHost，请添加 `--apphost` 并提供 AppHost 的文件路径以选择正确的实例。
+
+### 回放冒烟测试 tape
+
+把下面的完整 tape 保存为同一目录中的 `shell-smoke.tape`：
+
+```text title="shell-smoke.tape"
+Set TypingSpeed 0
+Set WaitTimeout 10s
+
+Wait+Line /[$#>]$/
+Type "printf 'ASPIRE_TAPE_%s\n' ready"
+Enter
+Wait+Screen /ASPIRE_TAPE_ready/
+Wait+Line /[$#>]$/
+```
+
+针对现有的 `shell` 资源运行它：
+
+```bash title="Play the shell smoke test"
+aspire terminal tape play shell --tape-file shell-smoke.tape
+```
+
+打印到 stdout 的最终屏幕包含 `ASPIRE_TAPE_ready`。预期标记有意不出现在所输入命令的连续文本中，因此 shell 的输入回显无法在命令产生输出之前满足等待条件。
+
+在把 tape 改编用于重复检查时，请使用新的标记或清除旧输出。等待可能匹配屏幕上已存在的文本；它并不会断言该文本是由前一条命令产生的。退出代码为零表示 tape 已完成，而不是 shell 内调用的每个程序都成功了。
+
+## 把屏幕录制为文本
+
+要录制 shell 冒烟测试，请在与 `shell-smoke.tape` 同级的目录中创建 `record-shell.tape`。重复检查之前请重启 `shell` 资源，这样之前的输出就无法满足其等待条件。
+
+```text title="record-shell.tape"
+Output shell-recording.txt
+Source shell-smoke.tape
+```
+
+`Output` 用于选择录制文件。`Source` 会在该位置包含并执行另一个 `.tape` 文件中的命令，因此此示例会在不复制命令的情况下录制冒烟测试。你也可以把 `Output shell-recording.txt` 放在 `shell-smoke.tape` 顶部并直接运行该 tape。
+
+运行该 tape：
+
+```bash title="Record the shell smoke test"
+aspire terminal tape play shell --tape-file record-shell.tape
+```
+
+在根 tape 旁边打开 `shell-recording.txt`。`Output` 会记录可见命令执行后的纯文本屏幕快照，并以水平线分隔。它是一系列屏幕，而不只是最终屏幕、原始控制台输出流或视频。当连续命令没有改变屏幕时，可能出现相同的快照。
+
+仅支持 `.txt` 和 `.ascii` 文本目标。输出目录必须已存在，且不会覆盖现有文件。再次运行 tape 之前，请移动之前的录制内容或选择新的目标位置。CLI 没有覆盖选项。
+
+:::note[Asciicast 录制]
+`aspire terminal tape play` 不支持 `Output shell-recording.cast`。Hex1b 通过其编程式 `TapeCaptureOptions.AsciinemaPath` API 支持 asciicast 录制，但 Aspire 的 tape 命令并未公开该选项。使用此命令进行录制时，请使用 `.txt` 输出。
+:::
+
+`Source` 和 `Output` 中的路径在 **CLI 计算机**上解析，相对于**根 tape 所在目录**，而不是资源的工作目录。这也适用于嵌套 tape 中的 `Source` 指令。被包含的文件必须使用完全一致的 `.tape` 扩展名；它们自身的 `Output` 指令会被忽略。请把录制目标位置放在根 tape 中。
+
+如果只想保存最终屏幕，请改用 shell 重定向：
+
+```bash title="Save the final screen and diagnostics separately"
+aspire terminal tape play shell --tape-file shell-smoke.tape > final-screen.txt 2> tape-diagnostics.txt
+```
+
+shell 重定向有自己的覆盖行为，与 `Output` 的保护机制相互独立。发现消息、警告和失败会写入 stderr；最终纯文本屏幕会写入 stdout。
+
+## 从 AppHost 代码自动化资源终端
+
+对于需要把终端输入与独立应用检查结合起来的工作流，请直接使用 `TerminalService`，而不是 tape。[从 AppHost 自动化终端](/zh-cn/dashboard/automate-terminals/#驱动真实的-tui)演练了一个示例，它驱动 REST 客户端并针对其 API 验证每个操作。该示例使用编程式自动化，而不是 `.tape` 文件。
+
+## tape 文件语法
+
+Aspire 使用 [VHS tape 语法](https://github.com/charmbracelet/vhs/blob/c073383b5de0b1f57bf514113029c306bc986539/README.md#vhs-command-reference)的一个子集，基于 **VHS v0.11.0**。解析器详细信息请参阅 [Hex1b tape 语法与兼容性参考](https://github.com/mitchdenny/hex1b/blob/main/docs/tape.md)。该参考还描述了**Aspire 未公开**的独立终端和库功能。
+
+针对现有 Aspire 资源终端时，请使用以下命令：
+
+| 命令                  | 示例                                       | 用途                                                              |
+| ------------------------ | --------------------------------------------- | -------------------------------------------------------------------- |
+| `Type`                   | `Type "help"`                                 | 发送文本，但不隐式按下 Enter。                         |
+| 按键与组合键          | `Enter`、`Tab`、`Ctrl+C`                      | 发送支持的终端按键；其效果由应用程序决定。  |
+| `Sleep`                  | `Sleep 100ms`                                 | 暂停固定时长。优先使用输出等待进行同步。 |
+| `Wait`、`Wait+Line`      | `Wait+Line /repl#[0-9]+>$/`                   | 在当前终端行上匹配正则表达式。             |
+| `Wait+Screen`            | `Wait+Screen@5s /Ready/`                      | 匹配可见屏幕，可设置每次等待的超时。         |
+| 时间和等待设置 | `Set TypingSpeed 50ms`、`Set WaitTimeout 10s` | 配置输入速度和默认等待超时。                 |
+| `Set WaitPattern`        | `Set WaitPattern />$/`                        | 设置未显式指定模式的等待所使用的模式。           |
+| `Source`                 | `Source repl-check.tape`                      | 包含另一个 tape。                                                |
+| `Output`                 | `Output recording.txt`                        | 记录每条命令后的文本屏幕。                                     |
+| `Hide`、`Show`           | `Hide` 之后再使用 `Show`               | 在命令继续执行时排除或恢复录制。       |
+
+请把等待设置放在 tape 开头，与 `Output` 一起放在输入命令之前。`TypingSpeed` 可以稍后更改，但较晚更改 `WaitPattern` 和 `WaitTimeout` 会被忽略并产生诊断。可以使用以 `#` 开头的注释，并为文本操作数加上引号。时长可以使用 `ms` 和 `s` 等单位。
+
+正则表达式遵循 Go 正则语法的一个受支持子集。能在 VHS 中解析的模式不一定能在这里执行：不支持的标志、转义和字符类会在预检时被拒绝。
+
+以下效果会在**发送任何 tape 输入之前被拒绝**：
+
+- 视频、GIF、PNG 和屏幕截图输出。
+- 剪贴板操作和 VHS 视口滚动。
+- 字体、呈现设置，以及基于像素的 `Set Width` 或 `Set Height`。
+- shell 选择、环境声明 (`Env`) 以及可执行文件要求 (`Require`)——它们会配置新启动的 shell。
+
+Aspire 不会为回放启动或调整进程大小。请在 AppHost 中配置资源的命令、环境和初始终端尺寸。
+
+## 另请参阅
+
+- [仪表板终端](/zh-cn/dashboard/terminals/)
+- [使用 WithTerminal 配置资源](/zh-cn/app-host/with-terminal/)
+- [aspire terminal tape play 命令](/zh-cn/reference/cli/commands/aspire-terminal-tape-play/)
+- [aspire terminal ps 命令](/zh-cn/reference/cli/commands/aspire-terminal-ps/)

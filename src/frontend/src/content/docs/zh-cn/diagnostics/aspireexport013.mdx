@@ -1,0 +1,107 @@
+---
+title: 编译器警告 ASPIREEXPORT013
+seoTitle: "ASPIREEXPORT013：多语言能力 ID 由多个导出定义"
+description: 了解导致 Aspire 编译器警告 ASPIREEXPORT013 的原因 —— 同一程序集中的多个导出定义了同一个多语言能力 ID。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 13.3"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> Polyglot capability ID '{0}' is defined by multiple exports in this assembly: {1}. Use unique AspireExport IDs for overloaded or colliding members.
+
+当同一程序集中的两个或多个 Aspire 类型系统（ATS）导出生成相同的运行时能力 ID 时，会报告此诊断警告。能力 ID 用于将来自 TypeScript、Python、Java 及其他 AppHost 运行时的调用分派回托管集成。与 C# 方法签名不同，能力 ID 不包含接收者类型、参数列表或重载签名，因此即使在 C# 中不同的导出，在运行时仍可能发生冲突。
+
+## 示例
+
+以下代码会生成 `ASPIREEXPORT013`：
+
+```csharp title="Integration.cs"
+[AspireExport("configure")]
+public static void ConfigureBuilder(
+    this IDistributedApplicationBuilder builder,
+    string name)
+{
+    // ...
+}
+
+[AspireExport("configure")]
+public static IResourceBuilder<MyResource> ConfigureResource(
+    this IResourceBuilder<MyResource> builder,
+    string value)
+{
+    return builder;
+}
+```
+
+两个导出都会生成相同的能力 ID，例如 `MyCompany.Hosting.MyIntegration/configure`，尽管它们针对不同的 C# 接收者类型。
+
+对于通过 `[AspireExport(ExposeMethods = true)]` 公开的公共实例成员，也可能报告此诊断：
+
+```csharp title="Context.cs"
+[AspireExport(ExposeMethods = true)]
+public sealed class HelmChartOptions
+{
+    public void WithNamespace(string namespaceName)
+    {
+        // ...
+    }
+
+    public void WithNamespace(int namespaceNumber)
+    {
+        // ...
+    }
+}
+```
+
+两个重载都会生成相同的默认成员能力 ID，因为重载签名不是能力 ID 的一部分。
+
+## 更正此警告
+
+对于否则会生成相同能力 ID 的成员，使用唯一的导出 ID：
+
+```csharp title="Integration.cs"
+[AspireExport("configureBuilder", MethodName = "configure")]
+public static void ConfigureBuilder(
+    this IDistributedApplicationBuilder builder,
+    string name)
+{
+    // ...
+}
+
+[AspireExport("configureResource", MethodName = "configure")]
+public static IResourceBuilder<MyResource> ConfigureResource(
+    this IResourceBuilder<MyResource> builder,
+    string value)
+{
+    return builder;
+}
+```
+
+当不同的目标类型仍可在生成的 SDK 中公开相同的友好方法名，同时保持底层能力 ID 唯一时，请使用 `MethodName`。对于同一上下文类型上的重载，优先使用单个对 ATS 友好的重载，用 `[AspireExportIgnore]` 标记不受支持的重载，或为每个导出的重载提供唯一的 SDK 方法名。
+
+## 抑制警告
+
+可通过以下方法之一抑制此警告：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREEXPORT013.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREEXPORT013</NoWarn>
+  </PropertyGroup>
+  ```

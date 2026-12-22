@@ -171,7 +171,7 @@ for (const theme of ['light', 'dark'] as const) {
 
   test(`local brand artwork loads with the correct variant in ${theme} mode`, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem('starlight-theme', value), theme);
-    await page.goto('/integrations/cloud/azure/azure-ai-foundry/azure-ai-foundry-get-started/');
+    await page.goto('/integrations/ai/foundry/foundry-get-started/');
     await dismissCookieConsentIfVisible(page);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     const diagram = page.locator('pre.mermaid');

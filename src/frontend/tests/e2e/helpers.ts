@@ -1,5 +1,9 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
+// Tier edges shared with the site's CSS and scripts.
+import { BREAKPOINT_PX as BP } from '../../src/utils/breakpoints';
+export { BP };
+
 export async function getSiteNavigationLink(page: Page, href: string): Promise<Locator> {
   const headerLink = page.locator(`header a[href="${href}"]:visible`);
   if (await headerLink.count()) return headerLink;
@@ -61,8 +65,7 @@ export async function waitForApiSidebarReady(page: Page): Promise<void> {
       page.evaluate(() => document.documentElement.hasAttribute('data-api-sidebar-ready'))
     )
     .toBe(true);
-  await expect(page.locator('#sidebar-collapse-btn')).toBeAttached();
-  await expect(page.locator('#sidebar-expand-btn')).toBeAttached();
+  await expect(page.locator('#sidebar-toggle[data-sidebar-kind="api"]')).toBeAttached();
   // Topics list (always-visible after the layout restructure) must
   // render with at least one link before downstream tests interact.
   await expect(
@@ -73,10 +76,9 @@ export async function waitForApiSidebarReady(page: Page): Promise<void> {
       const isCollapsed = await page.evaluate(() =>
         document.documentElement.hasAttribute('data-sidebar-collapsed')
       );
-      const collapseVisible = await page.locator('#sidebar-collapse-btn').isVisible();
-      const expandVisible = await page.locator('#sidebar-expand-btn').isVisible();
+      const expanded = await page.locator('#sidebar-toggle').getAttribute('aria-expanded');
 
-      return isCollapsed ? expandVisible && !collapseVisible : collapseVisible && !expandVisible;
+      return expanded === (isCollapsed ? 'false' : 'true');
     })
     .toBe(true);
 }
@@ -88,8 +90,7 @@ export async function waitForTopicSidebarReady(page: Page): Promise<void> {
       page.evaluate(() => document.documentElement.hasAttribute('data-topic-sidebar-ready'))
     )
     .toBe(true);
-  await expect(page.locator('#topic-sidebar-collapse-btn')).toBeAttached();
-  await expect(page.locator('#topic-sidebar-expand-btn')).toBeAttached();
+  await expect(page.locator('#sidebar-toggle[data-sidebar-kind="topic"]')).toBeAttached();
   await expect(page.locator('#sidebar-filter-input')).toBeAttached();
   // Topics list (always-visible after the layout restructure) must
   // render with at least one link before downstream tests interact.
@@ -101,17 +102,16 @@ export async function waitForTopicSidebarReady(page: Page): Promise<void> {
       const isCollapsed = await page.evaluate(() =>
         document.documentElement.hasAttribute('data-topic-sidebar-collapsed')
       );
-      const collapseVisible = await page.locator('#topic-sidebar-collapse-btn').isVisible();
-      const expandVisible = await page.locator('#topic-sidebar-expand-btn').isVisible();
+      const expanded = await page.locator('#sidebar-toggle').getAttribute('aria-expanded');
 
-      return isCollapsed ? expandVisible && !collapseVisible : collapseVisible && !expandVisible;
+      return expanded === (isCollapsed ? 'false' : 'true');
     })
     .toBe(true);
 }
 
 export function isNarrowViewport(page: Page): boolean {
   const viewport = page.viewportSize();
-  return Boolean(viewport && viewport.width < 800);
+  return Boolean(viewport && viewport.width < BP.tablet);
 }
 
 export async function revealMobileSiteMenu(page: Page): Promise<void> {

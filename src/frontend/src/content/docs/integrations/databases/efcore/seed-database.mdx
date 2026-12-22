@@ -3,7 +3,7 @@ title: Seed data in a database using Aspire
 description: Learn how to seed database data in Aspire projects using SQL scripts or Entity Framework Core during app startup.
 ---
 
-import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import { Tabs, TabItem } from '@astrojs/starlight/components';
 import { Image } from 'astro:assets';
 import dotnetIcon from '@assets/icons/dotnet.svg';
 import ApiReference from '@components/ApiReference.astro';
@@ -18,6 +18,8 @@ import ApiReference from '@components/ApiReference.astro';
 />
 
 In this article, you learn how to configure Aspire projects to seed data in a database during app startup. Aspire enables you to seed data using database scripts or Entity Framework Core (EF Core) for common platforms such as SQL Server, PostgreSQL, and MySQL.
+
+For PostgreSQL examples, and for other ways to seed a database such as custom dashboard commands, migrations, and Drizzle for JavaScript apps, see [Seed a database with sample data](/fundamentals/database-patterns/?orm=efcore#seed-a-database-with-sample-data).
 
 ## When to seed data
 
@@ -106,6 +108,11 @@ END;
 GO
 ```
 
+The steps to run the script depend on your AppHost language:
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
 You must ensure that this script is copied to the AppHost's output directory, so that Aspire can execute it. Add the following XML to your *.csproj* file:
 
 ```xml title="DatabaseContainers.AppHost.csproj" {11-15}
@@ -138,13 +145,13 @@ You must ensure that this script is copied to the AppHost's output directory, so
 
 Adjust the `Include` parameter to match the path to your SQL script in the project.
 
-Next, in the _AppHost.cs_ file, create the database and run the creation script:
+Then, in the _AppHost.cs_ file, create the database and run the creation script:
 
 ```csharp title="AppHost.cs"
 var sqlserver = builder.AddSqlServer("sqlserver")
     // Configure the container to store data in a volume so that it persists across instances.
     .WithDataVolume()
-    // Keep the container running between app host sessions.
+    // Keep the container running between AppHost sessions.
     .WithLifetime(ContainerLifetime.Persistent);
 
 // Add the database to the application model so that it can be referenced by other resources.
@@ -153,68 +160,108 @@ var addressBookDb = sqlserver.AddDatabase("AddressBook")
     .WithCreationScript(File.ReadAllText(initScriptPath));
 ```
 
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+For a TypeScript AppHost, first run `aspire add sql-server` from your AppHost folder to install the SQL Server hosting integration and regenerate the SDK.
+
+Save the _init.sql_ file in your AppHost folder, or adjust the path to match where your script is. Then, in the _apphost.mts_ file, create the database and run the creation script:
+
+```typescript title="apphost.mts"
+import { readFile } from 'node:fs/promises';
+import { ContainerLifetime, createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const sqlserver = await builder.addSqlServer('sqlserver');
+// Configure the container to store data in a volume so that it persists across instances.
+await sqlserver.withDataVolume();
+// Keep the container running between AppHost sessions.
+await sqlserver.withLifetime(ContainerLifetime.Persistent);
+
+// Add the database to the application model so that it can be referenced by other resources.
+const initScript = await readFile(new URL('./init.sql', import.meta.url), 'utf8');
+const addressBookDb = await sqlserver.addDatabase('AddressBook');
+await addressBookDb.withCreationScript(initScript);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+For a Go AppHost, first run `aspire add sql-server` from your AppHost folder to install the SQL Server hosting integration and regenerate the SDK.
+
+Save the _init.sql_ file in your AppHost folder, or adjust the path to match where your script is. Then, in the _apphost.go_ file, create the database and run the creation script:
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+	"os"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	sqlserver := builder.AddSqlServer("sqlserver")
+	// Configure the container to store data in a volume so that it persists across instances.
+	sqlserver.WithDataVolume()
+	// Keep the container running between AppHost sessions.
+	sqlserver.WithLifetime(aspire.ContainerLifetimePersistent)
+
+	// Add the database to the application model so that it can be referenced by other resources.
+	initScript, err := os.ReadFile("init.sql")
+	if err != nil {
+		log.Fatal(err)
+	}
+	sqlserver.AddDatabase("AddressBook").
+		WithCreationScript(string(initScript))
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
 The preceding code:
 
-- Create a SQL Server container by calling `builder.AddSqlServer()`.
-- Ensures that data is persisted across debugging sessions by calling <ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.WithDataVolume" /> and `WithLifetime(ContainerLifetime.Persistent)`.
-- Obtains the path to the T-SQL script in the output folder.
-- Calls `WithCreationScript()` to create and seed the database.
+- Creates a SQL Server container by calling <ApiReference name="Aspire.Hosting.SqlServerBuilderExtensions.AddSqlServer" />.
+- Ensures that data is persisted across debugging sessions by calling <ApiReference name="Aspire.Hosting.SqlServerBuilderExtensions.WithDataVolume" />, and keeps the container running between sessions by calling <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithLifetime" /> with a persistent lifetime.
+- Reads the T-SQL script from disk.
+- Sets the script as the database's creation script, so that it runs when Aspire creates the database.
 
 </TabItem>
 <TabItem label="PostgreSQL">
 
-With Aspire, you can use the `WithCreationScript()` method in the PostgreSQL integration but, because there is no `USE DATABASE` in PostgreSQL, it only supports operations against the default database. For example, you can issue `CREATE DATABASE` statements to create other databases, but you can't populate them with tables and data. Instead, you must use a bind mount and deploy the setup SQL script to it, so that the data is seeded when the container initializes the database.
+PostgreSQL has no `USE` statement, so a script passed to `WithCreationScript()` runs against the default database. It can create other databases, but it can't add tables and data to them. Instead, copy your seed scripts into the container with <ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.WithInitFiles" />, so that PostgreSQL runs them when it initializes the database.
 
-The following code is an example PostgreSQL script that creates and populates a to do list database:
-
-```sql title="PostgreSQL — init.sql"
--- Postgres init script
-
--- Create the Todos table
-CREATE TABLE IF NOT EXISTS Todos
-(
-    Id SERIAL PRIMARY KEY,
-    Title text UNIQUE NOT NULL,
-    IsComplete boolean NOT NULL DEFAULT false
-);
-
--- Insert some sample data into the Todos table
-INSERT INTO Todos (Title, IsComplete)
-VALUES
-    ('Give the dog a bath', false),
-    ('Wash the dishes', false),
-    ('Do the groceries', false)
-ON CONFLICT DO NOTHING;
-```
-
-In the _AppHost.cs_ file, create the database and mount the folder that contains the SQL script as a bind mount:
-
-```csharp title="AppHost.cs"
-// PostgreSQL container is configured with an auto-generated password by default
-// and supports setting the default database name via an environment variable & running *.sql/*.sh scripts in a bind mount.
-var todosDbName = "Todos";
-
-var postgres = builder.AddPostgres("postgres")
-    // Set the name of the default database to auto-create on container startup.
-    .WithEnvironment("POSTGRES_DB", todosDbName)
-    // Mount the SQL scripts directory into the container so that the init scripts run.
-    .WithBindMount("../DatabaseContainers.ApiService/data/postgres", "/docker-entrypoint-initdb.d")
-    // Configure the container to store data in a volume so that it persists across instances.
-    .WithDataVolume()
-    .WithPgWeb()
-    // Keep the container running between app host sessions.
-    .WithLifetime(ContainerLifetime.Persistent);
-
-// Add the default database to the application model so that it can be referenced by other resources.
-var todosDb = postgres.AddDatabase(todosDbName);
-```
+For an example script and AppHost code, see [Seed a database in a dashboard REPL terminal](/fundamentals/database-patterns/?orm=efcore#seed-a-database-in-a-dashboard-repl-terminal).
 
 </TabItem>
 <TabItem label="Pomelo MySQL">
 
-With Aspire, you can use the `WithCreationScript` method to ensure a MySQL script is run when the database is created. Add SQL code to this script that creates and populates the database, the necessary tables, and other database objects.
+With Aspire, you can use the <ApiReference name="Aspire.Hosting.MySqlBuilderExtensions.WithCreationScript" /> method to ensure a MySQL script is run when the database is created. Add SQL code to this script that creates and populates the database, the necessary tables, and other database objects.
 
-In the following AppHost code, the script is created as a string and passed to the `WithCreationScript` method:
+For a TypeScript or Go AppHost, first run `aspire add mysql` from your AppHost folder to install the MySQL hosting integration and regenerate the SDK.
+
+In the following AppHost code, the script is created as a string and passed to that method:
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
 
 ```csharp title="AppHost.cs"
 var builder = DistributedApplication.CreateBuilder(args);
@@ -256,15 +303,127 @@ var mysqldb = mysql.AddDatabase(catalogDbName)
 builder.Build().Run();
 ```
 
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { ContainerLifetime, createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const catalogDbName = 'catalog';
+
+const mysql = await builder.addMySql('mysql');
+await mysql.withEnvironment('MYSQL_DATABASE', catalogDbName);
+await mysql.withDataVolume();
+await mysql.withLifetime(ContainerLifetime.Persistent);
+await mysql.withPhpMyAdmin();
+
+const creationScript = `
+USE catalog;
+CREATE TABLE IF NOT EXISTS catalog
+(
+    id int(11) NOT NULL AUTO_INCREMENT,
+    name varchar(255) NOT NULL,
+    description varchar(255) NOT NULL,
+    price DECIMAL(18,2) NOT NULL,
+    PRIMARY KEY (id)
+);
+
+-- Insert some sample data into the Catalog table only if the table is empty
+INSERT INTO catalog (name, description, price)
+SELECT *
+FROM (
+        SELECT '.NET Bot Black Hoodie', 'This hoodie will keep you warm while looking cool and representing .NET!', 19.5 UNION ALL
+        SELECT '.NET Black & White Mug', 'The perfect place to keep your favorite beverage while you code.', 8.5 UNION ALL
+        SELECT 'Prism White T-Shirt', "It's a t-shirt, it's white, and it can be yours.", 12
+    ) data
+-- This clause ensures the rows are only inserted if the table is empty
+WHERE NOT EXISTS (SELECT NULL FROM catalog)
+`;
+
+const mysqldb = await mysql.addDatabase(catalogDbName);
+await mysqldb.withCreationScript(creationScript);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+const creationScript = `
+USE catalog;
+CREATE TABLE IF NOT EXISTS catalog
+(
+    id int(11) NOT NULL AUTO_INCREMENT,
+    name varchar(255) NOT NULL,
+    description varchar(255) NOT NULL,
+    price DECIMAL(18,2) NOT NULL,
+    PRIMARY KEY (id)
+);
+
+-- Insert some sample data into the Catalog table only if the table is empty
+INSERT INTO catalog (name, description, price)
+SELECT *
+FROM (
+        SELECT '.NET Bot Black Hoodie', 'This hoodie will keep you warm while looking cool and representing .NET!', 19.5 UNION ALL
+        SELECT '.NET Black & White Mug', 'The perfect place to keep your favorite beverage while you code.', 8.5 UNION ALL
+        SELECT 'Prism White T-Shirt', "It's a t-shirt, it's white, and it can be yours.", 12
+    ) data
+-- This clause ensures the rows are only inserted if the table is empty
+WHERE NOT EXISTS (SELECT NULL FROM catalog)
+`
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	catalogDbName := "catalog"
+
+	mysql := builder.AddMySql("mysql")
+	mysql.WithEnvironment("MYSQL_DATABASE", catalogDbName)
+	mysql.WithDataVolume()
+	mysql.WithLifetime(aspire.ContainerLifetimePersistent)
+	mysql.WithPhpMyAdmin()
+
+	mysql.AddDatabase(catalogDbName).
+		WithCreationScript(creationScript)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+The TypeScript and Go examples leave the backtick quotes off the table and column names in the script, because backticks end a template literal in TypeScript and a raw string in Go. MySQL doesn't need the quotes for these names.
+
 The preceding code:
 
-- Create a MySQL container by calling `builder.AddMySql()`.
+- Creates a MySQL container by calling <ApiReference name="Aspire.Hosting.MySqlBuilderExtensions.AddMySql" />.
 - Uses the `MYSQL_DATABASE` environment variable to name the database `catalog`.
-- Ensures that data is persisted across debugging sessions by calling `WithDataVolume()` and `WithLifetime(ContainerLifetime.Persistent)`.
-- Create a second container that runs the PHP My Admin user interface for MySQL.
-- Calls `WithCreationScript()` to create and seed the database.
+- Ensures that data is persisted across debugging sessions by calling <ApiReference name="Aspire.Hosting.MySqlBuilderExtensions.WithDataVolume" />, and keeps the container running between sessions by calling <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithLifetime" /> with a persistent lifetime.
+- Creates a second container that runs the phpMyAdmin user interface for MySQL by calling <ApiReference name="Aspire.Hosting.MySqlBuilderExtensions.WithPhpMyAdmin" />.
+- Sets the script as the database's creation script, so that it runs when Aspire creates the database.
 
-If you run this code, you can use the PHP My Admin resource to check that a table called **catalog** has been created and populated with products.
+If you run this code, you can check that a table called **catalog** has been created and populated with products. In the dashboard, open phpMyAdmin from the **Manage** link on the `mysql` resource.
 
 </TabItem>
 </Tabs>
@@ -341,59 +500,7 @@ if (app.Environment.IsDevelopment())
 </TabItem>
 <TabItem label="PostgreSQL">
 
-```csharp title="Program.cs"
-builder.AddNpgsqlDbContext<TicketContext>("TicketsDB",
-    configureDbContextOptions: options =>
-{
-    if (builder.Environment.IsDevelopment())
-    {
-        options.UseSeeding((context, _) =>
-        {
-            var testTicket = context.Set<SupportTicket>()
-                .FirstOrDefault(t => t.Title == "Test Ticket 1");
-            if (testTicket is null)
-            {
-                context.Set<SupportTicket>().Add(new SupportTicket
-                {
-                    Title = "Test Ticket 1",
-                    Description = "This is a test ticket"
-                });
-                context.SaveChanges();
-            }
-
-        });
-    
-        options.UseAsyncSeeding(async (context, _, cancellationToken) =>
-        {
-            var testTicket = await context.Set<SupportTicket>()
-                .FirstOrDefaultAsync(t => t.Title == "Test Ticket 1", cancellationToken);
-            if (testTicket is null)
-            {
-                context.Set<SupportTicket>().Add(new SupportTicket
-                {
-                    Title = "Test Ticket 1",
-                    Description = "This is a test ticket"
-                });
-                await context.SaveChangesAsync(cancellationToken);
-            }
-        });
-    }
-});
-
-var app = builder.Build();
-
-app.MapDefaultEndpoints();
-
-if (app.Environment.IsDevelopment())
-{
-    // Ensure database is created and seeded
-    using (var scope = app.Services.CreateScope())
-    {
-        var context = scope.ServiceProvider.GetRequiredService<TicketContext>();
-        await context.Database.EnsureCreatedAsync();
-    }
-}
-```
+For a PostgreSQL example, see [Seed a database on startup or using a custom command](/fundamentals/database-patterns/?orm=efcore#seed-a-database-on-startup-or-using-a-custom-command).
 
 </TabItem>
 <TabItem label="Pomelo MySQL">
@@ -468,124 +575,15 @@ The `UseSeeding` and `UseAsyncSeeding` methods provide several advantages over m
 
 ### Seed data manually
 
-You can also seed data in Aspire projects using EF Core by explicitly running migrations during startup. EF Core handles underlying database connections and schema creation for you, which eliminates the need to use volumes or run SQL scripts during container startup.
+You can also seed data with your own code, outside the `UseSeeding` and `UseAsyncSeeding` options. For example, you can add rows from an endpoint that you call with a custom dashboard command, so that you seed only when you choose. For an example, see [Seed a database on startup or using a custom command](/fundamentals/database-patterns/?orm=efcore#seed-a-database-on-startup-or-using-a-custom-command).
 
 :::caution
-These types of configurations should only be done during development, so make sure to add a conditional that checks your current environment context.
+Run manual seed code only during development. Check the environment before you run it.
 :::
-
-Add the following code to the `Program.cs` file of your **API Service** project.
-
-<Tabs syncKey="efcore-db-provider">
-<TabItem label="SQL Server">
-
-```csharp title="Program.cs"
-// Register DbContext class
-builder.AddSqlServerDbContext<TicketContext>("sqldata");
-
-var app = builder.Build();
-
-app.MapDefaultEndpoints();
-
-if (app.Environment.IsDevelopment())
-{
-    // Retrieve an instance of the DbContext class and manually run migrations during startup
-    using (var scope = app.Services.CreateScope())
-    {
-        var context = scope.ServiceProvider.GetRequiredService<TicketContext>();
-        context.Database.Migrate();
-
-        // Manually seed data
-        if (!context.Tickets.Any())
-        {
-            context.Tickets.AddRange(
-                new Ticket
-                {
-                    Title = "Example Ticket", 
-                    Description = "This is a sample ticket for testing"
-                }
-            );
-            context.SaveChanges();
-        }
-    }
-}
-```
-
-</TabItem>
-<TabItem label="PostgreSQL">
-
-```csharp title="Program.cs"
-// Register DbContext class
-builder.AddNpgsqlDbContext<TicketContext>("sqldata");
-
-var app = builder.Build();
-
-app.MapDefaultEndpoints();
-
-if (app.Environment.IsDevelopment())
-{
-    // Retrieve an instance of the DbContext class and manually run migrations during startup
-    using (var scope = app.Services.CreateScope())
-    {
-        var context = scope.ServiceProvider.GetRequiredService<TicketContext>();
-        context.Database.Migrate();
-
-        // Manually seed data
-        if (!context.Tickets.Any())
-        {
-            context.Tickets.AddRange(
-                new Ticket
-                {
-                    Title = "Example Ticket", 
-                    Description = "This is a sample ticket for testing"
-                }
-            );
-            context.SaveChanges();
-        }
-    }
-}
-```
-
-</TabItem>
-<TabItem label="Pomelo MySQL">
-
-```csharp title="Program.cs"
-// Register DbContext class
-builder.AddMySqlDataSource<TicketContext>("sqldata");
-
-var app = builder.Build();
-
-app.MapDefaultEndpoints();
-
-if (app.Environment.IsDevelopment())
-{
-    // Retrieve an instance of the DbContext class and manually run migrations during startup
-    using (var scope = app.Services.CreateScope())
-    {
-        var context = scope.ServiceProvider.GetRequiredService<TicketContext>();
-        context.Database.Migrate();
-
-        // Manually seed data
-        if (!context.Tickets.Any())
-        {
-            context.Tickets.AddRange(
-                new Ticket
-                {
-                    Title = "Example Ticket", 
-                    Description = "This is a sample ticket for testing"
-                }
-            );
-            context.SaveChanges();
-        }
-    }
-}
-```
-
-</TabItem>
-</Tabs>
 
 ## See also
 
+- [Aspire database patterns](/fundamentals/database-patterns/?orm=efcore)
 - [Apply EF Core migrations in Aspire](/integrations/databases/efcore/migrations/)
 - [Aspire orchestration overview](/get-started/app-host/)
 - [EF Core seeding documentation](https://learn.microsoft.com/ef/core/modeling/data-seeding)

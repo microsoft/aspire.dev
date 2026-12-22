@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { dismissCookieConsentIfVisible, waitForAccessibilityEnhancements } from './helpers';
+import { dismissCookieConsentIfVisible, waitForAccessibilityEnhancements, BP } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' });
@@ -107,7 +107,7 @@ test('phone toolbar keeps primary actions and consistent icon geometry', async (
     '/reference/api/csharp/',
   ]) {
     await open(page, path);
-    for (const width of [320, 360, 390, 430, 799]) {
+    for (const width of [320, 360, 390, 430, BP.tablet - 1]) {
       await page.setViewportSize({ width, height: 844 });
       const header = page.getByRole('banner');
       const menu = page.locator('starlight-menu-button button');
@@ -122,7 +122,6 @@ test('phone toolbar keeps primary actions and consistent icon geometry', async (
         expect((await header.locator('site-search svg').boundingBox())!.width).toBe(18);
       }
       expect((await menu.locator('.open-menu').boundingBox())!.width).toBe(18);
-      await expect(header.locator('.title-wrapper .sl-badge')).toBeHidden();
       await expect(header.locator('.right-group-mobile a')).toHaveCount(1);
       await expectReflow(page);
     }
@@ -169,7 +168,7 @@ test('shared menus announce state, keep filters usable and restore focus after n
   await expect(returnedMenu).toHaveAttribute('aria-expanded', 'false');
 });
 
-test('environment badges remain visible on desktop and hide only in compact headers', async ({
+test('the environment badge sits in the footer to the left of the commit SHA', async ({
   page,
 }, testInfo) => {
   test.skip(
@@ -179,26 +178,21 @@ test('environment badges remain visible on desktop and hide only in compact head
   for (const path of ['/', '/get-started/install-cli/', '/reference/api/csharp/']) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await open(page, path);
-    // Public production builds omit the label; use the same badge markup to exercise its CSS.
-    await page.locator('header .title-wrapper').evaluate((wrapper) => {
-      if (wrapper.querySelector('.sl-badge')) return;
-      const badge = document.createElement('span');
-      badge.className = 'sl-badge tip small';
-      badge.textContent = 'staging';
-      wrapper.classList.add('has-environment-badge');
-      wrapper.append(badge);
-    });
-    const badge = page.locator('header .title-wrapper .sl-badge');
-    for (const width of [1440, 1024, 390, 320, 1440]) {
+    const badge = page.locator('.footer-bottom .environment-badge');
+    test.skip((await badge.count()) === 0, 'Builds without PUBLIC_ENVIRONMENT_BADGE omit it.');
+    await expect(page.locator('header .sl-badge')).toHaveCount(0);
+    const sha = page.locator('.footer-bottom .commit-link');
+    for (const width of [1440, 1024, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
-      if (width >= 800) await expect(badge).toBeVisible();
-      else await expect(badge).toBeHidden();
+      await badge.scrollIntoViewIfNeeded();
+      await expect(badge).toBeVisible();
+      if (await sha.count()) {
+        const [b, s] = [(await badge.boundingBox())!, (await sha.boundingBox())!];
+        expect(b.x + b.width).toBeLessThanOrEqual(s.x);
+        expect(Math.abs(b.y + b.height / 2 - (s.y + s.height / 2))).toBeLessThan(2);
+      }
+      await expectReflow(page);
     }
-    await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
-    await expect(page.locator('html')).toHaveAttribute('data-mobile-layout', '');
-    await expect(badge).toBeHidden();
-    await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
-    await expect(badge).toBeVisible();
   }
 });
 

@@ -1,0 +1,314 @@
+---
+title: 为 SQL Server 托管使用社区扩展
+description: 使用 Community Toolkit 的 Adminer、DbGate 和 dbx 管理界面修饰官方 Aspire SQL Server 资源。
+---
+
+import { Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+import { Image } from 'astro:assets';
+import sqlIcon from '@assets/icons/sql-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<Image
+  src={sqlIcon}
+  alt="SQL Server 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+Aspire Community Toolkit SQL Server 托管扩展包为 [Aspire.Hosting.SqlServer](https://www.nuget.org/packages/Aspire.Hosting.SqlServer) 托管包提供了额外功能。
+
+此包提供以下功能：
+
+- [Adminer](https://adminer.org/) 管理 UI
+- [DbGate](https://dbgate.org/) 管理 UI
+- dbx 管理 UI
+
+## 托管集成
+
+要开始使用 Aspire Community Toolkit SQL Server 托管扩展，请在 AppHost 项目中安装 [CommunityToolkit.Aspire.Hosting.SqlServer.Extensions](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.SqlServer.Extensions) NuGet 包。
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.SqlServer.Extensions" />
+
+对于 TypeScript 和 Go AppHost，请将 Community Toolkit SQL Server 扩展包添加到 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.SqlServer.Extensions": "*"
+  }
+}
+```
+
+## 添加管理 UI
+
+### DbGate 管理 UI
+
+要添加 [DbGate](https://dbgate.org/) 管理 UI，请使用 <ApiReference name="Aspire.Hosting.SqlServerBuilderExtensions.WithDbGate" /> 修饰官方 `SqlServerServerResource` 生成器：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sqlserver = builder.AddSqlServer("sqlserver")
+    .WithDbGate();
+
+builder.AddDotnetProject("api", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(sqlserver);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const sqlserver = await builder.addSqlServer('sqlserver');
+await sqlserver.withDbGate();
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(sqlserver);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+sqlserver := builder.AddSqlServer("sqlserver").
+	WithDbGate()
+
+builder.AddGoApp("api", "./api").
+	WithReference(sqlserver)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+这会在 AppHost 中添加一个新的 DbGate 资源，可从 Aspire 仪表板访问。DbGate 是一款全面的数据库管理工具，提供基于 Web 的界面来管理 SQL Server 数据库。
+
+### Adminer 管理 UI
+
+要添加 [Adminer](https://adminer.org/) 管理 UI，请使用 <ApiReference name="Aspire.Hosting.SqlServerBuilderExtensions.WithAdminer" /> 修饰官方 `SqlServerServerResource` 生成器：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sqlserver = builder.AddSqlServer("sqlserver")
+    .WithAdminer();
+
+builder.AddDotnetProject("api", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(sqlserver);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const sqlserver = await builder.addSqlServer('sqlserver');
+await sqlserver.withAdminer();
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(sqlserver);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+sqlserver := builder.AddSqlServer("sqlserver").
+	WithAdminer()
+
+builder.AddGoApp("api", "./api").
+	WithReference(sqlserver)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+这会在 AppHost 中添加一个新的 Adminer 资源，可从 Aspire 仪表板访问。Adminer 是一款轻量级数据库管理工具，提供用于数据库操作的简单 Web 界面。
+
+### 同时使用两种管理 UI
+
+你可以在同一个 SQL Server 资源上同时使用两种管理 UI：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sqlserver = builder.AddSqlServer("sqlserver")
+    .WithDbGate()
+    .WithAdminer();
+
+builder.AddDotnetProject("api", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(sqlserver);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const sqlserver = await builder.addSqlServer('sqlserver');
+await sqlserver.withDbGate();
+await sqlserver.withAdminer();
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(sqlserver);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+sqlserver := builder.AddSqlServer("sqlserver").
+	WithDbGate().
+	WithAdminer()
+
+builder.AddGoApp("api", "./api").
+	WithReference(sqlserver)
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+### dbx 管理 UI
+
+[dbx](https://github.com/t8y2/dbx) 是一款轻量级、基于 Web 的数据库客户端，也是 DbGate 和 Adminer 之外的替代管理 UI。使用 <ApiReference name="Aspire.Hosting.SqlServerBuilderExtensions.WithDbx" /> 添加一个为 SQL Server 资源配置的 dbx 子资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sqlserver = builder.AddSqlServer("sqlserver")
+    .WithDbx();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const sqlserver = await builder.addSqlServer('sqlserver');
+await sqlserver.withDbx({
+  containerName: 'sqlserver-dbx',
+  imageTag: '0.5.33',
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddSqlServer("sqlserver").
+	WithDbx(aspire.DbxContainerName("sqlserver-dbx"),
+		aspire.DbxImageTag("0.5.33"))
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+</Tabs>
+
+C# 重载接受可选的容器配置回调和 `containerName`。TypeScript 和 Go 绑定接受可选的 `containerName` 和 `imageTag` 值。
+
+## 另请参阅
+
+- [Adminer 文档](https://www.adminer.org/)
+- [DbGate 文档](https://dbgate.org/)
+- [SQL Server 托管集成](/zh-cn/integrations/databases/sql-server/sql-server-host/)
+- [连接到 SQL Server](/zh-cn/integrations/databases/sql-server/sql-server-connect/)
+- [Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire)
+- [Aspire 集成概述](/zh-cn/integrations/overview/)
+- [Aspire GitHub 存储库](https://github.com/microsoft/aspire)

@@ -1,0 +1,89 @@
+---
+title: Azure AI 搜索集成入门
+description: 了解 Aspire Azure AI 搜索集成如何预配 Azure AI 搜索资源，并为矢量搜索和全文搜索配置 .NET 客户端。
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import searchIcon from '@assets/icons/azure-search-icon.png';
+
+<Image
+  src={searchIcon}
+  alt="Azure AI 搜索徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Azure AI 搜索](https://learn.microsoft.com/azure/search/) 是一种企业级信息检索系统，适用于你引入搜索索引，并通过查询和应用向用户呈现的异构内容。它附带一整套高级搜索技术，专为任何规模的高性能应用程序而构建。Aspire Azure AI 搜索集成让你将 Azure AI 搜索服务建模为 AppHost 中的一等资源，然后把连接信息交给任何消费应用——无论使用哪种语言。
+
+## 为什么将 Azure AI 搜索与 Aspire 一起使用
+
+通过 Aspire 添加 Azure AI 搜索——而不是手动配置连接字符串和凭据——为你带来以下好处：
+
+- **自动 Azure 预配。** Aspire 会生成并应用 Bicep，以合理的默认值预配你的 Azure AI 搜索服务。应用必须配置相应的 Azure 订阅和位置。有关详细信息，请参阅[本地预配：配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)。
+- **默认启用基于角色的访问。** 托管集成会自动生成角色分配（`SearchIndexDataContributor` 和 `SearchServiceContributor`），因此消费应用使用托管标识而不是 API 密钥进行身份验证。
+- **跨语言一致的连接信息。** 一旦从消费应用中引用搜索资源，Aspire 就会以可预测的格式将连接属性作为环境变量注入，这些属性适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **仪表板可观测性。** 搜索资源会与其他服务一起显示在 Aspire 仪表板中，并包含状态和遥测。
+- **一流的 C# 客户端集成。** C# 应用可以使用 `Aspire.Azure.Search.Documents` 包实现依赖注入、运行状况检查和 OpenTelemetry，所有这些都从同一资源名称配置。
+- **支持现有服务。** 连接到已部署的 Azure AI 搜索实例，而无需更改 AppHost 模型。
+
+## 各部分如何协同工作
+
+Azure AI 搜索集成包含两个方面：一个**托管集成**，用于在 AppHost 中为搜索资源建模；以及一个供引用该资源的消费应用使用的**连接方案**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service search(aspire:azure-search)[Azure AI Search] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:search
+  search:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，将 Azure AI 搜索服务建模为资源。**客户端集成**位于每个消费应用中，使用 Aspire 注入的连接信息与搜索服务通信。
+
+实现这一目标需要两步：在 AppHost 中为 Azure AI 搜索资源建模，然后从每个需要它的应用连接到它。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Azure AI 搜索建模
+
+    将 Azure AI 搜索托管集成添加到 AppHost，然后声明一个 Azure AI 搜索资源，并从需要与该服务通信的应用中引用它。[Azure AI 搜索托管集成](/zh-cn/integrations/cloud/azure/azure-ai-search/azure-ai-search-host/)一文介绍了每项功能——添加资源、连接到现有服务、自定义预配基础结构和角色分配——并提供了 C# 与 TypeScript 的并排示例。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-ai-search/azure-ai-search-host/'>
+        在 AppHost 中设置 Azure AI 搜索
+    </LinkButton>
+
+2. ### 从消费应用进行连接
+
+    当你从消费应用引用 Azure AI 搜索资源时，Aspire 会以环境变量的形式注入其连接信息。有关连接属性参考以及 C#、Go、Python 和 TypeScript 的分语言示例（包括完整的 C# 客户端集成），请参阅[连接到 Azure AI 搜索](/zh-cn/integrations/cloud/azure/azure-ai-search/azure-ai-search-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-ai-search/azure-ai-search-connect/'>
+        连接到 Azure AI 搜索
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Azure AI 搜索文档](https://learn.microsoft.com/azure/search/)
+- [本地预配：配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)
+- [使用现有 Azure 资源](/zh-cn/integrations/cloud/azure/overview/#使用现有-azure-资源)

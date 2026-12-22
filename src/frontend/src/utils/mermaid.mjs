@@ -39,7 +39,7 @@ const localLogos = {
   k6: ['k6-icon.svg'],
   lavinmq: ['lavinmq-icon.png'],
   mailpit: ['mailpit-icon.svg', 'mailpit-light-icon.svg'],
-  'microsoft-foundry': ['azure-ai-foundry-icon.png'],
+  'microsoft-foundry': ['foundry-icon.png'],
   powershell: ['powershell-icon.png'],
   ravendb: ['ravendb-light-icon.png', 'ravendb-icon.png'],
   seq: ['seq-icon.png'],

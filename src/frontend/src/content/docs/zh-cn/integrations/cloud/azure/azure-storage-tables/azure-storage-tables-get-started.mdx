@@ -1,0 +1,91 @@
+---
+title: Azure 表存储集成入门
+description: 了解为什么要使用 Aspire Azure 表存储集成，以及它们如何在你的 Aspire AppHost 中协同工作。
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import tableIcon from '@assets/icons/azure-table-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={tableIcon}
+  alt="Azure 表存储徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Azure 表存储](https://learn.microsoft.com/azure/storage/tables/)是用于半结构化数据的 NoSQL 键值存储，构建在 Azure 存储之上。使用 Aspire Azure 表存储集成，你可以在 AppHost 中将 Azure 存储帐户及其表终结点建模为一等资源，然后将连接信息交给任何消费应用——无论使用哪种语言。
+
+## 为什么将 Azure 表存储与 Aspire 一起使用
+
+通过 Aspire 添加 Azure 表存储——而不是手动配置连接字符串和服务 URI——可为你带来以下好处：
+
+- **零配置本地开发。** Aspire 会自动运行 [Azurite](https://learn.microsoft.com/azure/storage/common/storage-use-azurite) 模拟器，因此无需 Azure 订阅即可进行开发和测试。
+- **跨语言一致的连接信息。** 一旦从消费应用引用表存储资源，Aspire 就会以可预测的格式将连接属性注入为环境变量，该格式适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **内置 Azure 预配。** 调用 <ApiReference name="Aspire.Hosting.AzureStorageExtensions.AddAzureStorage" /> 会隐式启用 <ApiReference name="Aspire.Hosting.AzureProvisionerExtensions.AddAzureProvisioning" />；当你面向真实的 Azure 订阅时，它会在应用启动期间动态生成 Azure 资源。
+- **仪表板可观测性。** 存储资源会与其他服务一起显示在 Aspire 仪表板中，并包含日志、状态和遥测。
+- **一流的 C# 客户端集成。** C# 应用可以使用 `Aspire.Azure.Data.Tables` 包实现依赖注入、运行状况检查和 OpenTelemetry，所有这些都通过同一资源名称接入。
+- **从模拟器到云的升级路径。** 同一 AppHost 模型既可在本地模拟器模式下运行，也可针对真实的 Azure 存储帐户运行——无需更改消费应用代码即可切换模式。
+
+## 各部分如何协同工作
+
+Azure 表存储集成包含两个方面：一个**托管集成**，用于在 AppHost 中为存储资源建模；以及一个供引用该资源的消费应用使用的**连接方案**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service storage(aspire:azure-storage)[Azure Storage account] in apphost
+  service tables(aspire:azure-storage-tables)[table storage] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:storage
+  storage:R --> L:tables
+  tables:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，为 Azure 存储帐户和表资源建模。**客户端集成**位于每个消费应用中，使用 Aspire 注入的连接信息与表存储通信。
+
+实现这一目标需要两步：在 AppHost 中为 Azure 表存储资源建模，然后从每个需要它的应用连接到这些资源。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Azure 表存储建模
+
+    将 Azure 表存储托管集成添加到 AppHost，然后声明一个存储帐户和一个表资源，并从需要与表通信的应用引用它们。[Azure 表存储托管集成](/zh-cn/integrations/cloud/azure/azure-storage-tables/azure-storage-tables-host/)一文介绍了每项功能——模拟器配置、数据卷、现有帐户等——并提供了 C# 与 TypeScript 的并排示例。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-storage-tables/azure-storage-tables-host/'>
+        在 AppHost 中设置 Azure 表存储
+    </LinkButton>
+
+2. ### 从消费应用进行连接
+
+    当你从消费应用引用 Azure 表存储资源时，Aspire 会将其连接信息作为环境变量注入。有关连接属性参考以及 C#、Go、Python 和 TypeScript 的分语言示例（包括完整的 C# 客户端集成），请参阅[连接到 Azure 表存储](/zh-cn/integrations/cloud/azure/azure-storage-tables/azure-storage-tables-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/cloud/azure/azure-storage-tables/azure-storage-tables-connect/'>
+        连接到 Azure 表存储
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Azure Blob 存储集成](/zh-cn/integrations/cloud/azure/azure-storage-blobs/azure-storage-blobs-get-started/)
+- [Azure 队列存储集成](/zh-cn/integrations/cloud/azure/azure-storage-queues/azure-storage-queues-get-started/)

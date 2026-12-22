@@ -1,0 +1,377 @@
+---
+title: 在对话框中显示交互式终端
+description: 使用 PromptTerminalAsync 在仪表板对话框中显示交互式工具、协调取消操作，并管理终端和交互的生命周期。
+---
+
+import ThemeImage from '@components/ThemeImage.astro';
+import terminalInteractionDark from '@assets/dashboard/terminals/terminal-interaction.png';
+import terminalInteractionLight from '@assets/dashboard/terminals/terminal-interaction-light.png';
+
+## 终端交互
+
+`PromptTerminalAsync(message, terminal, options, cancellationToken)` 会在仪表板对话框中显示现有终端。它适用于交互式工具、身份验证流程，或用户应当能够观察并取消的自动化操作。要创建终端，请从 AppHost 的依赖项注入容器中解析 [`TerminalService`](/zh-cn/dashboard/ephemeral-terminals/)。
+
+下面的示例展示了保存所选设置之后的本地配置工作流：
+
+<ThemeImage
+  dark={terminalInteractionDark}
+  light={terminalInteractionLight}
+  alt="Aspire 仪表板终端交互，显示本地目录设置工作流及其已保存的配置。"
+/>
+
+有关 AppHost 拥有的会话与资源拥有的会话之间的区别，请参阅 [Aspire 13.6 中的 AppHost 终端](/zh-cn/whats-new/aspire-13-6/#apphost-终端与自动化)和[资源终端](/zh-cn/app-host/with-terminal/)。
+
+:::caution[实验性 API]
+`PromptTerminalAsync`、`TerminalInteractionOptions`、`TerminalContext` 以及终端创作 API 会发出诊断 `ASPIRETERMINAL001`。示例中对其进行了显式确认。
+:::
+
+:::note[受支持的上下文]
+终端交互面向仪表板工作流，不会在 CLI 的发布/部署提示中呈现。在提示之前请检查 `IInteractionService.IsAvailable`，但不要把它当作发布/部署工作流中是否支持终端对话框的检查。可用的服务可以在没有 CLI 对话框的情况下运行终端交互的 `Work` 回调；如果没有 work 或外部完成，提示可能一直等待到取消。目前尚未向 TypeScript AppHost 导出创建 AppHost 终端和调用 `PromptTerminalAsync`；其他交互操作请参阅[交互服务指南](/zh-cn/extensibility/interaction-service/)。
+:::
+
+使用 `TerminalPlacement.Dialog` 创建终端。所提供的句柄必须是**在同一 AppHost 的 `TerminalService` 中注册的完全相同的实例**。已释放的句柄、来自其他 AppHost 的句柄，或使用 `Dock`、`None` 或 `ResourceView` 放置方式的终端，会在发布对话框之前被拒绝。
+
+调用方控制终端的生命周期：
+
+1. 创建终端并保留其句柄。
+2. 调用 `terminal.Start()` 安排其工作负载，而不等待输出。
+3. 等待 `PromptTerminalAsync` 借用该终端进行交互。
+4. 如有需要，复用该活动终端，然后在调用方完成时将其释放。
+
+交互**从不会释放或停止终端**。提示完成、取消以及查看器断开连接都不会转移所有权。断开连接的查看器可以重新连接到待处理的交互。终端进程退出同样不会完成该交互。
+
+### 控制工作和取消
+
+设置 `TerminalInteractionOptions.Title` 以提供可选的对话框标题。设置 `PrimaryButtonText = "Cancel"` 以显示取消按钮；默认情况下**没有按钮**。无论标签文字是什么，主按钮请求的是取消，而不是成功提交。次要按钮和关闭按钮不会显示。
+
+使用 `TerminalInteractionOptions.Work`（一个 `Func<TerminalContext, Task>`）在交互发布后运行工作：
+
+- 回调成功完成会关闭对话框并返回成功的 `InteractionResult<bool>`。
+- 用户取消或提供的令牌被取消会关闭对话框，并发出 `TerminalContext.CancellationToken` 信号。提示会**等待回调完成**后才返回已取消的结果。请把该令牌传递给自动化调用、延迟和其他异步工作；忽略该令牌的回调可能会无限期地延迟完成。
+- 回调失败会在交互被移除后传播给调用方。与交互取消无关的 `OperationCanceledException` 也会传播。
+- 如果没有 `Work`，提示会等待显式完成交互、可选的取消按钮，或外部取消。它不会等待进程退出。
+
+当命令拥有整个工作流时，请对对话框终端使用 `await using`。此时取消会在**控制离开该作用域并释放终端时**停止 AppHost 拥有的工作负载，而不是因为提示本身拥有该进程。
+
+### 引导身份验证流程
+
+此示例在 Linux 或 macOS 上运行，需要 `/bin/bash`、位于 `PATH` 上的 Azure CLI，以及可用于 `tools` 命令资源的 Docker。它在本地启动 `az login --use-device-code`，让用户在浏览器中完成身份验证，并在包装脚本报告完成时关闭对话框。
+
+包装脚本在 `az login` 完成后有意保持活动状态。对已停止的 AppHost 拥有的终端进行屏幕读取会抛出异常，因此必须在终端工作负载仍在运行时观察到完成标记。随后由外层的 `await using` 执行清理。
+
+:::caution[凭据与终端可见性]
+仅当你打算登录时才运行此示例。设备代码是敏感的：不要记录、录制或共享终端屏幕，并且只向受信任的用户公开仪表板。请在浏览器中完成身份验证；不要通过 `SendTextAsync`、参数或源代码发送密码、令牌或客户端机密。`--output none` 会抑制账户结果，但不会抑制设备代码说明。Azure CLI 凭据存储在其常规本地凭据缓存中，释放终端不会移除它们。
+:::
+
+```csharp title="AppHost.cs"
+using Microsoft.Extensions.DependencyInjection;
+
+#pragma warning disable ASPIRETERMINAL001
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddContainer("tools", "alpine", "3.22")
+    .WithArgs("sleep", "infinity")
+    .WithCommand("azure-login", "Sign in to Azure", async commandContext =>
+    {
+        var interactions = commandContext.Services
+            .GetRequiredService<IInteractionService>();
+        if (!interactions.IsAvailable)
+        {
+            return CommandResults.Failure("Sign in from the dashboard.");
+        }
+
+        var terminals = commandContext.Services
+            .GetRequiredService<TerminalService>();
+        await using var terminal = terminals.CreateTerminal(new TerminalLaunchOptions
+        {
+            Title = "Azure sign-in",
+            Executable = "/bin/bash",
+            Arguments =
+            [
+                "-c",
+                """
+                if az login --use-device-code --output none; then
+                    printf '\nASPIRE_LOGIN_SUCCEEDED\n'
+                else
+                    printf '\nASPIRE_LOGIN_FAILED\n'
+                fi
+                printf 'ASPIRE_LOGIN_FINISHED\n'
+                read -r finish
+                """
+            ],
+            Placement = TerminalPlacement.Dialog
+        });
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(
+            commandContext.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromMinutes(5));
+        terminal.Start();
+
+        var signedIn = false;
+        var result = await interactions.PromptTerminalAsync(
+            "Follow the Azure CLI instructions to sign in in your browser.",
+            terminal,
+            new TerminalInteractionOptions
+            {
+                Title = "Sign in to Azure",
+                PrimaryButtonText = "Cancel",
+                Work = async context =>
+                {
+                    await terminal.WaitForTextAsync(
+                        "ASPIRE_LOGIN_FINISHED",
+                        TimeSpan.FromMinutes(5),
+                        context.CancellationToken);
+                    signedIn = terminal.GetScreenText().Contains(
+                        "ASPIRE_LOGIN_SUCCEEDED", StringComparison.Ordinal);
+                }
+            },
+            timeout.Token);
+
+        return !result.Canceled && signedIn
+            ? CommandResults.Success()
+            : CommandResults.Failure("Sign-in was canceled or didn't succeed.");
+    });
+
+builder.Build().Run();
+```
+
+五分钟的上限可防止无人值守的提示无限等待。请根据你的身份验证提供程序调整该上限。终端会独立启动；`Work` 观察应用层面的完成情况，而不是某个凭空创造的终端进程退出 API。
+
+### 自动化猜数字游戏
+
+此示例改编自上游的[终端交互命令](https://github.com/microsoft/aspire/blob/1a8582231734df69b8af9487153bc67fa963b7e8/playground/Terminals/Terminals.AppHost/TerminalInteractionCommands.cs)。它会提示输入上限，启动一个普通的控制台游戏，并在仪表板显示每次猜测的同时用二分搜索求解。
+
+要复现它：
+
+1. 使用 Aspire 13.6 或更高版本的 C# AppHost、Docker，以及用于基于文件的应用的 .NET 10 或更高版本。
+2. 把上游的 [`numberguess.cs`](https://github.com/microsoft/aspire/blob/1a8582231734df69b8af9487153bc67fa963b7e8/playground/Terminals/Terminals.AppHost/Scripts/numberguess.cs) 复制到 AppHost 目录下的 `Scripts/numberguess.cs`。保持其提示和回复格式不变。它在猜中后会刻意再等待一次输入，以便终端在最后一次屏幕读取前保持活动状态。
+3. 使用这个完整的 AppHost 并运行它。在仪表板的 `tools` 资源上选择 **Play number guess**。
+
+对于基于项目的 AppHost，请把下面的 ItemGroup 添加到 AppHost 的 `.csproj` 文件中，这样游戏就不会作为 AppHost 本身的一部分被编译。示例会从其源目录启动脚本：
+
+```xml title="AppHost.csproj — exclude the standalone game"
+<ItemGroup>
+  <Compile Remove="Scripts/numberguess.cs" />
+</ItemGroup>
+```
+
+```csharp title="AppHost.cs"
+using System.Globalization;
+using Microsoft.Extensions.DependencyInjection;
+
+#pragma warning disable ASPIRETERMINAL001
+
+var builder = DistributedApplication.CreateBuilder(args);
+var scriptPath = Path.Combine(builder.AppHostDirectory, "Scripts", "numberguess.cs");
+var dotnet = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH")
+    is { Length: > 0 } hostPath ? hostPath : "dotnet";
+
+builder.AddContainer("tools", "alpine", "3.22")
+    .WithArgs("sleep", "infinity")
+    .WithCommand("number-guess", "Play number guess", async commandContext =>
+    {
+        var interactions = commandContext.Services
+            .GetRequiredService<IInteractionService>();
+        if (!interactions.IsAvailable)
+        {
+            return CommandResults.Failure("Play from the dashboard.");
+        }
+
+        var input = await interactions.PromptInputsAsync(
+            "Number guess", "Choose an upper limit.",
+            [
+                new InteractionInput
+                {
+                    Name = "limit",
+                    Label = "Upper limit",
+                    InputType = InputType.Number,
+                    Value = "100",
+                    Required = true
+                }
+            ],
+            cancellationToken: commandContext.CancellationToken);
+        if (input.Canceled)
+        {
+            return CommandResults.Failure("Canceled.");
+        }
+
+        var limit = int.TryParse(
+            input.Data["limit"].Value, CultureInfo.InvariantCulture, out var parsed)
+            ? Math.Clamp(parsed, 2, 1_000_000) : 100;
+        var terminals = commandContext.Services
+            .GetRequiredService<TerminalService>();
+        await using var terminal = terminals.CreateTerminal(new TerminalLaunchOptions
+        {
+            Title = "Number guess",
+            Executable = dotnet,
+            Arguments =
+            [
+                "run", "--file", scriptPath, "--",
+                limit.ToString(CultureInfo.InvariantCulture)
+            ],
+            Placement = TerminalPlacement.Dialog
+        });
+        terminal.Start();
+
+        (int Number, int Attempts) answer = default;
+        var result = await interactions.PromptTerminalAsync(
+            $"The AppHost will guess a number between 1 and {limit}.",
+            terminal,
+            new TerminalInteractionOptions
+            {
+                Title = "Number guess",
+                PrimaryButtonText = "Cancel",
+                Work = async context =>
+                {
+                    answer = await PlayAsync(terminal, limit, context.CancellationToken);
+                    await Task.Delay(TimeSpan.FromSeconds(2), context.CancellationToken);
+                }
+            },
+            commandContext.CancellationToken);
+        if (result.Canceled)
+        {
+            return CommandResults.Failure("Canceled.");
+        }
+
+        await interactions.PromptMessageBoxAsync(
+            "Number guess",
+            $"Found {answer.Number} in {answer.Attempts} guesses.",
+            cancellationToken: commandContext.CancellationToken);
+        return CommandResults.Success();
+    });
+
+builder.Build().Run();
+
+static async Task<(int Number, int Attempts)> PlayAsync(
+    AspireTerminal terminal, int limit, CancellationToken cancellationToken)
+{
+    await terminal.WaitForTextAsync(
+        $"between 1 and {limit}", TimeSpan.FromMinutes(2), cancellationToken);
+    var low = 1;
+    var high = limit;
+
+    for (var attempt = 1; low <= high; attempt++)
+    {
+        await terminal.WaitForTextAsync(
+            $"Guess #{attempt}: ", TimeSpan.FromSeconds(30), cancellationToken);
+        await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+        var guess = low + (high - low) / 2;
+        await terminal.SendTextAsync(
+            guess.ToString(CultureInfo.InvariantCulture), cancellationToken);
+        await terminal.SendKeyAsync(AspireTerminalKey.Enter, cancellationToken);
+
+        var reply = await ReadReplyAsync(terminal, attempt, guess, cancellationToken);
+        if (reply == "correct")
+        {
+            return (guess, attempt);
+        }
+        if (reply == "too low")
+        {
+            low = guess + 1;
+        }
+        else
+        {
+            high = guess - 1;
+        }
+    }
+
+    throw new InvalidOperationException("The game rejected every number in the range.");
+}
+
+static async Task<string> ReadReplyAsync(
+    AspireTerminal terminal, int attempt, int guess, CancellationToken cancellationToken)
+{
+    var prefix = FormattableString.Invariant($">> #{attempt}: {guess} is ");
+    var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
+    while (DateTime.UtcNow < deadline)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var screen = terminal.GetScreenText();
+        foreach (var reply in new[] { "correct", "too low", "too high" })
+        {
+            if (screen.Contains(prefix + reply, StringComparison.Ordinal))
+            {
+                return reply;
+            }
+        }
+        await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken);
+    }
+
+    throw new TimeoutException($"No reply to guess #{attempt}.");
+}
+```
+
+第一次等待为基于文件的应用的冷启动编译预留两分钟。之后每次提示和回复都有 30 秒上限。匹配**带有尝试次数标记的完整回复**可以避免把旧答案与当前答案混淆，或读到只写了一半的响应。二分搜索限制了猜测次数；取消会传递到每个延迟和终端操作。
+
+### 复用同一个活动终端
+
+你可以在不重启工作负载的情况下多次借用同一个终端。下面的 Linux/macOS 辅助方法针对同一个 shell 运行两个连续的提示。第一次交互期间设置的环境变量在第二次交互中仍然可用：
+
+```csharp title="AppHost.cs — two-step workflow helper"
+#pragma warning disable ASPIRETERMINAL001
+
+static async Task RunTwoStepsAsync(
+    TerminalService terminals,
+    IInteractionService interactions,
+    CancellationToken cancellationToken)
+{
+    if (!interactions.IsAvailable)
+    {
+        throw new InvalidOperationException("This workflow requires the dashboard.");
+    }
+
+    await using var terminal = terminals.CreateTerminal(new TerminalLaunchOptions
+    {
+        Title = "Two-step workflow",
+        Executable = "/bin/sh",
+        Arguments = ["-i"],
+        Placement = TerminalPlacement.Dialog
+    });
+    terminal.Start();
+
+    foreach (var step in new[] { "one", "two" })
+    {
+        var result = await interactions.PromptTerminalAsync(
+            $"Running step {step}.",
+            terminal,
+            new TerminalInteractionOptions
+            {
+                Title = $"Step {step}",
+                PrimaryButtonText = "Cancel",
+                Work = async context =>
+                {
+                    if (step == "one")
+                    {
+                        await terminal.SendTextAsync(
+                            "export ASPIRE_DEMO=ready\r", context.CancellationToken);
+                    }
+                    await terminal.SendTextAsync(
+                        $"printf 'step-{step}:%s\\n' \"$ASPIRE_DEMO\"\r",
+                        context.CancellationToken);
+                    await terminal.WaitForTextAsync(
+                        $"step-{step}:ready", TimeSpan.FromSeconds(30),
+                        context.CancellationToken);
+                }
+            },
+            cancellationToken);
+        if (result.Canceled)
+        {
+            return;
+        }
+    }
+}
+```
+
+把此本地函数添加到 AppHost 文件中顶层应用设置之后，并把诊断抑制放在顶部。从异步回调中调用它，并传入这两个服务和回调的取消令牌。每个完成的 `Work` 只会关闭对应的提示。只有当辅助方法离开其 `await using` 作用域时，shell 才会停止。已经结束的进程无法通过其句柄再次提示而复活。
+
+### 迁移较早的终端输入
+
+如果你有较早的实验性示例在输入表单中使用 `InputType.Terminal`，请把该模式替换为 `TerminalService.CreateTerminal` 和 `PromptTerminalAsync`。把普通表单字段保留在 `PromptInputAsync` 或 `PromptInputsAsync` 中；单独创建、启动和释放终端。不要把交互输入的生命周期当作进程的所有权。
+
+## 另请参阅
+
+- [仪表板终端](/zh-cn/dashboard/terminals/)
+- [创建临时终端](/zh-cn/dashboard/ephemeral-terminals/)
+- [自动化终端](/zh-cn/dashboard/automate-terminals/)
+- [交互服务](/zh-cn/extensibility/interaction-service/)

@@ -1,0 +1,287 @@
+---
+title: Azure 容器应用作业
+description: 了解如何使用 Aspire Azure 容器应用作业托管集成，将辅助服务作为计划作业和事件驱动的作业部署到 Azure 容器应用中。
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import containerAppsIcon from '@assets/icons/azure-container-apps-environments.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={containerAppsIcon}
+  alt="Azure 容器应用徽标"
+  height={80}
+  width={80}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Azure 容器应用作业](https://learn.microsoft.com/azure/container-apps/jobs)允许你运行容器化任务，这些任务在有限时间内执行并退出。与持续运行的容器应用不同，作业专为批处理、计划任务和事件驱动的工作负载而构建。Aspire Azure 容器应用作业托管集成公开 <ApiReference name="Aspire.Hosting.ContainerAppExtensions.PublishAsAzureContainerAppJob" /> 和 <ApiReference name="Aspire.Hosting.ContainerAppExtensions.PublishAsScheduledAzureContainerAppJob" /> 扩展方法，因此你可以直接从 [`AppHost`](/zh-cn/get-started/app-host/) 将任何 `ContainerResource` 或 `ExecutableResource`（包括 `DotnetProjectResource`）声明为 Azure 容器应用作业。
+
+## 支持的资源类型
+
+以下资源类型可以发布为 Azure 容器应用作业：
+
+| 资源类型 | 说明 |
+|---|---|
+| `DotnetProjectResource` | 通过 <ApiReference name="Aspire.Hosting.DotnetProjectHostingExtensions.AddDotnetProject" /> 添加的 .NET 项目或基于 C# 的文件应用。 |
+| `ContainerResource` | 通过 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.AddContainer" /> 添加的容器映像。 |
+| `ExecutableResource` | 通过 <ApiReference name="Aspire.Hosting.ExecutableResourceBuilderExtensions.AddExecutable" /> 添加的可执行进程。 |
+
+## 将项目发布为容器应用作业
+
+使用 `PublishAsAzureContainerAppJob` 将项目、容器或可执行文件部署为 Azure 容器应用作业。使用 `PublishAsScheduledAzureContainerAppJob` 作为便捷包装器，只需一次调用即可设置 cron 计划。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDotnetProject("data-processor", "../DataProcessor/DataProcessor.csproj")
+    .PublishAsScheduledAzureContainerAppJob("0 0 * * *"); // Every day at midnight
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const dataProcessor = await builder.addDotnetProject("data-processor", "../DataProcessor/DataProcessor.csproj");
+await dataProcessor.publishAsScheduledAzureContainerAppJob("0 0 * * *"); // Every day at midnight
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	dataProcessor := builder.AddDotnetProject("data-processor", "../DataProcessor/DataProcessor.csproj")
+	dataProcessor.PublishAsScheduledAzureContainerAppJob("0 0 * * *") // Every day at midnight
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+</TabItem>
+</Tabs>
+
+## 作业触发器类型
+
+Azure 容器应用作业支持三种触发器类型：**手动**、**计划**和**事件**。
+
+### 手动触发器
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDotnetProject("manual-task", "../ManualTask/ManualTask.csproj")
+    .PublishAsAzureContainerAppJob((_, job) =>
+    {
+        job.Configuration.TriggerType = ContainerAppJobTriggerType.Manual;
+    });
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+<Aside type="note">
+  Azure 容器应用作业 API 在 TypeScript AppHost 中尚不可用。
+</Aside>
+</TabItem>
+</Tabs>
+
+### 计划触发器
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDotnetProject("scheduled-task", "../ScheduledTask/ScheduledTask.csproj")
+    .PublishAsAzureContainerAppJob((_, job) =>
+    {
+        job.Configuration.TriggerType = ContainerAppJobTriggerType.Schedule;
+        job.Configuration.ScheduleTriggerConfig.CronExpression = "0 */6 * * *"; // Every 6 hours
+        job.Configuration.ScheduleTriggerConfig.Parallelism = 1;
+        job.Configuration.ScheduleTriggerConfig.ReplicaCompletionCount = 1;
+    });
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+<Aside type="note">
+  Azure 容器应用作业 API 在 TypeScript AppHost 中尚不可用。
+</Aside>
+</TabItem>
+</Tabs>
+
+### 事件触发器
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDotnetProject("event-task", "../EventDrivenTask/EventDrivenTask.csproj")
+    .PublishAsAzureContainerAppJob((_, job) =>
+    {
+        job.Configuration.TriggerType = ContainerAppJobTriggerType.Event;
+        job.Configuration.EventTriggerConfig.Scale.MinExecutions = 1;
+        job.Configuration.EventTriggerConfig.Scale.MaxExecutions = 10;
+        job.Configuration.EventTriggerConfig.Parallelism = 1;
+        job.Configuration.EventTriggerConfig.ReplicaCompletionCount = 1;
+    });
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+<Aside type="note">
+  Azure 容器应用作业 API 在 TypeScript AppHost 中尚不可用。
+</Aside>
+</TabItem>
+</Tabs>
+
+## 高级配置
+
+### 设置资源需求
+
+为作业配置 CPU 和内存：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDotnetProject("intensive-task", "../ResourceIntensiveTask/ResourceIntensiveTask.csproj")
+    .PublishAsAzureContainerAppJob((_, job) =>
+    {
+        job.Configuration.TriggerType = ContainerAppJobTriggerType.Manual;
+        job.Template.Containers[0].Value!.Resources.Cpu = 1.0;
+        job.Template.Containers[0].Value!.Resources.Memory = "2Gi";
+    });
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+<Aside type="note">
+  Azure 容器应用作业 API 在 TypeScript AppHost 中尚不可用。
+</Aside>
+</TabItem>
+</Tabs>
+
+### 添加环境变量
+
+将环境变量（包括预配参数）传入作业容器：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var connectionString = builder.AddParameter("connectionString");
+
+builder.AddDotnetProject("db-task", "../DatabaseTask/DatabaseTask.csproj")
+    .PublishAsAzureContainerAppJob((infra, job) =>
+    {
+        job.Configuration.TriggerType = ContainerAppJobTriggerType.Manual;
+        job.Template.Containers[0].Value!.Env.Add(new ContainerAppEnvironmentVariable
+        {
+            Name = "ConnectionString",
+            Value = connectionString.AsProvisioningParameter(infra)
+        });
+    });
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+<Aside type="note">
+  Azure 容器应用作业 API 在 TypeScript AppHost 中尚不可用。
+</Aside>
+</TabItem>
+</Tabs>
+
+### 配置超时和重试策略
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDotnetProject("retryable-task", "../RetryableTask/RetryableTask.csproj")
+    .PublishAsAzureContainerAppJob((_, job) =>
+    {
+        job.Configuration.TriggerType = ContainerAppJobTriggerType.Manual;
+        job.Configuration.ReplicaTimeout = 1800; // 30 minutes
+        job.Configuration.ReplicaRetryLimit = 3;
+    });
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+<Aside type="note">
+  Azure 容器应用作业 API 在 TypeScript AppHost 中尚不可用。
+</Aside>
+</TabItem>
+</Tabs>
+
+## 将容器资源发布为作业
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddContainer("batch-processor", "myregistry.azurecr.io/batch-processor:latest")
+    .PublishAsAzureContainerAppJob((_, job) =>
+    {
+        job.Configuration.TriggerType = ContainerAppJobTriggerType.Schedule;
+        job.Configuration.ScheduleTriggerConfig.CronExpression = "0 2 * * 0"; // Weekly on Sunday at 2 AM
+    });
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+<Aside type="note">
+  Azure 容器应用作业 API 在 TypeScript AppHost 中尚不可用。
+</Aside>
+</TabItem>
+</Tabs>
+
+## 将可执行文件资源发布为作业
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddExecutable("data-script", "python", ".", "process_data.py")
+    .PublishAsAzureContainerAppJob((_, job) =>
+    {
+        job.Configuration.TriggerType = ContainerAppJobTriggerType.Manual;
+    });
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+<Aside type="note">
+  Azure 容器应用作业 API 在 TypeScript AppHost 中尚不可用。
+</Aside>
+</TabItem>
+</Tabs>
+
+## 另请参阅
+
+- [Azure 容器应用作业概述](https://learn.microsoft.com/azure/container-apps/jobs) — 基础 Azure 资源的 Microsoft Learn 参考。
+- [配置 Azure 容器应用](/zh-cn/integrations/cloud/azure/configure-container-apps/) — 在 AppHost 中自定义容器应用环境和资源。
+- [Azure 集成概述](/zh-cn/integrations/cloud/azure/overview/) — 所有 Aspire Azure 托管集成的概述。

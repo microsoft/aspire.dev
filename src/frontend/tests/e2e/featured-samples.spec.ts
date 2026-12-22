@@ -34,7 +34,7 @@ test('featured samples filter real metadata and retain language when browsing al
     ['go', ['Go REST API']],
     ['javascript', ['Angular, React, and Vue', 'FastAPI + JavaScript', 'Node.js Weather Explorer']],
     ['python', ['FastAPI + JavaScript']],
-    ['typescript', ['Angular, React, and Vue', 'Go REST API', 'Node.js Weather Explorer']],
+    ['typescript', ['Angular, React, and Vue', 'FastAPI + JavaScript', 'Node.js Weather Explorer']],
   ] as const) {
     const checkbox = languages.locator(`input[value="${language}"]`);
     await checkbox.check();
@@ -49,7 +49,7 @@ test('featured samples filter real metadata and retain language when browsing al
   await expect(page).toHaveURL(/sample-language=python$/);
   await languages.getByRole('checkbox', { name: 'TypeScript', exact: true }).check();
   await expect(page).toHaveURL(/sample-language=python&sample-language=typescript$/);
-  await expect(visible).toHaveText(['Angular, React, and Vue', 'FastAPI + JavaScript', 'Go REST API', 'Node.js Weather Explorer']);
+  await expect(visible).toHaveText(['Angular, React, and Vue', 'FastAPI + JavaScript', 'Node.js Weather Explorer']);
   await samples.getByRole('link', { name: 'All samples', exact: true }).click();
   await expect(page).toHaveURL(/\/hub\/browse\/\?type=sample&language=python&language=typescript$/, { timeout: 30_000 });
   await expect(page.locator('resource-browser')).toHaveAttribute('data-ready', '');
@@ -59,7 +59,7 @@ test('featured samples filter real metadata and retain language when browsing al
   expect(entries.every((entry) => entry.type === 'sample' && entry.language.some((language) => ['python', 'typescript'].includes(language)))).toBe(true);
   await page.goBack();
   await expect(languages.getByRole('checkbox', { checked: true })).toHaveCount(2);
-  await expect(visible).toHaveCount(4);
+  await expect(visible).toHaveCount(3);
 });
 
 test('featured language checkboxes match any selection without duplicating multi-language samples', async ({ page }) => {

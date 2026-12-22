@@ -1,0 +1,468 @@
+---
+title: 服务发现
+seoTitle: 分布式应用的 Aspire 服务发现要点
+description: 理解 Aspire 服务发现的核心概念——终结点、URI、HttpClient 解析，以及服务引用如何从 AppHost 流向应用代码。
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+服务发现是服务之间相互找到对方的方式。你的前端不必硬编码 `http://localhost:5001` 这类 URL，而只需按名称引用 `catalog` 服务——Aspire 负责解析实际地址。
+
+## 服务发现的工作方式
+
+当你使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 连接服务时，Aspire 会自动设置服务发现：
+
+1. **AppHost 声明资源**并分配终结点
+2. **配置被注入**到每个服务，方式是通过环境变量
+3. **你的代码使用逻辑名称**，例如 `https+http://catalog`
+4. **Aspire 的解析器**在运行时把名称转换为实际地址
+
+**关键认识**：你的代码使用逻辑服务名称（例如 `catalog`），Aspire 基于配置的终结点解析器会在运行时把这些名称转换为实际地址。
+
+<Aside type="tip" title="为什么这很重要">
+  服务发现消除了"在我机器上能跑"的问题。同一份代码既能在本地运行
+  （此时 `catalog` 可能是 `localhost:5001`），也能在生产环境运行
+  （此时可能是 `catalog.internal.cloudapp.net:443`）——无需任何代码改动。
+</Aside>
+
+## 通过引用隐式启用服务发现
+
+服务发现的配置只会为被某个项目引用的服务添加。例如，请看以下 AppHost 程序：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var catalog = builder.AddDotnetProject("catalog", "../CatalogService/CatalogService.csproj");
+var basket = builder.AddDotnetProject("basket", "../BasketService/BasketService.csproj");
+
+var frontend = builder.AddDotnetProject("frontend", "../MyFrontend/MyFrontend.csproj")
+                       .WithReference(basket)
+                       .WithReference(catalog);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const catalog = await builder.addDotnetProject(
+  'catalog',
+  '../CatalogService/CatalogService.csproj'
+);
+const basket = await builder.addDotnetProject(
+  'basket',
+  '../BasketService/BasketService.csproj'
+);
+
+const frontend = await builder.addDotnetProject(
+  'frontend',
+  '../MyFrontend/MyFrontend.csproj'
+);
+await frontend.withReference(basket);
+await frontend.withReference(catalog);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+在前面的示例中，_frontend_ 项目引用了 _catalog_ 项目和 _basket_ 项目。两次 `WithReference` 调用指示 Aspire：
+
+1. **注入配置** - 把 `catalog` 和 `basket` 的服务发现信息传入 `frontend`
+2. **启用解析** - 允许 `frontend` 在 HttpClient 中使用 `https+http://catalog` 这类 URI
+
+<Aside type="note">
+  如果不调用 `WithReference()`，前端就不会拥有发现该服务所需的配置。
+  这是有意为之——服务只知道自己的显式依赖。
+</Aside>
+
+:::tip
+有关 `WithReference` 生成的环境变量格式（包括终结点和服务发现变量），请参阅[环境变量](/zh-cn/fundamentals/environment-variables/)。
+:::
+
+## 命名终结点
+
+有些服务会公开多个命名终结点。命名终结点可以通过在 HTTP 请求 URI 的主机部分指定终结点名称来解析，格式为 `scheme://_endpointName.serviceName`。例如，如果名为 "basket" 的服务公开了名为 "dashboard" 的终结点，则可以使用 URI `https+http://_dashboard.basket` 指定该终结点，例如：
+
+<Tabs syncKey="consuming-lang">
+<TabItem label="C#">
+
+```csharp
+builder.Services.AddHttpClient<BasketServiceClient>(
+    static client => client.BaseAddress = new("https+http://basket"));
+
+builder.Services.AddHttpClient<BasketServiceDashboardClient>(
+    static client => client.BaseAddress = new("https+http://_dashboard.basket"));
+```
+
+</TabItem>
+<TabItem label="Go">
+
+```go title="main.go"
+package main
+
+import (
+    "net/http"
+    "os"
+)
+
+func main() {
+    // Aspire injects endpoint URLs as environment variables.
+    // Use the service name to construct the variable name.
+    basketURL := os.Getenv("services__basket__https__0")
+    dashboardURL := os.Getenv("services__basket__dashboard__0")
+    _ = dashboardURL
+
+    // Use the resolved URLs directly
+    resp, err := http.Get(basketURL + "/api/items")
+    if err != nil {
+         panic(err)
+     }
+     defer resp.Body.Close()
+    // ...
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python title="app.py"
+import asyncio
+import os
+import httpx
+
+async def main():
+    # Aspire injects endpoint URLs as environment variables.
+    # Use the service name to construct the variable name.
+    basket_url = os.getenv("services__basket__https__0")
+    dashboard_url = os.getenv("services__basket__dashboard__0")
+
+    async with httpx.AsyncClient() as client:
+        response = await client.get(f"{basket_url}/api/items")
+
+asyncio.run(main())
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+```typescript title="app.ts"
+// Aspire injects endpoint URLs as environment variables.
+// Use the service name to construct the variable name.
+const basketUrl = process.env.services__basket__https__0;
+const dashboardUrl = process.env.services__basket__dashboard__0;
+
+const response = await fetch(`${basketUrl}/api/items`);
+```
+
+</TabItem>
+</Tabs>
+
+在前面的示例中，添加了两个 `HttpClient` 类：一个用于核心 basket 服务，另一个用于 basket 服务的仪表板。
+
+### 使用配置指定命名终结点
+
+使用基于配置的终结点解析器时，可以在配置中通过给终结点值加上 `_endpointName.` 前缀来指定命名终结点，其中 `endpointName` 是终结点名称。例如，请看下面这个 _appsettings.json_ 配置，它定义了一个默认终结点（无名称）和一个名为 "dashboard" 的终结点：
+
+```json
+{
+  "Services": {
+    "basket": {
+      "https": "https://10.2.3.4:8080" /* the https endpoint, requested via https://basket */,
+      "dashboard": "https://10.2.3.4:9999" /* the "dashboard" endpoint, requested via https://_dashboard.basket */
+    }
+  }
+}
+```
+
+在上面的 JSON 中：
+
+- 解析 `https://basket` 时使用的默认终结点是 `10.2.3.4:8080`。
+- 通过 `https://_dashboard.basket` 解析的 "dashboard" 终结点是 `10.2.3.4:9999`。
+
+### Aspire 中的命名终结点
+
+命名终结点也可以由 AppHost 中的代码公开。例如，前面的示例可以建模为：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var basket = builder.AddDotnetProject("basket", "../BasketService/BasketService.csproj")
+    .WithHttpsEndpoint(port: 9999, name: "dashboard");
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const basket = await builder.addDotnetProject(
+  'basket',
+  '../BasketService/BasketService.csproj'
+);
+await basket.withHttpsEndpoint({ port: 9999, name: 'dashboard' });
+```
+
+</TabItem>
+</Tabs>
+
+### 在 Kubernetes 中使用 DNS SRV 的命名终结点
+
+部署到 Kubernetes 时，可以使用 DNS SRV 服务终结点解析器来解析命名终结点。例如，下面的资源定义会为名为 "basket" 的服务上名为 "default" 和名为 "dashboard" 的两个终结点创建 DNS SRV 记录。
+
+```yml
+apiVersion: v1
+kind: Service
+metadata:
+  name: basket
+spec:
+  selector:
+    name: basket-service
+  clusterIP: None
+  ports:
+    - name: default
+      port: 8080
+    - name: dashboard
+      port: 9999
+```
+
+要配置某个服务解析 "basket" 服务上的 "dashboard" 终结点，请按如下方式把 DNS SRV 服务终结点解析器添加到主机生成器：
+
+<Tabs syncKey="consuming-lang">
+<TabItem label="C#">
+
+```csharp
+builder.Services.AddServiceDiscoveryCore();
+builder.Services.AddDnsSrvServiceEndpointProvider();
+```
+
+</TabItem>
+<TabItem label="Go">
+
+```go title="main.go"
+// In Go, use a DNS SRV lookup to resolve service endpoints
+import "net"
+
+_, addrs, err := net.LookupSRV("default", "tcp", "basket")
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python title="app.py"
+# In Python, use dnspython for SRV record lookups
+import dns.resolver
+
+answers = dns.resolver.resolve("_default._tcp.basket", "SRV")
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+```typescript title="app.ts"
+// In Node.js, use the dns module for SRV lookups
+import { resolveSrv } from 'node:dns/promises';
+
+const records = await resolveSrv('_default._tcp.basket');
+```
+
+</TabItem>
+</Tabs>
+
+有关详细信息，请参阅 `AddServiceDiscoveryCore` 和 `AddDnsSrvServiceEndpointProvider`。
+
+特殊端口名称 "default" 用于指定默认终结点，通过 URI `https://basket` 解析。
+
+与前一个示例一样，为 basket 服务的 `HttpClient` 添加服务发现：
+
+<Tabs syncKey="consuming-lang">
+<TabItem label="C#">
+
+```csharp
+builder.Services.AddHttpClient<BasketServiceClient>(
+    static client => client.BaseAddress = new("https://basket"));
+```
+
+</TabItem>
+<TabItem label="Go">
+
+```go title="main.go"
+basketURL := os.Getenv("services__basket__https__0")
+resp, err := http.Get(basketURL + "/api/items")
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python title="app.py"
+basket_url = os.getenv("services__basket__https__0")
+response = await client.get(f"{basket_url}/api/items")
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+```typescript title="app.ts"
+const basketUrl = process.env.services__basket__https__0;
+const response = await fetch(`${basketUrl}/api/items`);
+```
+
+</TabItem>
+</Tabs>
+
+同样，可以按如下方式以 "dashboard" 终结点为目标：
+
+<Tabs syncKey="consuming-lang">
+<TabItem label="C#">
+
+```csharp
+builder.Services.AddHttpClient<BasketServiceDashboardClient>(
+    static client => client.BaseAddress = new("https://_dashboard.basket"));
+```
+
+</TabItem>
+<TabItem label="Go">
+
+```go title="main.go"
+dashboardURL := os.Getenv("services__basket__dashboard__0")
+resp, err := http.Get(dashboardURL + "/api/stats")
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python title="app.py"
+dashboard_url = os.getenv("services__basket__dashboard__0")
+response = await client.get(f"{dashboard_url}/api/stats")
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+```typescript title="app.ts"
+const dashboardUrl = process.env.services__basket__dashboard__0;
+const response = await fetch(`${dashboardUrl}/api/stats`);
+```
+
+</TabItem>
+</Tabs>
+
+## 故障排除
+
+### 找不到服务或"未解析到任何终结点"
+
+**症状**：HttpClient 抛出类似"未解析到服务 'myservice' 的任何终结点"的异常，或连接被拒绝。
+
+**常见原因**：
+
+1. **缺少 `WithReference()`** - 调用方服务在 AppHost 中没有连接到目标服务
+2. **服务名称错误** - URI 中的名称与 <ApiReference name="Aspire.Hosting.DotnetProjectHostingExtensions.AddDotnetProject" /> 或 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.AddContainer" /> 中的名称不匹配
+3. **服务未启动** - 目标服务启动失败，或仍在启动中
+
+**解决方案**：验证 AppHost 是否连接了这些服务：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj");
+var frontend = builder.AddDotnetProject("frontend", "../Frontend/Frontend.csproj")
+    .WithReference(api);  // This is required!
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+const frontend = await builder.addDotnetProject(
+  'frontend',
+  '../Frontend/Frontend.csproj'
+);
+await frontend.withReference(api); // This is required!
+```
+
+</TabItem>
+</Tabs>
+
+### 命名终结点无法解析
+
+**症状**：使用 `https://_endpointName.serviceName` 时返回错误。
+
+**解决方案**：验证该终结点在你的 AppHost 中已命名：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithHttpEndpoint(port: 9999, name: "dashboard");  // Name must match
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withHttpEndpoint({ port: 9999, name: 'dashboard' }); // Name must match
+```
+
+</TabItem>
+</Tabs>
+
+然后使用带下划线前缀的准确名称：
+
+<Tabs syncKey="consuming-lang">
+<TabItem label="C#">
+
+```csharp
+client.BaseAddress = new("https://_dashboard.api");
+```
+
+</TabItem>
+<TabItem label="Go">
+
+```go title="main.go"
+dashboardURL := os.Getenv("services__api__dashboard__0")
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python title="app.py"
+dashboard_url = os.getenv("services__api__dashboard__0")
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+```typescript title="app.ts"
+const dashboardUrl = process.env.services__api__dashboard__0;
+```
+
+</TabItem>
+</Tabs>
+
+### 理解 URI 格式
+
+`https+http://` 前缀表示"优先使用 HTTPS，回退到 HTTP"。具体拆解如下：
+
+| URI 格式               | 含义                         |
+| ------------------------ | ------------------------------- |
+| `https://catalog`        | 仅通过 HTTPS 访问默认终结点  |
+| `http://catalog`         | 仅通过 HTTP 访问默认终结点   |
+| `https+http://catalog`   | 优先 HTTPS，回退到 HTTP |
+| `https://_admin.catalog` | 通过 HTTPS 访问名为 "admin" 的终结点 |
+
+<Aside type="note" title="下划线前缀">
+  终结点名称前的 `_` 前缀并非随意约定——它是必需的语法，
+  用于告诉解析器你指定的是命名终结点，而不是子域。
+</Aside>

@@ -1,0 +1,268 @@
+---
+title: 在 AppHost 中设置 flagd
+seoTitle: '在 Aspire AppHost 中设置 flagd：托管集成'
+description: 了解如何使用 Aspire flagd 托管集成在 Aspire 解决方案中编排和配置 flagd 资源。
+---
+
+import {
+  Aside,
+  Badge,
+  Steps,
+  TabItem,
+  Tabs,
+} from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+import LearnMore from '@components/LearnMore.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+import flagdIcon from '@assets/icons/flagd-icon.svg';
+import flagdLightIcon from '@assets/icons/flagd-light-icon.svg';
+
+<Badge text="⭐ 社区工具包" variant="tip" size="large" />
+
+<ThemeImage
+  light={flagdLightIcon}
+  dark={flagdIcon}
+  alt="flagd 徽标"
+  width={100}
+  height={100}
+  zoomable={false}
+  classOverride="float-inline-left icon"
+/>
+
+本文是 Aspire flagd 托管集成的参考文档。它列举了你在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中用来为 flagd 资源建模的 AppHost API。
+
+如果你刚接触 flagd 集成，请先阅读 [flagd 集成入门](/zh-cn/integrations/devtools/flagd/flagd-get-started/)指南。有关使用方应用如何读取本页公开的连接信息，请参阅[连接到 flagd](../flagd-connect/)。
+
+## 安装
+
+要开始构建使用 flagd 的 Aspire 应用，请安装 [📦 CommunityToolkit.Aspire.Hosting.Flagd](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.Flagd) NuGet 包：
+
+```bash title="Terminal"
+aspire add communitytoolkit-flagd
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package CommunityToolkit.Aspire.Hosting.Flagd@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="CommunityToolkit.Aspire.Hosting.Flagd" Version="*" />
+```
+
+## 添加 flagd 资源
+
+在 AppHost 项目中安装托管集成后，即可添加 flagd 资源。flagd 容器需要一个同步源。使用 <ApiReference name="Aspire.Hosting.FlagdBuilderExtensions.WithBindFileSync" /> 将存放标志定义文件的目录挂载到容器中：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var flagd = builder.AddFlagd("flagd")
+    .WithBindFileSync("./flags/");
+
+builder.AddDotnetProject("api", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(flagd);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const flagd = await builder.addFlagd('flagd');
+await flagd.withBindFileSync('./flags/');
+
+const api = await builder.addDotnetProject(
+  'api',
+  '../ExampleProject/ExampleProject.csproj'
+);
+await api.withReference(flagd);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 当 Aspire 像前面的示例使用 `ghcr.io/open-feature/flagd` 映像那样向 AppHost 添加容器映像时，它会在本地计算机上创建一个新的 flagd 服务器实例。
+
+1. AppHost 中的引用调用会在使用方项目中配置一个以所引用 flagd 资源命名的连接，例如前面示例中的 `flagd`。
+
+</Steps>
+
+<Aside type="note">
+  从 AppHost 引用 flagd 资源时，Aspire 会以环境变量的形式将服务器的连接信息提供给使用方项目。有关这些属性的完整列表以及分语言的连接示例，请参阅[连接到 flagd](../flagd-connect/)。
+</Aside>
+
+## 使用文件同步选项添加 flagd 资源
+
+要显式指定标志定义文件名，请将 `fileSource` 目录和 `filename` 一同传递给 `WithBindFileSync`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var flagd = builder.AddFlagd("flagd")
+    .WithBindFileSync(
+        fileSource: "./flags/",
+        filename: "flagd.json");
+
+builder.AddDotnetProject("api", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(flagd);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const flagd = await builder.addFlagd('flagd');
+await flagd.withBindFileSync('./flags/', { filename: 'flagd.json' });
+
+const api = await builder.addDotnetProject(
+  'api',
+  '../ExampleProject/ExampleProject.csproj'
+);
+await api.withReference(flagd);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+`fileSource` 参数是主机上存放标志配置文件的路径。`filename` 参数指定该目录内标志配置文件的名称。省略 `filename` 时，默认为 `flagd.json`。
+
+## 标志配置格式
+
+flagd 使用 JSON 文件定义标志。在项目根目录下创建 `flags` 文件夹并添加一个标志配置文件。最小示例如下：
+
+```json title="flags/flagd.json"
+{
+  "$schema": "https://flagd.dev/schema/v0/flags.json",
+  "flags": {
+    "welcome-banner": {
+      "state": "ENABLED",
+      "variants": {
+        "on": true,
+        "off": false
+      },
+      "defaultVariant": "off"
+    },
+    "background-color": {
+      "state": "ENABLED",
+      "variants": {
+        "red": "#FF0000",
+        "blue": "#0000FF",
+        "yellow": "#FFFF00"
+      },
+      "defaultVariant": "red"
+    }
+  }
+}
+```
+
+有关标志配置的详细信息，请参阅 [flagd 标志定义文档](https://flagd.dev/reference/flag-definitions/)。
+
+## 配置日志记录
+
+要为 flagd 容器启用调试日志记录，请调用 `WithLogLevel`：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var flagd = builder.AddFlagd("flagd")
+    .WithBindFileSync("./flags/")
+    .WithLogLevel(Microsoft.Extensions.Logging.LogLevel.Debug);
+
+builder.AddDotnetProject("api", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(flagd);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+调试日志记录会提供详细输出，用于排查标志评估问题。目前仅支持 `Debug` 日志级别。
+
+:::note
+flagd 托管集成源码使用 `[AspireExportIgnore]` 显式标记了 `WithLogLevel`，因此生成的 TypeScript API 不包含 `withLogLevel`。在 TypeScript AppHost 中，请改为直接设置 `FLAGD_DEBUG` 环境变量。
+:::
+
+## 自定义端口
+
+要使用固定的主机端口而不是随机分配的端口，请将 `port` 和 `ofrepPort` 参数传递给 <ApiReference name="Aspire.Hosting.FlagdBuilderExtensions.AddFlagd" />：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var flagd = builder.AddFlagd(
+    name: "flagd",
+    port: 8013,
+    ofrepPort: 8016)
+    .WithBindFileSync("./flags/");
+
+builder.AddDotnetProject("api", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(flagd);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const flagd = await builder.addFlagd('flagd', {
+  port: 8013,
+  ofrepPort: 8016,
+});
+await flagd.withBindFileSync('./flags/');
+
+const api = await builder.addDotnetProject(
+  'api',
+  '../ExampleProject/ExampleProject.csproj'
+);
+await api.withReference(flagd);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+`port` 参数设置 flagd HTTP/gRPC 终结点的主机端口。`ofrepPort` 参数设置 [OFREP](https://github.com/open-feature/protocol)（OpenFeature 远程评估协议）终结点的主机端口。省略这些参数时，Aspire 会分配随机端口。
+
+## 运行状况检查
+
+flagd 托管集成会自动为 flagd 资源注册运行状况检查。该运行状况检查轮询 flagd 的 `/healthz` 终结点，以验证服务器正在运行且可访问。

@@ -1,0 +1,313 @@
+---
+title: 构建自定义 Aspire 资源
+description: "了解如何为 Aspire AppHost 创建自定义资源类型，以建模你的应用程序特有的服务、容器、可执行文件和外部依赖项。"
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+创建自定义资源使你能够扩展 Aspire 来建模内置集成未涵盖的组件。本指南介绍构建自有资源类型的模式与 API。
+
+## 资源基础知识
+
+所有 Aspire 资源都实现 `IResource` 接口，该接口要求提供 `Name` 属性。基类 `Resource` 提供了可继承的简单实现。
+
+### 基本资源定义
+
+最简单的自定义资源是一个继承自 `Resource` 的类：
+
+```csharp title="MailDevResource.cs"
+public sealed class MailDevResource(string name) : Resource(name);
+```
+
+这会创建一个可添加到应用模型但不具备任何特殊行为的资源。通常你会希望实现其他接口来添加能力。
+
+## 常用资源接口
+
+Aspire 提供若干接口，为资源赋予特定能力：
+
+| 接口 | 用途 |
+|-----------|---------|
+| `IResourceWithConnectionString` | 资源向使用方公开连接字符串 |
+| `IResourceWithEndpoints` | 资源具有网络终结点 |
+| `IResourceWithEnvironment` | 资源可以配置环境变量 |
+| `IResourceWithArgs` | 资源接受命令行参数 |
+| `IResourceWithWaitSupport` | 资源支持 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitFor" /> 编排 |
+| `IResourceWithParent` | 资源具有父资源（生命周期绑定） |
+
+### 实现 IResourceWithConnectionString
+
+为客户端应用程序公开连接字符串的资源应实现 `IResourceWithConnectionString`：
+
+```csharp title="MailDevResource.cs"
+public sealed class MailDevResource(string name, EndpointReference smtpEndpoint) 
+    : Resource(name), IResourceWithConnectionString
+{
+    public ReferenceExpression ConnectionStringExpression =>
+        ReferenceExpression.Create(
+            $"smtp://{smtpEndpoint.Property(EndpointProperty.Host)}:{smtpEndpoint.Property(EndpointProperty.Port)}");
+}
+```
+
+对于需要身份验证的资源，请在连接字符串中包含凭据：
+
+```csharp title="InfluxDbResource.cs"
+public sealed class InfluxDbResource : Resource, IResourceWithConnectionString
+{
+    private readonly EndpointReference _endpoint;
+    private readonly ParameterResource _token;
+
+    public InfluxDbResource(
+        string name,
+        EndpointReference endpoint,
+        ParameterResource token) : base(name)
+    {
+        _endpoint = endpoint;
+        _token = token;
+    }
+
+    public ReferenceExpression ConnectionStringExpression =>
+        ReferenceExpression.Create(
+            $"Endpoint={_endpoint.Property(EndpointProperty.UriString)};" +
+            $"Token={_token}");
+}
+```
+
+## 创建扩展方法
+
+按约定，资源通过 `IDistributedApplicationBuilder` 上的扩展方法添加到应用模型：
+
+```csharp title="MailDevExtensions.cs"
+public static class MailDevExtensions
+{
+    public static IResourceBuilder<MailDevResource> AddMailDev(
+        this IDistributedApplicationBuilder builder,
+        [ResourceName] string name,
+        int? smtpPort = null)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(name);
+
+        var resource = new MailDevResource(name);
+        
+        return builder.AddResource(resource)
+            .WithImage("maildev/maildev", "2.1.0")
+            .WithHttpEndpoint(targetPort: 1080, name: "http")
+            .WithEndpoint(targetPort: 1025, port: smtpPort, name: "smtp");
+    }
+}
+```
+
+`[ResourceName]` 特性为资源名称启用 IDE 工具支持和验证。
+
+## 添加资源行为
+
+默认情况下，资源只是数据容器。要添加运行时行为，请使用以下方法之一：
+
+### 使用事件订阅器
+
+添加生命周期行为的推荐方法是实现 `IDistributedApplicationEventingSubscriber`：
+
+```csharp title="MailDevEventingSubscriber.cs"
+public sealed class MailDevEventingSubscriber(
+    ResourceNotificationService notification,
+    ResourceLoggerService loggerService) 
+    : IDistributedApplicationEventingSubscriber
+{
+    public Task SubscribeAsync(
+        IDistributedApplicationEventing eventing,
+        DistributedApplicationExecutionContext context,
+        CancellationToken cancellationToken)
+    {
+        eventing.Subscribe<AfterResourcesCreatedEvent>(async (@event, ct) =>
+        {
+            foreach (var resource in context.Model.Resources.OfType<MailDevResource>())
+            {
+                var logger = loggerService.GetLogger(resource);
+                logger.LogInformation("MailDev server ready at {Name}", resource.Name);
+
+                await notification.PublishUpdateAsync(resource, s => s with
+                {
+                    State = KnownResourceStates.Running,
+                    StartTimeStamp = DateTime.UtcNow
+                });
+            }
+        });
+
+        return Task.CompletedTask;
+    }
+}
+```
+
+<LearnMore>
+有关可用事件的完整列表和高级模式，请参阅 [AppHost 事件](/zh-cn/app-host/eventing/)。
+</LearnMore>
+
+在扩展方法中注册该订阅器：
+
+```csharp title="MailDevExtensions.cs"
+public static IResourceBuilder<MailDevResource> AddMailDev(
+    this IDistributedApplicationBuilder builder,
+    [ResourceName] string name,
+    int? smtpPort = null)
+{
+    builder.Services.TryAddEventingSubscriber<MailDevEventingSubscriber>();
+    
+    var resource = new MailDevResource(name);
+    return builder.AddResource(resource);
+}
+```
+
+### 使用内联事件订阅
+
+对于更简单的情况，你可以直接在资源构建器上订阅事件：
+
+```csharp title="AppHost.cs"
+public static IResourceBuilder<MailDevResource> AddMailDev(
+    this IDistributedApplicationBuilder builder,
+    [ResourceName] string name)
+{
+    var resource = new MailDevResource(name);
+    
+    builder.Eventing.Subscribe<AfterResourcesCreatedEvent>(resource, async (@event, ct) =>
+    {
+        // Initialize mail server, create test mailboxes, etc.
+    });
+    
+    return builder.AddResource(resource);
+}
+```
+
+## 资源状态管理
+
+使用 `ResourceNotificationService` 发布会显示在仪表板中的状态更新：
+
+```csharp title="Publishing state updates"
+await notification.PublishUpdateAsync(resource, state => state with
+{
+    State = KnownResourceStates.Running,
+    StartTimeStamp = DateTime.UtcNow
+});
+```
+
+### 已知状态
+
+Aspire 在 `KnownResourceStates` 中提供若干已知状态：
+
+- `NotStarted` —— 资源尚未启动
+- `Starting` —— 资源正在初始化
+- `Running` —— 资源已运行
+- `Stopping` —— 资源正在关闭
+- `Exited` —— 资源已停止
+- `FailedToStart` —— 资源在启动期间失败
+- `Waiting` —— 资源正在等待依赖项
+- `Hidden` —— 资源在仪表板中隐藏
+
+### 自定义状态
+
+你可以使用 `ResourceStateSnapshot` 创建自定义状态：
+
+```csharp title="Custom state example"
+await notification.PublishUpdateAsync(resource, state => state with
+{
+    State = new ResourceStateSnapshot("Indexing", KnownResourceStateStyles.Info)
+});
+```
+
+## 初始状态配置
+
+使用 `WithInitialState` 设置仪表板的初始外观：
+
+```csharp title="Setting initial state"
+return builder.AddResource(resource)
+    .WithInitialState(new CustomResourceSnapshot
+    {
+        ResourceType = "MailDev",
+        CreationTimeStamp = DateTime.UtcNow,
+        State = KnownResourceStates.NotStarted,
+        Properties = [
+            new(CustomResourceKnownProperties.Source, "MailDev SMTP Server")
+        ]
+    });
+```
+
+## 从清单中排除
+
+如果你的资源仅用于本地开发，请将其排除在部署清单之外：
+
+```csharp title="Excluding from deployment"
+return builder.AddResource(resource)
+    .ExcludeFromManifest();
+```
+
+## 资源关系
+
+使用关系来组织资源在仪表板中的显示方式：
+
+### WithRelationship
+
+为视觉组织创建资源之间的自定义关系：
+
+```csharp title="AppHost.cs"
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj");
+var worker = builder.AddDotnetProject("worker", "../Worker/Worker.csproj")
+    .WithRelationship(api.Resource, "publishes-to");
+```
+
+### WithChildRelationship
+
+在仪表板中将相关资源分组到父资源下：
+
+```csharp title="AppHost.cs"
+var postgres = builder.AddPostgres("postgres");
+var catalogDb = postgres.AddDatabase("catalog");
+
+// Custom resources can establish parent-child relationships:
+var mailDev = builder.AddMailDev("mail")
+    .WithChildRelationship(catalogDb);
+```
+
+<LearnMore>
+有关 Aspire 仪表板如何显示资源的更多信息，请参阅[仪表板概述](/zh-cn/dashboard/overview/)。
+</LearnMore>
+
+## 自定义图标
+
+使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithIconName" /> 在仪表板中为你的资源显示自定义图标。可以使用任何 [Fluent UI 系统图标](https://github.com/microsoft/fluentui-system-icons/blob/main/icons_filled.md)：
+
+```csharp title="Setting custom dashboard icons"
+return builder.AddResource(resource)
+    .WithIconName("mail");  // Uses the "mail" Fluent UI icon
+
+// Or specify a variant (Filled is default, Regular is outline-only)
+return builder.AddResource(resource)
+    .WithIconName("mail", IconVariant.Regular);
+```
+
+## 自定义类型显示名称
+
+仪表板以及 [`aspire describe`](/zh-cn/reference/cli/commands/aspire-describe/) 的 **Type** 列会为每个资源的类型显示友好标签（例如 `Redis` 或 `PostgreSQL Server`），而不是 `Container` 这样的技术类型。要为你的资源类型提供默认标签，请重写 `ResourceTypeDisplayName`。未重写该属性的资源会回退到技术资源类型：
+
+```csharp title="Setting a default type label"
+public sealed class MailDevResource(string name) : ContainerResource(name)
+{
+    public override string ResourceTypeDisplayName => "MailDev";
+}
+```
+
+AppHost 作者可以使用 `WithResourceTypeDisplayName` 为单个资源重写该标签：
+
+```csharp title="C# — AppHost.cs"
+builder.AddDotnetProject("orders", "../Orders/Orders.csproj")
+       .WithResourceTypeDisplayName("Orders API");
+```
+
+该标签仅用于展示元数据。资源名称、命令目标、服务发现以及 OpenTelemetry 的 `service.name` 都不受影响，仪表板仍会在资源属性中显示技术类型。
+
+## 另请参阅
+
+- [AppHost 事件](/zh-cn/app-host/eventing/) —— 生命周期事件与订阅器
+- [资源注解](/zh-cn/fundamentals/annotations-overview/) —— 创建和使用注解
+- [资源示例](/zh-cn/architecture/resource-examples/) —— 真实的自定义资源示例
+- [自定义资源命令](/zh-cn/fundamentals/custom-resource-commands/) —— 添加仪表板命令

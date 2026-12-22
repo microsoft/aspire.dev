@@ -14,6 +14,7 @@ import { aspireVersionPlaceholdersIntegration } from './config/aspire-version-pl
 import { remarkAspireVersionPlaceholders } from './config/remark-aspire-version-placeholders.mjs';
 import { remarkTypeScriptFirstAppHostTabs } from './config/remark-typescript-first-apphost-tabs.mjs';
 import { remarkMermaid } from './config/remark-mermaid.mjs';
+import { remarkLlmsTxtContext } from './config/remark-llms-txt-context.mjs';
 import { starlightIconSprite } from './config/starlight-icon-sprite.mjs';
 import catppuccin from '@catppuccin/starlight';
 import lunaria from './config/lunaria-starlight.mjs';
@@ -105,9 +106,17 @@ export default defineConfig({
   prefetch: true,
   site: 'https://aspire.dev',
   trailingSlash: 'always',
+  // Starlight <0.43 forced `:where(.astro-HASH)` scoping; keep it so component style specificity
+  // and class passing to child components behave the same after the upgrade.
+  scopedStyleStrategy: 'where',
   markdown: {
     processor: unified({
-      remarkPlugins: [remarkTypeScriptFirstAppHostTabs, remarkAspireVersionPlaceholders, remarkMermaid],
+      remarkPlugins: [
+        remarkTypeScriptFirstAppHostTabs,
+        remarkAspireVersionPlaceholders,
+        remarkMermaid,
+        remarkLlmsTxtContext,
+      ],
     }),
   },
   redirects: redirects,
@@ -146,6 +155,7 @@ export default defineConfig({
           MarkdownContent: './src/components/starlight/MarkdownContent.astro',
           MobileMenuToggle: './src/components/starlight/MobileMenuToggle.astro',
           PageFrame: './src/components/starlight/PageFrame.astro',
+          PageSidebar: './src/components/starlight/PageSidebar.astro',
           PageTitle: './src/components/starlight/PageTitle.astro',
           Search: './src/components/starlight/Search.astro',
           Sidebar: './src/components/starlight/Sidebar.astro',
@@ -204,6 +214,13 @@ export default defineConfig({
                 '.twoslash-completion',
                 '.twoslash-error-box',
                 '.twoslash-custom-box',
+                // Rendered-UI leftovers that are noise for the Aspire CLI (`aspire docs`
+                // indexes llms-full.txt): heading anchor stubs (Section titled …),
+                // images with build-hashed `/_astro/` URLs, and build-time Mermaid SVGs
+                // (`remark-mermaid` keeps a hidden copy of the diagram source instead).
+                '.sl-anchor-link',
+                'img',
+                'pre.mermaid',
               ],
             },
             // https://delucis.github.io/starlight-llms-txt/configuration/#exclude

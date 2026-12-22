@@ -1,0 +1,644 @@
+---
+title: 在 AppHost 中设置 Azure Table Storage
+description: 了解如何使用 Aspire Azure Table Storage 托管集成在 Aspire 解决方案中协调并配置 Azure Table Storage。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import ContainerImages from '@components/ContainerImages.astro';
+import LearnMore from '@components/LearnMore.astro';
+import tableIcon from '@assets/icons/azure-table-icon.png';
+import storageExplorerImage from '@assets/integrations/cloud/azure/storage/azure-storage-explorer.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={tableIcon}
+  alt="Azure Table Storage 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Azure Table Storage 托管集成的参考。它列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Azure 存储账户和表资源建模的 AppHost API，并提供了 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 的示例。
+
+如果你刚接触 Azure Table Storage 集成，请先阅读 [Azure Table Storage 集成入门](/zh-cn/integrations/cloud/azure/azure-storage-tables/azure-storage-tables-get-started/)指南。若要了解消费应用如何读取此页公开的连接信息，请参阅[连接到 Azure Table Storage](../azure-storage-tables-connect/)。
+
+## 安装
+
+若要开始构建使用 Azure Table Storage 的 Aspire 应用，请安装 [📦 Aspire.Hosting.Azure.Storage](https://www.nuget.org/packages/Aspire.Hosting.Azure.Storage) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add azure-storage
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Azure.Storage@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Azure.Storage" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add azure-storage
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会使用 Azure Storage 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.Storage": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add azure-storage
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会使用 Azure Storage 托管集成包更新你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.Storage": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Azure Table Storage 资源
+
+在 AppHost 项目中安装托管集成后，你可以添加 Azure 存储资源，然后向其添加表资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var tables = builder.AddAzureStorage("storage")
+    .AddTables("tables");
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(tables)
+    .WaitFor(tables);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const tables = await builder.addAzureStorage("storage")
+    .addTables("tables");
+
+await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .withReference(tables)
+    .waitFor(tables);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+tables := builder.AddAzureStorage("storage").
+	AddTables("tables")
+
+builder.AddGoApp("apiservice", "./api").
+	WithReference(tables).
+	WaitFor(tables)
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 名为 `storage` 的 Azure 存储资源会添加到 AppHost。
+
+1. 通过链式调用 <ApiReference name="Aspire.Hosting.AzureStorageExtensions.AddTables" />，向该存储资源添加名为 `tables` 的表存储资源。
+
+1. 消费项目使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 引用表存储资源，这会将连接属性作为环境变量注入。
+
+1. <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitFor" /> 确保消费项目在启动前等待表存储资源就绪。
+
+</Steps>
+
+<Aside type="caution">
+调用 <ApiReference name="Aspire.Hosting.AzureStorageExtensions.AddAzureStorage" /> 时，它会隐式调用 <ApiReference name="Aspire.Hosting.AzureProvisionerExtensions.AddAzureProvisioning" /> — 这会添加在应用启动期间动态生成 Azure 资源的支持。应用必须配置适当的订阅和位置。有关详细信息，请参阅[本地预配：配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)。
+</Aside>
+
+<Aside type="note">
+当从 AppHost 引用 Azure Table Storage 资源时，Aspire 会将连接属性注入消费应用。有关这些属性的完整列表以及各语言的连接示例，请参阅[连接到 Azure Table Storage](../azure-storage-tables-connect/)。
+</Aside>
+
+## 以模拟器运行（Azurite）
+
+对于本地开发，请将存储资源配置为使用 [Azurite](https://learn.microsoft.com/azure/storage/common/storage-use-azurite) 模拟器，而不是真实的 Azure 存储账户。对存储资源调用 <ApiReference name="Aspire.Hosting.AzureStorageExtensions.RunAsEmulator" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.AddAzureStorage("storage")
+    .RunAsEmulator();
+
+var tables = storage.AddTables("tables");
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(tables)
+    .WaitFor(tables);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const storage = await builder.addAzureStorage("storage")
+    .runAsEmulator();
+
+const tables = await storage.addTables("tables");
+
+await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .withReference(tables)
+    .waitFor(tables);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+storage := builder.AddAzureStorage("storage").
+	RunAsEmulator()
+
+tables := storage.AddTables("tables")
+
+builder.AddGoApp("apiservice", "./api").
+	WithReference(tables).
+	WaitFor(tables)
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+调用 `RunAsEmulator`（或 `runAsEmulator`）时，Aspire AppHost 会启动一个 Azurite 容器，并在本地开发期间将所有 Azure 存储 API 调用路由到该容器。无需 Azure 订阅或凭据。
+
+<ContainerImages package="Aspire.Hosting.Azure.Storage" />
+
+## 配置 Azurite 容器端口
+
+默认情况下，当 Aspire 配置 Azurite 容器时，它会公开以下终结点：
+
+| 终结点 | 容器端口 | 主机端口 |
+|----------|----------------|-----------|
+| `blob`   | 10000          | 动态      |
+| `queue`  | 10001          | 动态      |
+| `table`  | 10002          | 动态      |
+
+默认情况下，主机端口是动态的。容器启动时，端口会映射到主机上的随机端口。若要固定终结点端口，请在 `RunAsEmulator`（或 `runAsEmulator`）回调中配置它们：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.AddAzureStorage("storage")
+    .RunAsEmulator(azurite =>
+    {
+        azurite.WithBlobPort(27000)
+               .WithQueuePort(27001)
+               .WithTablePort(27002);
+    });
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const storage = await builder.addAzureStorage("storage")
+    .runAsEmulator({
+        configureContainer: async (azurite) => {
+            await azurite
+                .withBlobPort(27000)
+                .withQueuePort(27001)
+                .withTablePort(27002);
+        }
+    });
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+storage := builder.AddAzureStorage("storage").
+	RunAsEmulator(aspire.RunAsEmulatorConfigureContainer(func(azurite aspire.AzureStorageEmulatorResource) {
+		azurite.WithBlobPort(27000).
+			WithQueuePort(27001).
+			WithTablePort(27002)
+	}))
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+前面的代码按如下方式配置 Azurite 容器端口：
+
+| 终结点 | 端口映射（`container:host`） |
+|---------:|--------------------------------:|
+| `blob`   | `10000:27000`                   |
+| `queue`  | `10001:27001`                   |
+| `table`  | `10002:27002`                   |
+
+## 配置 Azurite 容器的持久生存期
+
+若要将 Azurite 容器配置为持久生存期，使其在应用重启后仍然存在，请使用 `ContainerLifetime.Persistent` 调用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithLifetime" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.AddAzureStorage("storage")
+    .RunAsEmulator(azurite =>
+    {
+        azurite.WithLifetime(ContainerLifetime.Persistent);
+    });
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder, ContainerLifetime } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const storage = await builder.addAzureStorage("storage")
+    .runAsEmulator({
+        configureContainer: async (azurite) => {
+            await azurite.withLifetime(ContainerLifetime.Persistent);
+        }
+    });
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+storage := builder.AddAzureStorage("storage").
+	RunAsEmulator(aspire.RunAsEmulatorConfigureContainer(func(azurite aspire.AzureStorageEmulatorResource) {
+		azurite.WithLifetime(aspire.ContainerLifetimePersistent)
+	}))
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+## 使用数据卷配置 Azurite 容器
+
+若要通过数据卷在容器重启之间持久保存 Azurite 数据，请对模拟器资源调用 <ApiReference name="Aspire.Hosting.AzureStorageExtensions.WithDataVolume" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.AddAzureStorage("storage")
+    .RunAsEmulator(azurite =>
+    {
+        azurite.WithDataVolume();
+    });
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const storage = await builder.addAzureStorage("storage")
+    .runAsEmulator({
+        configureContainer: async (azurite) => {
+            await azurite.withDataVolume();
+        }
+    });
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+storage := builder.AddAzureStorage("storage").
+	RunAsEmulator(aspire.RunAsEmulatorConfigureContainer(func(azurite aspire.AzureStorageEmulatorResource) {
+		azurite.WithDataVolume()
+	}))
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+数据卷装载在 Azurite 容器的 `/data` 路径中，如果未提供 `name` 参数，名称会格式化为 `.azurite/{resource name}`。有关数据卷的详细信息，以及为什么它们优于[绑定装载](#使用数据绑定装载配置-azurite-容器)，请参阅 [Docker 文档：卷](https://docs.docker.com/engine/storage/volumes)。
+
+## 使用数据绑定装载配置 Azurite 容器
+
+若要将数据绑定装载添加到 Azurite 容器而不是命名卷，请调用 <ApiReference name="Aspire.Hosting.AzureStorageExtensions.WithDataBindMount" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.AddAzureStorage("storage")
+    .RunAsEmulator(azurite =>
+    {
+        azurite.WithDataBindMount("../azurite/data");
+    });
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const storage = await builder.addAzureStorage("storage")
+    .runAsEmulator({
+        configureContainer: async (azurite) => {
+            await azurite.withDataBindMount({ path: '../azurite/data' });
+        }
+    });
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+storage := builder.AddAzureStorage("storage").
+	RunAsEmulator(aspire.RunAsEmulatorConfigureContainer(func(azurite aspire.AzureStorageEmulatorResource) {
+		azurite.WithDataBindMount(aspire.DataBindMountPath("../azurite/data"))
+	}))
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+:::caution
+与[卷](https://docs.docker.com/engine/storage/volumes/)相比，数据[绑定装载](https://docs.docker.com/engine/storage/bind-mounts/)的功能有限；卷具有更好的性能、可移植性和安全性，因而更适合生产环境。但是，绑定装载允许直接访问和修改主机系统上的文件，非常适合需要实时更改的开发和测试场景。
+:::
+
+数据绑定装载依赖主机的文件系统，以便在容器重启之间持久保存 Azurite 数据。绑定装载路径 `../azurite/data` 相对于 AppHost 目录。有关详细信息，请参阅 [Docker 文档：绑定装载](https://docs.docker.com/engine/storage/bind-mounts)。
+
+## 连接到存储资源
+
+当 Aspire AppHost 运行时，外部工具（例如 [Azure 存储资源管理器](https://azure.microsoft.com/features/storage-explorer/)）可以访问存储资源。如果你的存储资源使用 Azurite 在本地运行，Azure 存储资源管理器会自动发现它。
+
+:::note
+Azure 存储资源管理器假定使用默认端口来发现 Azurite 存储资源。如果你已[将 Azurite 容器配置为使用其他端口](#配置-azurite-容器端口)，则需要配置 Azure 存储资源管理器以连接到正确的端口。
+:::
+
+若要从 Azure 存储资源管理器连接到存储资源，请按以下步骤操作：
+
+<Steps>
+
+1. 运行 Aspire AppHost。
+1. 打开 Azure 存储资源管理器。
+1. 查看 **Explorer** 窗格。
+1. 选择 **Refresh all** 链接以刷新存储账户列表。
+1. 展开 **Emulator & Attached** 节点。
+1. 展开 **Storage Accounts** 节点。
+1. 你应会看到一个以资源名称为前缀的存储账户：
+
+    <Image
+      src={storageExplorerImage}
+      alt="Azure 存储资源管理器：已发现 Azurite 存储资源。" />
+
+</Steps>
+
+有关使用 Azure 存储资源管理器的详细信息，请参阅 [存储资源管理器入门](https://learn.microsoft.com/azure/storage/storage-explorer/vs-azure-tools-storage-manage-with-storage-explorer)。
+
+## 连接到现有 Azure Storage 账户
+
+如果你有现有的 Azure 存储账户，可以使用 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.AsExisting" /> 方法连接到该账户，而不是预配新账户：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var existingStorageName = builder.AddParameter("existingStorageName");
+var existingStorageResourceGroup = builder.AddParameter("existingStorageResourceGroup");
+
+var storageAccount = builder.AddAzureStorage("storage")
+    .AsExisting(existingStorageName, existingStorageResourceGroup);
+
+var tables = storageAccount.AddTables("tables");
+
+builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(tables);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const existingStorageName = await builder.addParameter("existingStorageName");
+const existingStorageResourceGroup = await builder.addParameter("existingStorageResourceGroup");
+
+const storageAccount = await builder.addAzureStorage("storage")
+    .asExisting(existingStorageName, { resourceGroup: existingStorageResourceGroup });
+
+const tables = await storageAccount.addTables("tables");
+
+await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .withReference(tables);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+existingStorageName := builder.AddParameter("existingStorageName")
+existingStorageResourceGroup := builder.AddParameter("existingStorageResourceGroup")
+
+storageAccount := builder.AddAzureStorage("storage").
+	AsExisting(existingStorageName, aspire.AsExistingResourceGroup(existingStorageResourceGroup))
+
+tables := storageAccount.AddTables("tables")
+
+builder.AddGoApp("apiservice", "./api").
+	WithReference(tables)
+
+// After adding all resources, run the app...
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+:::important
+当调用 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.RunAsExisting" />、<ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.PublishAsExisting" /> 或 `AsExisting` 方法以使用 Azure 订阅中已存在的资源时，必须向 AppHost 添加特定的配置值，以确保 Aspire 可以找到它们。必要的配置值包括 **SubscriptionId**、**AllowResourceGroupCreation**、**ResourceGroup** 和 **Location**。如果未设置这些值，Aspire 仪表板中会显示“缺少配置”错误。有关详细信息，请参阅[使用现有 Azure 资源](/zh-cn/integrations/cloud/azure/overview/#使用现有-azure-资源)。
+:::
+
+## 连接属性
+
+当使用 `WithReference`（或 `withReference`）引用 Azure Table Storage 资源时，Aspire 会将以下连接属性注入消费应用：
+
+| 属性名称      | 环境变量       | 说明 |
+|--------------------|----------------------------|-------------|
+| `ConnectionString` | `{RESOURCE}_CONNECTIONSTRING` | 完整的 Azure 存储连接字符串。在模拟器模式下以及配置为基于密钥的访问时可用。 |
+| `TableEndpoint`    | `{RESOURCE}_TABLEENDPOINT`    | 表存储服务终结点的 URI，格式为 `https://{accountname}.table.core.windows.net/`。使用 Azure 托管标识或基于令牌的访问时可用。 |
+
+例如，对于名为 `tables` 的资源，环境变量为 `TABLES_CONNECTIONSTRING` 和 `TABLES_TABLEENDPOINT`。
+
+<LearnMore>
+  有关各语言连接示例和客户端库设置，请参阅[连接到 Azure Table Storage](../azure-storage-tables-connect/)。
+</LearnMore>

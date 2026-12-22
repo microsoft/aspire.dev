@@ -806,9 +806,13 @@ test.describe('live status', () => {
     const youtubeFrame = page.locator('.live-embed-wrapper[data-source="youtube"] iframe');
     const twitchFrame = page.locator('.live-embed-wrapper[data-source="twitch"] iframe');
     await expect(youtubeFrame).toHaveAttribute(
-      'src',
+      'data-yt-src',
       /\/embed\/videoseries\?.*list=UUW_UJkc7RhM_NPcDXnOCfrQ/
     );
+    await expect(youtubeFrame).not.toHaveAttribute('src');
+    await expect(
+      page.getByRole('link', { name: 'Play: Aspire on YouTube' })
+    ).toBeVisible();
     await expect(twitchFrame).toHaveAttribute('src', /player\.twitch\.tv\/\?channel=aspiredotdev/);
     expect(new URL((await twitchFrame.getAttribute('src'))!).searchParams.get('parent')).toBe(
       new URL(page.url()).hostname

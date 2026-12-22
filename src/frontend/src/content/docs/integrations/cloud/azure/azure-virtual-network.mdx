@@ -840,9 +840,30 @@ The following properties are available on `AzureNspAccessRule`:
 | --------------------------- | --------- | ------------------------------------------------------------------------- |
 | `AddressPrefixes`           | Inbound   | CIDR ranges allowed to reach the perimeter.                               |
 | `Subscriptions`             | Inbound   | Subscription resource IDs (format: `/subscriptions/{id}`) allowed access. |
+| `ServiceTags`               | Inbound   | Azure service tags allowed access, such as `AzureResourceManager`.         |
 | `FullyQualifiedDomainNames` | Outbound  | FQDNs that resources inside the perimeter can communicate with.           |
 
 Each property also has a corresponding `*References` variant (for example, `AddressPrefixReferences`) that accepts `ReferenceExpression` values resolved at deploy time.
+
+For example, to allow inbound traffic from Azure Resource Manager using a service tag:
+
+```csharp title="AppHost.cs"
+var nsp = builder.AddNetworkSecurityPerimeter("my-nsp")
+    .WithAccessRule(new AzureNspAccessRule
+    {
+        Name = "allow-azure-resource-manager",
+        Direction = NetworkSecurityPerimeterAccessRuleDirection.Inbound,
+        ServiceTags = { "AzureResourceManager" }
+    });
+```
+
+<Aside type="note">
+  Service tag inbound rules are supported for NSP-associated Key Vault, Azure
+  Monitor, AI Search, Event Hubs, and Service Bus resources. Azure Storage
+  generally doesn't support them, except for Azure Databricks serverless compute.
+  For details, see [Configure service tag access in Azure Network Security
+  Perimeter](https://learn.microsoft.com/azure/private-link/configure-network-security-perimeter-service-tag).
+</Aside>
 
 <Aside type="note">
   `Name` and `Direction` are required on every rule. Rule names must be unique
@@ -895,7 +916,7 @@ Once associated, resources within the perimeter can communicate with each other,
 
 The following Azure resources support NSP association:
 
-- [Azure AI Foundry](/integrations/cloud/azure/azure-ai-foundry/azure-ai-foundry-get-started/)
+- [Microsoft Foundry](/integrations/ai/foundry/foundry-get-started/)
 - [Azure AI Search](/integrations/cloud/azure/azure-ai-search/azure-ai-search-get-started/)
 - [Azure Cosmos DB](/integrations/cloud/azure/azure-cosmos-db/azure-cosmos-db-get-started/)
 - [Azure Event Hubs](/integrations/cloud/azure/azure-event-hubs/azure-event-hubs-get-started/)
@@ -952,6 +973,17 @@ keyVault.WithNetworkSecurityPerimeter(
   application. Review the logged violations to determine which access rules you
   need, then switch to **Enforced** mode once the rules are in place.
 </Aside>
+
+#### Public network access defaults
+
+When a resource is associated with a perimeter in **Enforced** mode, Aspire sets its `publicNetworkAccess` property to `SecuredByPerimeter` by default. This blocks public access from the moment the resource is created, rather than only after the association deploys, and prevents the resource from reverting to public access if the association is later removed or fails to deploy.
+
+This default applies to Azure Key Vault, Azure Storage, Azure Cosmos DB, Azure Event Hubs, Azure Service Bus, and Azure SQL Server.
+
+- **Learning mode** doesn't change `publicNetworkAccess`, because `SecuredByPerimeter` would stop the resource from falling back to its own firewall rules.
+- **Private endpoints:** `SecuredByPerimeter` takes precedence over `Disabled` when a private endpoint is also present. Private Link traffic is still allowed.
+- **Existing resources** referenced with `AsExisting`/`FromExisting` aren't modified.
+- **Override:** to use a different value, set `PublicNetworkAccess` in `ConfigureInfrastructure`.
 
 ## Complete example
 

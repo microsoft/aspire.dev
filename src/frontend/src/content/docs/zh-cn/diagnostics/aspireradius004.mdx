@@ -1,0 +1,75 @@
+---
+title: 编译器警告 ASPIRERADIUS004
+seoTitle: 'ASPIRERADIUS004: ConfigureRadiusInfrastructure 类型和成员'
+description: 了解 Aspire 编译器警告 ASPIRERADIUS004 的成因以及如何修复它，以便你的 AppHost 顺利构建。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 13.5"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> ConfigureRadiusInfrastructure types and members are for evaluation purposes only and are subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+当使用 `Aspire.Hosting.Radius` 集成中实验性的 `ConfigureRadiusInfrastructure` 逃生通道时，会报告此诊断警告，其中包括：
+
+- `ConfigureRadiusInfrastructure`
+- `RadiusInfrastructureOptions` 及其公开的 Radius 构造类型
+
+此回调允许你在生成 Bicep 之前自定义所生成的 Radius 基础设施（即其构造）。
+
+## 示例
+
+以下代码会生成 `ASPIRERADIUS004`：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddRadiusEnvironment("radius")
+    .ConfigureRadiusInfrastructure(infrastructure =>
+    {
+        // Customize the generated Radius constructs before Bicep is emitted.
+    });
+
+builder.Build().Run();
+```
+
+## 更正此警告
+
+使用以下方法之一抑制此警告：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIRERADIUS004.severity = none
+  ```
+
+  有关编辑器配置文件的详细信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件中：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIRERADIUS004</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 使用 `#pragma warning disable ASPIRERADIUS004` 指令在代码中抑制：
+
+  ```csharp title="Suppressing the warning"
+  #pragma warning disable ASPIRERADIUS004
+  builder.AddRadiusEnvironment("radius")
+      .ConfigureRadiusInfrastructure(infrastructure => { });
+  #pragma warning restore ASPIRERADIUS004
+  ```
+
+## 另请参阅
+
+- [ASPIRERADIUS003](/zh-cn/diagnostics/aspireradius003/) - Radius 云提供程序 API
+- [ASPIRERADIUS006](/zh-cn/diagnostics/aspireradius006/) - Radius 机密存储 API
+- [ASPIRERADIUS057](/zh-cn/diagnostics/aspireradius057/) - Radius 容器映像 API

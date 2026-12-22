@@ -1,0 +1,121 @@
+---
+title: 使用 Aspire 集成设置 listmonk
+description: 在 Aspire AppHost 中配置 listmonk 的 PostgreSQL 连接、首次运行的管理员凭据、HTTP 终结点、上传存储和容器设置。
+---
+
+import { Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+listmonk 托管集成会在容器中运行 listmonk，并从 PostgreSQL 资源配置其数据库连接。如需先完成一次完整演练，请参阅 [listmonk 集成入门](../listmonk-get-started/)。
+
+## 安装
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.Listmonk" />
+
+## 添加 listmonk 资源
+
+引用 PostgreSQL 数据库并提供初始管理员凭据。密码参数是机密。listmonk 在首次数据库设置期间使用这些管理员凭据。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const password = await builder.addParameter('listmonk-admin-password', {
+  secret: true,
+});
+const postgres = await builder.addPostgres('postgres');
+const database = await postgres.addDatabase('listmonkdb');
+
+const listmonk = await builder.addListmonk('listmonk');
+await listmonk.withReference(database);
+await listmonk.withAdminCredentials('admin', password);
+await listmonk.withUploadsVolume();
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(listmonk);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+var adminPassword = builder.AddParameter("listmonk-admin-password", secret: true);
+var database = builder.AddPostgres("postgres")
+    .AddDatabase("listmonkdb");
+
+var listmonk = builder.AddListmonk("listmonk")
+    .WithReference(database)
+    .WithAdminCredentials("admin", adminPassword)
+    .WithUploadsVolume();
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(listmonk);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+引用数据库会配置 listmonk 的 PostgreSQL 环境变量，并在启动 listmonk 之前等待数据库就绪。从另一个资源引用 listmonk 会将其 HTTP 主机、端口和 URI 作为连接属性公开。
+
+## 配置 listmonk
+
+容器默认侦听端口 `9000`。向 `AddListmonk` 或 `addListmonk` 传递 `port` 可设置主机端口。使用配置方法自定义 listmonk 的环境：
+
+| 方法                                                               | 设置                                                                 |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| `WithAppAddress`                                                   | `LISTMONK_app__address`，listmonk 绑定到的地址。                     |
+| `WithTimeZone`                                                     | `TZ`，容器时区。                                                     |
+| `WithAdminUser`、`WithAdminPassword`、`WithAdminCredentials`       | 用于初始设置的 `LISTMONK_ADMIN_USER` 和 `LISTMONK_ADMIN_PASSWORD`。 |
+| `WithDatabaseSslMode`                                              | `LISTMONK_db__ssl_mode`。                                            |
+| `WithDatabaseMaxOpenConnections`、`WithDatabaseMaxIdleConnections` | PostgreSQL 连接池限制。                                              |
+| `WithDatabaseMaxLifetime`                                          | `LISTMONK_db__max_lifetime`。                                        |
+| `WithDatabaseParameters`                                           | 其他 PostgreSQL 连接参数。                                           |
+| `WithUserId`、`WithGroupId`                                        | 通过 `PUID` 和 `PGID` 设置容器进程的用户和组 ID。                    |
+| `WithUploadsVolume`、`WithUploadsBindMount`                        | 将上传的文件存储在容器卷或主机目录中。                               |
+
+## 持久化上传文件
+
+使用命名卷可让上传的文件在容器生命周期之外继续保留。当你需要直接访问主机上的文件时，请使用绑定装载。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const listmonk = await builder.addListmonk('listmonk');
+await listmonk.withUploadsVolume();
+// Or mount a host directory:
+// await listmonk.withUploadsBindMount('./listmonk-uploads');
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var listmonk = builder.AddListmonk("listmonk")
+    .WithUploadsVolume();
+// Or mount a host directory:
+// var listmonk = builder.AddListmonk("listmonk")
+//     .WithUploadsBindMount("./listmonk-uploads");
+```
+
+</TabItem>
+</Tabs>
+
+卷挂载到 `/listmonk/uploads`。该包提供 AppHost 资源；请使用 HTTP 客户端调用 listmonk 的 API。
+
+## 另请参阅
+
+- [listmonk 集成入门](../listmonk-get-started/)
+- [listmonk 配置文档](https://listmonk.app/docs/configuration/)
+- [CommunityToolkit.Aspire.Hosting.Listmonk 源代码和测试](https://github.com/CommunityToolkit/Aspire/tree/main/src/CommunityToolkit.Aspire.Hosting.Listmonk)

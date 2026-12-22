@@ -1,0 +1,245 @@
+---
+title: 在 AppHost 中设置 Mailpit
+seoTitle: '在 Aspire AppHost 中设置 Mailpit：托管集成'
+description: 了解如何使用 Aspire Mailpit 托管集成在 Aspire 解决方案中编排和配置 Mailpit 资源。
+---
+
+import {
+  Aside,
+  Badge,
+  Steps,
+  TabItem,
+  Tabs,
+} from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+import mailpitIcon from '@assets/icons/mailpit-icon.svg';
+import mailpitLightIcon from '@assets/icons/mailpit-light-icon.svg';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<ThemeImage
+  light={mailpitIcon}
+  dark={mailpitLightIcon}
+  alt="Mailpit 徽标"
+  width={100}
+  height={100}
+  zoomable={false}
+  classOverride="float-inline-left icon"
+/>
+
+本文是 Aspire Mailpit 托管集成的参考。它列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Mailpit 资源建模的 AppHost API。
+
+如果你是 Mailpit 集成的新手，请从 [Mailpit 集成入门](/zh-cn/integrations/devtools/mailpit/mailpit-get-started/)指南开始。有关使用方应用如何读取本页公开的连接信息，请参阅[连接到 Mailpit](../mailpit-connect/)。
+
+## 安装
+
+要开始构建使用 Mailpit 的 Aspire 应用，请安装 [📦 CommunityToolkit.Aspire.Hosting.MailPit](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.MailPit) NuGet 包：
+
+```bash title="Terminal"
+aspire add communitytoolkit-mailpit
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package CommunityToolkit.Aspire.Hosting.MailPit@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="CommunityToolkit.Aspire.Hosting.MailPit" Version="*" />
+```
+
+## 添加 Mailpit 资源
+
+在 AppHost 项目中安装托管集成后，可按以下示例添加 Mailpit 资源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mailpit = builder.AddMailPit("mailpit");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(mailpit);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mailpit = await builder.addMailPit('mailpit');
+
+const api = await builder.addDotnetProject(
+  'apiservice',
+  '../ExampleProject/ExampleProject.csproj'
+);
+await api.withReference(mailpit);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 当 Aspire 向 AppHost 添加容器映像时（如前一示例中使用 `docker.io/axllent/mailpit` 映像所示），它会在本地计算机上创建新的 Mailpit 实例。
+
+1. AppHost 引用调用会在使用方项目中配置一个连接，其名称与被引用的 Mailpit 资源相同，例如前一示例中的 `mailpit`。
+
+</Steps>
+
+<Aside type="note">
+  当从 AppHost 引用 Mailpit 资源时，Aspire 会向使用方项目提供 SMTP 连接字符串、主机、端口和 URI。有关确切格式和各语言示例，请参阅[连接到 Mailpit](../mailpit-connect/)。
+</Aside>
+
+## SMTP 终结点
+
+默认情况下，Mailpit 在端口 **1025** 上侦听 SMTP。Aspire 将其公开为 `smtp` 终结点，并将其用于资源的 `Host`、`Port`、`Uri` 和连接字符串值。
+
+## HTTP UI 终结点
+
+默认情况下，Mailpit 在端口 **8025** 上提供基于 Web 的电子邮件检查器。Aspire 将其作为资源上的 `http` 终结点单独公开。
+
+你可以从 Aspire 仪表板中单击 Mailpit 资源旁边的 HTTP 终结点链接，打开 Mailpit Web UI。
+
+## 添加带数据卷的 Mailpit 资源
+
+向 Mailpit 资源添加数据卷，以便在容器重启后保留捕获的电子邮件：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mailpit = builder.AddMailPit("mailpit")
+    .WithDataVolume("mailpit-data");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(mailpit);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mailpit = await builder.addMailPit('mailpit');
+await mailpit.withDataVolume('mailpit-data');
+
+const api = await builder.addDotnetProject(
+  'apiservice',
+  '../ExampleProject/ExampleProject.csproj'
+);
+await api.withReference(mailpit);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+数据卷装载在 `/data`，该集成会配置 Mailpit 将其数据库存储在 `/data/mailpit.db`。有关数据卷的详细信息以及为何首选数据卷而不是绑定装载，请参阅 [Docker 文档：卷](https://docs.docker.com/engine/storage/volumes)。
+
+## 添加带数据绑定装载的 Mailpit 资源
+
+当你需要从主机直接访问 Mailpit 的数据库文件时，请使用绑定装载：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mailpit = builder.AddMailPit("mailpit")
+    .WithDataBindMount("./mailpit-data");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mailpit = await builder.addMailPit('mailpit');
+await mailpit.withDataBindMount('./mailpit-data');
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+绑定装载使用与数据卷相同的 `/data` 容器路径和 `/data/mailpit.db` 数据库位置。
+
+## 自定义端口
+
+传递 `httpPort` 和 `smtpPort`，将 Mailpit 的终结点绑定到固定的主机端口：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var mailpit = builder.AddMailPit(
+    name: "mailpit",
+    httpPort: 8025,
+    smtpPort: 1025);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const mailpit = await builder.addMailPit('mailpit', {
+  httpPort: 8025,
+  smtpPort: 1025,
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+省略这些值时，Aspire 会分配随机主机端口，而 Mailpit 会继续在容器内侦听端口 `8025` 和 `1025`。
+
+## 连接属性
+
+有关 Mailpit 连接属性的完整参考（以及 C#、TypeScript、Python 和 Go 中的使用方应用如何读取这些属性），请参阅[连接到 Mailpit](../mailpit-connect/)。
+
+## 托管集成运行状况检查
+
+Mailpit 托管集成会自动检查 HTTP 终结点上的 `/livez` 和 `/readyz` 路径。两项检查都通过后，资源将变为运行正常。

@@ -1,0 +1,980 @@
+---
+title: "Aspire 9.3 中的新增功能"
+resourceImage: ~/assets/whats-new/aspire-9.3/dashboard-copilot.png
+description: "探索 Aspire 9.3：仪表板中的 GitHub Copilot、仪表板上下文菜单、指标警告、未插桩资源的跟踪，以及仪表板筛选更新。"
+tableOfContents:
+  maxHeadingLevel: 2
+publishDate: 2025-05-19
+---
+
+import { Image } from 'astro:assets';
+import { Aside } from '@astrojs/starlight/components';
+import ReleaseCommunity from '@components/ReleaseCommunity.astro';
+import dashboardCopilot from '@assets/whats-new/aspire-9.3/dashboard-copilot.png';
+import dashboardFilter from '@assets/whats-new/aspire-9.3/dashboard-filter.png';
+import dashboardMetricsWarning from '@assets/whats-new/aspire-9.3/dashboard-metrics-warning.png';
+import dashboardTracesUninstrumentedResources from '@assets/whats-new/aspire-9.3/dashboard-traces-uninstrumented-resources.png';
+import dashboardContextMenu from '@assets/whats-new/aspire-9.3/dashboard-context-menu.png';
+import ApiReference from '@components/ApiReference.astro';
+
+📢 Aspire 9.3 是 Aspire 的下一个次要版本。它支持：
+
+- .NET 8.0 长期支持 (LTS)
+- .NET 9.0 标准期限支持 (STS)
+
+如果你有反馈、疑问，或希望为 Aspire 做出贡献，请在 [GitHub](https://github.com/microsoft/aspire) 上与我们协作，或加入 [Discord](https://aka.ms/dotnet-discord) 与团队成员交流。
+
+请注意，Aspire 的发布与 .NET 发布不遵循同一节奏。虽然 Aspire 的主版本与 .NET 主版本对齐，但次要版本的发布更为频繁。有关 .NET 和 Aspire 版本支持的详细信息，请参阅：
+
+- [.NET 支持策略](https://dotnet.microsoft.com/platform/support/policy)：LTS 和 STS 的定义。
+- [Aspire 支持策略](https://dotnet.microsoft.com/platform/support/policy/aspire)：产品生命周期的重要独特细节。
+
+## 🖥️ 应用模型增强功能
+
+### ✨ 零摩擦容器配置
+
+许多容器集成现在公开**一等公民助手**，用于设置端口、用户名和密码，而无需深入挖掘内部属性。
+这三项设置都可以**通过参数安全地提供**，使机密不进入源代码：
+
+```csharp
+var pgPwd = builder.AddParameter("pg-pwd", secret: true);
+
+builder.AddPostgres("pg")
+       .WithHostPort(6045)          // choose the host-side port
+       .WithPassword(pgPwd)         // reference a secret parameter
+```
+
+新的 `WithHostPort`、`WithPassword` 和 `WithUserName`（或各服务对应的等效项）扩展方法可用于 **PostgreSQL**、**SQL Server**、**Redis** 以及其他几种容器资源，让你在整个技术栈中获得一致的声明式控制。
+
+### 🔗 简化的自定义 URL
+
+9.3 让资源链接既**更智能**又**更易于放置**：
+
+- **选择链接的显示位置** – 每个链接现在都带有 `UrlDisplayLocation`（`SummaryAndDetails` 或 `DetailsOnly`），因此你可以将诊断链接排除在主网格之外，同时仍能在详细信息窗格中看到它们。
+- **相对路径会自动解析** – 只需向助手传入 `"/health"`，当终结点分配后，Aspire 会将其重写为包含主机的完整 URL。
+- **每个终结点支持多个链接** – <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithUrlForEndpoint" /> 的一个重载允许你将额外的 URL（文档、管理 UI、探测）附加到同一终结点，而无需重新定义它。
+- **回调中的终结点助手** – `context.GetEndpoint("https")` 获取完全解析的终结点，以便你以编程方式构建自定义链接。
+- **任何资源都可以使用自定义 URL** – `WithUrl*` 也适用于自定义资源。
+
+```csharp
+var frontend = builder.AddProject<Projects.Frontend>("frontend")
+
+    // Hide the plain-HTTP link from the Resources grid
+    .WithUrlForEndpoint("http",
+        url => url.DisplayLocation = UrlDisplayLocation.DetailsOnly)
+
+    // Add an extra link under the HTTPS endpoint that points to /health
+    .WithUrlForEndpoint("https", ep => new()
+    {
+        Url            = "/health",                  // relative path supported
+        DisplayText    = "Health",
+        DisplayLocation = UrlDisplayLocation.DetailsOnly
+    });
+```
+
+通过这些调整，你可以通过在正确的位置呈现正确的链接，进一步自定义本地开发技术栈。
+
+### 🙈 在不“伪造”状态的情况下隐藏资源
+
+过去，让资源不出现在仪表板中的唯一方法是将其置于 **`Hidden`** *状态*——这是一种取巧做法，还会让该资源对 `WaitForResourceAsync` 等 API 看起来像是“终止”状态。在 9.3 中，每个快照现在都带有一个**布尔 `IsHidden` 标志**，将*可见性*与*生命周期状态*完全解耦。
+
+- **更简洁的默认值** – 像 <ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.AddParameter" /> 和 <ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.AddConnectionString" /> 这样的低级别助手会将自身标记为隐藏，因此不会使 UI 显得杂乱：
+
+  ```csharp
+  var apiKey = builder.AddParameter("api-key", secret: true);   // IsHidden = true ✔
+  ```
+
+- **准确的等待和健康流** – `WaitForResourceAsync` 已更新，将 `IsHidden` 视为独立的谓词，因此隐藏的资源仍然可以以编程方式等待或呈现，而无需对状态做特殊处理。
+
+这一小改动消除了模型中的歧义，同时让你可以精确控制仪表板中显示的内容。
+
+### 🔔 新的生命周期事件
+
+Aspire 9.3 引入了两个新的生命周期事件，让你更轻松地构建具有可预测行为的自定义资源——无需依赖 `System.Threading.Tasks.Task.Run*?displayProperty=nameWithType` 之类的取巧做法或轮询：
+
+#### `InitializeResourceEvent`
+
+该事件在**添加资源之后**触发，但**在终结点分配之前**触发。它对于没有内置生命周期的自定义资源（如容器或可执行文件）特别有用，为你提供了一个干净的位置来启动后台逻辑、设置默认状态或连接行为。
+
+例如，这个极简的自定义资源在初始化时会发布运行状态：
+
+```csharp
+var myCustom = new MyCustomResource("my-resource");
+
+builder.AddResource(myCustom);
+builder.Eventing.Subscribe<InitializeResourceEvent>(myCustom, async (e, ct) =>
+{
+    await e.Notifications.PublishUpdateAsync(
+        e.Resource,
+        s => s with { State = KnownResourceStates.Running });
+});
+```
+
+这取代了在构造函数或 `Configure()` 方法中使用 `Task.Run` 等笨拙模式。你可以在官方 Aspire 示例仓库的 [TalkingClock 示例](https://github.com/microsoft/aspire-samples/tree/3dee8cd7c7880fe421ea61ba167301eb1369000a/samples/CustomResources/CustomResources.AppHost) 中看到更复杂的版本。
+
+#### `ResourceEndpointsAllocatedEvent`
+
+一旦资源的终结点被分配（例如，在端口解析或容器分配之后），就会触发该事件。它的作用域是每个资源，因此你可以安全地获取 `Aspire.Hosting.ApplicationModel.EndpointReference` 并构建派生 URL 或诊断信息。
+
+```csharp
+builder.Eventing.Subscribe<ResourceEndpointsAllocatedEvent>((e, ct) =>
+{
+    if (e.Resource is IResourceWithEndpoints resource)
+    {
+        var http = resource.GetEndpoint("http");
+
+        Console.WriteLine($"Endpoint http - Allocated {http.IsAllocated}, Port: {http.Port}");
+    }
+
+    return Task.CompletedTask;
+});
+```
+
+这些事件让资源创作更顺畅、更安全、更确定——无需猜测生命周期。
+
+### 🌐 YARP 集成（预览）
+
+Aspire 9.3 引入了对 [YARP](https://aka.ms/yarp)（Yet Another Reverse Proxy）的**预览支持**——这是呼声已久的补充，将反向代理引入 Aspire 应用程序模型。
+
+此集成让你可以轻松向分布式应用添加轻量级代理容器，由官方 [YARP 容器映像](https://yarp.dot.net) 提供支持。它目前**仅支持基于配置的路由**，使用你提供的 JSON 文件。
+
+#### 向 Aspire 应用添加反向代理：
+
+```csharp
+builder.AddYarp("apigateway")
+       .WithConfigFile("yarp.json")
+       .WithReference(basketService)
+       .WithReference(catalogService);
+```
+
+配置文件会挂载到容器中，并用作运行时 YARP 配置。
+
+#### 示例 _yarp.json_：
+
+```json
+{
+  "ReverseProxy": {
+    "Routes": {
+      "catalog": {
+        "ClusterId": "catalog",
+        "Match": {
+          "Path": "/catalog/{**catch-all}"
+        }
+      },
+      "basket": {
+        "ClusterId": "basket",
+        "Match": {
+          "Path": "/basket/{**catch-all}"
+        }
+      }
+    },
+    "Clusters": {
+      "catalog": {
+        "Destinations": {
+          "catalog/d1": {
+            "Address": "http://catalog/"
+          }
+        }
+      },
+      "basket": {
+        "Destinations": {
+          "basket/d1": {
+            "Address": "http://basket/"
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+`.WithReference(...)` 调用会自动确保代理容器能够使用 Aspire 的内部网络图按名称（`catalog`、`basket`）解析所引用的服务。
+
+#### ⚠️ 此预览版的已知限制
+
+- **仅支持基于配置的路由**。基于代码或编程式的路由生成尚不可用。
+- **配置文件不会**作为发布操作的一部分**部署**——你必须手动管理该文件。
+- **从容器到项目的路由在 Podman 上无法工作**，原因是从主机到容器的网络限制。
+
+<Aside type="tip">
+💡 想进一步了解如何编写 YARP 配置？请参阅官方 [YARP 文档](https://aka.ms/yarp)。
+🧪 此集成处于预览阶段——API 和行为可能会发生变化。欢迎反馈！
+</Aside>
+
+### 🐬 MySQL `AddDatabase` 现在会创建数据库
+
+在 Aspire 9.3 中，MySQL 集成现在支持通过 <ApiReference name="Aspire.Hosting.AzureSqlExtensions.AddDatabase" /> API 实现**自动创建数据库**——与 SQL Server 和 PostgreSQL 已有的行为保持一致。
+
+以前，在 MySQL 资源上调用 `.AddDatabase("dbname")` 只会在 Aspire 的应用模型中创建逻辑引用——它并**不会**在服务器上创建数据库。这种不匹配造成了困惑，尤其是当用户期望 Aspire 像处理其他集成那样预配数据库时。
+
+#### ✅ 9.3 中的新行为：
+
+```csharp
+var mysql = builder.AddMySql("db");
+
+mysql.AddDatabase("appdb");
+```
+
+在运行时，Aspire 现在会针对正在运行的 MySQL 容器或服务器，为 `"appdb"` 执行 `CREATE DATABASE` 命令。如果数据库已存在，则会安全地跳过该命令。
+
+这使 MySQL 与更广泛的 Aspire 数据库生态保持一致：
+
+| 集成 | 是否自动创建数据库？           |
+|-------------|-------------------------------------------|
+| SQL Server  | ✅ 是                                    |
+| PostgreSQL  | ✅ 是                                    |
+| **MySQL**   | ✅ **是（9.3 中的新功能）**                   |
+| MongoDB     | ❌ 否（不需要；首次写入时创建） |
+| Oracle      | ❌ 否（尚不支持）                 |
+
+无需额外配置——你已经在使用的同一个 `AddDatabase` 调用现在会在后台为你预配数据库。
+
+## 📊 仪表板亮点
+
+### ✨ 仪表板中的 GitHub Copilot
+
+隆重推出 Aspire 仪表板中的 GitHub Copilot！GitHub Copilot 是你的新 AI 调试助手。
+
+GitHub Copilot 为仪表板的 OpenTelemetry 调试和诊断体验注入强大动力。借助 AI，你可以：
+
+- 一键查看数百条日志消息
+- 跨多个应用调查错误的根本原因
+- 突出显示跟踪中的性能问题
+- 利用 AI 庞大的知识库解释晦涩的错误代码
+
+当你从 VS Code 或 Visual Studio 启动应用时，就可以在仪表板中使用 Copilot。
+
+<Image src={dashboardCopilot} alt="仪表板中打开 GitHub Copilot 聊天的屏幕截图。" />
+
+有关要求和入门方法的更多详细信息，请参阅 [仪表板与 AI 编码代理](https://aspire.dev/dashboard/ai-coding-agents/)。
+
+### 🧠 记住你的筛选设置
+
+Aspire 仪表板现在会在会话之间**记住你的资源筛选设置**。以前，如果你筛选了“资源”视图（例如隐藏支持服务或仅突出显示前端应用），这些筛选器会在页面重新加载时重置。
+
+从 9.3 开始，筛选状态会**持久保存在本地存储中**，因此你的选择在刷新和重启后仍会保留。这一小改进让你更容易专注于应用中最重要的部分——尤其是在包含 Redis、SQL 或队列等大量支持服务的大型图中。
+
+<Image src={dashboardFilter} alt="仪表板资源页面显示筛选器弹出窗口的屏幕截图。" />
+
+### 🧵 未插桩资源现在出现在跟踪中
+
+在 9.3 中，仪表板现在可以**可视化对不发出自身遥测的资源的传出调用**——例如数据库、缓存以及其他缺少内置跟踪的基础结构组件。
+
+以前，除非这些依赖项发出 <abbr title="OpenTelemetry Protocol" data-tooltip-placement="top">OTLP</abbr> 跟踪，否则它们在**跟踪**视图中是不可见的。现在，如果你的应用对**已建模的 Aspire 资源**发起 HTTP、SQL 或 Redis 调用，而该资源本身不发出 span，Aspire 仍会在跟踪时间线中将其显示为**被引用的对等项**。
+
+这有助于你：
+
+- 了解完整的依赖链——即使某些组件是被动的
+- 调试对未插桩服务的调用中的延迟或失败
+- 保持跟踪 UI 在不同基础结构类型之间的一致性
+
+<Aside type="caution">
+💡 这对于 SQL Server、PostgreSQL、Redis 或 blob 存储等服务尤其有用：这些服务存在传出客户端遥测，但服务本身不参与分布式跟踪。
+</Aside>
+
+🧪 无需更改插桩——Aspire 会根据资源引用推断映射。
+
+<Image src={dashboardTracesUninstrumentedResources} alt="仪表板跟踪页面在结果中显示已添加资源的屏幕截图。" />
+
+### 🖱️ 资源上下文菜单和快速启动操作
+
+Aspire 9.3 通过引入新的**上下文菜单**并增强**资源 URL** 在各视图中的呈现方式，使仪表板更具交互性且更易于导航。
+
+<Image src={dashboardContextMenu} alt="仪表板资源图视图显示上下文菜单的屏幕截图。" />
+
+#### 🧭 图中的右键上下文菜单
+
+你现在可以在**资源图**视图中**右键单击任意资源节点**，调出包含快速操作的上下文菜单：
+
+- 打开该资源的结构化日志、控制台日志、跟踪或指标
+- 启动与该资源关联的外部 URL（如 PGAdmin、Swagger 或 Grafana）
+- 直接跳转到资源的详细信息窗格
+
+这减少了点击次数，让你在调查特定服务时可以留在图中。
+
+#### 🔗 控制台日志操作中的资源 URL
+
+通过 `WithUrlForEndpoint(...)` 定义的资源 URL 现在**更显著地集成**到仪表板 UI 中。它们会出现在：
+
+- **控制台日志视图**的操作栏中
+- 新的**右键菜单**中
+- **资源详细信息窗格**中，与之前一样
+
+这让常见目标（如管理 UI、运行状况检查和文档）在你工作的任何位置都能即时访问。
+
+这些改进共同将 Aspire 仪表板转变为一个用于导航分布式应用真正的控制平面——**更少摩擦，更多专注。**
+
+### ⏸️ 指标暂停警告
+
+当指标收集暂停时，仪表板现在会显示**警告横幅**。如果你暂时停止了遥测，这会明确提示数据可能已过时。
+
+<Image src={dashboardMetricsWarning} alt="仪表板指标页面显示暂停警告的屏幕截图。" />
+
+### 📝 控制台日志中的友好名称
+
+当资源只有**一个副本**时，Aspire 仪表板现在会在**控制台日志视图**中使用**友好的资源名称**（如 `frontend`、`apigateway` 或 `redis`），而不是副本 ID（如 `frontend-0`）。
+
+这一小改动让日志更易读并减少视觉噪音——尤其是在开发期间常见的单实例环境中。
+
+<Aside type="note">
+在多副本场景中，Aspire 仍使用完整副本 ID，以便你区分不同实例。
+</Aside>
+
+## 🚀 部署与发布
+
+### 🏗️ 对预览版发布者模型和计算环境支持的改进
+
+在 9.2 中，我们发布了第一版“发布者”，这是一种在 AppHost 中灵活配置到任意云部署的方式。为确保更大的灵活性，Aspire 9.3 包含一个**全新且经过改进的**发布者模型，它将发布行为分布到你的应用程序图中，而不是依赖单个顶级发布者。
+
+现在，Aspire 不再通过调用 `AddDockerComposePublisher()` 或类似方法选择目标环境（如 Docker 或 Azure），而是包含一个**内置发布者**，它会在每个资源上查找 `PublishingCallbackAnnotation`。此注释描述该资源应如何发布——例如，作为 Docker Compose 服务、Kubernetes 清单或 Azure Bicep 模块。
+
+<Aside type="tip">
+✅ 这一架构转变**为混合和异构部署奠定了基础**，其中同一应用中的不同服务可以部署到不同的目标（云、边缘、本地）。
+</Aside>
+
+#### 大多数应用只需要一个环境
+
+在典型应用中，你只需添加**一个计算环境**，例如：
+
+```csharp
+builder.AddAzureContainerAppEnvironment("env");
+```
+
+在这种情况下，Aspire 会将正确的发布行为应用到应用模型中的所有计算资源——无需额外配置。
+
+#### 多个环境需要消除歧义
+
+如果你添加**多个计算环境**，Aspire 需要知道哪个资源去往何处。计算环境会将其转换应用到**所有适用的计算资源**（项目、容器、可执行文件）。如果多个环境与给定资源匹配，Aspire 会在发布时抛出**环境不明确异常**。
+
+你可以使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithComputeEnvironment" /> 来解决此问题：
+
+```csharp
+var k8s = builder.AddKubernetesEnvironment("k8s-env");
+var compose = builder.AddDockerComposeEnvironment("docker-env");
+
+builder.AddProject<Projects.Api>("api")
+       .WithComputeEnvironment(compose);
+
+builder.AddProject<Projects.Frontend>("frontend")
+       .WithComputeEnvironment(k8s);
+```
+
+这个（刻意构造的）示例展示了如何将服务显式映射到不同的计算目标——例如，将前端建模在 Kubernetes 中，将后端建模在 Docker Compose 中。
+
+<Aside type="note">
+💡 设想一个真实场景：你的前端部署到 CDN 或 GitHub Pages，而后端运行在 Azure Container Apps 中。这个新模型让这样的未来成为可能。
+</Aside>
+
+⚠️ 所有以前的发布者注册 API（如 `AddDockerComposePublisher()`）都已移除，改用这个新模型。
+
+#### 支持的计算环境
+
+Aspire 9.3 为以下环境资源提供预览支持：
+
+- <ApiReference name="Aspire.Hosting.DockerComposeEnvironmentExtensions.AddDockerComposeEnvironment" />
+- <ApiReference name="Aspire.Hosting.KubernetesEnvironmentExtensions.AddKubernetesEnvironment" />
+- <ApiReference name="Aspire.Hosting.AzureContainerAppExtensions.AddAzureContainerAppEnvironment" />
+- <ApiReference name="Aspire.Hosting.AzureAppServiceEnvironmentExtensions.AddAzureAppServiceEnvironment" /> — [查看新的 App Service 支持 →](#-azure-app-service预览支持)
+
+这些代表可以从应用模型转换并发出特定于基础结构的产物的部署目标。
+
+### 🐳 Docker Compose 增强功能
+
+Aspire 9.3 引入了强大的新功能，可使用强类型、基于 C# 的配置来自定义 Docker Compose 输出。你现在可以直接从 Aspire 应用模型以声明方式配置**全局 Compose 文件**和各个**服务**——让你的部署输出易于理解、自定义和自动化。
+
+#### 🛠️ 自定义 Compose 文件和服务定义
+
+你现在可以使用两个新 API 以编程方式配置顶级 Compose 文件和每个单独服务的行为：
+
+- <ApiReference name="Aspire.Hosting.DockerComposeEnvironmentExtensions.ConfigureComposeFile" /> — 自定义 `docker-compose.yml` 元数据
+- <ApiReference name="Aspire.Hosting.DockerComposeServiceExtensions.PublishAsDockerComposeService" /> — 为任何计算资源（如容器或项目）修改生成的服务
+
+```csharp
+builder.AddDockerComposeEnvironment("env")
+       .WithProperties(env =>
+       {
+           env.BuildContainerImages = false; // skip image build step
+       })
+       .ConfigureComposeFile(file =>
+       {
+           file.Name = "aspire-ai-chat"; // sets the file name
+       });
+
+// Add a container to the app
+builder.AddContainer("service", "nginx")
+       .WithEnvironment("ORIGINAL_ENV", "value")
+       .PublishAsDockerComposeService((resource, service) =>
+       {
+           service.Labels["custom-label"] = "test-value";
+           service.AddEnvironmentalVariable("CUSTOM_ENV", "custom-value");
+           service.Restart = "always";
+       });
+```
+
+这些 API 为你提供了一种结构化、强类型的方式来变更生成的输出——从而实现更丰富的 CI 自动化、自定义工具以及针对特定环境的调整，而无需手动编辑 YAML。
+
+#### 🔗 将参数和表达式映射到 Docker Compose
+
+Aspire 现在支持通过环境变量占位符，将**来自应用模型的值**（如参数和引用）**绑定**到 Docker Compose 定义中。
+
+这样就能轻松地将动态配置（例如来自 CI 管道或机密存储）直接流入最终输出。
+
+```csharp
+builder.AddDockerComposeEnvironment("docker-compose");
+
+var containerNameParam = builder.AddParameter("param-1", "default-name", publishValueAsDefault: true);
+
+builder.AddContainer("service", "nginx")
+       .WithEnvironment("ORIGINAL_ENV", "value")
+       .PublishAsDockerComposeService((resource, service) =>
+       {
+           service.ContainerName = containerNameParam.AsEnvironmentPlaceholder(resource);
+       });
+```
+
+这里的关键 API 是 `.AsEnvironmentPlaceholder(...)`，它告诉 Aspire 发出类似 `${PARAM_1}` 的 Compose 变量并注册映射，以便相应更新 `.env` 文件。
+
+<Aside type="tip">
+🧠 这将你的基础结构参数与 Docker Compose 模型紧密耦合——无需硬编码值——从而解锁跨环境的可组合性。
+</Aside>
+
+这些增强功能使 Docker Compose 成为一个**完全可编程的发布目标**，非常适合本地开发、基于容器的 CI 工作流，以及需要结构化控制而不依赖脆弱 YAML 覆盖的团队。
+
+### ☸️ Kubernetes 清单自定义
+
+Aspire 9.3 增加了对**以编程方式自定义生成的 Kubernetes 清单**的支持，作为发布过程的一部分。这让你可以精细控制 Aspire 发出的 YAML 产物——无需编写原始清单覆盖或补丁。
+
+与 Docker Compose 一样，Aspire 现在同时支持**全局环境级设置**和**按资源自定义**。
+
+#### 🛠️ 配置全局和每个资源的设置
+
+你可以使用以下 API 在 C# 中配置 Kubernetes 输出：
+
+- 计算环境上的 `WithProperties(...)`，用于设置全局行为
+- 计算资源上的 <ApiReference name="Aspire.Hosting.KubernetesServiceExtensions.PublishAsKubernetesService" />，用于修改其特定的 Kubernetes 资源
+
+```csharp
+builder.AddKubernetesEnvironment("env")
+       .WithProperties(env =>
+       {
+           env.DefaultImagePullPolicy = "Always"; // e.g., Always, IfNotPresent
+       });
+
+builder.AddContainer("service", "nginx")
+       .WithEnvironment("ORIGINAL_ENV", "value")
+       .PublishAsKubernetesService(resource =>
+       {
+           // Add custom deployment-level settings
+           resource.Deployment!.Spec.RevisionHistoryLimit = 5;
+       });
+```
+
+这为你提供了对 Kubernetes 对象模型的完全类型化访问，可实现如下强大的修改：
+
+- 覆盖容器映像拉取策略
+- 自定义副本数或部署策略
+- 将标签或注释注入 Services、Deployments 或 ConfigMaps
+
+<Aside type="caution">
+🧠 Aspire 在底层发出标准 Kubernetes 清单——你仍然可以使用 `kubectl`、`helm` 或 GitOps 工作流来部署它们，但现在你可以直接从应用定义塑造它们。
+</Aside>
+
+## 🖥️ Aspire CLI 增强功能
+
+🧪 Aspire CLI **仍处于预览阶段**，正在积极开发中。未来的版本将带来更多功能和改进。
+
+📦 安装方法：
+
+```bash
+dotnet tool install --global aspire.cli --prerelease
+```
+
+<Aside type="note">
+⚠️ **Aspire 9.3 CLI 与 Aspire 9.2 项目不兼容。**
+你必须将项目升级到 Aspire 9.3+ 才能使用最新的 CLI 功能。
+</Aside>
+
+### 🔍 更智能的 AppHost 发现
+
+CLI 现在会从当前目录**向上遍历**，**递归搜索每一层**以查找 AppHost 项目。定位后，它会将结果缓存到 `.aspire` 文件夹中，以加快后续命令的速度。
+
+你现在可以从**解决方案内的任意目录**运行 `aspire run`、`aspire add` 或 `aspire publish` 等命令，CLI 会自动解析 AppHost。
+
+例如：
+
+```bash
+cd src/frontend
+aspire run
+```
+
+### ⏳ 感知运行状况的仪表板启动
+
+CLI 现在会在将仪表板 URL 打印到终端之前**等待仪表板变得可响应**。这确保链接在打开时立即可用——不再有空白页面或重试循环。
+
+这些更新使 Aspire CLI 更可靠、更适合脚本，并与开发人员在日常开发中跨文件夹和项目移动的方式保持一致。
+
+## ☁️ Azure 精选功能
+
+### 🌐 Azure App Service（预览支持）
+
+Aspire 9.3 引入了**将 .NET 项目部署到 Azure App Service 的预览支持**——这是使用 Aspire 搭配现有 Azure 环境的开发人员呼声最高的功能之一。
+
+此集成让你可以将项目部署为**容器化 Linux Web 应用**，并使用新的 `AddAzureAppServiceEnvironment(...)` API 直接在 Aspire AppHost 中建模。
+
+#### 🚧 当前限制（预览）
+
+此首个版本的范围限定为最常见的用例：
+
+- 仅支持 **.NET 项目**（通过 <ApiReference name="Aspire.Hosting.ProjectResourceBuilderExtensions.AddProject" />）
+- 每个项目必须公开**单个公共 HTTP 终结点**
+- **项目以容器形式发布**到 Azure 容器注册表
+- **不支持 AppHost 内的容器**
+- **不支持现有的 App Service 计划**
+- Aspire**仪表板尚未托管**在 App Service 中
+
+<Aside type="caution">
+📢 托管仪表板支持即将推出——我们正在积极开发。欢迎反馈！
+</Aside>
+
+#### 示例：部署到 Azure App Service
+
+```csharp
+builder.AddAzureAppServiceEnvironment("env");
+
+builder.AddProject<Projects.Api>("api")
+       .WithExternalHttpEndpoints()
+       .PublishAsAzureAppServiceWebsite((infra, site) =>
+       {
+           site.SiteConfig.IsWebSocketsEnabled = true;
+       });
+```
+
+在此示例中：
+
+- Aspire 预配一个 App Service 计划和一个 Web 应用
+- 你的项目以容器形式生成并发布到 **Azure 容器注册表**
+- 容器使用你提供的配置部署到 App Service
+
+> 🧠 使用 <ApiReference name="Aspire.Hosting.AzureAppServiceComputeResourceExtensions.PublishAsAzureAppServiceWebsite" /> 自定义站点配置、身份验证或 SKU 等设置。
+
+💬 此功能处于**预览**阶段——在我们扩展支持范围的过程中，期待你的反馈！
+
+### 📤 使用现有的 Azure 容器注册表 (ACR)
+
+Aspire 9.3 增加了使用新的 <ApiReference name="Aspire.Hosting.AzureContainerRegistryExtensions.AddAzureContainerRegistry" /> API 为现有 **Azure 容器注册表 (ACR)** 建模的支持。这使你能够**将映像推送到你已管理的 ACR**——而无需 Aspire 预配新的注册表。
+
+这非常适合以下团队：
+
+- 跨环境共享集中式注册表
+- 与现有 CI/CD 管道和推广工作流集成
+- 需要对映像发布进行细粒度控制
+
+#### 示例：将 ACR 与 Azure Container Apps 环境关联
+
+```csharp
+var acr = builder.AddAzureContainerRegistry("my-acr");
+
+builder.AddAzureContainerAppEnvironment("env")
+       .WithAzureContainerRegistry(acr);
+
+builder.AddProject<Projects.Api>("api")
+       .WithExternalHttpEndpoints();
+```
+
+在此示例中：
+
+- ACR 在 Aspire 中建模，并由容器应用环境使用
+- Aspire 将生成的映像发布到 `my-acr`，并配置 Azure Container Apps 从中拉取
+
+#### ACR 可与多个计算环境配合使用
+
+你可以将 `AzureContainerRegistryResource` 与以下项关联：
+
+- `AddAzureContainerAppEnvironment(...)`
+- `AddAzureAppServiceEnvironment(...)`
+
+这让你可以一致地控制映像发布的位置，即使跨越不同的计算目标也是如此。
+
+> 💡 在 ACR 资源上使用 `.RunAsExisting()` 或 `.PublishAsExisting()`，以引用现有注册表而不预配新的注册表。
+
+### 🖇️ Blob 容器的资源深层链接
+
+Aspire 9.3 将**资源深层链接**扩展到 **Azure Blob 存储容器**，基于已用于 Cosmos DB、事件中心、服务总线和 Azure OpenAI 的模型。
+
+你现在可以直接在 AppHost 中为各个 blob 容器建模，然后将作用域限定的 `BlobContainerClient` 实例注入到服务中——从而轻松读取或写入 blob，而无需手动配置连接字符串或访问权限。
+
+**AppHost：**
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Add Azure Storage Emulator
+var storage = builder.AddAzureStorage("storage").RunAsEmulator();
+
+// Add a blob group and a container
+var blobs = storage.AddBlobs("blobs");
+var container = blobs.AddBlobContainer("images", blobContainerName: "image-uploads");
+
+// Add the API project and reference the container
+builder.AddProject<Projects.my94app_ApiService>("api")
+       .WithExternalHttpEndpoints()
+       .WithReference(container);
+
+builder.Build().Run();
+```
+
+**在 API 项目中：**
+
+```csharp
+using Azure.Storage.Blobs;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Register the blob container client
+builder.AddAzureBlobContainerClient("images");
+
+var app = builder.Build();
+
+// Minimal POST endpoint for image upload
+app.MapPost("/upload", async (
+    IFormFile file,
+    BlobContainerClient container) =>
+{
+    await container.CreateIfNotExistsAsync();
+
+    var blob = container.GetBlobClient(file.FileName);
+    using var stream = file.OpenReadStream();
+    await blob.UploadAsync(stream, overwrite: true);
+
+    return Results.Ok(new { Url = blob.Uri });
+});
+
+app.Run();
+```
+
+此模式提供清晰的关注点分离、安全的容器作用域限定以及最少的额外工作——非常适合与特定 blob 容器交互的微服务。
+
+### 🔐 扩展的 Azure Key Vault 客户端集成
+
+Aspire 9.3 通过面向**密钥**和**证书**的新客户端集成 API 扩展了 Azure Key Vault 支持，允许你将类型化的 Azure SDK 客户端直接注入到服务中：
+
+- `AddAzureKeyVaultKeyClient(...)`
+- `AddAzureKeyVaultCertificateClient(...)`
+- `AddKeyedAzureKeyVaultKeyClient(...)`
+- `AddKeyedAzureKeyVaultCertificateClient(...)`
+
+这些 API 补充了现有的 `AddAzureKeyVaultClient(...)`，并提供了从 .NET 的 Azure SDK 轻松访问 `KeyClient` 和 `CertificateClient` 的方式。
+
+```csharp
+var builder = WebApplication.CreateBuilder(args);
+
+// Register default clients
+builder.AddAzureKeyVaultKeyClient("kv");
+builder.AddAzureKeyVaultCertificateClient("kv");
+
+// Register named (keyed) clients
+builder.AddKeyedAzureKeyVaultCertificateClient("kv", "signing-cert");
+```
+
+**键控重载**允许你注册多个作用于同一 Key Vault 资源的客户端——当你需要按用途访问多个证书或密钥时非常有用。
+
+> 🙌 此功能由 [@james-gould](https://github.com/james-gould) 贡献。谢谢！
+
+### 🔑 在环境变量中使用 Key Vault 机密
+
+Aspire 9.3 增加了通过接受 `IAzureKeyVaultSecretReference` 的新 `WithEnvironment(...)` 重载，将 **Key Vault 机密直接连接到环境变量**的支持。
+
+这让你可以安全地引用已建模 Key Vault 中的机密，而无需硬编码机密值——并确保这些引用正确流入 Azure Bicep 等部署输出。
+
+```csharp
+var kv = builder.AddAzureKeyVault("myKeyVault");
+
+var secretRef = kv.Resource.GetSecret("mySecret");
+
+builder.AddContainer("myContainer", "nginx")
+       .WithEnvironment("MY_SECRET", secretRef);
+```
+
+#### 🧩 从现有 Key Vault 引用机密
+
+你还可以通过使用 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.AsExisting" />、<ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.RunAsExisting" /> 或 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.PublishAsExisting" /> 标记资源，将此功能与**现有 Azure Key Vault** 一起使用。这让你可以从**已预配的保管库**消费机密——非常适合共享环境或团队管理的基础结构。
+
+```csharp
+var keyVaultNameParam = builder.AddParameter("key-vault-name");
+var keyVaultResourceGroupParam = builder.AddParameter("key-vault-rg");
+
+var existingVault = builder.AddAzureKeyVault("sharedVault")
+                           .AsExisting(keyVaultNameParam, keyVaultResourceGroupParam);
+
+var apiKey = existingVault.Resource.GetSecret("stripe-api-key");
+
+builder.AddContainer("billing", "mycompany/billing")
+       .WithEnvironment("STRIPE_API_KEY", apiKey);
+```
+
+此模式确保 Aspire：
+
+- 不会尝试重新预配 Key Vault
+- 在发布模式下发出对正确的现有资源的引用
+- 仍然通过环境变量启用机密注入和安全作用域
+
+📖 另请参阅：[使用现有 Azure 资源](https://aspire.dev/integrations/cloud/azure/overview/#use-existing-azure-resources)。
+
+### 🧠 Azure AI Inference 客户端集成（预览）
+
+Aspire 9.3 使用 `Azure.AI.Inference` 库和 `Microsoft.Extensions.AI` 抽象，增加了对 **Azure 托管的聊天补全 (Chat Completions) 终结点的仅客户端支持**。
+
+此集成简化了从应用程序调用 Azure OpenAI 或 Azure AI Inference 服务的过程——无论你是倾向于直接使用 SDK，还是使用更友好的抽象接口。
+
+#### 通过 Azure SDK 使用 `ChatCompletionsClient`
+
+```csharp
+builder.AddAzureChatCompletionsClient("connectionName");
+
+app.MapPost("/chat-raw", (
+    ChatCompletionsClient client,
+    ChatRequest message) =>
+{
+    // Use the client
+});
+```
+
+#### 通过 `Microsoft.Extensions.AI` 使用 `IChatClient`
+
+```csharp
+builder.AddAzureChatCompletionsClient("inference")
+       .AddChatClient();
+```
+
+注册后，你可以使用标准依赖注入注入 `Microsoft.Extensions.AI.IChatClient`：
+
+```csharp
+app.MapPost("/chat", async (
+    IChatClient chatClient,
+    ChatRequest message) =>
+{
+    var result = await chatClient.GetResponseAsync(message.Input);
+    return result;
+});
+```
+
+此设置可与 [Semantic Kernel](https://github.com/microsoft/semantic-kernel) 等框架无缝集成，并适用于模块化或可插拔的 AI 系统。
+
+🔗 详细了解 [Microsoft.Extensions.AI](https://learn.microsoft.com/dotnet/ai/microsoft-extensions-ai) 和 [ChatCompletionsClient](https://learn.microsoft.com/dotnet/api/azure.ai.inference.chatcompletionsclient)。
+
+### ⚙️ Azure 应用配置客户端集成
+
+Aspire 9.3 通过新的客户端集成支持 **Azure 应用配置**：[📦 Aspire.Microsoft.Extensions.Configuration.AzureAppConfiguration](https://www.nuget.org/packages/Aspire.Microsoft.Extensions.Configuration.AzureAppConfiguration) NuGet 包。
+
+这让你可以使用官方 Azure SDK 和 `Microsoft.Extensions.Configuration.AzureAppConfiguration` 提供程序轻松连接到集中式配置——无需手动设置。
+
+```csharp
+builder.AddAzureAppConfiguration("appconfig");
+```
+
+注册后，Aspire 会自动将 Azure 应用配置连接到应用程序的配置管道中。
+
+#### 示例：将 Azure 应用配置绑定到应用设置
+
+```csharp
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddAzureAppConfiguration("appconfig");
+
+var app = builder.Build();
+
+app.MapGet("/feature", (IConfiguration config) =>
+{
+    var isEnabled = config.GetValue<bool>("FeatureFlag:Enabled");
+    return Results.Ok(new { Enabled = isEnabled });
+});
+
+app.Run();
+```
+
+这支持：
+
+- 动态功能标志评估
+- 跨环境的集中式配置管理
+- 安全集成到 Aspire 托管模型
+
+> 🔐 与 Aspire 中的所有 Azure 集成一样，应用配置客户端默认使用 **托管标识** 进行安全访问——无需连接字符串。
+
+📦 NuGet 包：[`Aspire.Microsoft.Extensions.Configuration.AzureAppConfiguration`](https://www.nuget.org/packages/Aspire.Microsoft.Extensions.Configuration.AzureAppConfiguration)
+🔗 详细了解 [Azure 应用配置](https://learn.microsoft.com/azure/azure-app-configuration/overview)
+
+### 🛡️ 安全地允许多个应用访问 Azure SQL（中断性变更）
+
+在 Aspire 9.2 中，在 **Azure Container Apps 环境**内使用**多个项目共享同一 Azure SQL Server** 可能会悄无声息地破坏应用的标识模型。
+
+每个应用都被分配了自己的**托管标识**，但 Aspire 将**管理员访问权限**授予了最后部署的应用——覆盖了任何先前部署的应用的访问权限。这导致了令人困惑的故障：一次只有一个应用能够与数据库通信。
+
+#### ✅ 9.3 中的新行为
+
+Aspire 9.3 通过以下方式修复了此问题：
+
+1. 将**一个标识**指定为 **SQL Server 管理员**
+2. 发出一个 **SQL 脚本**，它：
+
+   - 为每个额外的托管标识创建一个**用户**
+   - 为目标数据库上的每个用户分配 **`db_owner`** 角色
+
+这可确保引用该数据库的每个应用都能获得**完全访问权限**，而不会与其他应用冲突。
+
+#### 为何如此重要
+
+- 安全地支持**多个应用访问同一 SQL Server**
+- 在应用标识之间保持**最低特权隔离**
+- 避免早期版本中脆弱的“最后一个生效”管理员行为
+- 在 Azure Container Apps 等云原生环境中实现更丰富的部署场景
+
+#### ⚠️ 中断性变更
+
+如果你的部署依赖 Aspire 将托管标识设置为 SQL Server **管理员**，则需要审查你的访问模型。应用现在会获得**显式的基于角色的访问权限 (`db_owner`)**，而不是宽泛的管理员权限。
+
+📖 相关：[microsoft/aspire#8381](https://github.com/microsoft/aspire/issues/8381) 和 [microsoft/aspire#8389](https://github.com/microsoft/aspire/issues/8389)
+
+### 💸 默认 Azure SQL SKU 现在使用免费套餐（中断性变更）
+
+Aspire 9.3 将预配 **Azure SQL 数据库**时使用的默认 SKU 改为带 [**免费套餐**](https://learn.microsoft.com/azure/azure-sql/database/free-offer?view=azuresql&preserve-view=true) 的 **GP_S_Gen5_2**（通用用途无服务器）层级。这有助于减少开发和实验期间意外产生的成本。
+
+以前，Aspire 默认使用*不带*免费套餐的**通用用途 (GP)** 层级，即使对于小型或测试应用也可能产生费用。
+
+#### 新增内容
+
+当你这样预配 SQL 数据库时：
+
+```csharp
+var sql = builder.AddAzureSqlServer("sqlserver");
+
+sql.AddDatabase("appdb");
+```
+
+除非你覆盖设置，否则 Aspire 现在会自动为 `appdb` 使用**免费套餐**，它将部署 **GP_S_Gen5_2**（通用用途无服务器）。
+
+#### 如何恢复以前的行为
+
+如果你的应用需要通用用途付费层级的性能或功能，可以使用以下方式退出新的默认设置：
+
+```csharp
+sql.AddDatabase("appdb")
+   .WithDefaultAzureSku(); // Uses the previous (General Purpose) default
+```
+
+如果你想指定要使用的 SKU，可以按此处所述使用 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> 方法：[设置特定 SKU](https://github.com/microsoft/aspire/tree/main/src/Aspire.Hosting.Azure.Sql#setting-a-specific-sku)。
+
+#### ⚠️ 中断性变更
+
+此更改会影响新部署的成本、性能和可用功能。如果你的应用依赖更高层级的功能，请务必相应地配置 SKU。
+
+🔧 在**数据库**上使用 `.WithDefaultAzureSku()` 可恢复旧行为
+
+## 🚀 AZD：Aspire 应用 CI/CD 的重大改进
+
+我们大幅改进了 `azd` 为基于 Aspire 的应用程序配置 CI/CD 管道的方式。这些更新直接解决了社区报告的最令人沮丧的痛点之一：跨环境安全、可预测地管理环境参数和机密。
+
+Aspire 应用越来越多地由参数驱动——使用连接字符串、运行时版本、API 密钥和功能标志等基础结构定义的设置。如何安全且一致地将这些值传入 GitHub Actions 等 CI 管道历来十分困难。此版本解决了这一问题。
+
+### 🧠 更智能的参数处理 — 不再需要 `AZD_INITIAL_ENVIRONMENT_CONFIG`
+
+以前，需要基础结构参数的 Aspire 应用依赖一个名为 `AZD_INITIAL_ENVIRONMENT_CONFIG` 的隐藏环境变量。此变量是一个包含所有本地环境配置的大型 JSON blob。它必须手动传入 CI 管道，难以检查，并且在共享或更新环境时带来摩擦。
+
+**现在：** `azd` 直接从你的基础结构定义中提取 Aspire 参数，并将它们作为命名环境变量或机密公开到管道中——**安全且明确**。
+
+例如：
+
+```bicep
+param openaiKey string
+param dbPassword string
+```
+
+变为：
+
+```yaml
+AZURE_OPENAI_KEY: ${{ secrets.AZURE_OPENAI_KEY }}
+AZURE_DB_PASSWORD: ${{ secrets.AZURE_DB_PASSWORD }}
+```
+
+这意味着不再需要捆绑，不再有脆弱的配置取巧做法，也不必再猜测 CI 中环境是如何配置的。
+
+### 🔤 一致、可预测的参数命名
+
+Aspire 参数使用一条清晰的规则映射到环境变量名：
+
+1. 将 `camelCase` 转换为 `SNAKE_CASE`
+2. 将短横线 (`-`) 替换为下划线 (`_`)
+3. 全部转换为大写
+4. 添加前缀 `AZURE_`
+
+| 参数名         | 环境变量名                 |
+|------------------------|------------------------------|
+| `openaiKey`            | `AZURE_OPENAI_KEY`           |
+| `dbPassword`           | `AZURE_DB_PASSWORD`          |
+| `storage-account-name` | `AZURE_STORAGE_ACCOUNT_NAME` |
+
+这种命名一致性意味着 Azure Container Apps 等 Aspire 部署目标无需自定义映射即可解析配置——无论是在本地还是在云中。
+
+### 📦 Aspire 参数自动导出到 CI
+
+Aspire 应用通常会在 Bicep 或基础结构模块中定义必需的参数——包括 API 密钥、凭据或运行时配置等内容。这些参数现在会使用上述命名规则自动导出到管道配置中。
+
+你不再需要：
+
+- 在 _.azure/env-name/config.json_ 中手动配置这些内容
+- 通过复杂的 JSON blob 将它们注入 CI
+- 担心本地和云之间的配置缺失或不匹配
+
+安全参数（如 `openaiKey` 或 `dbPassword`）会自动被视为 CI 机密，而其他参数则作为变量注入——全部由 `azd` 处理。
+
+### 🧼 GitHub Actions 中的交互式机密管理
+
+当你运行 `azd pipeline config` 时，如果 GitHub 仓库中已存在某个机密，或某个机密不再使用，`azd` 现在会检测并提示你：
+
+#### 现有机密提示：
+
+```
+The secret AZURE_OPENAI_KEY already exists. What would you like to do?
+  [1] Keep it
+  [2] Keep ALL existing secrets
+  [3] Overwrite it
+  [4] Overwrite ALL secrets
+```
+
+#### 未使用机密提示：
+
+```
+The secret AZURE_OLD_SECRET is no longer used. What would you like to do?
+  [1] Keep it
+  [2] Keep ALL unused secrets
+  [3] Delete it
+  [4] Delete ALL unused secrets
+```
+
+这确保：
+
+- 你不会因机密被覆盖而感到意外
+- 你可以让仓库中不残留过期配置
+- CI 反映你实际的基础结构设置
+
+### 🔄 端到端、可重复的 Aspire 部署
+
+通过这些更改，Aspire 应用从本地到云的工作流现在一致且自动化：
+
+1. 你作为 Aspire 应用的一部分定义基础结构参数。
+2. `azd` 在预配期间捕获它们。
+3. `azd pipeline config` 将它们映射到你的 GitHub Actions 或 Azure DevOps 管道。
+4. 你的管道使用与本地环境完全相同的输入安全运行——无需手动步骤。
+
+不再需要 `AZD_INITIAL_ENVIRONMENT_CONFIG`。不再有脆弱的替代设置。只有清晰、安全、参数化的部署。
+
+这些更改为 Aspire 项目带来更顺畅、更安全的 CI/CD 体验——减少手动配置、提高安全性，并使本地开发设置与生产管道保持一致。
+
+## 💔 中断性变更
+
+每个版本我们都努力让 Aspire 更好。但是，某些更改可能会破坏现有功能。
+
+## 🙏 社区
+
+Aspire 是公开构建的，没有你，这个版本不会如此。衷心感谢每一位帮助成就 Aspire 9.3 的人。
+
+<ReleaseCommunity version="9.3" />

@@ -1,0 +1,135 @@
+---
+title: 使用 Aspire 集成连接到 Posta
+description: 使用 Aspire 注册 Posta API 客户端，配置其终结点和凭据，并发送电子邮件或管理模板和订阅者列表。
+---
+
+import { Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+Community Toolkit Posta 客户端为 Posta 面向应用程序的 HTTP API 配置 `HttpClient`，并在依赖注入中注册 `IPostaClient`。请先在 AppHost 中添加 Posta 资源。有关其 PostgreSQL、Redis 和容器设置，请参阅[在 AppHost 中设置 Posta](../posta-host/)。
+
+## 连接属性
+
+托管资源公开 `Host`、`Port` 和 `Uri`。连接字符串使用 `Endpoint=http://{host}:{port}`。当 AppHost 资源命名为 `posta` 时，从使用方项目引用该资源以提供 `ConnectionStrings:posta` 值。
+
+单独配置 API 密钥或访问令牌。客户端会将选定的凭据作为持有者令牌发送。请将凭据存储在机密提供程序中，而不要保存在源代码管理中。
+
+## 安装客户端集成
+
+在使用方项目中安装 [📦 CommunityToolkit.Aspire.Posta](https://www.nuget.org/packages/CommunityToolkit.Aspire.Posta) 包：
+
+<InstallDotNetPackage packageName="CommunityToolkit.Aspire.Posta" />
+
+## 添加 Posta 客户端
+
+使用 AppHost 所用的连接名称调用 `AddPostaClient`。从应用程序的配置中配置 API 密钥：
+
+```csharp title="Program.cs"
+builder.AddPostaClient(
+    "posta",
+    settings => settings.ApiKey = builder.Configuration["Posta:ApiKey"]);
+```
+
+`IPostaClient` 为电子邮件、模板、订阅者列表、运行状况和应用程序信息提供客户端。将该接口注入到服务中：
+
+```csharp title="MailService.cs"
+using CommunityToolkit.Aspire.Posta.Clients;
+using CommunityToolkit.Aspire.Posta.Models.Emails;
+
+public sealed class MailService(IPostaClient posta)
+{
+    public Task<SendAnEmailResponse?> SendAsync(CancellationToken cancellationToken) =>
+        posta.Emails.SendAnEmailAsync(
+            new SendAnEmailRequest
+            {
+                From = "Acme <hello@example.com>",
+                To = ["user@example.com"],
+                Subject = "Hello",
+                Html = "<h1>Hello!</h1>",
+            },
+            cancellationToken);
+}
+```
+
+## 添加键控 Posta 客户端
+
+当应用连接多个 Posta 实例时，注册键控客户端：
+
+```csharp title="Program.cs"
+builder.AddKeyedPostaClient(
+    "transactional-mail",
+    settings => settings.ApiKey = builder.Configuration["Posta:TransactionalApiKey"]);
+builder.AddKeyedPostaClient(
+    "marketing-mail",
+    settings => settings.AccessToken = builder.Configuration["Posta:MarketingAccessToken"]);
+```
+
+使用其键解析客户端：
+
+```csharp title="MailServices.cs"
+public sealed class MailServices(
+    [FromKeyedServices("transactional-mail")] IPostaClient transactional,
+    [FromKeyedServices("marketing-mail")] IPostaClient marketing)
+{
+}
+```
+
+有关详细信息，请参阅 [.NET 依赖注入：键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+## 配置客户端
+
+### 连接字符串
+
+`AddPostaClient("posta")` 读取名为 `posta` 的连接字符串。独立应用可以直接配置终结点：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "posta": "Endpoint=http://localhost:9000"
+  }
+}
+```
+
+当 AppHost 引用 Posta 时，它会向应用提供终结点连接字符串。
+
+### 配置提供程序
+
+默认情况下，客户端使用 `Aspire:Posta:Client` 配置节。对于命名客户端，它还会读取 `Aspire:Posta:Client:{connectionName}`。请使用配置提供程序来设置终结点、API 密钥或访问令牌：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Posta": {
+      "Client": {
+        "Endpoint": "http://localhost:9000",
+        "ApiKey": ""
+      }
+    }
+  }
+}
+```
+
+请从机密提供程序、环境变量或部署配置加载机密凭据，而不要将它们提交到此文件。
+
+### 内联委托
+
+传递 `Action<PostaClientSettings>` 以在代码中配置客户端设置：
+
+```csharp title="Program.cs"
+builder.AddPostaClient(
+    "posta",
+    settings =>
+    {
+        settings.ApiKey = builder.Configuration["Posta:ApiKey"];
+        settings.Timeout = TimeSpan.FromSeconds(30);
+    });
+```
+
+## 另请参阅
+
+- [Posta 集成入门](../posta-get-started/)
+- [在 AppHost 中设置 Posta](../posta-host/)
+- [Posta API 参考](https://app.goposta.dev/docs)
+- [CommunityToolkit.Aspire.Posta 源代码和测试](https://github.com/CommunityToolkit/Aspire/tree/main/src/CommunityToolkit.Aspire.Posta)

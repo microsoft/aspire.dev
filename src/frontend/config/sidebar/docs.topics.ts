@@ -91,6 +91,10 @@ export const docsTopics = {
       collapsed: true,
       items: [
         {
+          label: 'Aspire 17.1',
+          slug: 'whats-new/aspire-17-1',
+        },
+        {
           label: 'Aspire 17.0',
           slug: 'whats-new/aspire-17',
         },
@@ -840,6 +844,10 @@ export const docsTopics = {
             'zh-CN': '数据与存储',
           },
           items: [
+            {
+              label: 'Database patterns',
+              slug: 'fundamentals/database-patterns',
+            },
             {
               label: 'Persist data with volumes',
               slug: 'fundamentals/persist-data-volumes',

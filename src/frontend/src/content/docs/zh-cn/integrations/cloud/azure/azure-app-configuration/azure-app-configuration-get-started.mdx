@@ -1,0 +1,86 @@
+---
+title: Azure 应用配置集成入门
+description: 了解为什么使用 Aspire Azure 应用配置集成，以及它们如何在你的 Aspire AppHost 中协同工作。
+prev: false
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import appConfigIcon from '@assets/icons/azure-appconfig-icon.png';
+
+<Image
+  src={appConfigIcon}
+  alt="Azure 应用配置徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Azure 应用配置](https://learn.microsoft.com/azure/azure-app-configuration/) 提供用于集中管理应用程序设置和功能标志的托管服务。现代程序（尤其是在云中运行的程序）通常包含许多分布式组件。将这些组件的配置设置分散开来，可能会导致部署期间出现难以排查的错误。Aspire Azure 应用配置集成让你将应用配置存储建模为 AppHost 中的一等资源，然后把终结点交给任何消费应用——无论使用哪种语言。
+
+## 为什么将 Azure 应用配置与 Aspire 一起使用
+
+通过 Aspire 添加 Azure 应用配置——而不是手动配置终结点 URL 和凭据——为你带来以下好处：
+
+- **零摩擦本地开发。** Aspire 可以使用 `azure-app-configuration/app-configuration-emulator` 容器映像运行 Azure 应用配置仿真器，因此你无需真实的 Azure 订阅即可开发。
+- **跨语言一致的连接信息。** 一旦从消费应用中引用应用配置资源，Aspire 就会以可预测的格式将终结点作为环境变量注入，该格式适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **基于角色的访问控制。** 托管集成会自动预配角色分配，使你的应用能够使用其托管标识向存储进行身份验证。
+- **仪表板可观测性。** 应用配置资源会与其他服务一起显示在 Aspire 仪表板中，并包含日志和状态。
+- **一流的 C# 客户端集成。** C# 应用可以使用 `Aspire.Microsoft.Extensions.Configuration.AzureAppConfiguration` 包进行自动配置提供程序注册和功能标志支持——所有这些都从同一资源名称配置。
+
+## 各部分如何协同工作
+
+Azure 应用配置集成包含两个方面：一个**托管集成**，用于在 AppHost 中为存储资源建模；以及一个供引用该资源的消费应用使用的**连接方案**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service appconfig(aspire:azure-app-configuration)[App Configuration store] in apphost
+
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:appconfig
+  appconfig:R --> L:app
+```
+
+**托管集成**位于你的 AppHost 项目中，将应用配置存储建模为资源。消费应用读取 Aspire 注入的终结点，以便与存储通信。
+
+实现这一目标需要两步：在 AppHost 中为应用配置资源建模，然后从每个需要它的应用连接到它。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Azure 应用配置建模
+
+   将 Azure 应用配置托管集成添加到 AppHost，然后声明一个存储资源，并从需要读取配置的应用中引用它。[Azure 应用配置托管集成](/zh-cn/integrations/cloud/azure/azure-app-configuration/azure-app-configuration-host/)一文介绍了每项功能——预配、仿真器、角色分配和基础结构自定义——并提供了 C# 与 TypeScript 的并排示例。
+
+   <LinkButton
+       variant='secondary'
+       iconPlacement='end'
+       icon='right-arrow'
+       href='/zh-cn/integrations/cloud/azure/azure-app-configuration/azure-app-configuration-host/'>
+       在 AppHost 中设置 Azure 应用配置
+   </LinkButton>
+
+2. ### 从消费应用进行连接
+
+   当你从消费应用引用 Azure 应用配置资源时，Aspire 会以环境变量的形式注入其终结点。有关连接属性参考以及 C#、Go、Python 和 TypeScript 的分语言示例，请参阅[连接到 Azure 应用配置](/zh-cn/integrations/cloud/azure/azure-app-configuration/azure-app-configuration-connect/)。
+
+   <LinkButton
+       variant='secondary'
+       iconPlacement='end'
+       icon='right-arrow'
+       href='/zh-cn/integrations/cloud/azure/azure-app-configuration/azure-app-configuration-connect/'>
+       连接到 Azure 应用配置
+   </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Azure 应用配置文档](https://learn.microsoft.com/azure/azure-app-configuration/)
+- [本地预配：配置](/zh-cn/integrations/cloud/azure/local-provisioning/)

@@ -1,0 +1,215 @@
+---
+title: 已停用的编译器警告 ASPIREDOCKERFILEBUILDER001
+seoTitle: "ASPIREDOCKERFILEBUILDER001 已在 Aspire 17.0 中停用"
+description: ASPIREDOCKERFILEBUILDER001 在 Dockerfile 构建器 API 稳定后已于 Aspire 17.0 中停用。了解在仍然看到此警告时应采取的措施。
+---
+
+import { Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge
+  text="Version introduced: 13.0"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+:::note[在 Aspire 17.0 中停用]
+从 Aspire 17.0 开始，Dockerfile 构建器 API（`AddDockerfileBuilder`、`WithDockerfileBuilder`、`DockerfileBuilderCallbackContext` 及相关类型）已稳定，不再报告 `ASPIREDOCKERFILEBUILDER001`。升级后，请从 _.editorconfig_ 文件、项目文件和 `#pragma warning` 指令中删除任何 `ASPIREDOCKERFILEBUILDER001` 抑制。本页其余部分介绍该诊断在早期版本中的情况。
+:::
+
+> Dockerfile builder types and members are for evaluation purposes only and are subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+当在 Aspire 中使用实验性 Dockerfile 构建器 API 时，会报告此诊断警告，具体是 `DockerfileBuilderCallbackContext` 类及相关以编程方式生成 Dockerfile 的功能。
+
+这些 API 支持在生成时以编程方式创建 Dockerfile，允许根据应用程序配置和要求动态生成容器映像。
+
+## 示例
+
+以下代码在 C# AppHost 中会生成 `ASPIREDOCKERFILEBUILDER001`：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDockerfileBuilder("my-service", "./service", context =>
+{
+    var stage = context.Builder.From("node:22-alpine", "runtime");
+    stage.WorkDir("/app")
+        .Copy("package*.json", "./")
+        .Run("npm ci --omit=dev")
+        .Copy(".", ".")
+        .Cmd(["node", "index.js"]);
+
+    return Task.CompletedTask;
+}, stage: "runtime");
+```
+
+## AppHost 示例
+
+TypeScript AppHost 可以使用相同的 Dockerfile 构建器回调接口。下面的警告抑制选项适用于 C# 编译器诊断；TypeScript 代码不使用 `#pragma` 或 `.editorconfig` 来抑制 `ASPIREDOCKERFILEBUILDER001`。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+#pragma warning disable ASPIREDOCKERFILEBUILDER001
+builder.AddDockerfileBuilder("my-service", "./service", context =>
+{
+    var stage = context.Builder.From("node:22-alpine", "runtime");
+    stage.WorkDir("/app")
+        .Copy("package*.json", "./")
+        .Run("npm ci --omit=dev")
+        .Copy(".", ".")
+        .Cmd(["node", "index.js"]);
+
+    return Task.CompletedTask;
+}, stage: "runtime");
+#pragma warning restore ASPIREDOCKERFILEBUILDER001
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+import type { DockerfileBuilderCallbackContext } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const configureDockerfile = async (context: DockerfileBuilderCallbackContext) => {
+  const dockerfile = await context.builder();
+  await dockerfile
+    .from("node:22-alpine", { stageName: "runtime" })
+    .workDir("/app")
+    .copy("package*.json", "./")
+    .run("npm ci --omit=dev")
+    .copy(".", ".")
+    .cmd(["node", "index.js"]);
+};
+
+await builder.addDockerfileBuilder("my-service", "./service", configureDockerfile, {
+  stage: "runtime",
+});
+```
+</TabItem>
+</Tabs>
+
+该回调还可以通过 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithDockerfileBuilder" /> 应用于现有容器资源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+#pragma warning disable ASPIREDOCKERFILEBUILDER001
+builder.AddContainer("my-service", "node:22-alpine")
+    .WithDockerfileBuilder("./service", context =>
+    {
+        var stage = context.Builder.From("node:22-alpine", "runtime");
+        stage.WorkDir("/app")
+            .Copy("package*.json", "./")
+            .Run("npm ci --omit=dev")
+            .Copy(".", ".")
+            .Cmd(["node", "index.js"]);
+
+        return Task.CompletedTask;
+    }, stage: "runtime");
+#pragma warning restore ASPIREDOCKERFILEBUILDER001
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+import type { DockerfileBuilderCallbackContext } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const configureDockerfile = async (context: DockerfileBuilderCallbackContext) => {
+  const dockerfile = await context.builder();
+  await dockerfile
+    .from("node:22-alpine", { stageName: "runtime" })
+    .workDir("/app")
+    .copy("package*.json", "./")
+    .run("npm ci --omit=dev")
+    .copy(".", ".")
+    .cmd(["node", "index.js"]);
+};
+
+await builder
+  .addContainer("my-service", "node:22-alpine")
+  .withDockerfileBuilder("./service", configureDockerfile, {
+    stage: "runtime",
+  });
+```
+</TabItem>
+</Tabs>
+
+## 了解 Dockerfile 构建器回调
+
+`DockerfileBuilderCallbackContext` 为 Dockerfile 构建回调提供上下文信息，支持动态生成 Dockerfile。这在以下情况下很有用：
+
+- 需要根据应用程序状态以编程方式生成 Dockerfile
+- 不同的生成配置需要不同的 Dockerfile 指令
+- 希望让 Dockerfile 逻辑贴近应用程序模型定义
+
+### 关键属性
+
+**`Resource`**
+
+- 正在构建的资源（实现 `IResource`）
+- 提供对资源元数据和配置的访问
+
+**`Builder`**
+
+- 用于构造 Dockerfile 的 `DockerfileBuilder` 实例
+- 提供用于添加 Dockerfile 指令的流畅 API
+
+**`Services`**
+
+- 用于依赖注入的服务提供程序
+- 允许在 Dockerfile 生成期间访问其他服务
+
+**`CancellationToken`**
+
+- 用于观察取消请求的令牌
+- 支持协作式取消长时间运行的操作
+
+在 TypeScript AppHost 中，回调上下文值使用 camelCase 名称和异步方法。例如，使用 `await context.builder()` 获取 `DockerfileBuilder` 实例。
+
+## 抑制此警告
+
+使用以下任一方法抑制此警告：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREDOCKERFILEBUILDER001.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREDOCKERFILEBUILDER001</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 在代码中使用 `#pragma warning disable ASPIREDOCKERFILEBUILDER001` 指令抑制：
+
+  ```csharp title="Suppressing the warning"
+  var builder = DistributedApplication.CreateBuilder(args);
+
+  #pragma warning disable ASPIREDOCKERFILEBUILDER001
+  builder.AddDockerfileBuilder("my-service", "./service", context =>
+  {
+      var stage = context.Builder.From("node:22-alpine", "runtime");
+      stage.WorkDir("/app")
+          .Copy(".", ".")
+          .Cmd(["node", "index.js"]);
+
+      return Task.CompletedTask;
+  }, stage: "runtime");
+  #pragma warning restore ASPIREDOCKERFILEBUILDER001
+  ```

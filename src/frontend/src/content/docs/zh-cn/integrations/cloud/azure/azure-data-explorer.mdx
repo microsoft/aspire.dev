@@ -1,0 +1,505 @@
+---
+title: 在 AppHost 中设置 Azure Data Explorer
+description: 了解如何使用 Aspire Azure Data Explorer (Kusto) 托管集成在 Aspire 解决方案中编排和配置 Kusto 群集和数据库。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import ContainerImages from '@components/ContainerImages.astro';
+import LearnMore from '@components/LearnMore.astro';
+import kustoIcon from '@assets/icons/azure-dataexplorer-icon.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={kustoIcon}
+  alt="Azure Data Explorer 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Azure Data Explorer (Kusto) 托管集成的参考。它逐一列出用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Azure Data Explorer 群集和数据库建模的 AppHost API，并给出 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 的示例。
+
+[Azure Data Explorer](https://azure.microsoft.com/services/data-explorer/)（也称为 Kusto）是一种用于日志和遥测数据的快速且高度可缩放的数据浏览服务。该托管集成对以下类型建模：
+
+- `AzureKustoClusterResource`：一种顶层群集资源，用于容纳数据库并携带连接信息。
+- `AzureKustoReadWriteDatabaseResource`：群集中的读写数据库。
+- `AzureKustoEmulatorResource`：以容器方式运行的本地 Kustainer 模拟器。
+
+## 安装
+
+要开始构建使用 Azure Data Explorer 的 Aspire 应用，请安装 [📦 Aspire.Hosting.Azure.Kusto](https://www.nuget.org/packages/Aspire.Hosting.Azure.Kusto) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add azure-kusto
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Azure.Kusto@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Azure.Kusto" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add azure-kusto
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会在 `aspire.config.json` 中添加 Azure Data Explorer 托管集成包：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.Kusto": "%ASPIRE_VERSION_PREVIEW%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add azure-kusto
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会在 `aspire.config.json` 中添加 Azure Data Explorer 托管集成包：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.Kusto": "%ASPIRE_VERSION_PREVIEW%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Azure Data Explorer 群集资源
+
+安装托管集成后，请调用 <ApiReference name="Aspire.Hosting.AzureKustoBuilderExtensions.AddAzureKustoCluster" /> 声明一个群集，然后调用 <ApiReference name="Aspire.Hosting.AzureKustoBuilderExtensions.AddReadWriteDatabase" /> 在其中声明一个或多个数据库：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var kusto = builder.AddAzureKustoCluster("kusto");
+var database = kusto.AddReadWriteDatabase("analytics");
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(database)
+    .WaitFor(database);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const kusto = await builder.addAzureKustoCluster("kusto");
+const database = await kusto.addReadWriteDatabase("analytics");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(database)
+    .waitFor(database);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+kusto := builder.AddAzureKustoCluster("kusto")
+database := kusto.AddReadWriteDatabase("analytics")
+
+api := builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(database).
+	WaitFor(database)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+前面的代码添加了一个名为 `kusto` 的 Azure Data Explorer 群集以及一个名为 `analytics` 的读写数据库。<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 方法会将连接信息注入到使用方项目。
+
+<Aside type="caution">
+  调用 `AddAzureKustoCluster` 时，它会隐式调用 <ApiReference name="Aspire.Hosting.AzureProvisionerExtensions.AddAzureProvisioning" />，
+  后者添加在应用启动期间动态生成 Azure 资源的支持。
+  应用必须配置相应的订阅和位置。有关详细信息，请参阅
+  [本地预配：配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)。
+</Aside>
+
+## 以模拟器方式运行
+
+该托管集成支持使用 Kustainer 容器映像在本地运行 Azure Data Explorer。这样你就可以在没有 Azure 订阅或现有群集的情况下进行开发和测试。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var kusto = builder.AddAzureKustoCluster("kusto")
+    .RunAsEmulator();
+
+var database = kusto.AddReadWriteDatabase("analytics");
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(database)
+    .WaitFor(database);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const kusto = await builder.addAzureKustoCluster("kusto")
+    .runAsEmulator();
+
+const database = await kusto.addReadWriteDatabase("analytics");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(database)
+    .waitFor(database);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+kusto := builder.AddAzureKustoCluster("kusto").
+	RunAsEmulator()
+
+database := kusto.AddReadWriteDatabase("analytics")
+
+api := builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(database).
+	WaitFor(database)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+以模拟器方式运行时，数据库会在容器启动时自动创建，并且会为本地开发自动配置连接字符串。
+
+<ContainerImages package="Aspire.Hosting.Azure.Kusto" />
+
+### 配置模拟器主机端口
+
+默认情况下，模拟器使用动态主机端口。要固定主机端口，请传入 `configureContainer` 回调并调用 <ApiReference name="Aspire.Hosting.AzureKustoBuilderExtensions.WithHostPort" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var kusto = builder.AddAzureKustoCluster("kusto")
+    .RunAsEmulator(emulator =>
+    {
+        emulator.WithHostPort(8080);
+    });
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const kusto = await builder.addAzureKustoCluster("kusto")
+    .runAsEmulator({
+        configureContainer: async (emulator) => {
+            await emulator.withHostPort({ port: 8080 });
+        },
+    });
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+kusto := builder.AddAzureKustoCluster("kusto").
+	RunAsEmulator(aspire.RunAsEmulatorConfigureContainer(func(emulator aspire.AzureKustoEmulatorResource) {
+		emulator.WithHostPort(8080)
+	}))
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+### 添加数据库创建脚本
+
+以模拟器方式运行时，你可以提供 KQL 脚本来用表和数据初始化数据库：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var kusto = builder.AddAzureKustoCluster("kusto")
+    .RunAsEmulator();
+
+var database = kusto.AddReadWriteDatabase("analytics")
+    .WithCreationScript("""
+        .create table Events (
+            Timestamp: datetime,
+            EventType: string,
+            Message: string
+        )
+        """);
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(database)
+    .WaitFor(database);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const kusto = await builder.addAzureKustoCluster("kusto")
+    .runAsEmulator();
+
+const database = await kusto.addReadWriteDatabase("analytics")
+    .withCreationScript(`
+        .create table Events (
+            Timestamp: datetime,
+            EventType: string,
+            Message: string
+        )
+        `);
+
+const exampleProject = await builder.addDotnetProject("example", "../ExampleProject/ExampleProject.csproj");
+await exampleProject
+    .withReference(database)
+    .waitFor(database);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+kusto := builder.AddAzureKustoCluster("kusto").
+	RunAsEmulator()
+
+database := kusto.AddReadWriteDatabase("analytics").
+	WithCreationScript(`.create table Events (
+    Timestamp: datetime,
+    EventType: string,
+    Message: string
+)`)
+
+api := builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(database).
+	WaitFor(database)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+  创建脚本仅在以模拟器方式运行时执行。在生产场景中，数据库架构应通过你的部署和预配过程进行管理。
+</Aside>
+
+## 预配生成的 Bicep
+
+如果你刚接触 [Bicep](https://learn.microsoft.com/azure/azure-resource-manager/bicep/overview)，它是一种用于定义 Azure 资源的领域特定语言。使用 Aspire 时，你无需手动编写 Bicep，预配 API 会为你生成它。发布应用时，生成的 Bicep 会与清单文件一起写出。添加 Azure Data Explorer 资源时，将生成以下 Bicep：
+
+```bicep title="Generated Bicep — kusto.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+param principalId string
+
+param principalName string
+
+resource kusto 'Microsoft.Kusto/clusters@2024-04-13' = {
+  name: take('kusto${uniqueString(resourceGroup().id)}', 22)
+  location: location
+  sku: {
+    name: 'Dev(No SLA)_Standard_E2a_v4'
+    tier: 'Basic'
+    capacity: 1
+  }
+  properties: {
+    enableAutoStop: true
+  }
+  tags: {
+    'aspire-resource-name': 'kusto'
+  }
+}
+
+resource analytics 'Microsoft.Kusto/clusters/databases@2024-04-13' = {
+  name: 'analytics'
+  location: location
+  kind: 'ReadWrite'
+  parent: kusto
+}
+
+resource kusto_principalAssignment 'Microsoft.Kusto/clusters/principalAssignments@2024-04-13' = {
+  name: guid(kusto.id, principalId, 'AllDatabasesAdmin')
+  properties: {
+    principalId: principalId
+    principalType: 'App'
+    role: 'AllDatabasesAdmin'
+  }
+  parent: kusto
+}
+
+output kustoClusterUri string = kusto.properties.uri
+```
+
+前面的 Bicep 预配了一个 Azure Data Explorer 群集（使用 dev/test SKU）和一个读写数据库。
+
+生成的 Bicep 只是一个起点，请通过 C# 预配 API 对其进行自定义，而不要直接编辑文件，因为直接编辑会在下次发布时被覆盖。
+
+### 自定义预配基础结构
+
+所有 Aspire Azure 资源都继承自 `AzureProvisioningResource`。<ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> API 允许你通过流畅的回调自定义生成的 Bicep：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var kusto = builder.AddAzureKustoCluster("kusto")
+    .ConfigureInfrastructure(infra =>
+    {
+        var cluster = infra.GetProvisionableResources()
+            .OfType<KustoCluster>()
+            .Single();
+
+        cluster.Sku = new KustoSku
+        {
+            Name = KustoSkuName.StandardE8aV4,
+            Tier = KustoSkuTier.Standard,
+            Capacity = 2
+        };
+        cluster.IsAutoStopEnabled = false;
+        cluster.Tags.Add("environment", "production");
+    });
+
+kusto.AddReadWriteDatabase("analytics");
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const kusto = await builder.addAzureKustoCluster("kusto");
+await kusto.configureInfrastructure(async (infra) => {
+    // Modify infra resources here using the AzureResourceInfrastructure API
+});
+
+await kusto.addReadWriteDatabase("analytics");
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+前面的 C# 代码：
+
+- 从可预配资源中检索 `KustoCluster`。
+- 将 SKU 设置为 `StandardE8aV4`，容量为 `2`。
+- 禁用自动停止。
+- 添加一个键为 `environment`、值为 `production` 的标记。
+
+有关更多配置选项，请参阅 [Azure.Provisioning 自定义](/zh-cn/integrations/cloud/azure/customize-resources/#azureprovisioning-自定义)。有关可配置属性的完整列表，请参阅 [Azure.Provisioning.Kusto](https://learn.microsoft.com/dotnet/api/azure.provisioning.kusto) API 文档。
+
+## 连接属性
+
+向应用程序添加 Azure Data Explorer 资源时，连接属性可供使用方资源使用：
+
+### 群集资源
+
+| 属性 | 说明 |
+|----------|-------------|
+| `Uri` | Azure Data Explorer 群集终结点的 URI。 |
+
+### 数据库资源
+
+| 属性 | 说明 |
+|----------|-------------|
+| `Uri` | 父群集终结点的 URI（继承自群集）。 |
+| `DatabaseName` | 数据库的名称。 |
+
+连接字符串格式为：`Data Source=https://{cluster-uri};Initial Catalog={database-name}`
+
+<Aside type="note">
+  Azure Data Explorer 托管集成不包含相应的客户端集成包。请直接在应用程序中使用 [Kusto .NET SDK](https://learn.microsoft.com/azure/data-explorer/kusto/api/netfx/about-the-sdk) 查询数据。
+</Aside>
+
+## 托管集成的运行状况检查
+
+Azure Data Explorer 托管集成会自动为群集资源和数据库资源添加运行状况检查。运行状况检查会验证群集是否可达并能响应查询，以及所引用的数据库是否存在且可访问。
+
+运行状况检查状态会显示在 Aspire 仪表板的资源列表中。
+
+## 另请参阅
+
+- [Azure Data Explorer 文档](https://learn.microsoft.com/azure/data-explorer/)
+- [Kusto 查询语言 (KQL) 概述](https://learn.microsoft.com/azure/data-explorer/kusto/query/)
+- [Kusto .NET SDK](https://learn.microsoft.com/azure/data-explorer/kusto/api/netfx/about-the-sdk)
+- [自定义 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)
+- [Azure 集成概述](/zh-cn/integrations/cloud/azure/overview/)

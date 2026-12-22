@@ -1,0 +1,61 @@
+---
+title: 编译器错误 ASPIREAZURE003
+seoTitle: "ASPIREAZURE003：Azure 虚拟网络类型和成员"
+description: 了解导致 Aspire 编译器错误 ASPIREAZURE003 的原因，以及如何修复它，使你的 AppHost 能够干净构建。解决或抑制该错误，以保持 Aspire 生成正常。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge
+  text="Version introduced: 13.2"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> Azure Virtual Network types and members are for evaluation purposes only and are subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+Aspire Azure 托管集成现在随附对 Azure 虚拟网络的支持。如果使用任何 `Aspire.Hosting.Azure.Network` API（例如 <ApiReference name="Aspire.Hosting.AzureVirtualNetworkExtensions.AddAzureVirtualNetwork" />），你可能会看到编译器错误/警告，指出该 API 为实验性。此行为是预期的，因为该 API 仍处于预览阶段，并且此 API 的形态预计会在未来发生变化。
+
+其他 Azure 专用网络 API 也会报告同一诊断。其中包括 `WithAzureFrontDoorPrivateLink`，它通过 Private Link 将 Azure Front Door 连接到 Azure 容器应用或 Azure 应用服务环境。有关详细信息，请参阅 [Private Link 源](/zh-cn/integrations/cloud/azure/azure-front-door/#专用链接源)。
+
+## 示例
+
+以下代码会生成 `ASPIREAZURE003`：
+
+```csharp title="AppHost.cs"
+var vnet = builder.AddAzureVirtualNetwork("vnet");
+var subnet = vnet.AddSubnet("pe-subnet", "10.0.1.0/24");
+```
+
+以下代码也会生成 `ASPIREAZURE003`：
+
+```csharp title="AppHost.cs"
+var environment = builder.AddAzureContainerAppEnvironment("env");
+var frontDoor = builder.AddAzureFrontDoor("frontdoor");
+environment.WithAzureFrontDoorPrivateLink(frontDoor);
+```
+
+## 更正此错误
+
+可通过以下任一方法抑制此错误：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREAZURE003.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREAZURE003</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 在代码中使用 `#pragma warning disable ASPIREAZURE003` 指令抑制。

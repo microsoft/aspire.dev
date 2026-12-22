@@ -1,0 +1,209 @@
+---
+title: 连接到 Mailpit
+seoTitle: 在 Aspire 应用中连接到 Mailpit 以进行本地电子邮件测试
+description: 了解如何从 Aspire 解决方案中的 C#、Go、Python 和 TypeScript 使用方应用连接到 Mailpit。
+---
+
+import { Aside, Badge, TabItem, Tabs } from '@astrojs/starlight/components';
+import ThemeImage from '@components/ThemeImage.astro';
+import mailpitIcon from '@assets/icons/mailpit-icon.svg';
+import mailpitLightIcon from '@assets/icons/mailpit-light-icon.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<ThemeImage
+  light={mailpitIcon}
+  dark={mailpitLightIcon}
+  alt="Mailpit 徽标"
+  width={100}
+  height={100}
+  zoomable={false}
+  classOverride="float-inline-left icon"
+/>
+
+本文介绍使用方应用如何连接到已在 AppHost 中建模的 Mailpit 资源。有关 AppHost API 表面（添加 Mailpit 资源、SMTP 终结点、HTTP UI 终结点和数据卷），请参阅 [Mailpit 托管集成](../mailpit-host/)。
+
+当你在 AppHost 中引用 Mailpit 资源时，Aspire 会将 SMTP 连接字符串和各个连接属性注入到使用方应用。Mailpit 没有专用的 Aspire 客户端包，因此每个应用都会直接将此信息传递给稳定的 SMTP 库。
+
+## 连接属性
+
+Aspire 将资源连接字符串注入为 `ConnectionStrings__mailpit`。它还会将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `mailpit` 的资源的 `Host` 属性会变成 `MAILPIT_HOST`。
+
+Mailpit 资源公开以下连接属性：
+
+| 属性名称 | 说明                                                               |
+| -------- | ------------------------------------------------------------------ |
+| `Host`   | Mailpit SMTP 服务器的主机名或 IP 地址                              |
+| `Port`   | Mailpit SMTP 服务器正在侦听的端口号（默认值：`1025`）              |
+| `Uri`    | SMTP 终结点 URI，格式为 `smtp://{Host}:{Port}`                     |
+
+**名为 `mailpit` 的资源的环境变量值示例：**
+
+```
+ConnectionStrings__mailpit=Endpoint=smtp://localhost:1025
+MAILPIT_HOST=localhost
+MAILPIT_PORT=1025
+MAILPIT_URI=smtp://localhost:1025
+```
+
+Mailpit Web UI 是一个单独的 `http` 终结点。可从 Aspire 仪表板中的资源终结点列表打开它。
+
+## 从应用连接
+
+选择使用方应用所用的语言。每个示例都假设你的 AppHost 添加了名为 `mailpit` 的 Mailpit 资源，并从使用方应用引用了该资源。
+
+<Tabs syncKey="mailpit-consuming-lang">
+<TabItem label="C#">
+
+工具包中经过测试的 C# 模式读取 Aspire 连接字符串，并将其 `Endpoint` 值传递给 `System.Net.Mail.SmtpClient`。
+
+### 读取 SMTP 连接字符串
+
+```csharp title="Program.cs"
+using System.Data.Common;
+using System.Net.Mail;
+
+var connectionString =
+    builder.Configuration.GetConnectionString("mailpit")
+    ?? throw new InvalidOperationException("Mailpit connection string is missing.");
+
+var connectionBuilder = new DbConnectionStringBuilder
+{
+    ConnectionString = connectionString,
+};
+
+var smtpEndpoint = new Uri(
+    (string)connectionBuilder["Endpoint"],
+    UriKind.Absolute);
+```
+
+### 发送电子邮件
+
+```csharp title="Program.cs"
+using var client = new SmtpClient(smtpEndpoint.Host, smtpEndpoint.Port);
+using var message = new MailMessage(
+    from: "sender@example.com",
+    to: "recipient@example.com",
+    subject: "Hello from Aspire",
+    body: "This email was captured by Mailpit.");
+
+await client.SendMailAsync(message);
+```
+
+### 注册为服务
+
+当多个服务需要发送电子邮件时，注册 SMTP 客户端工厂：
+
+```csharp title="Program.cs"
+builder.Services.AddTransient(_ =>
+    new SmtpClient(smtpEndpoint.Host, smtpEndpoint.Port));
+```
+
+:::note
+Microsoft 不建议在新开发中使用 `SmtpClient`。你可以将同一终结点传递给其他 SMTP 库，例如 [MailKit](https://github.com/jstedfast/MailKit)。
+:::
+
+</TabItem>
+<TabItem label="Go">
+
+以下示例使用 Go 标准库的 `net/smtp` 包：
+
+```go title="main.go"
+package main
+
+import (
+    "fmt"
+    "net/smtp"
+    "os"
+)
+
+func main() {
+    // Read Aspire-injected SMTP connection properties
+    smtpHost := os.Getenv("MAILPIT_HOST")
+    smtpPort := os.Getenv("MAILPIT_PORT")
+    addr := fmt.Sprintf("%s:%s", smtpHost, smtpPort)
+
+    from := "sender@example.com"
+    to := []string{"recipient@example.com"}
+    msg := []byte(
+        "From: sender@example.com\r\n" +
+            "To: recipient@example.com\r\n" +
+            "Subject: Hello from Aspire\r\n" +
+            "\r\n" +
+            "This email was captured by Mailpit.\r\n",
+    )
+
+    // Mailpit does not require authentication
+    if err := smtp.SendMail(addr, nil, from, to, msg); err != nil {
+        panic(err)
+    }
+}
+```
+
+:::note
+Go 团队已冻结 `net/smtp`，不再接受新功能。对于新应用程序，你可以将相同的 `MAILPIT_HOST` 和 `MAILPIT_PORT` 值传递给仍在维护的 SMTP 包。
+:::
+
+</TabItem>
+<TabItem label="Python">
+
+使用 Python 标准库中的 `smtplib` 模块——无需第三方依赖：
+
+```python title="app.py"
+import os
+import smtplib
+from email.mime.text import MIMEText
+
+# Read Aspire-injected SMTP connection properties
+smtp_host = os.getenv("MAILPIT_HOST", "localhost")
+smtp_port = int(os.getenv("MAILPIT_PORT", "1025"))
+
+msg = MIMEText("This email was captured by Mailpit.")
+msg["Subject"] = "Hello from Aspire"
+msg["From"] = "sender@example.com"
+msg["To"] = "recipient@example.com"
+
+# Mailpit does not require authentication
+with smtplib.SMTP(smtp_host, smtp_port) as server:
+    server.sendmail("sender@example.com", ["recipient@example.com"], msg.as_string())
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装 [`nodemailer`](https://nodemailer.com/)，这是一个流行的 Node.js SMTP 客户端：
+
+```bash title="Terminal"
+npm install nodemailer
+npm install --save-dev @types/nodemailer
+```
+
+读取注入的环境变量并发送电子邮件：
+
+```typescript title="index.ts"
+import nodemailer from 'nodemailer';
+
+// Read Aspire-injected SMTP connection properties
+const transporter = nodemailer.createTransport({
+  host: process.env.MAILPIT_HOST,
+  port: Number(process.env.MAILPIT_PORT ?? 1025),
+  secure: false, // Mailpit does not use TLS
+  auth: undefined, // Mailpit does not require authentication
+});
+
+await transporter.sendMail({
+  from: 'sender@example.com',
+  to: 'recipient@example.com',
+  subject: 'Hello from Aspire',
+  text: 'This email was captured by Mailpit.',
+});
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+  如果你的应用需要与 Aspire 默认值不同的特定环境变量名称，可以使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 从
+  AppHost 传递各个连接属性。请参阅 AppHost 参考中的[传递自定义环境变量](/zh-cn/get-started/app-host/)。
+</Aside>

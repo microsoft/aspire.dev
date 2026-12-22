@@ -1,0 +1,581 @@
+---
+title: Logto 客户端集成
+description: 使用 OpenID Connect 或 JWT 持有者身份验证将 ASP.NET Core 应用连接到 Logto，并通过其他语言使用 Aspire 连接属性。
+next: false
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+
+<Badge text="⭐ 社区工具包" variant="tip" size="large" />
+
+[Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire) Logto 客户端集成针对 Logto 实例配置 ASP.NET Core 身份验证。可使用 OIDC 进行交互式浏览器登录，或使用 JWT 持有者身份验证保护 API。
+
+本页假设你的 AppHost 中的使用方应用引用了 Logto 资源。有关资源设置，请参阅 [Logto 托管集成](/zh-cn/integrations/security/logto/logto-host/)。
+
+## 连接字符串和属性
+
+Logto 资源公开以下确切的连接字符串结构：
+
+```text title="Connection string format"
+Endpoint={primaryEndpointUrl}
+```
+
+对于端口为 `3001` 的主机终结点，示例如下：
+
+```text title="Example connection string"
+Endpoint=http://localhost:3001
+```
+
+引用名为 `logto` 的资源会向使用方进程提供 `ConnectionStrings__logto`。.NET 配置将其读取为 `ConnectionStrings:logto`。
+
+Aspire 还会公开以下连接属性：
+
+| 属性 | `logto` 的环境变量 | 值 |
+| -------- | -------------------------------- | -------------------------------------------------------------------- |
+| `Host`   | `LOGTO_HOST`                     | 主 HTTP 终结点的主机。 |
+| `Port`   | `LOGTO_PORT`                     | 为使用方应用解析的主 HTTP 终结点的端口。 |
+| `Uri`    | `LOGTO_URI`                      | 主 HTTP 终结点的完整 URL。 |
+
+这些值会根据使用方资源的网络上下文进行解析。读取这些值时，请不要假设容器端口或 `localhost` 地址。`admin` 终结点不属于此连接约定。
+
+<Aside type="note">
+  资源引用提供的是终结点，
+  而不是应用程序凭据或接受的目标受众。
+  请为浏览器登录单独配置应用程序 ID 和机密。
+  进行 JWT 验证时，请将 API 资源标识符配置为目标受众。
+</Aside>
+
+## 安装客户端集成
+
+在使用方 ASP.NET Core 项目中安装 [📦 CommunityToolkit.Aspire.Logto.Client](https://nuget.org/packages/CommunityToolkit.Aspire.Logto.Client)：
+
+<InstallDotNetPackage packageName="CommunityToolkit.Aspire.Logto.Client" />
+
+扩展方法位于 `Microsoft.Extensions.Hosting` 命名空间中。它们注册的是身份验证服务，而不是键控客户端或 Logto 管理 API 服务。
+
+## 为 OIDC 登录添加 Logto 客户端
+
+在 Logto 管理控制台中创建传统 Web 应用程序。将其应用程序 ID 和机密存储在使用方项目的配置中。对于本地开发，请使用 .NET 用户机密：
+
+```bash title="Terminal in the web project"
+dotnet user-secrets init
+dotnet user-secrets set "Aspire:Logto:Client:AppId" "<application-id>"
+dotnet user-secrets set "Aspire:Logto:Client:AppSecret" "<application-secret>"
+```
+
+在主机应用程序构建器上调用 `AddLogtoOIDC`：
+
+```csharp title="Program.cs"
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.Extensions.Hosting;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddLogtoOIDC("logto", oidcOptions: options =>
+{
+    options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
+});
+builder.Services.AddAuthorization();
+
+var app = builder.Build();
+
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapGet("/", () => "Visit /signin to sign in.");
+app.MapGet("/signin", async (HttpContext context) =>
+{
+    await context.ChallengeAsync("Logto",
+        new AuthenticationProperties { RedirectUri = "/me" });
+});
+app.MapGet("/me", (HttpContext context) => new
+{
+    Name = context.User.Identity?.Name,
+    IsAuthenticated = context.User.Identity?.IsAuthenticated
+}).RequireAuthorization();
+
+app.Run();
+```
+
+`connectionName` 值 `logto` 必须与 AppHost 资源名称匹配。`AddLogtoOIDC` 默认使用身份验证方案 `Logto` 和 Cookie 方案 `Logto.Cookie`。
+
+在 Logto 中注册使用方 Web 应用的完整回调 URL。基础 .NET SDK 默认使用 `/Callback` 进行登录，使用 `/SignedOutCallback` 进行注销。请与应用的方案、主机、端口和路径保持一致。如果实现注销，请配置相应的注销重定向。
+
+<Aside type="caution">
+  该示例仅在使用方应用运行于 Development 环境时
+  允许 HTTP 发现元数据。在本地开发之外，
+  请保持启用 HTTPS 元数据，并使用浏览器和服务器
+  都能访问的 Logto 终结点。
+</Aside>
+
+## 添加 Logto JWT 持有者身份验证
+
+对于 API，请在 `AuthenticationBuilder` 上调用 `AddLogtoJwtBearer`。将 Logto 中注册的 API 资源标识符作为 `appIdentification` 提供：
+
+```csharp title="Program.cs"
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.Extensions.Hosting;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddLogtoJwtBearer("logto",
+        appIdentification: "https://api.example.com",
+        configureOptions: options =>
+        {
+            options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
+        });
+builder.Services.AddAuthorization();
+
+var app = builder.Build();
+
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapGet("/", () => "API is running.");
+app.MapGet("/secure", (HttpContext context) => new
+{
+    Subject = context.User.FindFirst("sub")?.Value
+}).RequireAuthorization();
+
+app.Run();
+```
+
+将 `https://api.example.com` 替换为管理控制台中的 API 资源标识符。此值是受众，而不是浏览器应用程序的客户端 ID。
+
+集成会从配置的终结点中去除尾部斜杠，然后追加 `/oidc`。它将此 URL 同时用于 `Authority` 和 `ValidIssuer`，启用颁发者和受众验证，并将提供的标识符分配给 `ValidAudiences`。
+
+有一个重载接受 `IEnumerable<string>` 以支持多个受众。该集合必须至少包含一个标识符，且任何标识符都不能为空或空白。默认身份验证方案为 `Bearer`。JWT 注册需要终结点，但不需要 `AppId` 或 `AppSecret`。
+
+通过 ASP.NET Core 授权策略要求 API 所需的作用域或角色。验证受众本身并不会强制实施应用程序权限。
+
+## 使用身份验证方案，而非键控客户端
+
+此集成没有 `AddKeyedLogtoClient` API。请使用不同的 ASP.NET Core 身份验证方案配置多个标识。对于 OIDC，请为每个注册使用不同的 Cookie 方案和配置节。
+
+例如，使用各自的终结点、应用程序 ID 和机密配置单独的 `CustomerLogto` 和 `StaffLogto` 节，然后注册两个 OIDC 处理程序：
+
+```csharp title="Program.cs"
+using Microsoft.Extensions.Hosting;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddLogtoOIDC(
+    configurationSectionName: "CustomerLogto",
+    authenticationScheme: "Customer",
+    cookieScheme: "Customer.Cookie",
+    oidcOptions: options =>
+    {
+        options.CallbackPath = "/customer/callback";
+        options.SignedOutCallbackPath = "/customer/signed-out";
+    });
+builder.AddLogtoOIDC(
+    configurationSectionName: "StaffLogto",
+    authenticationScheme: "Staff",
+    cookieScheme: "Staff.Cookie",
+    oidcOptions: options =>
+    {
+        options.CallbackPath = "/staff/callback";
+        options.SignedOutCallbackPath = "/staff/signed-out";
+    });
+
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("StaffOnly", policy =>
+    {
+        policy.AddAuthenticationSchemes("Staff.Cookie");
+        policy.RequireAuthenticatedUser();
+    });
+});
+
+var app = builder.Build();
+
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapGet("/staff", () => "Staff area").RequireAuthorization("StaffOnly");
+
+app.Run();
+```
+
+请从登录终结点显式质询所需的 OIDC 方案。身份验证方案用于选择处理程序；它们不是 [.NET 依赖关系注入键控服务](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection#keyed-services)。
+
+多方案示例为每个 OIDC 处理程序分配不同的登录和注销回调路径。请在相应的 Logto 应用程序中注册这两个完整的回调 URL。
+
+## 配置
+
+### 连接字符串
+
+在 AppHost 外部，请自行配置连接字符串：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "logto": "Endpoint=https://identity.example.com/"
+  },
+  "Aspire": {
+    "Logto": {
+      "Client": {
+        "AppId": "<application-id>"
+      }
+    }
+  }
+}
+```
+
+请通过用户机密、环境变量（例如 `Aspire__Logto__Client__AppSecret`）或其他机密配置提供程序提供应用程序机密。
+
+连接字符串分析器可直接接受绝对 URI，或接受包含 `Endpoint`（其值为绝对 URI）的键值连接字符串。对于格式错误的字符串、缺少 `Endpoint` 键或终结点 URI 无效的情况，它不返回终结点。
+
+### 配置提供程序和优先级
+
+客户端默认从 `Aspire:Logto:Client` 绑定 `Logto.AspNetCore.Authentication.LogtoOptions`。可在任一注册 API 上使用 `configurationSectionName` 覆盖该节名称。
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Logto": {
+      "Client": {
+        "Endpoint": "https://identity.example.com",
+        "AppId": "<application-id>"
+      }
+    }
+  }
+}
+```
+
+有效设置按以下顺序解析：
+
+1. 绑定所选的配置节。
+2. 如果其 `Endpoint` 为空，则从命名连接字符串填充。
+3. 对于 OIDC，应用 `logtoOptions` 委托，然后要求 `Endpoint` 和 `AppId` 非空。
+
+配置节中的终结点优先于 AppHost 注入的连接字符串。当应由 AppHost 提供终结点时，请从该节中省略 `Endpoint`。传递连接名称不会选择 `Aspire:Logto:Client` 下的子节。
+
+只有 `Endpoint`、`AppId` 和 `AppSecret` 会从解析后的 `LogtoOptions` 复制到基础 OIDC 注册中。其他 Logto SDK 选项（如 `Scopes`、`Resource` 和 `CallbackPath`）不会由此包装器转发。请使用 `oidcOptions` 自定义基础 `OpenIdConnectOptions`。
+
+### 内联委托
+
+OIDC API 接受用于解析后 Logto 设置的 `logtoOptions` 委托，以及用于命名 OIDC 处理程序的 `oidcOptions` 委托：
+
+```csharp title="Program.cs"
+using Microsoft.Extensions.Hosting;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddLogtoOIDC("logto",
+    logtoOptions: options =>
+    {
+        options.AppId = builder.Configuration["Identity:AppId"]
+            ?? throw new InvalidOperationException("Configure Identity:AppId.");
+        options.AppSecret = builder.Configuration["Identity:AppSecret"];
+    },
+    oidcOptions: options =>
+    {
+        options.CallbackPath = "/auth/callback";
+        options.Scope.Add("email");
+        options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
+    });
+builder.Services.AddAuthorization();
+
+var app = builder.Build();
+
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapGet("/profile", (HttpContext context) => new
+{
+    Name = context.User.Identity?.Name
+}).RequireAuthorization();
+
+app.Run();
+```
+
+使用此示例时，请在 Logto 中使用使用方应用的完整 URL 注册 `/auth/callback`。
+
+JWT API 的 `configureOptions` 委托在集成分配颁发机构和令牌验证参数后运行。可使用它自定义 `JwtBearerOptions`，但请保留颁发者和受众验证。
+
+## 从其他语言连接
+
+托管连接属性独立于 .NET 客户端包工作。请将 `LOGTO_URI` 用作[官方 Logto SDK](https://docs.logto.io/quick-starts/) 的终结点。应用程序凭据需单独提供；Logto 资源引用不会注入它们。
+
+以下本地开发 Web 应用读取注入的终结点，并提供登录和回调路由。请自行提供 `LOGTO_APP_ID`、`LOGTO_APP_SECRET`、`SESSION_SECRET` 和 `WEB_BASE_URL`。对于 `WEB_BASE_URL`，请使用使用方 Web 应用面向浏览器的完整 URL，且不带尾部斜杠。
+
+<Aside type="caution">
+  这些示例将服务器端进程内会话存储
+  用于本地开发。进程重启时会丢失会话。
+  对于生产环境，请按照各 SDK 指南所述配置持久的每用户会话存储、
+  HTTPS、安全 Cookie 以及生产 Web 服务器。
+  不要在用户之间共享身份验证会话。
+</Aside>
+
+<Tabs syncKey="logto-consuming-lang">
+<TabItem label="TypeScript">
+
+对于 Node.js Web 应用，请参阅 [Express SDK 指南](https://docs.logto.io/quick-starts/express)：
+
+```bash title="Terminal"
+npm install express @logto/express cookie-parser express-session
+npm install --save-dev typescript tsx @types/express @types/cookie-parser @types/express-session
+```
+
+```typescript title="app.ts"
+import express from 'express';
+import cookieParser from 'cookie-parser';
+import session from 'express-session';
+import { handleAuthRoutes, withLogto } from '@logto/express';
+import type { LogtoExpressConfig } from '@logto/express';
+
+function required(name: string): string {
+  const value = process.env[name];
+  if (!value) {
+    throw new Error(`Configure ${name}.`);
+  }
+  return value;
+}
+
+const config: LogtoExpressConfig = {
+  endpoint: required('LOGTO_URI'),
+  appId: required('LOGTO_APP_ID'),
+  appSecret: required('LOGTO_APP_SECRET'),
+  baseUrl: required('WEB_BASE_URL'),
+};
+
+const app = express();
+app.use(cookieParser());
+app.use(
+  session({
+    secret: required('SESSION_SECRET'),
+    resave: false,
+    saveUninitialized: false,
+    cookie: { httpOnly: true, sameSite: 'lax' },
+  })
+);
+app.use(handleAuthRoutes(config));
+app.get('/', withLogto(config), (request, response) => {
+  response
+    .type('html')
+    .send(
+      request.user.isAuthenticated
+        ? 'Signed in. <a href="/logto/sign-out">Sign out</a>'
+        : '<a href="/logto/sign-in">Sign in</a>'
+    );
+});
+
+app.listen(Number(process.env.PORT ?? '3000'));
+```
+
+```bash title="Terminal"
+npx tsx app.ts
+```
+
+在 Logto 中将 `{WEB_BASE_URL}/logto/sign-in-callback` 注册为重定向 URI，并将 `WEB_BASE_URL` 注册为注销后重定向 URI。SDK 通过 `handleAuthRoutes` 创建这些路由。
+
+</TabItem>
+<TabItem label="Python">
+
+请参阅 [Python SDK 指南](https://docs.logto.io/quick-starts/python)：
+
+```bash title="Terminal"
+pip install logto "flask[async]" Flask-Session cachelib
+```
+
+```python title="app.py"
+import os
+from cachelib import SimpleCache
+from flask import Flask, redirect, request, session
+from flask_session import Session
+from logto import LogtoClient, LogtoConfig, Storage
+
+app = Flask(__name__)
+app.config.update(
+    SECRET_KEY=os.environ["SESSION_SECRET"],
+    SESSION_TYPE="cachelib",
+    SESSION_CACHELIB=SimpleCache(),
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+)
+Session(app)
+
+base_url = os.environ["WEB_BASE_URL"].rstrip("/")
+
+config = LogtoConfig(
+    endpoint=os.environ["LOGTO_URI"].rstrip("/"),
+    appId=os.environ["LOGTO_APP_ID"],
+    appSecret=os.environ["LOGTO_APP_SECRET"],
+)
+
+class SessionStorage(Storage):
+    def get(self, key: str) -> str | None:
+        return session.get(key)
+
+    def set(self, key: str, value: str | None) -> None:
+        session[key] = value
+
+    def delete(self, key: str) -> None:
+        session.pop(key, None)
+
+def logto_client() -> LogtoClient:
+    return LogtoClient(config, storage=SessionStorage())
+
+@app.get("/")
+def home():
+    if logto_client().isAuthenticated():
+        return 'Signed in. <a href="/sign-out">Sign out</a>'
+    return '<a href="/sign-in">Sign in</a>'
+
+@app.get("/sign-in")
+async def sign_in():
+    return redirect(await logto_client().signIn(
+        redirectUri=f"{base_url}/callback"
+    ))
+
+@app.get("/callback")
+async def callback():
+    await logto_client().handleSignInCallback(request.url)
+    return redirect("/")
+
+@app.get("/sign-out")
+async def sign_out():
+    return redirect(await logto_client().signOut(
+        postLogoutRedirectUri=f"{base_url}/"
+    ))
+
+if __name__ == "__main__":
+    app.run(port=int(os.environ.get("PORT", "3000")))
+```
+
+```bash title="Terminal"
+python app.py
+```
+
+将 `{WEB_BASE_URL}/callback` 注册为重定向 URI，并将 `{WEB_BASE_URL}/` 注册为注销后重定向 URI。存储适配器读取当前用户的服务器端 Flask 会话。
+
+</TabItem>
+<TabItem label="Go">
+
+请参阅 [Go SDK 指南](https://docs.logto.io/quick-starts/go)。请在已初始化的 Go 模块中运行以下命令：
+
+```bash title="Terminal"
+go get github.com/logto-io/go/v2/client
+go get github.com/gin-gonic/gin github.com/gin-contrib/sessions
+go get github.com/gin-contrib/sessions/memstore
+```
+
+```go title="main.go"
+package main
+
+import (
+    "net/http"
+    "os"
+
+    "github.com/gin-contrib/sessions"
+    "github.com/gin-contrib/sessions/memstore"
+    "github.com/gin-gonic/gin"
+    "github.com/logto-io/go/v2/client"
+)
+
+func required(name string) string {
+    value := os.Getenv(name)
+    if value == "" {
+        panic("Configure " + name)
+    }
+    return value
+}
+
+type sessionStorage struct {
+    session sessions.Session
+}
+
+func (storage *sessionStorage) GetItem(key string) string {
+    value, _ := storage.session.Get(key).(string)
+    return value
+}
+
+func (storage *sessionStorage) SetItem(key, value string) {
+    storage.session.Set(key, value)
+    if err := storage.session.Save(); err != nil {
+        panic(err)
+    }
+}
+
+func main() {
+    config := &client.LogtoConfig{
+        Endpoint:  required("LOGTO_URI"),
+        AppId:     required("LOGTO_APP_ID"),
+        AppSecret: required("LOGTO_APP_SECRET"),
+    }
+    baseURL := required("WEB_BASE_URL")
+
+    router := gin.New()
+    router.Use(gin.Recovery())
+    store := memstore.NewStore([]byte(required("SESSION_SECRET")))
+    store.Options(sessions.Options{
+        Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
+    })
+    router.Use(sessions.Sessions("logto-session", store))
+
+    newClient := func(ctx *gin.Context) *client.LogtoClient {
+        return client.NewLogtoClient(config,
+            &sessionStorage{session: sessions.Default(ctx)})
+    }
+
+    router.GET("/", func(ctx *gin.Context) {
+        ctx.JSON(http.StatusOK, gin.H{
+            "authenticated": newClient(ctx).IsAuthenticated(),
+            "signIn": "/sign-in",
+        })
+    })
+    router.GET("/sign-in", func(ctx *gin.Context) {
+        signInURL, err := newClient(ctx).SignInWithRedirectUri(baseURL + "/callback")
+        if err != nil {
+            ctx.Status(http.StatusInternalServerError)
+            return
+        }
+        ctx.Redirect(http.StatusFound, signInURL)
+    })
+    router.GET("/callback", func(ctx *gin.Context) {
+        if err := newClient(ctx).HandleSignInCallback(ctx.Request); err != nil {
+            ctx.Status(http.StatusUnauthorized)
+            return
+        }
+        ctx.Redirect(http.StatusFound, "/")
+    })
+
+    port := os.Getenv("PORT")
+    if port == "" {
+        port = "3000"
+    }
+    if err := router.Run(":" + port); err != nil {
+        panic(err)
+    }
+}
+```
+
+```bash title="Terminal"
+go run .
+```
+
+将 `{WEB_BASE_URL}/callback` 注册为重定向 URI。打开 `/sign-in` 以开始登录。每个请求都会创建一个客户端，并由该用户的服务器端会话提供支持。请按照 SDK 指南添加注销。
+
+</TabItem>
+</Tabs>
+
+`LOGTO_APP_ID`、`LOGTO_APP_SECRET`、`SESSION_SECRET` 和 `WEB_BASE_URL` 是应用程序定义的配置变量。请为 `SESSION_SECRET` 使用随机的 32 或 64 字节值。`PORT` 控制使用方 Web 应用的侦听器，而不是 Logto 的端口。Aspire 仅通过 Logto 连接属性约定提供 `LOGTO_URI`。
+
+## 客户端集成运行状况检查
+
+此 .NET 客户端包不注册运行状况检查。[托管运行状况检查](/zh-cn/integrations/security/logto/logto-host/#托管集成运行状况检查) 检查服务器就绪情况，而不检查客户端凭据、回调注册或成功的令牌验证。
+
+## 可观测性和遥测
+
+客户端包不添加 Logto 特定的日志记录、指标或 OpenTelemetry 检测。身份验证处理程序使用 ASP.NET Core 的日志记录，包括 `Microsoft.AspNetCore.Authentication.OpenIdConnect` 和 `Microsoft.AspNetCore.Authentication.JwtBearer` 类别。
+
+使用应用现有的遥测配置进行请求跟踪。在 Aspire 仪表板中查看 Logto 容器的 stdout 和 stderr。请将机密、令牌和个人可标识声明保持在诊断日志之外。
+
+## 另请参阅
+
+- [开始使用 Logto 集成](/zh-cn/integrations/security/logto/logto-get-started/)
+- [Logto 托管集成](/zh-cn/integrations/security/logto/logto-host/)
+- [Logto 客户端源代码和 README](https://github.com/CommunityToolkit/Aspire/tree/main/src/CommunityToolkit.Aspire.Logto.Client)
+- [Logto .NET SDK](https://github.com/logto-io/csharp)
+- [Logto API 保护](https://docs.logto.io/api-protection)

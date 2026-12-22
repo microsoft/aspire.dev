@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.IO.Compression;
 
+using Aspire.Dev.Tests;
+
 namespace StaticHost.Tests;
 
 /// <summary>
@@ -64,16 +66,10 @@ public sealed class CompressSiteTests
 
     private static string FindCompressSite()
     {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-        {
-            var path = Path.Combine(directory.FullName, "src", "statichost", "compress-site.cs");
-            if (File.Exists(path))
-            {
-                return path;
-            }
-        }
-
-        throw new FileNotFoundException("compress-site.cs was not found above the test's directory.");
+        var path = Path.Combine(TestPaths.GetRepositoryRoot(), "src", "statichost", "compress-site.cs");
+        return File.Exists(path)
+            ? path
+            : throw new FileNotFoundException("compress-site.cs was not found in the repository.", path);
     }
 
     private static string Decompress(string path)

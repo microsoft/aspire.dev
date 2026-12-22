@@ -1,0 +1,230 @@
+---
+title: 使用 EF Core 连接到 PostgreSQL
+description: 了解如何使用 Aspire PostgreSQL Entity Framework Core 客户端集成将 .NET 使用方应用连接到 PostgreSQL 数据库。
+---
+
+import { Image } from 'astro:assets';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import postgresIcon from '@assets/icons/postgresql-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={postgresIcon}
+  alt="PostgreSQL 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍 .NET 使用方应用如何使用 [Entity Framework Core](https://learn.microsoft.com/ef/core/) 和 `Aspire.Npgsql.EntityFrameworkCore.PostgreSQL` 客户端集成连接到 PostgreSQL 数据库。有关 AppHost 设置——添加 PostgreSQL 服务器、数据库、pgAdmin、pgWeb、卷等——请参阅 [PostgreSQL 托管集成](/zh-cn/integrations/databases/postgres/postgres-host/)。
+
+EF Core 是仅限 .NET 的技术。如果你的使用方应用使用 Go、Python、TypeScript 或其他语言编写，请参阅[连接到 PostgreSQL](/zh-cn/integrations/databases/postgres/postgres-connect/)，了解环境变量参考和各语言示例。
+
+## 连接属性
+
+当你使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 从 AppHost 引用 PostgreSQL 资源时，Aspire 会将连接信息以环境变量的形式注入使用方应用。Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `postgresdb` 的资源的 `ConnectionString` 属性会变为 `POSTGRESDB_CONNECTIONSTRING`。
+
+### PostgreSQL 服务器
+
+| 属性名称 | 环境变量 | 说明 |
+| ---------------------- | ------------------------------ | ----------- |
+| `Host`                 | `[RESOURCE]_HOST`              | PostgreSQL 服务器的主机名或 IP 地址 |
+| `Port`                 | `[RESOURCE]_PORT`              | PostgreSQL 服务器正在侦听的端口号 |
+| `Username`             | `[RESOURCE]_USERNAME`          | 用于身份验证的用户名 |
+| `Password`             | `[RESOURCE]_PASSWORD`          | 用于身份验证的密码 |
+
+### PostgreSQL 数据库
+
+PostgreSQL 数据库资源继承其父服务器资源的所有属性，并增加：
+
+| 属性名称 | 环境变量 | 说明 |
+| ---------------------- | ---------------------------------- | ----------- |
+| `DatabaseName`         | `[RESOURCE]_DATABASENAME`          | 数据库的名称 |
+| `JdbcConnectionString` | `[RESOURCE]_JDBCCONNECTIONSTRING`  | JDBC 格式的连接字符串 |
+
+## 从应用进行连接
+
+EF Core 仅适用于 .NET。以下步骤适用于任何从 AppHost 引用 PostgreSQL 数据库资源的 .NET 使用方应用。
+
+<Tabs syncKey="postgres-efcore-consuming-lang">
+<TabItem label="C#">
+
+### 安装客户端集成
+
+在客户端使用方项目中安装 [📦 Aspire.Npgsql.EntityFrameworkCore.PostgreSQL](https://www.nuget.org/packages/Aspire.Npgsql.EntityFrameworkCore.PostgreSQL) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Npgsql.EntityFrameworkCore.PostgreSQL" />
+
+### 添加 Npgsql DbContext
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddNpgsqlDbContext<T>`，以将 `DbContext` 子类注册到依赖注入容器中：
+
+```csharp title="Program.cs"
+builder.AddNpgsqlDbContext<YourDbContext>(connectionName: "postgresdb");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 PostgreSQL 数据库资源名称匹配。有关详细信息，请参阅[添加 PostgreSQL 服务器资源](/zh-cn/integrations/databases/postgres/postgres-host/#添加-postgresql-服务器资源)。
+</Aside>
+
+通过依赖注入解析 `DbContext`：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(YourDbContext context)
+{
+    // Use context to interact with the database...
+}
+```
+
+### 添加键控 DbContext 实例
+
+若要注册多个指向不同数据库的 `DbContext`，请使用键控服务重载：
+
+```csharp title="Program.cs"
+builder.AddNpgsqlDbContext<CatalogDbContext>(connectionName: "catalogdb");
+builder.AddNpgsqlDbContext<OrdersDbContext>(connectionName: "ordersdb");
+```
+
+然后使用 `[FromKeyedServices]` 按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("catalogdb")] CatalogDbContext catalogContext,
+    [FromKeyedServices("ordersdb")] OrdersDbContext ordersContext)
+{
+    // Use each context independently...
+}
+```
+
+### 扩展现有的 DbContext
+
+如果你已使用标准 EF Core 方法注册 `DbContext`，可以通过调用 `EnrichNpgsqlDbContext` 为其增强 Aspire 风格的重试、运行状况检查、日志记录和遥测：
+
+```csharp title="Program.cs"
+builder.Services.AddDbContext<YourDbContext>(options =>
+    options.UseNpgsql(builder.Configuration.GetConnectionString("postgresdb")
+        ?? throw new InvalidOperationException("Connection string 'postgresdb' not found.")));
+
+builder.EnrichNpgsqlDbContext<YourDbContext>(
+    configureSettings: settings =>
+    {
+        settings.DisableRetry = false;
+        settings.CommandTimeout = 30;
+    });
+```
+
+### 配置提供程序
+
+客户端集成使用 `Aspire:Npgsql:EntityFrameworkCore:PostgreSQL` 键从 _appsettings.json_ 等配置文件加载 `NpgsqlEntityFrameworkCorePostgreSQLSettings`：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Npgsql": {
+      "EntityFrameworkCore": {
+        "PostgreSQL": {
+          "ConnectionString": "Host=myserver;Database=postgresdb",
+          "DisableHealthChecks": false,
+          "DisableTracing": false,
+          "DisableMetrics": false
+        }
+      }
+    }
+  }
+}
+```
+
+若要使用单独的设置配置多个 `DbContext` 类，请使用上下文类型名称作为子键：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Npgsql": {
+      "EntityFrameworkCore": {
+        "PostgreSQL": {
+          "ConnectionString": "<DEFAULT CONNECTION STRING>",
+          "AnotherDbContext": {
+            "ConnectionString": "<ANOTHER CONNECTION STRING>",
+            "DisableTracing": false
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+有关完整的 JSON 架构，请参阅 [Aspire.Npgsql.EntityFrameworkCore.PostgreSQL/ConfigurationSchema.json](https://github.com/microsoft/aspire/blob/main/src/Components/Aspire.Npgsql.EntityFrameworkCore.PostgreSQL/ConfigurationSchema.json)。
+
+还可以使用 `Action<NpgsqlEntityFrameworkCorePostgreSQLSettings>` 委托传递内联配置：
+
+```csharp title="Program.cs"
+builder.AddNpgsqlDbContext<YourDbContext>(
+    "postgresdb",
+    static settings => settings.DisableHealthChecks = true);
+```
+
+### 运行状况检查
+
+默认情况下，该集成会注册一个 [`DbContextHealthCheck`](https://github.com/Xabaril/AspNetCore.Diagnostics.HealthChecks/blob/master/src/HealthChecks.NpgSql/NpgSqlHealthCheck.cs)，它调用 EF Core 的 `CanConnectAsync` 方法。运行状况检查的名称是 `TContext` 类型的名称。它与 `/health` HTTP 终结点集成，因此必须先通过所有已注册的运行状况检查，应用才会被视为已准备好接受流量。
+
+### 可观测性和遥测
+
+该集成通过 OpenTelemetry 自动配置日志记录、跟踪和指标。
+
+**日志记录**类别：
+
+- `Microsoft.EntityFrameworkCore.ChangeTracking`
+- `Microsoft.EntityFrameworkCore.Database.Command`
+- `Microsoft.EntityFrameworkCore.Database.Connection`
+- `Microsoft.EntityFrameworkCore.Database.Transaction`
+- `Microsoft.EntityFrameworkCore.Migrations`
+- `Microsoft.EntityFrameworkCore.Infrastructure`
+- `Microsoft.EntityFrameworkCore.Model`
+- `Microsoft.EntityFrameworkCore.Model.Validation`
+- `Microsoft.EntityFrameworkCore.Query`
+- `Microsoft.EntityFrameworkCore.Update`
+
+**跟踪**活动：
+
+- `Npgsql`
+
+**指标**：
+
+- Microsoft.EntityFrameworkCore:
+  - `ec_Microsoft_EntityFrameworkCore_active_db_contexts`
+  - `ec_Microsoft_EntityFrameworkCore_total_queries`
+  - `ec_Microsoft_EntityFrameworkCore_queries_per_second`
+  - `ec_Microsoft_EntityFrameworkCore_total_save_changes`
+  - `ec_Microsoft_EntityFrameworkCore_save_changes_per_second`
+  - `ec_Microsoft_EntityFrameworkCore_compiled_query_cache_hit_rate`
+  - `ec_Microsoft_Entity_total_execution_strategy_operation_failures`
+  - `ec_Microsoft_E_execution_strategy_operation_failures_per_second`
+  - `ec_Microsoft_EntityFramew_total_optimistic_concurrency_failures`
+  - `ec_Microsoft_EntityF_optimistic_concurrency_failures_per_second`
+
+- Npgsql:
+  - `ec_Npgsql_bytes_written_per_second`
+  - `ec_Npgsql_bytes_read_per_second`
+  - `ec_Npgsql_commands_per_second`
+  - `ec_Npgsql_total_commands`
+  - `ec_Npgsql_current_commands`
+  - `ec_Npgsql_failed_commands`
+  - `ec_Npgsql_prepared_commands_ratio`
+  - `ec_Npgsql_connection_pools`
+  - `ec_Npgsql_multiplexing_average_commands_per_batch`
+  - `ec_Npgsql_multiplexing_average_write_time_per_batch`
+
+任何遥测功能都可以通过上述配置选项禁用。
+
+</TabItem>
+</Tabs>
+
+## 另请参阅
+
+- [PostgreSQL EF Core 集成入门](/zh-cn/integrations/databases/efcore/postgres/postgresql-get-started/)
+- [PostgreSQL 托管集成](/zh-cn/integrations/databases/postgres/postgres-host/)
+- [Entity Framework Core 概述](https://learn.microsoft.com/ef/core/)
+- [EF Core 迁移](https://learn.microsoft.com/ef/core/managing-schemas/migrations/)

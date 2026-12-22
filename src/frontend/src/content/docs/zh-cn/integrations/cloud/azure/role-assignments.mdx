@@ -1,0 +1,396 @@
+---
+title: 管理 Azure 角色分配
+description: 了解如何为 Aspire AppHost 项目配置 Azure 基于角色的访问控制 (RBAC)，使资源获得所需的最低权限。
+---
+
+import { Image } from 'astro:assets';
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import azureIcon from '@assets/icons/azure-icon.png';
+
+<Image
+  src={azureIcon}
+  alt="Azure RBAC 图标"
+  height={80}
+  width={80}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+所有 Aspire Azure 托管集成都会定义 Azure 资源。这些资源附带了默认角色分配。你可以将这些默认角色分配替换为内置角色或[自定义角色分配](/zh-cn/integrations/cloud/azure/customize-resources/)。本文介绍如何在 Aspire 资源上管理 Azure 角色分配。
+
+## 默认内置角色分配
+
+当你向 [AppHost](/zh-cn/get-started/app-host/) 添加 Azure 资源时，系统会为其分配默认角色。如果某个资源依赖于另一个资源，除非显式替代，否则它会继承被引用资源的相同角色分配。
+
+假设某个 API 项目资源引用了 [Azure 搜索](/zh-cn/integrations/cloud/azure/azure-ai-search/azure-ai-search-get-started/)资源。如下例所示，该 API 项目会获得默认角色分配：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var search = builder.AddAzureSearch("search");
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+.WithReference(search);
+
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const search = await builder.addAzureSearch("search");
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withReference(search);
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	search := builder.AddAzureSearch("search")
+
+	api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+	api.WithReference(search)
+
+}
+```
+</TabItem>
+</Tabs>
+
+在示例代码中，`api` 项目资源依赖于 Azure `search` 资源，也就是说它引用了 `search` 资源。默认情况下，`search` 资源会被分配以下内置角色：
+
+- `Azure.Provisioning.Search.SearchBuiltInRole.SearchIndexDataContributor`
+- `Azure.Provisioning.Search.SearchBuiltInRole.SearchServiceContributor`
+
+这些角色分配允许 API 项目对 Azure 搜索资源读写数据并对其进行管理。不过，这种行为并不总是可取的。例如，你可能希望将 API 项目限制为仅从 Azure 搜索资源读取数据。
+
+## 替代默认角色分配
+
+若要替代默认角色分配，请使用 [WithRoleAssignments API](https://learn.microsoft.com/dotnet/api/?preserve-view=true&view=dotnet-aspire-13.0&term=WithRoleAssignments)，并按以下示例分配内置角色：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var search = builder.AddAzureSearch("search");
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+.WithRoleAssignments(search, SearchBuiltInRole.SearchIndexDataReader)
+.WithReference(search);
+
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { AzureSearchRole, createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const search = await builder.addAzureSearch("search");
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.withSearchRoleAssignments(search, [AzureSearchRole.SearchIndexDataReader]);
+await api.withReference(search);
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	search := builder.AddAzureSearch("search")
+
+	api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+	api.WithSearchRoleAssignments(search, []aspire.AzureSearchRole{aspire.AzureSearchRoleSearchIndexDataReader})
+	api.WithReference(search)
+
+}
+```
+</TabItem>
+</Tabs>
+
+在 C# 中使用 `WithRoleAssignments` 方法，或在 TypeScript 中使用特定于资源的角色分配方法（例如 `withSearchRoleAssignments`）时，它会用指定的角色分配替换默认角色分配。此方法需要两个参数：角色分配所应用到的资源，以及要分配的内置角色。在前面的示例中，`search` 资源被分配了 `Azure.Provisioning.Search.SearchBuiltInRole.SearchIndexDataReader` 角色。
+
+当你用 `SearchIndexDataReader` 角色替换默认角色分配后，API 项目被限制为仅能从 Azure 搜索资源读取数据。这样可确保 API 项目无法向 Azure 搜索资源写入数据。
+
+有关详细信息，请参阅 [Azure 内置角色](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles)。
+
+## 以编程方式检查角色分配
+
+Aspire 将每组角色分配表示为分布式应用程序模型中的 `AzureRoleAssignmentResource`。你可以枚举这些资源，以检查配置了哪些角色分配、它们以哪个 Azure 资源为目标，以及由哪个 Aspire 资源拥有。这在需要在部署前分析安全配置的[管道步骤](/zh-cn/deployment/pipelines/)中很有用。
+
+`AzureRoleAssignmentResource` 公开三个属性：
+
+| 属性 | 类型 | 说明 |
+| --------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TargetAzureResource` | `AzureProvisioningResource` | 为其分配角色的 Azure 资源（即范围，例如 Key Vault 或存储帐户）。 |
+| `OwnerResource` | `IResource?` | 其托管标识接收角色分配的 Aspire 资源（即调用 `WithRoleAssignments` 的资源）。对于授予部署主体的全局角色分配，为 `null`。 |
+| `IdentityResource` | `AzureUserAssignedIdentityResource?` | 其主体接收角色分配的用户分配的托管标识。对于授予部署主体的全局角色分配，为 `null`。 |
+
+以下示例展示如何添加一个在 `WellKnownPipelineSteps.BeforeStart` 期间运行的管道步骤，并枚举所有以特定 Azure 资源为目标的 `AzureRoleAssignmentResource` 实例：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var keyVault = builder.AddAzureKeyVault("vault");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(keyVault);
+
+builder.Pipeline.AddStep(
+    "inspect-role-assignments",
+    async context =>
+    {
+        var roleAssignments = context.Model.Resources
+            .OfType<AzureRoleAssignmentResource>()
+            .Where(r => r.TargetAzureResource == keyVault.Resource)
+            .ToList();
+
+        foreach (var ra in roleAssignments)
+        {
+            Console.WriteLine($"Owner: {ra.OwnerResource?.Name}, Identity: {ra.IdentityResource?.Name}");
+        }
+    },
+    dependsOn: AzureEnvironmentResource.PrepareResourcesStepName,
+    requiredBy: WellKnownPipelineSteps.BeforeStart);
+
+builder.Build().Run();
+```
+
+:::note
+TypeScript AppHost 尚不支持通过管道步骤
+检查角色分配。
+:::
+
+:::note
+对于授予部署主体的全局角色分配，`OwnerResource` 和 `IdentityResource` 均为 `null`。当其中任一属性不为 `null` 时，两者都不为 `null`。
+:::
+
+## 内置角色分配参考
+
+所有内置角色都定义在 `Azure.Provisioning` 命名空间中，并包含在相应的 [📦 Azure.Provisioning.\*](https://www.nuget.org/packages?q=Azure.Provisioning) NuGet 包中。每个 Aspire Azure 托管集成都会自动依赖相应的预配包。有关详细信息，请参阅[自定义 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)。
+
+以下各节列出每种 Azure 预配类型的内置角色，这些内置角色可用作 `WithRoleAssignments` API 的参数。
+
+### Azure 应用配置
+
+预配资源类型为 `Azure.Provisioning.AppConfiguration.AppConfigurationStore`，内置角色定义在 `Azure.Provisioning.AppConfiguration.AppConfigurationBuiltInRole` 结构中。内置角色包括：
+
+- `Azure.Provisioning.AppConfiguration.AppConfigurationBuiltInRole.AppConfigurationDataOwner`
+- `Azure.Provisioning.AppConfiguration.AppConfigurationBuiltInRole.AppConfigurationDataReader`
+
+### Azure 容器应用
+
+预配资源类型为 `Azure.Provisioning.AppContainers.ContainerApp`，内置角色定义在 `Azure.Provisioning.AppContainers.AppContainersBuiltInRole` 结构中。内置角色包括：
+
+- `Azure.Provisioning.AppContainers.AppContainersBuiltInRole.Contributor`
+- `Azure.Provisioning.AppContainers.AppContainersBuiltInRole.Owner`
+- `Azure.Provisioning.AppContainers.AppContainersBuiltInRole.Reader`
+
+有关详细信息，请参阅[配置 Azure 容器应用环境](/zh-cn/integrations/cloud/azure/configure-container-apps/)。
+
+### Azure Application Insights
+
+预配资源类型为 `Azure.Provisioning.ApplicationInsights.ApplicationInsightsComponent`，内置角色定义在 `Azure.Provisioning.ApplicationInsights.ApplicationInsightsBuiltInRole` 结构中。内置角色包括：
+
+- `Azure.Provisioning.ApplicationInsights.ApplicationInsightsBuiltInRole.ApplicationInsightsComponentContributor`
+- `Azure.Provisioning.ApplicationInsights.ApplicationInsightsBuiltInRole.ApplicationInsightsSnapshotDebugger`
+- `Azure.Provisioning.ApplicationInsights.ApplicationInsightsBuiltInRole.MonitoringContributor`
+- `Azure.Provisioning.ApplicationInsights.ApplicationInsightsBuiltInRole.MonitoringMetricsPublisher`
+- `Azure.Provisioning.ApplicationInsights.ApplicationInsightsBuiltInRole.MonitoringReader`
+- `Azure.Provisioning.ApplicationInsights.ApplicationInsightsBuiltInRole.WorkbookContributor`
+- `Azure.Provisioning.ApplicationInsights.ApplicationInsightsBuiltInRole.WorkbookReader`
+
+### Azure AI（原认知服务）
+
+预配资源类型为 `Azure.Provisioning.CognitiveServices.CognitiveServicesAccount`，内置角色定义在 `Azure.Provisioning.CognitiveServices.CognitiveServicesBuiltInRole` 结构中。内置角色包括：
+
+- `Azure.Provisioning.CognitiveServices.CognitiveServicesBuiltInRole.AzureAIDeveloper`
+- `Azure.Provisioning.CognitiveServices.CognitiveServicesBuiltInRole.AzureAIEnterpriseNetworkConnectionApprover`
+- `Azure.Provisioning.CognitiveServices.CognitiveServicesBuiltInRole.AzureAIInferenceDeploymentOperator`
+- `Azure.Provisioning.CognitiveServices.CognitiveServicesBuiltInRole.CognitiveServicesContributor`
+- `Azure.Provisioning.CognitiveServices.CognitiveServicesBuiltInRole.CognitiveServicesCustomVisionContributor`
+- `Azure.Provisioning.CognitiveServices.CognitiveServicesBuiltInRole.CognitiveServicesCustomVisionDeployment`
+- `Azure.Provisioning.CognitiveServices.CognitiveServicesBuiltInRole.CognitiveServicesCustomVisionLabeler`
+- `Azure.Provisioning.CognitiveServices.CognitiveServicesBuiltInRole.CognitiveServicesCustomVisionReader`
+- `Azure.Provisioning.CognitiveServices.CognitiveServicesBuiltInRole.CognitiveServicesCustomVisionTrainer`
+- `Azure.Provisioning.CognitiveServices.CognitiveServicesBuiltInRole.CognitiveServicesDataReader`
+- `Azure.Provisioning.CognitiveServices.CognitiveServicesBuiltInRole.CognitiveServicesFaceRecognizer`
+- `Azure.Provisioning.CognitiveServices.CognitiveServicesBuiltInRole.CognitiveServicesMetricsAdvisorAdministrator`
+- `Azure.Provisioning.CognitiveServices.CognitiveServicesBuiltInRole.CognitiveServicesOpenAIContributor`
+- `Azure.Provisioning.CognitiveServices.CognitiveServicesBuiltInRole.CognitiveServicesOpenAIUser`
+- `Azure.Provisioning.CognitiveServices.CognitiveServicesBuiltInRole.CognitiveServicesQnAMakerEditor`
+- `Azure.Provisioning.CognitiveServices.CognitiveServicesBuiltInRole.CognitiveServicesQnAMakerReader`
+- `Azure.Provisioning.CognitiveServices.CognitiveServicesBuiltInRole.CognitiveServicesUsagesReader`
+- `Azure.Provisioning.CognitiveServices.CognitiveServicesBuiltInRole.CognitiveServicesUser`
+
+有关详细信息，请参阅 [Aspire Azure OpenAI 集成](/zh-cn/integrations/cloud/azure/azure-openai/azure-openai-get-started/)。
+
+### Azure Cosmos DB
+
+预配资源类型为 `Azure.Provisioning.CosmosDB.CosmosDBAccount`，内置角色定义在 `Azure.Provisioning.CosmosDB.CosmosDBBuiltInRole` 结构中。内置角色包括：
+
+- `Azure.Provisioning.CosmosDB.CosmosDBBuiltInRole.CosmosDBOperator`
+- `Azure.Provisioning.CosmosDB.CosmosDBBuiltInRole.CosmosBackupOperator`
+- `Azure.Provisioning.CosmosDB.CosmosDBBuiltInRole.CosmosRestoreOperator`
+
+有关详细信息，请参阅 [Aspire Azure Cosmos DB 集成](/zh-cn/integrations/cloud/azure/azure-cosmos-db/azure-cosmos-db-get-started/)。
+
+### Azure 事件中心
+
+预配资源类型为 `Azure.Provisioning.EventHubs.EventHubsNamespace`，内置角色定义在 `Azure.Provisioning.EventHubs.EventHubsBuiltInRole` 结构中。内置角色包括：
+
+- `Azure.Provisioning.EventHubs.EventHubsBuiltInRole.AzureEventHubsDataOwner`
+- `Azure.Provisioning.EventHubs.EventHubsBuiltInRole.AzureEventHubsDataReceiver`
+- `Azure.Provisioning.EventHubs.EventHubsBuiltInRole.AzureEventHubsDataSender`
+- `Azure.Provisioning.EventHubs.EventHubsBuiltInRole.SchemaRegistryContributor`
+- `Azure.Provisioning.EventHubs.EventHubsBuiltInRole.SchemaRegistryReader`
+
+有关详细信息，请参阅 [Aspire Azure 事件中心集成](/zh-cn/integrations/cloud/azure/azure-event-hubs/azure-event-hubs-get-started/)。
+
+### Azure Key Vault
+
+预配资源类型为 `Azure.Provisioning.KeyVault.KeyVaultService`，内置角色定义在 `Azure.Provisioning.KeyVault.KeyVaultBuiltInRole` 结构中。内置角色包括：
+
+- `Azure.Provisioning.KeyVault.KeyVaultBuiltInRole.KeyVaultAdministrator`
+- `Azure.Provisioning.KeyVault.KeyVaultBuiltInRole.KeyVaultCertificatesOfficer`
+- `Azure.Provisioning.KeyVault.KeyVaultBuiltInRole.KeyVaultCertificateUser`
+- `Azure.Provisioning.KeyVault.KeyVaultBuiltInRole.KeyVaultContributor`
+- `Azure.Provisioning.KeyVault.KeyVaultBuiltInRole.KeyVaultCryptoOfficer`
+- `Azure.Provisioning.KeyVault.KeyVaultBuiltInRole.KeyVaultCryptoServiceEncryptionUser`
+- `Azure.Provisioning.KeyVault.KeyVaultBuiltInRole.KeyVaultCryptoServiceReleaseUser`
+- `Azure.Provisioning.KeyVault.KeyVaultBuiltInRole.KeyVaultCryptoUser`
+- `Azure.Provisioning.KeyVault.KeyVaultBuiltInRole.KeyVaultDataAccessAdministrator`
+- `Azure.Provisioning.KeyVault.KeyVaultBuiltInRole.KeyVaultReader`
+- `Azure.Provisioning.KeyVault.KeyVaultBuiltInRole.KeyVaultSecretsOfficer`
+- `Azure.Provisioning.KeyVault.KeyVaultBuiltInRole.KeyVaultSecretsUser`
+- `Azure.Provisioning.KeyVault.KeyVaultBuiltInRole.ManagedHsmContributor`
+
+有关详细信息，请参阅 [Aspire Azure Key Vault 集成](/zh-cn/integrations/cloud/azure/azure-key-vault/azure-key-vault-get-started/)。
+
+### Azure AI 搜索
+
+预配资源类型为 `Azure.Provisioning.Search.SearchService`，内置角色定义在 `Azure.Provisioning.Search.SearchBuiltInRole` 结构中。内置角色包括：
+
+- `Azure.Provisioning.Search.SearchBuiltInRole.SearchIndexDataContributor`
+- `Azure.Provisioning.Search.SearchBuiltInRole.SearchIndexDataReader`
+- `Azure.Provisioning.Search.SearchBuiltInRole.SearchServiceContributor`
+
+有关详细信息，请参阅 [Aspire Azure AI 搜索集成](/zh-cn/integrations/cloud/azure/azure-ai-search/azure-ai-search-get-started/)。
+
+### Azure 服务总线
+
+预配资源类型为 `Azure.Provisioning.ServiceBus.ServiceBusNamespace`，内置角色定义在 `Azure.Provisioning.ServiceBus.ServiceBusBuiltInRole` 结构中。内置角色包括：
+
+- `Azure.Provisioning.ServiceBus.ServiceBusBuiltInRole.AzureServiceBusDataOwner`
+- `Azure.Provisioning.ServiceBus.ServiceBusBuiltInRole.AzureServiceBusDataReceiver`
+- `Azure.Provisioning.ServiceBus.ServiceBusBuiltInRole.AzureServiceBusDataSender`
+
+有关详细信息，请参阅 [Aspire Azure 服务总线集成](/zh-cn/integrations/cloud/azure/azure-service-bus/azure-service-bus-get-started/)。
+
+### Azure SignalR 服务
+
+预配资源类型为 `Azure.Provisioning.SignalR.SignalRService`，内置角色定义在 `Azure.Provisioning.SignalR.SignalRBuiltInRole` 结构中。内置角色包括：
+
+- `Azure.Provisioning.SignalR.SignalRBuiltInRole.SignalRAccessKeyReader`
+- `Azure.Provisioning.SignalR.SignalRBuiltInRole.SignalRAppServer`
+- `Azure.Provisioning.SignalR.SignalRBuiltInRole.SignalRContributor`
+- `Azure.Provisioning.SignalR.SignalRBuiltInRole.SignalRRestApiOwner`
+- `Azure.Provisioning.SignalR.SignalRBuiltInRole.SignalRRestApiReader`
+- `Azure.Provisioning.SignalR.SignalRBuiltInRole.SignalRServiceOwner`
+
+有关详细信息，请参阅 [Aspire 对 Azure SignalR 服务的支持](/zh-cn/integrations/cloud/azure/azure-signalr/azure-signalr-get-started/)。
+
+### Azure SQL
+
+预配资源类型为 `Azure.Provisioning.Sql.SqlServer`，内置角色定义在 `Azure.Provisioning.Sql.SqlBuiltInRole` 结构中。内置角色包括：
+
+- `Azure.Provisioning.Sql.SqlBuiltInRole.AzureConnectedSqlServerOnboarding`
+- `Azure.Provisioning.Sql.SqlBuiltInRole.SqlDBContributor`
+- `Azure.Provisioning.Sql.SqlBuiltInRole.SqlManagedInstanceContributor`
+- `Azure.Provisioning.Sql.SqlBuiltInRole.SqlSecurityManager`
+- `Azure.Provisioning.Sql.SqlBuiltInRole.SqlServerContributor`
+
+有关详细信息，请参阅 [Aspire Azure SQL 集成](/zh-cn/integrations/cloud/azure/azure-sql-database/azure-sql-database-get-started/)。
+
+### Azure 存储
+
+预配资源类型为 `Azure.Provisioning.Storage.StorageAccount`，内置角色定义在 `Azure.Provisioning.Storage.StorageBuiltInRole` 结构中。内置角色包括：
+
+- `Azure.Provisioning.Storage.StorageBuiltInRole.ClassicStorageAccountContributor`
+- `Azure.Provisioning.Storage.StorageBuiltInRole.ClassicStorageAccountKeyOperatorServiceRole`
+- `Azure.Provisioning.Storage.StorageBuiltInRole.StorageAccountBackupContributor`
+- `Azure.Provisioning.Storage.StorageBuiltInRole.StorageAccountContributor`
+- `Azure.Provisioning.Storage.StorageBuiltInRole.StorageAccountKeyOperatorServiceRole`
+- `Azure.Provisioning.Storage.StorageBuiltInRole.StorageBlobDataContributor`
+- `Azure.Provisioning.Storage.StorageBuiltInRole.StorageBlobDataOwner`
+- `Azure.Provisioning.Storage.StorageBuiltInRole.StorageBlobDataReader`
+- `Azure.Provisioning.Storage.StorageBuiltInRole.StorageBlobDelegator`
+- `Azure.Provisioning.Storage.StorageBuiltInRole.StorageFileDataPrivilegedContributor`
+- `Azure.Provisioning.Storage.StorageBuiltInRole.StorageFileDataPrivilegedReader`
+- `Azure.Provisioning.Storage.StorageBuiltInRole.StorageFileDataSmbShareContributor`
+- `Azure.Provisioning.Storage.StorageBuiltInRole.StorageFileDataSmbShareElevatedContributor`
+- `Azure.Provisioning.Storage.StorageBuiltInRole.StorageFileDataSmbShareReader`
+- `Azure.Provisioning.Storage.StorageBuiltInRole.StorageQueueDataContributor`
+- `Azure.Provisioning.Storage.StorageBuiltInRole.StorageQueueDataMessageProcessor`
+- `Azure.Provisioning.Storage.StorageBuiltInRole.StorageQueueDataMessageSender`
+- `Azure.Provisioning.Storage.StorageBuiltInRole.StorageQueueDataReader`
+- `Azure.Provisioning.Storage.StorageBuiltInRole.StorageTableDataContributor`
+- `Azure.Provisioning.Storage.StorageBuiltInRole.StorageTableDataReader`
+
+有关详细信息，请参阅：
+
+- [Aspire Azure Blob 存储集成](/zh-cn/integrations/cloud/azure/azure-storage-blobs/azure-storage-blobs-get-started/)
+- [Aspire Azure 数据表集成](/zh-cn/integrations/cloud/azure/azure-storage-tables/azure-storage-tables-get-started/)
+- [Aspire Azure 队列存储集成](/zh-cn/integrations/cloud/azure/azure-storage-queues/azure-storage-queues-get-started/)
+
+### Azure Web PubSub
+
+预配资源类型为 `Azure.Provisioning.WebPubSub.WebPubSubService`，内置角色定义在 `Azure.Provisioning.WebPubSub.WebPubSubBuiltInRole` 结构中。内置角色包括：
+
+- `Azure.Provisioning.WebPubSub.WebPubSubBuiltInRole.WebPubSubContributor`
+- `Azure.Provisioning.WebPubSub.WebPubSubBuiltInRole.WebPubSubServiceOwner`
+- `Azure.Provisioning.WebPubSub.WebPubSubBuiltInRole.WebPubSubServiceReader`
+
+有关详细信息，请参阅 [Aspire Azure Web PubSub 集成](/zh-cn/integrations/cloud/azure/azure-web-pubsub/azure-web-pubsub-get-started/)。
+
+## 另请参阅
+
+- [Aspire Azure 集成概述](/zh-cn/integrations/cloud/azure/overview/)
+- [自定义 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)
+- [用户分配的托管标识](/zh-cn/integrations/cloud/azure/user-assigned-identity/)
+- [Azure 基于角色的访问控制 (RBAC)](https://learn.microsoft.com/azure/role-based-access-control/overview)
+- [Azure 内置角色](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles)

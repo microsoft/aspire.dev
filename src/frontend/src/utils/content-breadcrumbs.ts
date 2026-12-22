@@ -72,10 +72,17 @@ export function getContentBreadcrumbs(routeData?: RouteDataLike): BreadcrumbItem
       }
 
       const isCurrent = index === path.length - 1;
+      const href = isCurrent ? undefined : resolveAncestorHref(item, locale);
+
+      // Skip sidebar groups that have no page of their own: an ancestor
+      // crumb that can't be navigated to isn't a useful step back.
+      if (!isCurrent && !href) {
+        continue;
+      }
 
       crumbs.push({
         label: resolveItemLabel(item, locale),
-        href: isCurrent ? undefined : resolveAncestorHref(item, locale),
+        href,
       });
     }
 

@@ -1,0 +1,72 @@
+---
+title: 编译器错误 ASPIRE008
+seoTitle: "ASPIRE008：项目要求启用 GenerateAssemblyInfo"
+description: 了解 Aspire 编译器错误 ASPIRE008 的成因——项目要求启用 GenerateAssemblyInfo，AppHost 才能正常工作。
+---
+
+import { Aside, Badge } from '@astrojs/starlight/components';
+
+<Badge text="Version introduced: 9.2.0" variant='note' size='large' class:list={'mb-1'} />
+
+> '[ProjectName]' project requires GenerateAssemblyInfo to be enabled. The Aspire AppHost relies on assembly metadata attributes to locate required dependencies.
+
+当 Aspire AppHost 项目将 `GenerateAssemblyInfo` 设置为 `false` 时会出现此错误。Aspire AppHost 依赖 `AssemblyMetadataAttribute` 在编译期间嵌入 DCP（Developer Control Plane）和仪表板路径。禁用 `GenerateAssemblyInfo` 后，不会生成这些属性，从而导致关于缺少编排依赖项的运行时失败。
+
+## 示例
+
+以下 AppHost 项目文件禁用了 `GenerateAssemblyInfo`，这会导致 `ASPIRE008`：
+
+```xml title="C# project file"
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UserSecretsId>98048c9c-bf28-46ba-a98e-63767ee5e3a8</UserSecretsId>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" Version="%ASPIRE_VERSION%" />
+  </ItemGroup>
+
+</Project>
+```
+
+## 更正此错误
+
+从项目文件中移除 `<GenerateAssemblyInfo>false</GenerateAssemblyInfo>` 行，或将其设置为 `true`：
+
+```xml title="C# project file"
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UserSecretsId>98048c9c-bf28-46ba-a98e-63767ee5e3a8</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" Version="%ASPIRE_VERSION%" />
+  </ItemGroup>
+
+</Project>
+```
+
+## 抑制错误
+
+<Aside type="danger">
+不建议抑制此错误，因为它会在 AppHost 尝试定位编排依赖项时导致运行时失败。
+</Aside>
+
+如果必须临时抑制此错误，请将以下属性添加到项目文件中：
+
+```xml title="C# project file"
+<PropertyGroup>
+  <NoWarn>$(NoWarn);ASPIRE008</NoWarn>
+</PropertyGroup>
+```
