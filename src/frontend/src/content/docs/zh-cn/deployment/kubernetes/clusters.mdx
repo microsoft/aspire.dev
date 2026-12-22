@@ -1,0 +1,414 @@
+---
+title: 部署到 Kubernetes 集群
+seoTitle: 使用 Helm 把 Aspire 应用部署到 Kubernetes 集群
+description: 使用 Helm 把你的 Aspire 应用发布并部署到现有 Kubernetes 集群——生成的图表、值覆盖、机密以及发布管理流程。
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import FileTree from 'starlight-plugin-icons/components/FileTree.astro';
+import LearnMore from '@components/LearnMore.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+把你的 Aspire 应用部署到任何现有 Kubernetes 集群。Aspire 会从应用模型生成完整的 Helm 图表，你可以自行应用，也可以让 `aspire deploy` 使用当前 `kubectl` 上下文直接安装。
+
+<LearnMore>
+有关托管集成的设置与配置，请参阅 [Kubernetes 集成](/zh-cn/integrations/compute/kubernetes/)。
+</LearnMore>
+
+## 前置条件
+
+- [Aspire 前置条件](/zh-cn/get-started/prerequisites/)
+- 已安装 [Aspire CLI](/zh-cn/get-started/install-cli/)
+- 已安装 [kubectl](https://kubernetes.io/docs/tasks/tools/) 并配置好集群上下文
+- 已安装 [Helm](https://helm.sh/docs/intro/install/) **v4.0.0 或更高版本**并可在 `PATH` 中使用
+- 一个现有的 Kubernetes 集群（本地或远程）
+
+## 配置 AppHost
+
+在 AppHost 中添加 Kubernetes 托管集成，并配置一个 Kubernetes 环境：
+
+```bash title="Aspire CLI — Add Kubernetes"
+aspire add kubernetes
+```
+
+Aspire CLI 会把 [📦 Aspire.Hosting.Kubernetes](https://www.nuget.org/packages/Aspire.Hosting.Kubernetes) 集成添加到你的 AppHost。
+
+然后在 AppHost 中添加 Kubernetes 环境：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs" {3}
+var builder = DistributedApplication.CreateBuilder(args);
+
+var k8s = builder.AddKubernetesEnvironment("k8s");
+
+var api = builder.AddDotnetProject("api", "../MyApi/MyApi.csproj");
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" {5}
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const k8s = await builder.addKubernetesEnvironment('k8s');
+
+const api = await builder
+    .addNodeApp('api', './api', 'src/index.ts')
+    .withHttpEndpoint({ env: 'PORT' })
+    .withExternalHttpEndpoints();
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+当存在 Kubernetes 环境时，所有计算资源都会自动发布为 Kubernetes 工作负载——无需额外启用。
+
+## 配置容器注册表
+
+与 AKS 之类的托管目标不同，普通 Kubernetes 集群并不知道应用映像要使用哪个容器注册表。没有注册表，Aspire 就无法让你本地构建的映像在集群节点上可用。你必须提供一个既可以从本地计算机访问（用于推送映像）又可以从集群访问（用于拉取映像）的容器注册表：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs" {3-4}
+var builder = DistributedApplication.CreateBuilder(args);
+
+var registry = builder.AddContainerRegistry("registry", "myregistry.example.com:5000");
+builder.AddKubernetesEnvironment("k8s").WithContainerRegistry(registry);
+
+var api = builder.AddDotnetProject("api", "../MyApi/MyApi.csproj");
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" {5-6}
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const registry = await builder.addContainerRegistry('registry', 'myregistry.example.com:5000');
+const k8s = await builder.addKubernetesEnvironment('k8s');
+await k8s.withContainerRegistry(registry);
+
+const api = await builder
+    .addNodeApp('api', './api', 'src/index.ts')
+    .withHttpEndpoint({ env: 'PORT' })
+    .withExternalHttpEndpoints();
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+注册表终结点必须既可以从你的本地计算机访问，也可以从 Kubernetes 集群节点访问。当你运行 `aspire deploy` 时，Aspire 会构建容器映像、把它们推送到该注册表，并配置 Helm 图表从中拉取。
+
+:::note
+容器注册表 API 目前处于预览阶段。在 C# 中，你需要抑制 `ASPIRECOMPUTE003` 诊断才能使用它们：
+
+```csharp
+#pragma warning disable ASPIRECOMPUTE003
+```
+:::
+
+:::note
+如果你使用的是 Docker Desktop 或 kind 这类本地开发集群，可能需要配置集群以信任或访问你的注册表。详情请参阅你的集群文档。
+:::
+
+## 发布 Helm 图表产物
+
+若要生成 Kubernetes 部署产物而不实际部署，请使用 `aspire publish`：
+
+```bash title="Generate Kubernetes artifacts"
+aspire publish -o k8s-artifacts
+```
+
+该命令会分析你的应用模型，并在指定输出目录中生成完整的 Helm 图表：
+
+<FileTree>
+- k8s-artifacts/
+  - Chart.yaml Chart metadata (name, version, etc.)
+  - values.yaml Configurable values for the chart
+  - templates/
+    - \<resource\>/
+      - deployment.yaml Deployment or StatefulSet
+      - service.yaml Service for connectivity
+      - config.yaml Configuration data (ConfigMap)
+</FileTree>
+
+发布器会从应用模型生成以下 Kubernetes 资源：
+
+- 为应用服务生成 **Deployments** 或 **StatefulSets**
+- 为资源之间的网络连通生成 **Services**
+- 为应用配置、连接字符串和环境变量生成 **ConfigMaps**
+
+随后你可以使用 `helm`、`kubectl` 或现有的 GitOps 工作流部署这些产物。
+
+## 部署到集群
+
+若要直接部署到当前 Kubernetes 集群，请使用 `aspire deploy`：
+
+```bash title="Deploy to Kubernetes"
+aspire deploy
+```
+
+`aspire deploy` 使用你当前的 `kubectl` 上下文，并通过 `helm install` 部署应用。Aspire 会在一条命令中构建容器映像、生成 Helm 图表并将其安装到集群。
+
+:::tip
+部署前请先确认目标集群上下文：
+
+```bash title="Check kubectl context"
+kubectl config current-context
+```
+:::
+
+对于后续部署，`aspire deploy` 会自动升级现有的 Helm 发布。
+
+## 使用 Helm 部署已发布的产物
+
+如果你希望先发布、再单独部署——例如在 CI/CD 管道中——可以使用 Helm 安装生成的图表：
+
+<Steps>
+
+1. 把图表安装到你的集群：
+
+   ```bash title="Install with Helm"
+   helm install my-app ./k8s-artifacts
+   ```
+
+2. 后续部署时，升级现有的发布：
+
+   ```bash title="Upgrade with Helm"
+   helm upgrade my-app ./k8s-artifacts
+   ```
+
+3. 使用 `--set` 标志或自定义值文件覆盖默认值：
+
+   ```bash title="Override values"
+   helm upgrade my-app ./k8s-artifacts \
+       --set api.image.repository=myregistry.azurecr.io/api \
+       --set api.image.tag=v1.2.0
+   ```
+
+   或者为你的环境创建一个自定义值文件：
+
+   ```yaml title="values.production.yaml"
+   api:
+     image:
+       repository: myregistry.azurecr.io/api
+       tag: v1.2.0
+   ```
+
+   ```bash title="Deploy with custom values file"
+   helm upgrade my-app ./k8s-artifacts -f values.production.yaml
+   ```
+
+</Steps>
+
+## 自定义 Kubernetes 环境
+
+### Helm 设置
+
+使用 <ApiReference name="Aspire.Hosting.KubernetesEnvironmentExtensions.WithHelm" /> 配置 Helm 图表设置，例如命名空间、发布名称和图表版本：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+builder.AddKubernetesEnvironment("k8s")
+    .WithHelm(helm =>
+    {
+        helm.WithNamespace("my-namespace");
+        helm.WithReleaseName("my-release");
+        helm.WithChartVersion("1.0.0");
+    });
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const k8s = await builder.addKubernetesEnvironment('k8s');
+await k8s.withHelm(async (helm) => {
+  await helm.withNamespace('my-namespace');
+  await helm.withReleaseName('my-release');
+  await helm.withChartVersion('1.0.0');
+});
+```
+</TabItem>
+</Tabs>
+
+Helm 是默认的部署引擎。只有在你需要自定义默认值时，才需要调用 `WithHelm`。
+
+### 节点池
+
+使用 <ApiReference name="Aspire.Hosting.KubernetesEnvironmentExtensions.AddNodePool" /> 引用集群中现有的节点池，然后使用 <ApiReference name="Aspire.Hosting.KubernetesEnvironmentExtensions.WithNodePool" /> 把特定工作负载调度到该节点池上：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var k8s = builder.AddKubernetesEnvironment("k8s");
+var gpuPool = k8s.AddNodePool("gpu");
+
+builder.AddContainer("ml-worker", "my-ml-image")
+    .WithNodePool(gpuPool);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const k8s = await builder.addKubernetesEnvironment('k8s');
+const gpuPool = await k8s.addNodePool('gpu');
+
+const worker = await builder.addContainer('ml-worker', 'my-ml-image');
+await worker.withNodePool(gpuPool);
+```
+</TabItem>
+</Tabs>
+
+:::note
+对于普通 Kubernetes，`AddNodePool` 会创建一个对集群中已存在节点池的命名引用。它不会预配新的节点池——请先使用集群自身的工具创建节点池。
+:::
+
+### 按资源自定义
+
+使用 <ApiReference name="Aspire.Hosting.KubernetesServiceExtensions.PublishAsKubernetesService" /> 为单个服务修改生成的 Kubernetes 资源：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Kubernetes.Resources;
+
+builder.AddContainer("service", "nginx")
+    .WithEnvironment("MY_ENV", "value")
+    .PublishAsKubernetesService(resource =>
+    {
+        // Scale to 3 replicas
+        if (resource.Workload is Deployment deployment)
+        {
+            deployment.Spec.Replicas = 3;
+        }
+    });
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+const service = await builder.addContainer('service', 'nginx');
+await service.withEnvironment('MY_ENV', 'value');
+await service.publishAsKubernetesService(async (resource) => {
+  // Scale to 3 replicas
+  await resource.workload.spec.replicas.set(3);
+});
+```
+</TabItem>
+</Tabs>
+
+:::tip
+在 Kubernetes 环境上使用 `WithHelm` 进行全局 Helm 设置，在单个资源上使用 `PublishAsKubernetesService` 进行按资源自定义。
+:::
+
+## 部署注意事项
+
+### 容器映像
+
+发布器会为容器映像引用生成参数化的 Helm 值。如果你没有指定自定义容器映像，生成的 `values.yaml` 会包含占位符，你可以在部署时通过 `--set` 或自定义值文件覆盖它们。
+
+### 资源名称
+
+Kubernetes 中的资源名称必须遵循 DNS 命名约定。该集成会自动对 Aspire 资源名称进行规范化：
+
+- 转换为小写
+- 用连字符替换非法字符
+- 确保名称不以连字符开头或结尾
+
+### 环境特定的配置
+
+使用[外部参数](/zh-cn/fundamentals/external-parameters/)配置在开发环境和生产环境之间不同的值。
+
+### 环境表达式中的参数
+
+当某个参数被嵌入到更大的环境变量表达式中时——例如一个包含主机参数的 URL——发布器会把这些参数在 `values.yaml` 中声明为独立条目。被嵌入的参数不会变成额外的环境变量；相反，生成的 ConfigMap 或 Secret 会直接引用它，这样你就可以在部署时只覆盖那个值，而无需重建整个 URL。
+
+请使用 Aspire 引用表达式进行组合，而不是对资源句柄使用 TypeScript 字符串插值：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+builder.AddKubernetesEnvironment("k8s");
+var host = builder.AddParameter("host", "localhost");
+
+builder.AddContainer("myapp", "nginx")
+    .WithEnvironment("SOME_URL", $"http://{host}/test");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder, refExpr } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+await builder.addKubernetesEnvironment('k8s');
+const host = await builder.addParameter('host', { value: 'localhost' });
+const myapp = await builder.addContainer('myapp', 'nginx');
+await myapp.withEnvironment('SOME_URL', refExpr`http://${host}/test`);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+生成的 `values.yaml` 会在该资源的 `config` 区段下同时声明组合后的环境值以及嵌套的 `host` 参数，并且 ConfigMap 模板会引用该嵌套值：
+
+```yaml title="values.yaml"
+config:
+  myapp:
+    SOME_URL: ""
+    host: ""
+```
+
+```yaml title="templates/myapp/config.yaml"
+data:
+  SOME_URL: "http://{{ .Values.config.myapp.host }}/test"
+```
+
+当你使用 `aspire deploy` 部署时，Aspire 会使用参数的有效值来解析每个嵌套参数和组合表达式——例如 `SOME_URL` 会变成 `http://localhost/test`。如果你自己安装图表，请覆盖嵌套条目，例如 `--set config.myapp.host=example.com`。机密参数改为在 `secrets.<resource>` 下声明，任何嵌入机密参数的环境变量都会被输出到该资源的 Secret 而不是 ConfigMap 中。
+
+相互冲突的 Helm 值路径（包括规范化后发生重名的名称）会导致发布失败，而不会覆盖其他条目。
+
+### 服务发现
+
+在 Kubernetes 中，服务之间通过集群内置的 DNS 相互发现。名为 `api` 的服务可通过 `api.<namespace>.svc.cluster.local` 访问。生成的 Helm 图表使用 Kubernetes 原生 DNS 解析自动配置服务引用。
+
+## 故障排查
+
+### Kubernetes 中连接字符串为空
+
+如果你的应用在运行时找不到连接字符串，请确认生成的 ConfigMaps 和 Secrets 已正确挂载为 Pod 规范中的环境变量。检查 Helm 值中的资源名称是否与预期的连接字符串名称匹配。
+
+### 密码与身份验证问题
+
+Kubernetes Secrets 以 base64 编码字符串存储值。请确认你的 Secret 已正确编码，并且生成的模板正确引用它们。使用 `kubectl get secret <name> -o yaml` 检查 Secret 内容。
+
+## 安装外部 Helm 图表
+
+在 Kubernetes 环境上使用 <ApiReference name="Aspire.Hosting.KubernetesHelmChartExtensions.AddHelmChart" /> 把已有的 Helm 图表——例如 cert-manager、NGINX ingress 或监控工具——作为部署后的管道步骤与你应用自身的图表一起安装。
+
+<LearnMore>
+有关添加外部图表、配置 Helm 值、覆盖命名空间和发布名称，以及选择销毁时卸载行为的完整演练，请参阅[安装外部 Helm 图表](/zh-cn/deployment/kubernetes/helm-charts/)。
+</LearnMore>
+
+## 另请参阅
+
+- [Kubernetes 集成](/zh-cn/integrations/compute/kubernetes/)
+- [部署到 AKS](/zh-cn/deployment/kubernetes/aks/)
+- [安装外部 Helm 图表](/zh-cn/deployment/kubernetes/helm-charts/)
+- [Kubernetes 上的持久卷](/zh-cn/deployment/kubernetes/persistent-volumes/)
+- [管道与应用拓扑](/zh-cn/deployment/pipelines/)
+- [发布与部署概述](/zh-cn/deployment/deploy-with-aspire/)
+- [Kubernetes 文档](https://kubernetes.io/docs/)
+- [Helm 文档](https://helm.sh/docs/)

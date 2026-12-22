@@ -1,0 +1,321 @@
+---
+title: 在 Aspire AppHost 中设置 Perl 应用
+seoTitle: 适用于 Aspire 的 Perl 应用程序托管集成
+description: 在 Aspire 中配置 Perl 应用程序资源，包括入口点、包管理器、本地库、终结点、环境和发布。
+---
+
+import { Badge, TabItem, Tabs } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import LearnMore from '@components/LearnMore.astro';
+import perlIcon from '@assets/icons/perl-096-1500.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge text="⭐ 社区工具包" variant="tip" size="large" />
+
+<Image
+  src={perlIcon}
+  alt="Perl 骆驼"
+  width={75}
+  height={75}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本参考介绍适用于 Aspire [AppHost](/zh-cn/get-started/app-host/) 的 社区工具包 Perl 托管集成 API。如果你是第一次使用此集成，请从 [Perl 集成入门](/zh-cn/integrations/frameworks/perl/perl-get-started/)开始。
+
+## 安装
+
+将 [📦 CommunityToolkit.Aspire.Hosting.Perl](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.Perl) 添加到 AppHost：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.Perl
+```
+
+或者手动添加包：
+
+```csharp title="AppHost.cs"
+#:package CommunityToolkit.Aspire.Hosting.Perl@*
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.Perl
+```
+
+该命令会将包添加到 `aspire.config.json`：
+
+```json title="aspire.config.json"
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.Perl": "*"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+<LearnMore>
+  在命令参考中详细了解
+  [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+## 添加 Perl 资源
+
+每个 `AddPerl*` / `addPerl*` 方法都接受资源名称、应用程序目录和入口点。相对应用程序目录会从 AppHost 项目目录解析，并成为进程工作目录。脚本路径随后相对于该目录解析。
+
+| API                                       | 本地命令和参数                                 |
+| ----------------------------------------- | ---------------------------------------------- |
+| <ApiReference name="Aspire.Hosting.PerlAppResourceBuilderExtensions.AddPerlScript" />         | `perl -s <scriptName>`                         |
+| <ApiReference name="Aspire.Hosting.PerlAppResourceBuilderExtensions.AddPerlApi" />               | `perl <scriptName> daemon`                     |
+| <ApiReference name="Aspire.Hosting.PerlAppResourceBuilderExtensions.AddPerlModule" />         | `perl -M<moduleName> -e "<moduleName>->run()"` |
+| <ApiReference name="Aspire.Hosting.PerlAppResourceBuilderExtensions.AddPerlExecutable" /> | 直接运行 `<executablePath>`               |
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var script = builder.AddPerlScript("worker", "../perl-worker", "worker.pl");
+var api = builder.AddPerlApi("api", "../perl-api", "app.pl");
+var module = builder.AddPerlModule("module-worker", "../perl-module", "MyApp::Worker");
+var executable = builder.AddPerlExecutable("packed-app", "../perl-bin", "my-app");
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const script = await builder.addPerlScript(
+  'worker',
+  '../perl-worker',
+  'worker.pl'
+);
+const api = await builder.addPerlApi('api', '../perl-api', 'app.pl');
+const module = await builder.addPerlModule(
+  'module-worker',
+  '../perl-module',
+  'MyApp::Worker'
+);
+const executable = await builder.addPerlExecutable(
+  'packed-app',
+  '../perl-bin',
+  'my-app'
+);
+```
+
+</TabItem>
+</Tabs>
+
+所有入口点都要求 `perl` 和 `cpan` 可用。Aspire 会添加标准的可执行文件资源生命周期操作和进程日志；此集成不会添加 Perl 专用的仪表板命令。<ApiReference name="Aspire.Hosting.PerlAppResourceBuilderExtensions.WithCpanMinus" /> 和 <ApiReference name="Aspire.Hosting.PerlAppResourceBuilderExtensions.WithCarton" /> 会添加各自的命令要求检查。
+
+## 配置终结点、参数和环境
+
+Perl 资源不会自动添加 HTTP 终结点或运行状况检查。对于 API，请将应用程序配置为在某个端口上侦听，并添加标准 AppHost 终结点。使用常规资源 API（如 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithArgs" />、<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" /> 和 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitFor" />）提供参数并为依赖项建模。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var api = builder.AddPerlApi("api", "../perl-api", "app.pl")
+    .WithHttpEndpoint(port: 3000, env: "PORT");
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const api = await builder.addPerlApi('api', '../perl-api', 'app.pl');
+await api.withHttpEndpoint({ port: 3000, env: 'PORT' });
+```
+
+</TabItem>
+</Tabs>
+
+应用程序本身必须遵循配置的端口。例如，将 Mojolicious 或 Dancer 应用程序配置为读取 `PORT`；添加终结点不会更改框架的侦听器参数。
+
+每个 Perl 资源都会配置 OTLP 导出，并将 `OTEL_TRACES_EXPORTER`、`OTEL_LOGS_EXPORTER`、`OTEL_METRICS_EXPORTER` 及其 `OTEL_PERL_*` 等效项设置为 `otlp`。它还会将 `OTEL_EXPORTER_OTLP_PROTOCOL` 和 `OTEL_PERL_EXPORTER_OTLP_PROTOCOL` 设置为 `http/protobuf`。
+
+### 配置 local::lib
+
+<ApiReference name="Aspire.Hosting.PerlAppResourceBuilderExtensions.WithLocalLib" /> 将模块隔离在本地目录中。相对路径从 `appDirectory` 解析；根路径按原样使用。默认路径为 `local`。
+
+它会将 `PERL5LIB` 设置为 `<path>/lib/perl5`、将 `PERL_LOCAL_LIB_ROOT` 设置为 `<path>`、将 `PERL_MM_OPT` 设置为 `INSTALL_BASE=<path>`，并将 `PERL_MB_OPT` 设置为 `--install_base <path>`。如果 CPAN 处于活动状态，此集成会改用 cpanm，因为 CPAN 不支持所需的 `--local-lib` 选项。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var worker = builder.AddPerlScript("worker", "../perl-worker", "worker.pl")
+    .WithLocalLib("local");
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const worker = await builder.addPerlScript(
+  'worker',
+  '../perl-worker',
+  'worker.pl'
+);
+await worker.withLocalLib('local');
+```
+
+</TabItem>
+</Tabs>
+
+### 信任开发证书
+
+<ApiReference name="Aspire.Hosting.PerlAppResourceBuilderExtensions.WithPerlCertificateTrust" /> 是实验性的。当 Aspire 提供证书捆绑包时，它会在应用及其依赖项安装程序上设置 `SSL_CERT_FILE`、`PERL_LWP_SSL_CA_FILE` 和 `MOJO_CA_FILE`。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable CTASPIREPERL001
+api.WithPerlCertificateTrust();
+#pragma warning restore CTASPIREPERL001
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+await api.withPerlCertificateTrust();
+```
+
+</TabItem>
+</Tabs>
+
+## 安装依赖项
+
+默认包管理器是 CPAN。<ApiReference name="Aspire.Hosting.PerlAppResourceBuilderExtensions.WithPackage" /> 会在运行模式下创建子安装程序资源，并让 Perl 应用等待其完成。使用 `force` 强制安装，使用 `skipTest` 跳过包测试。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var api = builder.AddPerlApi("api", "../perl-api", "app.pl")
+    .WithCpanMinus()
+    .WithPackage("Mojolicious", skipTest: true);
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const api = await builder.addPerlApi('api', '../perl-api', 'app.pl');
+await api.withCpanMinus();
+await api.withPackage('Mojolicious', false, true);
+```
+
+</TabItem>
+</Tabs>
+
+`WithCpanMinus` / `withCpanMinus` 选择 cpanm。使用 cpanm 时，各包安装程序会针对相应选项使用 `--force` 和 `--notest`；使用默认 CPAN 管理器时，它们使用 `-f` 和 `-T`。
+
+### 从 cpanfile 安装依赖项
+
+<ApiReference name="Aspire.Hosting.PerlAppResourceBuilderExtensions.WithProjectDependencies" /> 会在运行模式下创建一个项目安装程序。它要求工作目录中存在 `cpanfile`：
+
+- CPAN 会自动改为 cpanm，后者会运行 `cpanm --installdeps --notest .`。
+- Carton 会运行 `carton install`。设置 `cartonDeployment` 可添加 `--deployment`；这需要 `cpanfile.snapshot`。
+- 项目安装程序会在各个包安装程序之前运行，应用程序会等待它们全部完成。
+
+当应用程序目录包含 `cpanfile`、`Makefile.PL` 或 `Build.PL` 时，此集成会在运行模式下自动配置项目依赖项安装。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var api = builder.AddPerlApi("api", "../perl-api", "app.pl")
+    .WithCpanMinus()
+    .WithProjectDependencies();
+
+var worker = builder.AddPerlScript("worker", "../perl-worker", "worker.pl")
+    .WithCarton()
+    .WithProjectDependencies(cartonDeployment: true);
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const api = await builder.addPerlApi('api', '../perl-api', 'app.pl');
+await api.withCpanMinus();
+await api.withProjectDependencies();
+
+const worker = await builder.addPerlScript(
+  'worker',
+  '../perl-worker',
+  'worker.pl'
+);
+await worker.withCarton();
+await worker.withProjectDependencies(true);
+```
+
+</TabItem>
+</Tabs>
+
+`WithCarton` / `withCarton` 与 `WithPackage` / `withPackage` 不能组合使用。Carton 通过 `cpanfile` 管理依赖项；请在 `cpanfile` 中添加模块。
+
+## 使用 perlbrew
+
+<ApiReference name="Aspire.Hosting.PerlAppResourceBuilderExtensions.WithPerlbrew" /> 是 <ApiReference name="Aspire.Hosting.PerlAppResourceBuilderExtensions.WithPerlbrewEnvironment" /> 的别名。两者都会选择 perlbrew 版本，接受 `5.40.0` 或 `perl-5.40.0`，并可选接受 perlbrew 根目录。默认根目录来自 `PERLBREW_ROOT` 或 `~/perl5/perlbrew`。
+
+此集成会将命令切换为选定的 Perl 可执行文件，设置 `PERLBREW_ROOT`、`PERLBREW_PERL` 和 `PERLBREW_HOME`，并将 Perl bin 目录添加到 `PATH` 前面。`WithLocalLib` 仍然有助于将项目模块与 perlbrew 安装分开。
+
+:::caution
+Perlbrew 仅在 Linux 上可用。在 Windows 上，资源会显示一条通知并在启动前失败。请改用 Windows Perl 发行版。
+:::
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var worker = builder.AddPerlScript("worker", "../perl-worker", "worker.pl")
+    .WithPerlbrew("5.40.0", perlbrewRoot: "/opt/perlbrew");
+
+var api = builder.AddPerlApi("api", "../perl-api", "app.pl")
+    .WithPerlbrewEnvironment("perl-5.40.0", perlbrewRoot: "/opt/perlbrew");
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const worker = await builder.addPerlScript(
+  'worker',
+  '../perl-worker',
+  'worker.pl'
+);
+await worker.withPerlbrew('5.40.0', '/opt/perlbrew');
+
+const api = await builder.addPerlApi('api', '../perl-api', 'app.pl');
+await api.withPerlbrewEnvironment('perl-5.40.0', '/opt/perlbrew');
+```
+
+</TabItem>
+</Tabs>
+
+## 发布 Perl 应用
+
+在发布模式下，Perl 资源会生成 Dockerfile。依赖项安装程序子资源仅在运行模式下存在，并且会从清单中排除，因此请在 `cpanfile` 中声明发布依赖项。
+
+- 默认 cpanm Dockerfile 使用 `perl:5-slim`，安装 cpanm，运行 `cpanm --installdeps --notest .`，并启动配置的入口点。
+- Carton 使用 `perl:5` 生成阶段和 `perl:5-slim` 运行时阶段。除非另有配置，发布模式默认使用 `carton install --deployment`。
+- `WithLocalLib` 会将 `PERL5LIB` 和 `PERL_LOCAL_LIB_ROOT` 带入生成的映像。
+- 脚本、API、模块或可执行文件在生成的映像中保留其对应的入口点形式。
+
+## 另请参阅
+
+- [Perl 集成入门](/zh-cn/integrations/frameworks/perl/perl-get-started/)
+- [Perl 文档](https://perldoc.perl.org/)
+- [CPAN::cpanfile 参考](https://github.com/miyagawa/cpanfile/blob/master/README.md)
+- [Aspire 社区工具包](https://github.com/CommunityToolkit/Aspire)

@@ -1,0 +1,83 @@
+---
+title: 测试概述
+seoTitle: Aspire 分布式应用集成测试概述
+description: 使用 Aspire.Hosting.Testing 包为 Aspire 应用程序编写集成测试 —— 启动 AppHost、解析资源，并验证端到端行为。
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import LearnMore from '@components/LearnMore.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+import testingDiagram from '@assets/testing/testing-diagram.svg';
+import testingLightDiagram from '@assets/testing/testing-diagram-light.svg';
+
+Aspire 通过 [📦 Aspire.Hosting.Testing](https://www.nuget.org/packages/Aspire.Hosting.Testing) NuGet 包支持对分布式应用程序进行自动化测试。此包提供了 `DistributedApplicationTestingBuilder` 类，用于为应用程序创建测试宿主。测试构建器会在后台线程中启动 AppHost 项目并管理其生命周期，让你可以控制和操作应用程序及其资源。
+
+默认情况下，测试构建器会禁用仪表板，并为代理资源随机分配端口，以便应用程序的多个实例可以并发运行。测试完成后，释放应用程序或测试构建器会清理应用资源。
+
+## 了解 Aspire 测试
+
+Aspire 的测试能力专为整个分布式应用程序的闭盒集成测试而设计。与通常在隔离环境中运行单个组件的单元测试或开盒集成测试不同，Aspire 测试会将完整的解决方案 —— AppHost 及其所有资源 —— 作为单独的进程启动，从而高度模拟真实场景。
+
+下图展示了 Aspire 测试项目如何启动 AppHost，然后由 AppHost 启动应用程序及其资源：
+
+<ThemeImage dark={testingDiagram} light={testingLightDiagram} alt="Aspire 测试示意图：展示测试项目如何启动 AppHost，再由 AppHost 编排 Database、API 和 Frontend 应用程序。测试项目向 Frontend 应用程序发送 HTTP 请求。" />
+
+<Steps>
+
+1. **测试项目**启动 AppHost。
+1. **AppHost** 进程启动。
+1. **AppHost** 运行 `Database`、`API` 和 `Frontend` 应用程序。
+1. **测试项目**向 `Frontend` 应用程序发送 HTTP 请求。
+
+</Steps>
+
+测试项目启动 AppHost，然后由 AppHost 编排所有依赖的应用资源 —— 无论它们是什么类型。测试项目可以向 `Frontend` 应用发送 HTTP 请求，该应用依赖 `API` 应用，而 `API` 应用依赖 `Database`。请求成功即确认 `Frontend` 应用能够与 `API` 应用通信，并且 `API` 应用能够成功从 `Database` 获取数据。
+
+<Aside type="caution">
+Aspire 测试不支持在依赖注入中模拟、替换或替换服务的场景 —— 因为测试在单独的进程中运行。
+</Aside>
+
+### 何时使用 Aspire 测试
+
+在以下情况下使用 Aspire 测试：
+
+- 验证分布式应用程序的端到端功能。
+- 确保多个服务和资源（例如数据库）之间的交互在真实条件下行为正确。
+- 确认数据持久性以及与真实外部依赖项（例如 PostgreSQL 数据库）的集成。
+
+如果你的目标是隔离测试单个项目、在内存中运行组件或模拟外部依赖项，请考虑改用 `WebApplicationFactory<T>`。
+
+<Aside type="note">
+Aspire 测试将应用程序作为单独的进程运行，这意味着你无法从测试代码直接访问内部服务或组件。你可以通过环境变量或配置设置影响应用程序行为，但内部状态和服务仍封装在各自的进程中。
+</Aside>
+
+## 配置选项
+
+`DistributedApplicationTestingBuilder` 提供若干配置选项，用于自定义测试的运行方式。你可以通过构建器的选项来控制端口分配、启用仪表板以及调整其他设置。
+
+### 禁用端口随机化
+
+默认情况下，Aspire 使用随机端口，以便应用程序的多个实例可以在不受干扰的情况下并发运行。它使用 Aspire 的服务发现来确保应用程序能够找到彼此的终结点。要禁用端口随机化，请在构造测试构建器时传入 `"DcpPublisher:RandomizePorts=false"`：
+
+```csharp
+var builder = await DistributedApplicationTestingBuilder
+    .CreateAsync<Projects.MyAppHost>(
+        [
+            "DcpPublisher:RandomizePorts=false"
+        ]);
+```
+
+### 启用仪表板
+
+测试构建器默认禁用 Aspire 仪表板。要启用它，请在创建测试构建器时将 `DisableDashboard` 属性设置为 `false`：
+
+```csharp
+var builder = await DistributedApplicationTestingBuilder
+    .CreateAsync<Projects.MyAppHost>(
+        args: [],
+        configureBuilder: (appOptions, hostSettings) =>
+        {
+            appOptions.DisableDashboard = false;
+        });
+```

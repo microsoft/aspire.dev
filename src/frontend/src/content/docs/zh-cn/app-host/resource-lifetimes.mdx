@@ -1,0 +1,513 @@
+---
+title: 在 Aspire 中配置资源生命周期
+description: 了解会话、持久、资源作用域和父进程生命周期以及显式启动如何控制 Aspire 容器、可执行文件和项目。
+---
+
+import ThemeImage from '@components/ThemeImage.astro';
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import LearnMore from '@components/LearnMore.astro';
+import persistentContainer from '@assets/fundamentals/persistent-container-dark.png';
+import persistentContainerLight from '@assets/fundamentals/persistent-container-light.png';
+import persistentContainerDocker from '@assets/whats-new/aspire-9/persistent-container-docker-desktop.png';
+import ApiReference from '@components/ApiReference.astro';
+
+Aspire 资源支持多种不同的生命周期模式。例如，默认的**会话生命周期**在 AppHost 启动时启动资源，并在 AppHost 退出时将其关闭。**持久生命周期**会在 AppHost 退出时让资源继续运行，并可在下次运行时复用同一实例。
+
+资源生命周期适用于容器、可执行文件和项目。持久可执行文件和项目生命周期在 Aspire 13.4 中为实验性功能。对于初始化耗时较长、需要稳定的本地终结点、应在你重启或重新生成 AppHost 时保持可用，或需要与其他资源生命周期保持一致的资源，你可以使用不同的生命周期。
+
+:::caution[实验性的共享生命周期 API]
+共享生命周期 API 是实验性的，会发出 [`ASPIREPERSISTENCE001`](/zh-cn/diagnostics/aspirepersistence001/) 诊断。现有的容器专用 `WithLifetime(ContainerLifetime.Persistent)` 和 `WithLifetime(ContainerLifetime.Session)` API 仍受容器资源支持。
+:::
+
+## 生命周期模式
+
+对于新代码，请使用共享生命周期 API。它们支持容器、可执行文件和项目资源。
+
+### 会话生命周期
+
+会话生命周期在 AppHost 启动时创建资源，并在 AppHost 停止时释放它。这是资源的默认生命周期，因此通常不需要显式配置。
+
+对于仅应在 AppHost 运行期间存在的资源（例如本地测试依赖项、临时容器或不需要跨运行保持稳定状态的进程），请使用会话生命周期。会话资源还默认使用代理终结点，这些终结点在 AppHost 运行期间可用。
+
+如果你之前配置了其他生命周期并希望让资源恢复默认行为，请调用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithSessionLifetime" />。对于容器资源，`WithLifetime(ContainerLifetime.Session)` 仍然受支持。
+
+### 持久生命周期
+
+持久生命周期会在可能时复用先前创建的资源，并且不会在 AppHost 停止时释放它。请使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithPersistentLifetime" /> 配置此行为，或对容器资源使用现有的容器专用 `WithLifetime(ContainerLifetime.Persistent)` API。
+
+对于初始化成本高昂、需要稳定的本地终结点，或应在你重启或重新生成 AppHost 时保持可用的资源，请使用持久生命周期。常见示例包括数据库、消息代理、模拟器、长时间运行的可执行文件，以及应在 AppHost 退出后继续运行的项目资源。
+
+:::caution[配置更改可能会重新创建持久资源]
+当 AppHost 检测到有意义的配置更改时，持久资源会被自动重新创建。如果配置不同，资源会使用新设置重新创建。
+:::
+
+持久容器与会话容器一样默认使用代理终结点。代理仅在 AppHost 运行期间运行，因此在 AppHost 停止后代理地址不可访问。持久可执行文件和项目默认使用无代理终结点，因此即使在 AppHost 停止后，其直接地址仍保持稳定且可访问。
+
+你仍然可以在任何持久资源上显式配置终结点代理行为。在单个终结点上设置 `isProxied: false`，或调用 `WithEndpointProxySupport(false)` 使资源上的每个终结点都无代理。当无代理终结点未指定公共 `port` 时，Aspire 会在创建资源之前分配一个端口。对于持久资源，如果用户机密可用，Aspire 会把分配的端口存储在用户机密中，并在后续 AppHost 运行中复用它。
+
+<LearnMore>
+  有关详细信息，请参阅[为动态无代理终结点分配端口](/zh-cn/fundamentals/networking-overview/#为动态无代理终结点分配端口)。
+</LearnMore>
+
+:::danger[持久容器 &ne; 持久数据]
+持久容器生命周期并不保证数据持久性。有关详细信息，请参阅[容器生命周期与数据持久性](#容器生命周期与数据持久性)。
+:::
+
+:::note[持久资源与副本]
+持久资源不支持副本，因为它们依赖单一的资源标识符在多次 AppHost 运行之间进行解析。
+
+持久资源与 Aspire IDE 调试会话不兼容。如果你需要调试持久可执行文件或项目，请使用调试器的附加模式（如果有）。
+:::
+
+### 父进程生命周期
+
+父进程生命周期使资源在 AppHost 重启期间保持可用，但把清理限定在某个父进程。请使用 `WithParentProcessLifetime(processId)` 配置此行为。
+
+对于应当比单次 AppHost 运行存活更久、但仍应在更广泛的开发工具、IDE 或其他所属进程退出时被清理的资源，请使用父进程生命周期。
+
+父进程生命周期资源在多次 AppHost 运行之间共享持久资源行为。如果 Aspire 在后续运行中检测到有意义的配置更改，资源会使用新设置重新创建。
+
+父进程 ID 必须是正在运行的进程的有效 ID。Aspire 会同时记录进程 ID 和进程标识时间戳，因此清理会跟随特定的进程实例，而不会意外匹配到被复用的进程 ID。
+
+### 资源作用域生命周期
+
+资源作用域生命周期配置一个资源使用另一个资源的有效生命周期。请使用 `WithLifetimeOf(resource)` 配置此行为。
+
+当伴随资源应跟随另一个资源的生命周期选择时，请使用资源作用域生命周期。这对于边车、辅助可执行文件或子资源很有用：这些资源只有在它们所支持的资源为持久资源时才应变为持久。
+Aspire 在准备应用模型时就会评估源资源的生命周期，因此之后对源资源所做的生命周期更改会反映到依赖资源上。源资源和依赖资源都必须支持生命周期配置。
+
+## 使用显式启动推迟资源启动
+
+使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithExplicitStart" /> 可防止资源随 AppHost 的其余部分自动启动。该资源会出现在仪表板中，但在你手动启动它之前会一直保持停止状态。
+
+从 Aspire 13.5 开始，`WithExplicitStart()` 还会影响执行配置回调（例如 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" /> 和 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithArgs" />）的评估时机，具体取决于资源是会话作用域还是持久资源。
+
+### 会话作用域的显式启动资源
+
+对于会话作用域资源（默认生命周期），Aspire 会推迟向开发控制平面（DCP）注册，直到你从仪表板手动启动该资源。这意味着执行配置回调（例如 `WithEnvironment(context => ...)`）在 AppHost 启动期间**不会**被评估，它们只会在资源被手动启动时运行。
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// The callback below is NOT evaluated during AppHost startup.
+// It runs only when the resource is manually started from the dashboard.
+var job = builder.AddExecutable("batch-job", "dotnet", ".", "run", "--project", "BatchJob")
+    .WithExplicitStart()
+    .WithEnvironment(async context =>
+    {
+        // Prompt or compute dynamic configuration at start time
+        context.EnvironmentVariables["API_KEY"] = await GetApiKeyAsync();
+    });
+
+builder.Build().Run();
+```
+
+:::note[用于演示的占位 API]
+`GetApiKeyAsync` 是用于演示延迟的、基于回调的配置的占位实现。此处未展示其具体实现，因为关键行为是在回调运行时检索值，并把该值赋给目标资源上的环境变量。
+:::
+
+### 持久资源的显式启动
+
+对于持久资源，Aspire 必须在启动时立即把资源注册到开发控制平面（DCP），以便发现任何已存在的运行实例。但是，当你手动启动一个持久且显式启动的资源时，Aspire 会修补现有的 DCP 资源来启动它，而不是删除并重新创建它。这意味着执行配置回调会在启动注册期间运行一次，在你手动启动资源时**不会**重新评估。
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Persistent explicit-start resources are registered at startup to detect existing instances.
+// The callback runs during startup registration — not again when manually started.
+#pragma warning disable ASPIREPERSISTENCE001
+var cache = builder.AddContainer("long-lived-cache", "my-cache-image")
+    .WithPersistentLifetime()
+    .WithExplicitStart()
+    .WithEnvironment(context =>
+    {
+        context.EnvironmentVariables["CACHE_SIZE"] = "512mb";
+    });
+
+#pragma warning restore ASPIREPERSISTENCE001
+
+builder.Build().Run();
+```
+
+## 配置持久容器
+
+对于新代码，请使用 `WithPersistentLifetime()` 配置持久容器：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres")
+    .WithPersistentLifetime()
+    .WithDataVolume();
+
+var db = postgres.AddDatabase("inventorydb");
+
+builder.AddDotnetProject("inventory", "../InventoryService/InventoryService.csproj")
+    .WithReference(db);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+await postgres.withPersistentLifetime();
+await postgres.withDataVolume();
+
+const db = postgres.addDatabase('inventorydb');
+
+const inventory = await builder.addDotnetProject(
+  'inventory',
+  './InventoryService/InventoryService.csproj'
+);
+await inventory.withReference(db);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+在上面的示例中，PostgreSQL 容器在多次 AppHost 运行之间保持存在，并且 `WithDataVolume()` 会把数据库数据存储在命名卷中，从而在容器重新创建后依然保留。`inventory` 项目像往常一样引用该数据库。
+
+## 配置持久可执行文件
+
+可执行文件资源也可以使用持久生命周期。持久可执行文件适用于启动成本高、需要稳定的进程标识，或应在 AppHost 重启期间保持可访问的本地服务。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var worker = builder.AddExecutable("worker", "node", "../worker", "server.js")
+    .WithHttpEndpoint(port: 5050, targetPort: 5050)
+    .WithPersistentLifetime();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const worker = await builder.addExecutable('worker', 'node', '../worker', [
+  'server.js',
+]);
+await worker.withHttpEndpoint({ port: 5050, targetPort: 5050 });
+await worker.withPersistentLifetime();
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+上面的示例配置了具体的 `port`，因此终结点地址是明确的。如果你省略公共 `port`，Aspire 会在可执行文件启动之前分配一个端口，并在用户机密可用时，于后续 AppHost 运行中从用户机密中复用它。
+
+## 配置持久项目
+
+如果你希望项目进程在 AppHost 退出后继续运行，项目资源也可以使用持久生命周期。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var api = builder.AddDotnetProject("api", "../ApiService/ApiService.csproj")
+    .WithPersistentLifetime();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const api = await builder.addDotnetProject('api', '../ApiService/ApiService.csproj');
+await api.withPersistentLifetime();
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+持久项目和可执行文件资源由 Aspire 的编排器运行，以便它能够一致地管理其生命周期。持久项目和可执行文件资源不支持副本。
+## 匹配另一个资源的生命周期
+
+当伴随资源应跟随另一个资源的生命周期时，请使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithLifetimeOf" />。当边车、辅助进程或支持服务只应在源资源为持久资源时才变为持久时，这很有用。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var database = builder.AddPostgres("postgres")
+    .WithPersistentLifetime()
+    .WithDataVolume();
+
+var companion = builder.AddExecutable("companion", "dotnet", "../Companion", "Companion.dll")
+    .WithLifetimeOf(database);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const database = await builder.addPostgres('postgres');
+await database.withPersistentLifetime();
+await database.withDataVolume();
+
+const companion = await builder.addExecutable(
+  'companion',
+  'dotnet',
+  '../Companion',
+  ['Companion.dll']
+);
+await companion.withLifetimeOf(database);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+依赖资源的生命周期在 Aspire 准备应用模型时评估，因此之后对源资源生命周期的更改会反映到依赖资源上。
+
+## 将清理限定到父进程
+
+当资源应在 AppHost 重启期间保持存活，但应在另一个进程退出时被清理时，请使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithParentProcessLifetime" />。Aspire 记录的是父进程标识，而不是保留一个实时进程句柄，因此清理范围会跟随特定的进程实例，而不会匹配到被复用的进程 ID。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var parentProcessId = int.Parse(builder.Configuration["RESOURCE_PARENT_PROCESS_ID"]!);
+
+var worker = builder.AddExecutable("scoped-worker", "node", "../worker", "server.js")
+    .WithParentProcessLifetime(parentProcessId);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const parentProcessId = 1234;
+
+const worker = await builder.addExecutable(
+  'scoped-worker',
+  'node',
+  '../worker',
+  ['server.js']
+);
+await worker.withParentProcessLifetime(parentProcessId);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+父进程 ID 必须大于零，并且标识一个正在运行的进程。
+
+## 使用容器专用的生命周期 API
+
+较早的容器专用生命周期 API 仍然受支持。使用 `WithLifetime(ContainerLifetime.Persistent)` 可让容器在 AppHost 重启期间继续运行，或使用 `WithLifetime(ContainerLifetime.Session)` 显式采用默认的会话行为。
+
+对于新代码，请优先使用共享的 `WithPersistentLifetime()` 和 `WithSessionLifetime()` API，因为它们在容器、可执行文件和项目之间的行为是一致的。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres")
+    .WithLifetime(ContainerLifetime.Persistent)
+    .WithDataVolume();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { ContainerLifetime, createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+await postgres.withLifetime(ContainerLifetime.Persistent);
+await postgres.withDataVolume();
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+## 仪表板可视化
+
+Aspire 仪表板会用独特的图钉图标显示持久资源，帮助你识别它们：
+
+<ThemeImage
+  dark={persistentContainer} light={persistentContainerLight}
+  alt="Screenshot of the Aspire dashboard showing a persistent resource with a pin icon."
+/>
+
+AppHost 停止后，持久容器会继续运行，并且可以在你的容器运行时（例如 Docker Desktop）中看到：
+
+<Image
+  src={persistentContainerDocker}
+  alt="Screenshot of Docker Desktop showing a persistent RabbitMQ container still running after the AppHost stopped."
+/>
+
+## 容器命名与唯一性
+
+默认情况下，持久容器使用一种组合式命名模式：
+
+- 你在 AppHost 中指定的服务名称。
+- 基于 AppHost 项目路径哈希生成的后缀。
+
+这种命名方案确保持久容器对每个 AppHost 项目都是唯一的，从而在多个 Aspire 项目使用相同服务名称时避免冲突。
+
+例如，如果你的 AppHost 项目位于 `/path/to/MyApp.AppHost`，其中有一个名为 `"postgres"` 的服务，那么容器名可能是 `postgres-abc123def`，其中 `abc123def` 派生自项目路径哈希。
+
+### 自定义容器名称
+
+对于高级场景，你可以使用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithContainerName" /> 方法设置自定义容器名称：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres")
+    .WithPersistentLifetime()
+    .WithContainerName("my-shared-postgres");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+await postgres.withPersistentLifetime();
+await postgres.withContainerName('my-shared-postgres');
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+当你指定自定义容器名称时，Aspire 会先检查具有该名称的容器是否已存在。如果具有该名称的容器已存在且此前由 Aspire 创建，则它遵循常规的持久容器行为，在配置发生变化时可以被自动重新创建。如果具有该名称的容器已存在但不是由 Aspire 创建的，则 AppHost 不会管理或重新创建它。如果不存在具有该自定义名称的容器，Aspire 会创建一个新的容器。
+
+## 可执行文件和项目的命名与唯一性
+
+持久可执行文件和项目资源的作用域限定在特定的 AppHost 实例内，并在该作用域内以资源名称唯一标识。不同 AppHost 中同名的两个可执行文件或项目资源不会相互冲突；它们会各自产生独立的进程实例。
+
+## 手动清理
+
+:::caution
+停止 AppHost 时不会自动移除持久资源。要删除它们，请使用资源对应运行时或操作系统的工具停止并移除底层容器或进程。
+:::
+
+对于持久容器，请使用 Docker CLI 命令、Docker Desktop 或你偏好的容器管理工具来停止并移除容器：
+
+```bash title="Stop and remove a persistent container"
+# Stop the container
+docker stop my-container-name
+
+# Remove the container
+docker rm my-container-name
+```
+
+对于持久可执行文件和项目资源，请使用操作系统的进程管理器或终端工具停止正在运行的进程。如果特定运行时的清理选项不直观，你也可以从 Aspire 仪表板停止持久资源。
+
+## 容器生命周期与数据持久性
+
+`WithPersistentLifetime()` 和 `WithDataVolume()` 用途不同，且经常一起使用。下表汇总了容器资源各种组合下的行为：
+
+| 配置                             | 容器行为                     | 数据行为                                                                                    |
+| -------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------- |
+| 两者都不使用（默认）             | 启动时创建，停止时销毁       | 每次 AppHost 停止时丢失                                                                     |
+| 仅使用 `WithPersistentLifetime()` | 在多次 AppHost 运行之间保持运行 | 在 AppHost 重启后仍然存在，但**容器被重新创建时会丢失**（配置更改、清理、映像更新）        |
+| 仅使用 `WithDataVolume()`         | 启动时创建，停止时销毁       | 持久化到命名卷——**在容器重新创建后仍然存在**                                                |
+| 两者都使用（数据库推荐）         | 在多次 AppHost 运行之间保持运行 | 持久化到命名卷——在容器重新创建后仍然存在                                                    |
+
+对于**数据库和其他有状态服务**，请同时使用这两个 API，这样既能获得快速启动（容器保持运行）_又能_保证数据安全（即使容器被重新创建，卷也能保护数据）：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var postgres = builder.AddPostgres("postgres")
+    .WithPersistentLifetime()
+    .WithDataVolume();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+await postgres.withPersistentLifetime();
+await postgres.withDataVolume();
+```
+
+</TabItem>
+</Tabs>
+
+对于**缓存或其他临时状态**，仅使用 `WithPersistentLifetime()` 可能就足够了，因为在容器重新创建时丢失数据是可以接受的。
+
+:::tip
+有关卷和绑定挂载的更多详细信息，请参阅[使用卷持久化数据](/zh-cn/fundamentals/persist-data-volumes/)。有关持久化如何影响数据库种子数据和初始化脚本的信息，请参阅[在重启之间保留数据库](/zh-cn/fundamentals/database-patterns/#在重启之间保留数据库)。
+:::

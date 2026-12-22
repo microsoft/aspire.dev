@@ -1,0 +1,220 @@
+---
+title: Logto 托管集成
+description: 在 Aspire AppHost 中配置带 PostgreSQL、可选 Redis 缓存、存储、终结点和就绪检查的 Logto 容器。
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+
+<Badge text="⭐ 社区工具包" variant="tip" size="large" />
+
+来自 [Aspire Community Toolkit](https://github.com/CommunityToolkit/Aspire) 的 Logto 托管集成将 Logto 标识服务器建模为容器资源。它配置 PostgreSQL 连接、可选的 Redis 连接以及就绪检查。
+
+有关介绍，请参阅 [Logto 集成入门](/zh-cn/integrations/security/logto/logto-get-started/)。若要在使用方应用中配置身份验证，请参阅 [Logto 客户端集成](/zh-cn/integrations/security/logto/logto-connect/)。
+
+## 安装
+
+在 AppHost 中安装 [📦 CommunityToolkit.Aspire.Hosting.Logto](https://nuget.org/packages/CommunityToolkit.Aspire.Hosting.Logto)：
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.Logto" />
+
+该包为 TypeScript AppHost 导出 Logto 资源及其托管扩展方法。安装该集成并生成 AppHost 绑定后，即可从 `./.aspire/modules/aspire.mjs` 使用这些 API。C# 扩展方法位于 `Aspire.Hosting` 命名空间中。
+
+## 添加 Logto 资源
+
+添加 PostgreSQL 服务器，然后将其提供给 Logto 资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+const logto = await builder.addLogto('logto', postgres, {
+  databaseName: 'logto_db',
+  port: 3001,
+  adminPort: 3002,
+});
+await logto.withDatabaseSeeding();
+
+const web = await builder.addDotnetProject('web', '../Web/Web.csproj');
+await web.withReference(logto);
+await web.waitFor(logto);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres");
+var logto = builder.AddLogto("logto", postgres,
+        databaseName: "logto_db", port: 3001, adminPort: 3002)
+    .WithDatabaseSeeding();
+
+builder.AddDotnetProject("web", "../Web/Web.csproj")
+    .WithReference(logto)
+    .WaitFor(logto);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+请使用使用方项目的路径或项目类型替换 `Web`。
+
+必需的资源参数如下：
+
+- `name`：Logto 资源名称。当使用方应用引用该资源时，它会成为连接名称。
+- `postgres`：PostgreSQL **服务器**资源生成器，而不是 PostgreSQL 数据库资源。
+
+可选参数如下：
+
+- `databaseName`：追加到 PostgreSQL 服务器 URI 的数据库名称。默认值为 `logto_db`。
+- `port`：`http` 终结点的主机端口，目标为容器端口 `3001`。
+- `adminPort`：`admin` 终结点的主机端口，目标为容器端口 `3002`。
+
+省略主机端口可让 Aspire 分配它们。该资源使用 `docker.io/svhd/logto` 镜像。从仪表板打开其 `admin` 终结点以配置应用程序和 API 资源。
+
+`WithReference` 提供连接信息。`WaitFor` 则单独让使用方应用等待，直到 Logto 资源处于运行状况良好状态。
+
+## 配置 PostgreSQL 和数据库初始化
+
+添加 Logto 会将 `DB_URL` 设置为 PostgreSQL 服务器 URI 后跟 `/{databaseName}`，并添加对该服务器的等待依赖项。它不会添加 Aspire PostgreSQL 数据库资源，也不会自动运行种子命令。
+
+使用 `WithDatabase` / `withDatabase` 在现有 Logto 资源上配置不同的 PostgreSQL 服务器或数据库名称。
+
+使用 `WithDatabaseSeeding` / `withDatabaseSeeding` 将容器入口点替换为 `sh` 和以下参数：
+
+```bash title="Seeded container startup"
+sh -c "npm run cli db seed -- --swe && npm start"
+```
+
+<Aside type="caution">
+  启用后，每次容器启动时都会运行种子。若不使用此选项，集成会保留镜像的正常入口点和参数不变。对于已有数据的环境，请显式管理数据库初始化和迁移。
+</Aside>
+
+## 持久化数据并添加 Redis
+
+持久化 PostgreSQL 存储，以便在容器替换后保留 Logto 的数据库。Logto 数据卷单独挂载 `/data`；它不会持久化 PostgreSQL 数据库。
+
+以下本地开发示例为两个资源使用命名卷，并添加 Redis：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres('postgres');
+await postgres.withDataVolume({ name: 'logto-postgres-data' });
+
+const redis = await builder.addRedis('redis');
+const logto = await builder.addLogto('logto', postgres);
+await logto.withDataVolume({ name: 'logto-data' });
+await logto.withRedis(redis);
+await logto.withDatabaseSeeding();
+await logto.withNodeEnv('development');
+await logto.withDeprecationTracing();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres")
+    .WithDataVolume("logto-postgres-data");
+
+var redis = builder.AddRedis("redis");
+var logto = builder.AddLogto("logto", postgres)
+    .WithDataVolume("logto-data")
+    .WithRedis(redis)
+    .WithDatabaseSeeding()
+    .WithNodeEnv("development")
+    .WithDeprecationTracing();
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+命名卷在容器生命周期之外保留数据。省略卷名称可让 Aspire 生成一个名称。
+
+若要在主机上直接访问文件，请使用 `WithDataBindMount(source)` / `withDataBindMount(source)` 代替 Logto 数据卷调用。这两个存储帮助程序都挂载到 `/data`；请为该目标选择其中一个。
+
+Redis 帮助程序将 `REDIS_URL` 设置为 Redis 资源的 URI 表达式，并等待 Redis。它不会在使用方应用程序中配置会话存储。
+
+## 配置环境设置
+
+以下导出的帮助程序设置 Logto 环境变量：
+
+| TypeScript API                             | C# API                                     | 环境设置                                                                                       |
+| ------------------------------------------ | ------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `withNodeEnv(env)`                         | `WithNodeEnv(env)`                         | 将 `NODE_ENV` 设置为非空字符串，例如 `development` 或 `production`。                            |
+| `withAdminEndpoint(url)`                   | `WithAdminEndpoint(url)`                   | 将 `ADMIN_ENDPOINT` 设置为提供的管理 URL。                                                      |
+| `withDisableAdminConsole(disable)`         | `WithDisableAdminConsole(disable)`         | 根据布尔值参数设置 `ADMIN_DISABLE_LOCALHOST`。                                                  |
+| `withTrustProxyHeader(trustProxyHeader)`   | `WithTrustProxyHeader(trustProxyHeader)`   | 根据布尔值参数设置 `TRUST_PROXY_HEADER`。                                                       |
+| `withSensitiveUsername(sensitiveUsername)` | `WithSensitiveUsername(sensitiveUsername)` | 根据布尔值参数设置 `CASE_SENSITIVE_USERNAME`。                                                  |
+| `withSecretVault(secretVaultKek)`          | `WithSecretVault(secretVaultKek)`          | 将 `SECRET_VAULT_KEK` 设置为提供的 base64 编码的密钥加密密钥。                                   |
+| `withDeprecationTracing()`                 | `WithDeprecationTracing()`                 | 将 `NODE_OPTIONS` 设置为 `--trace-deprecation`。这会替换该环境变量的值。                         |
+
+这些帮助程序配置环境变量；它们不会预配反向代理、TLS 证书或机密存储。设置管理 URL 不会更改提供给使用方应用的主终结点。Admin Console 帮助程序不会删除 Aspire `admin` 终结点批注。
+
+<Aside type="caution">
+  仅当请求通过受信任的代理到达时才信任代理标头。请将机密存储密钥保存在机密配置提供程序中，而不是源代码管理中。专用的机密存储帮助程序接受字符串；当需要进行延迟机密注入时，请使用 Aspire 的通用环境配置和机密参数。
+</Aside>
+
+## 导出的 AppHost API 表面
+
+以下所有托管方法都为 TypeScript 导出。可选参数在 TypeScript 中可以通过选项对象传递，如资源示例所示。
+
+| TypeScript API                       | C# API                                                                               | 行为                                                                                |
+| ------------------------------------ | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| `addLogto(name, postgres, options?)` | `AddLogto(name, postgres, databaseName = "logto_db", port = null, adminPort = null)` | 添加容器、终结点、PostgreSQL 配置和托管运行状况检查。                               |
+| `withDatabase(postgres, options?)`   | `WithDatabase(postgres, databaseName = "logto_db")`                                  | 设置 `DB_URL` 并等待 PostgreSQL 服务器。                                            |
+| `withDatabaseSeeding()`              | `WithDatabaseSeeding()`                                                              | 在 `npm start` 之前运行种子命令。                                                    |
+| `withRedis(redis)`                   | `WithRedis(redis)`                                                                   | 设置 `REDIS_URL` 并等待 Redis。                                                     |
+| `withDataVolume(options?)`           | `WithDataVolume(name = null)`                                                        | 在 `/data` 挂载命名卷。TypeScript 选项为 `name`。                                    |
+| `withDataBindMount(source)`          | `WithDataBindMount(source)`                                                          | 在 `/data` 挂载主机目录。                                                           |
+| `withResourcePort(options?)`         | `WithResourcePort(port = null, adminPort = null)`                                    | 添加 `http` 和 `admin` 终结点。选项为 `port` 和 `adminPort`。                        |
+
+[环境设置表](#配置环境设置)列出了其余的已导出帮助程序。
+
+该资源还公开 `PrimaryEndpoint`、`Host`、`Port`、`UriExpression` 和 `ConnectionStringExpression`。TypeScript 通过生成的资源句柄公开它们的 camelCase 等效项。
+
+`AddLogto` 已调用端口帮助程序来添加这两个终结点。请在资源创建参数中选择主机端口，而不是再次调用添加终结点的帮助程序。
+
+## 托管集成运行状况检查
+
+该集成注册名为 `{resourceName}_check` 的 HTTP 运行状况检查。它会在主终结点上调用 `/api/status`，并期望返回 HTTP `204 No Content`。
+
+该检查验证 Logto 是否响应其状态请求。它不会测试完整的用户登录流、Admin Console 或使用方应用的受众配置。
+
+## 连接信息
+
+该资源的连接字符串为 `Endpoint={primaryEndpointUrl}`。其连接属性为 `Host`、`Port` 和 `Uri`，均派生自主 `http` 终结点。管理 URL、应用程序 ID 和应用程序机密不包括在内。
+
+有关环境变量名称、身份验证注册和客户端配置，请参阅 [Logto 客户端集成](/zh-cn/integrations/security/logto/logto-connect/)。
+
+## 另请参阅
+
+- [Logto 集成入门](/zh-cn/integrations/security/logto/logto-get-started/)
+- [Logto 客户端集成](/zh-cn/integrations/security/logto/logto-connect/)
+- [Logto 托管源代码和 README](https://github.com/CommunityToolkit/Aspire/tree/main/src/CommunityToolkit.Aspire.Hosting.Logto)
+- [Logto 文档](https://docs.logto.io/)

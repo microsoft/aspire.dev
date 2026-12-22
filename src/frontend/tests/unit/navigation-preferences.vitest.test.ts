@@ -36,6 +36,7 @@ test('restores destination preferences before sidebar initialization without dup
     ['aspire-lang', 'csharp'],
     ['api-sidebar-collapsed', '1'],
     ['topic-sidebar-collapsed', '1'],
+    ['toc-collapsed', '1'],
   ]);
   const events = new EventTarget();
   const document = {
@@ -76,6 +77,7 @@ test('restores destination preferences before sidebar initialization without dup
     expect(nextRoot.attributes.get('data-apphost-lang')).toBe(language);
     expect(nextRoot.attributes.has('data-sidebar-collapsed')).toBe(apiCollapsed);
     expect(nextRoot.attributes.has('data-topic-sidebar-collapsed')).toBe(topicCollapsed);
+    expect(nextRoot.attributes.has('data-toc-collapsed')).toBe(true);
     expect(nextRoot.attributes.get('data-theme')).toBe('dark');
     expect(event.defaultPrevented).toBe(false);
   }

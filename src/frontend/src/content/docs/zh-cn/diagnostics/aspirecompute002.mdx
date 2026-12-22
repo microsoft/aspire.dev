@@ -1,0 +1,78 @@
+---
+title: 编译器警告 ASPIRECOMPUTE002
+seoTitle: "ASPIRECOMPUTE002：Kubernetes 持久卷 API 仅用于"
+description: 了解导致 Aspire 编译器警告 ASPIRECOMPUTE002 的原因，以及如何修复它，使你的 AppHost 顺利生成。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 13.0"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+:::note[在 Aspire 17.0 中变更]
+从 Aspire 17.0 开始，计算环境终结点映射契约 `IComputeEnvironmentResource.GetHostAddressExpression` 和 `IComputeEnvironmentResource.GetEndpointPropertyExpression` 已经稳定，不再报告 `ASPIRECOMPUTE002`。升级后，请移除仅为这些成员添加的抑制。本页列出的持久卷 API 仍为实验性，仍需要抑制。
+:::
+
+> Kubernetes persistent volume APIs are for evaluation purposes only and are subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+在使用实验性 Kubernetes 持久卷 API 时会报告此诊断警告：`KubernetesPersistentVolumeExtensions`、`KubernetesPersistentVolumeResource`、`PersistentVolumeAccessMode` 和 `AzureKubernetesPersistentVolumeExtensions`。
+
+## 终结点映射契约
+
+`GetHostAddressExpression` 仅返回主机的 `ReferenceExpression`，不包含方案、端口或路径。它不是完整 URL。`GetEndpointPropertyExpression` 默认组合主机、方案和端口表达式，而计算环境可以用特定于平台的映射重写它。
+
+默认的 `GetHostAddressExpression` 实现会抛出 `NotImplementedException`，因此不提供主机映射的环境（例如 `AzureKubernetesEnvironmentResource`）仍会继承该行为。
+
+```csharp title="No suppression required"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var environment = builder.AddDockerComposeEnvironment("env");
+var api = builder.AddContainer("api", "nginx")
+    .WithHttpEndpoint(targetPort: 80);
+
+IComputeEnvironmentResource compute = environment.Resource;
+var endpoint = api.GetEndpoint("http");
+ReferenceExpression host = compute.GetHostAddressExpression(endpoint);
+ReferenceExpression url = compute.GetEndpointPropertyExpression(
+    endpoint.Property(EndpointProperty.Url));
+```
+
+## 抑制此警告
+
+使用以下任一方法抑制该警告：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIRECOMPUTE002.severity = none
+  ```
+
+  有关编辑器配置文件的详细信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIRECOMPUTE002</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 在代码中使用 `#pragma warning disable ASPIRECOMPUTE002` 指令抑制：
+
+  ```csharp title="Suppressing the warning"
+  #pragma warning disable ASPIRECOMPUTE002
+  var k8s = builder.AddKubernetesEnvironment("k8s");
+  var data = k8s.AddPersistentVolume("data")
+      .WithAccessMode(PersistentVolumeAccessMode.ReadWriteOnce);
+  #pragma warning restore ASPIRECOMPUTE002
+  ```
+
+## 另请参阅
+
+- [ASPIRECOMPUTE001](/zh-cn/diagnostics/aspirecompute001/) — 计算环境资源创建
+- [ASPIRECOMPUTE003](/zh-cn/diagnostics/aspirecompute003/) — 容器注册表资源

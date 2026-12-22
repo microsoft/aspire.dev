@@ -17,44 +17,56 @@ interface Props {
 }
 
 const { crumbs } = Astro.props;
+const hasEnd = Astro.slots.has('end');
 const ancestors = crumbs.slice(0, -1);
 const current = crumbs.at(-1);
 const parent = ancestors.findLast((crumb) => crumb.href);
 const iconName = (icon: Exclude<BreadcrumbIcon, 'dev-hub'>): StarlightIcon =>
   icon === 'docs' ? 'open-book' : icon;
+// Page controls slotted at the end share the row but stay outside the
+// breadcrumb landmark, so only then does the trail get its own wrapper.
+const Row = hasEnd ? 'div' : 'nav';
+const Trail = hasEnd ? 'nav' : Fragment;
+const label = 'Breadcrumb';
 ---
 
 {
   current && (
-    <nav class="breadcrumb not-content" aria-label="Breadcrumb">
-      <ol class="bc-inline">
-        {crumbs.map((crumb, index) => (
-          <li>
-            {index > 0 && (
-              <span class="sep" aria-hidden="true">
-                /
-              </span>
-            )}
-            {index === crumbs.length - 1 ? (
-              <span class="current" aria-current="page">
-                <ReadableText text={crumb.label} />
-              </span>
-            ) : crumb.href ? (
-              <a class:list={{ 'bc-parent': crumb === parent }} href={crumb.href}>
-                {crumb.icon === 'dev-hub' ? (
-                  <DevHubSvg aria-hidden="true" focusable="false" />
-                ) : (
-                  crumb.icon && <Icon name={iconName(crumb.icon)} />
-                )}
+    <Row
+      class:list={['breadcrumb not-content', { 'has-end': hasEnd }]}
+      aria-label={hasEnd ? undefined : label}
+    >
+      <Trail {...(hasEnd ? { 'aria-label': label } : {})}>
+        <ol class="bc-inline">
+          {crumbs.map((crumb, index) => (
+            <li>
+              {index > 0 && (
+                <span class="sep" aria-hidden="true">
+                  /
+                </span>
+              )}
+              {index === crumbs.length - 1 ? (
+                <span class="current" aria-current="page">
+                  <ReadableText text={crumb.label} />
+                </span>
+              ) : crumb.href ? (
+                <a class:list={{ 'bc-parent': crumb === parent }} href={crumb.href}>
+                  {crumb.icon === 'dev-hub' ? (
+                    <DevHubSvg aria-hidden="true" focusable="false" />
+                  ) : (
+                    crumb.icon && <Icon name={iconName(crumb.icon)} />
+                  )}
+                  <span><ReadableText text={crumb.label} /></span>
+                </a>
+              ) : (
                 <span><ReadableText text={crumb.label} /></span>
-              </a>
-            ) : (
-              <span><ReadableText text={crumb.label} /></span>
-            )}
-          </li>
-        ))}
-      </ol>
-    </nav>
+              )}
+            </li>
+          ))}
+        </ol>
+      </Trail>
+      {hasEnd && <slot name="end" />}
+    </Row>
   )
 }
 
@@ -64,6 +76,16 @@ const iconName = (icon: Exclude<BreadcrumbIcon, 'dev-hub'>): StarlightIcon =>
     margin-bottom: 1.25rem;
     color: var(--sl-color-gray-3);
     font-size: var(--aspire-text-small);
+  }
+  /* Controls slotted at the end of the trail sit on its row, right-aligned. */
+  .breadcrumb.has-end {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .breadcrumb.has-end > nav {
+    flex: 1 1 auto;
+    min-width: 0;
   }
   ol {
     list-style: none;
@@ -115,7 +137,7 @@ const iconName = (icon: Exclude<BreadcrumbIcon, 'dev-hub'>): StarlightIcon =>
     font-weight: 600;
     overflow-wrap: anywhere;
   }
-  @media (max-width: 49.999rem) {
+  @media (width < 50rem) {
     .breadcrumb {
       font-size: var(--aspire-text-control);
       line-height: 1.4;

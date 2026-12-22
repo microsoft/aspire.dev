@@ -1,0 +1,269 @@
+---
+title: 浏览器日志
+seoTitle: Aspire 浏览器日志与开发人员工具集成
+description: 了解如何使用 BrowserLogs 资源在 Aspire 中捕获和配置浏览器控制台日志。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import aspireIcon from '@assets/icons/aspire-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={aspireIcon}
+  alt="Aspire 浏览器日志图标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+Aspire 中的浏览器日志功能允许你将受跟踪的 Chromium 浏览器会话附加到 AppHost 中的任意 HTTP/HTTPS 资源。会话处于活动状态时，浏览器控制台输出（日志、错误、异常和网络事件）会流入 Aspire 仪表板中该资源的控制台日志流，你还可以将屏幕截图捕获为命令产物——全程无需离开仪表板。
+
+<Aside type="caution" title="实验性 API">
+浏览器日志 API 是实验性的。在 C# 中，`WithBrowserLogs` 受 [`ASPIREBROWSERLOGS001`](/zh-cn/diagnostics/aspirebrowserlogs001/) 诊断 ID 门控，必须抑制该诊断 ID 才能使用此 API。
+</Aside>
+
+## 先决条件
+
+- 开发计算机上已安装基于 Chromium 的浏览器（Microsoft Edge 或 Google Chrome）。受跟踪的浏览器使用由 Aspire 管理的用户数据目录，绝不会触及用户正常的浏览器配置文件。
+- 公开至少一个 HTTP 或 HTTPS 终结点的父资源。任何带有终结点的资源都受支持——项目、容器、可执行文件或任意自定义资源——而不仅仅是项目。选择目标 URL 时，首选 HTTPS 终结点而非 HTTP。
+
+## 安装包
+
+浏览器日志功能随 `Aspire.Hosting.Browsers` 托管包一起提供。请在 AppHost 项目中安装它：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add browsers
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Browsers@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Browsers" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add browsers
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将浏览器日志托管集成包更新到你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Browsers": "%ASPIRE_VERSION_PREVIEW%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add browsers
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将浏览器日志托管集成包更新到你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Browsers": "%ASPIRE_VERSION_PREVIEW%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 向资源添加浏览器日志
+
+浏览器日志适用于**任何公开了可在浏览器中呈现的 HTTP 或 HTTPS 终结点的资源**——项目、容器、可执行文件或自定义资源。下面的示例使用 [Vite](https://vite.dev/)（来自 [JavaScript 集成](/zh-cn/integrations/frameworks/javascript/)）进行演示，但相同的 <ApiReference name="Aspire.Hosting.BrowserLogsBuilderExtensions.WithBrowserLogs" /> 调用适用于任何可浏览的资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREBROWSERLOGS001
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+// "../web" points at a sibling directory containing a Vite app.
+builder.AddViteApp("web", "../web")
+    .WithBrowserLogs();
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// "../web" points at a sibling directory containing a Vite app.
+builder.addViteApp("web", "../web")
+    .withBrowserLogs();
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+// "../web" points at a sibling directory containing a Vite app.
+web := builder.AddViteApp("web", "../web").
+	WithBrowserLogs()
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+这会在父资源下注册一个名为 `<parentName>-browser-logs` 的子资源（上面的示例中为 `web-browser-logs`），其资源类型为 `BrowserLogs`。该子资源会显示在 Aspire 仪表板中，并公开以下命令：
+
+| 显示名称 | 命令 ID | 描述 |
+|---|---|---|
+| **Open tracked browser** | `open-tracked-browser` | 启动一个附加到资源主 URL 的 Chromium 浏览器。控制台输出会流式传输到该资源的日志视图。 |
+| **Configure tracked browser** | `configure-tracked-browser` | 打开设置对话框，以在运行时更改浏览器、作用域、用户数据模式和配置文件（请参阅[配置浏览器日志](#配置浏览器日志)）。 |
+| **Capture screenshot** | `capture-screenshot` | 捕获活动浏览器会话的屏幕截图，并将其作为命令产物附加。 |
+
+显示名称是仪表板上显示的标签；命令 ID 是以编程方式调用命令时使用的稳定标识符。
+
+## 可选参数
+
+在设计时固定浏览器、配置文件或用户数据模式：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+builder.AddViteApp("web", "../web")
+    .WithBrowserLogs(
+        browser: "msedge",
+        userDataMode: BrowserUserDataMode.Isolated);
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { BrowserUserDataMode } from './.aspire/modules/aspire.mjs';
+
+builder.addViteApp("web", "../web")
+    .withBrowserLogs({
+        browser: "msedge",
+        userDataMode: BrowserUserDataMode.Isolated,
+    });
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+isolated := aspire.BrowserUserDataModeIsolated
+
+builder.AddViteApp("web", "../web").
+	WithBrowserLogs(aspire.BrowserLogsBrowser("msedge"),
+		aspire.BrowserLogsUserDataMode(isolated))
+```
+</TabItem>
+</Tabs>
+
+| 参数 | 描述 |
+|---|---|
+| `browser` | 逻辑浏览器名称（`"msedge"`、`"chrome"`）或显式的可执行文件路径。在 `Shared` 用户数据模式下默认为已安装的 Edge，在 `Isolated` 用户数据模式下默认为已安装的 Chrome；如果首选的浏览器缺失，则回退到另一个 Chromium 浏览器，如果两者都未检测到，则回退到 `"chrome"`。 |
+| `profile` | Chromium 配置文件名称或目录名称。仅当生效的用户数据模式为 `Shared` 时有效。 |
+| `userDataMode` | `Shared`（默认）—— 一个在计算机上所有 AppHost 之间共享的持久用户数据目录。`Isolated` —— 每个 AppHost 独有的持久用户数据目录。两种模式都使用由 Aspire 管理的路径；用户正常的浏览器配置文件永远不会被修改。 |
+
+## 通过应用设置进行配置
+
+浏览器、配置文件和用户数据模式可以来自配置，而不是代码。请在 _appsettings.json_ 或环境变量中使用这些键：
+
+| 作用域 | 配置键 | 接受的值 |
+|---|---|---|
+| 全局（所有资源） | `Aspire:Hosting:BrowserLogs:Browser` | 逻辑名称（`msedge`、`chrome`）或可执行文件路径 |
+| 全局 | `Aspire:Hosting:BrowserLogs:Profile` | Chromium 配置文件名称或目录名称 |
+| 全局 | `Aspire:Hosting:BrowserLogs:UserDataMode` | `Shared` 或 `Isolated`（不区分大小写） |
+| 按资源 | `Aspire:Hosting:BrowserLogs:{ResourceName}:Browser` | 与全局 `Browser` 相同 |
+| 按资源 | `Aspire:Hosting:BrowserLogs:{ResourceName}:Profile` | 与全局 `Profile` 相同 |
+| 按资源 | `Aspire:Hosting:BrowserLogs:{ResourceName}:UserDataMode` | 与全局 `UserDataMode` 相同 |
+
+传递给 `WithBrowserLogs` 的显式方法参数优先于配置。按资源的键优先于全局键。
+
+## 配置浏览器日志
+
+**Configure tracked browser** 命令会直接在 Aspire 仪表板中打开交互式设置对话框。使用它可以在运行时调整浏览器会话，而无需重启 AppHost。
+
+该对话框提供以下选项：
+
+- **Scope** —— 将更改仅应用于当前资源，或全局应用于 AppHost 中的所有浏览器日志资源。
+- **Browser** —— 选择检测到的 Chromium 浏览器（Edge 或 Chrome），或指定自定义可执行文件路径。
+- **User data mode** —— `Shared`（跨 AppHost 的持久数据目录）或 `Isolated`（每个 AppHost 独有的持久数据目录）。
+- **Profile** —— 从由 Aspire 管理的浏览器配置区中选择已发现的 Chromium 配置文件（仅在 `Shared` 模式下可用）。
+- **Save to user secrets** —— 将所选设置保存到 AppHost 的用户机密中，以便在下次运行时恢复。仅当 AppHost 项目配置了用户机密 ID 时才会显示此选项。在 AppHost 项目中运行一次 [`aspire secret set`](/zh-cn/reference/cli/commands/aspire-secret-set/) 以初始化用户机密存储；之后点击 **Save to user secrets** 便会将浏览器配置写入其中。
+
+<Aside type="note">
+只有在 Aspire 仪表板的交互服务处于活动状态时（即仪表板已连接到 AppHost 时），**Configure tracked browser** 命令才可用。在独立仪表板模式下，该命令处于禁用状态。
+</Aside>
+
+确认对话框后，新配置会立即生效：当前浏览器会话会使用更新后的设置重启。
+
+## 浏览器会话、标签页和进程共享
+
+对于以相同浏览器可执行文件和用户数据目录为目标的每个受跟踪浏览器会话，Aspire 会共享同一个 Chromium 进程。每次调用 **Open tracked browser** 都会在该共享浏览器中打开一个**新标签页**（Chrome DevTools Protocol 页面目标），而不是新窗口或新进程。
+
+这意味着：
+
+- 使用默认设置的多个资源共享同一个浏览器窗口，每个资源对应一个标签页。
+- 将 `userDataMode` 从 `Shared` 切换到 `Isolated`、选择不同的 `browser` 或选择不同的 `profile` 会产生不同的标识，从而启动单独的浏览器进程。
+- 在同一用户数据目录中，如果另一个会话已在使用其他配置文件运行，此时请求具名 `profile` 会失败并返回冲突错误，而不会静默混用配置文件。
+- 受跟踪的浏览器会跨 AppHost 运行持续存在。停止 AppHost 时，浏览器会保持打开；下一次 AppHost 运行会通过 Chrome DevTools Protocol 终结点接管现有浏览器，并向其中添加新标签页。
+
+## 如何捕获浏览器日志
+
+受跟踪的浏览器通过 [Chrome DevTools Protocol (CDP)](https://chromedevtools.github.io/devtools-protocol/) 连接到 Aspire AppHost。Aspire 订阅以下 CDP 域，并将事件转发到资源的控制台日志流：
+
+- **Runtime** —— JavaScript 控制台消息
+- **Log** —— 浏览器级别的日志条目
+- **Page** —— 页面生命周期事件
+- **Network** —— 网络请求和失败
+
+<Aside type="tip">
+浏览器日志是[浏览器遥测](/zh-cn/dashboard/enable-browser-telemetry/)的补充，后者使用 OpenTelemetry JavaScript SDK 从浏览器应用内部发送跟踪和指标。这两个功能可以一起使用。
+</Aside>
+
+## 另请参阅
+
+- [浏览器会话、标签页和进程共享](#浏览器会话标签页和进程共享)
+- [启用浏览器遥测](/zh-cn/dashboard/enable-browser-telemetry/)
+- [探索 Aspire 仪表板功能](/zh-cn/dashboard/explore/)
+- [AppHost 配置](/zh-cn/app-host/configuration/)

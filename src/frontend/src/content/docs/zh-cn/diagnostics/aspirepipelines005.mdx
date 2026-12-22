@@ -1,0 +1,85 @@
+---
+title: 编译器错误 ASPIREPIPELINES005
+seoTitle: "ASPIREPIPELINES005：管道输出差异检测为实验性功能"
+description: 了解导致 Aspire 编译器错误 ASPIREPIPELINES005 的原因，以及在使用实验性管道输出差异检测 API 时如何抑制它。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+
+<Badge
+  text="Version introduced: 17.0"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> Pipeline output diffing APIs are for evaluation purposes only and are subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+Aspire 17.0 引入了输出差异检测，它会根据当前 AppHost 重新生成管道输出，并在所选文件与磁盘上已有的文件不同时失败。输出差异检测 API 是实验性的，可能会在未来版本中发生变化。当你的 AppHost 使用这些 API 时，C# 编译器会报告 `ASPIREPIPELINES005`。
+
+<LearnMore>
+  有关详细信息，请参阅[检测生成的管道输出中的
+  偏差](/zh-cn/deployment/output-diffing/)。
+</LearnMore>
+
+## 受影响的 API
+
+此诊断适用于以下输出差异检测 API：
+
+- `IDistributedApplicationBuilder` 上的 `WithOutputDiffing` 扩展方法，包括泛型重载
+- `PipelineOutputDiffOptions`、`PipelineOutputDiffRule` 和 `PipelineOutputDiffMode`，它们配置默认比较行为
+- `IPipelineOutputSnapshotter<TSnapshot>` 和 `IPipelineOutputComparer<TSnapshot>`，它们自定义捕获和比较
+- `PipelineOutputChange` 和 `PipelineOutputChangeKind`，它们描述报告的变化
+
+## 示例
+
+以下代码会生成 `ASPIREPIPELINES005`：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDockerComposeEnvironment("compose");
+
+// Using WithOutputDiffing generates ASPIREPIPELINES005
+builder.WithOutputDiffing();
+
+builder.Build().Run();
+```
+
+TypeScript AppHost 不会报告此诊断。生成的 TypeScript SDK 用 `@experimental` 标签标记 `withOutputDiffing`。
+
+## 更正此错误
+
+可通过以下方法之一抑制此错误：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIREPIPELINES005.severity = none
+  ```
+
+  有关 editor config 文件的更多信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREPIPELINES005</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 将以下属性指令添加到基于文件的 AppHost：
+
+  ```csharp title="AppHost.cs"
+  #:property NoWarn=ASPIREPIPELINES005
+  ```
+
+- 使用 `#pragma warning disable ASPIREPIPELINES005` 指令在代码中抑制：
+
+  ```csharp title="Suppressing the error"
+  #pragma warning disable ASPIREPIPELINES005
+  builder.WithOutputDiffing();
+  #pragma warning restore ASPIREPIPELINES005
+  ```

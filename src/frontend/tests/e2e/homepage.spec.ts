@@ -4,11 +4,37 @@ import { readFileSync } from 'node:fs';
 
 import { locales } from '../../config/locales';
 import en from '../../src/content/i18n/en.json' with { type: 'json' };
-import { dismissCookieConsentIfVisible } from './helpers';
+import { dismissCookieConsentIfVisible, BP } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await dismissCookieConsentIfVisible(page);
+});
+
+test('keeps the pixel field in the footer only across navigation', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+
+  const checkFields = async () => {
+    await expect(page.locator('[data-home-hero] canvas')).toHaveCount(0);
+    const banner = page.locator('[data-pixel-banner]');
+    const canvas = banner.locator('canvas');
+    await expect(banner).toHaveCount(1);
+    await banner.scrollIntoViewIfNeeded();
+    await expect(banner.locator('.pixel-wordmark')).toHaveText('Aspire');
+    if (await canvas.evaluate((element) => Boolean(element.getContext('webgl')))) {
+      await expect(canvas).toHaveClass(/is-ready/);
+      await expect(banner).toHaveAttribute('data-gl', '');
+    } else {
+      await expect(banner).not.toHaveAttribute('data-gl');
+    }
+  };
+
+  await checkFields();
+  await page.locator('.home-hero-action.primary').click();
+  await expect(page).toHaveURL(/\/get-started\/first-app\/$/, { timeout: 30_000 });
+  await expect(page.locator('[data-pixel-banner]')).toHaveCount(0);
+  await page.goBack();
+  await checkFields();
 });
 
 test('links directly to local observability and agent debugging guides', async ({ page }) => {
@@ -63,7 +89,7 @@ test('section 08 pairs getting started with Dev Hub discovery and stacks on mobi
   expect(await link.locator('.dev-hub-mark').innerHTML()).toBe(
     await page.locator('header .right-group .dev-center-btn svg').innerHTML(),
   );
-  for (const width of [320, 390, 768, 1024, 1440, 1920]) {
+  for (const width of [320, 390, BP.tablet, BP.desktop, 1440, 1920]) {
     await page.setViewportSize({ width, height: 1000 });
     for (const theme of ['light', 'dark']) {
       await page.evaluate((value) => document.documentElement.dataset.theme = value, theme);
@@ -71,7 +97,7 @@ test('section 08 pairs getting started with Dev Hub discovery and stacks on mobi
       const start = (await section.locator('.closing-start').boundingBox())!;
       const discovery = (await section.locator('.closing-discovery').boundingBox())!;
       const bounds = (await link.boundingBox())!;
-      if (width >= 1024) {
+      if (width >= BP.desktop) {
         expect(discovery.x).toBeGreaterThan(start.x + start.width);
         expect(discovery.y + discovery.height / 2).toBeCloseTo(start.y + start.height / 2, 0);
         const wordLines = await section.locator('h2').evaluate((el) => {
@@ -223,7 +249,7 @@ test('renders a complete semantic landing page without horizontal overflow', asy
     'stage'
   );
 
-  const layout = await page.evaluate(() => {
+  const layout = await page.evaluate((desktopEdge) => {
     const footer = document.querySelector<HTMLElement>('.footer-wrapper');
     const product = document.querySelector<HTMLElement>('.home-hero-product');
     const modelWindow = document.querySelector<HTMLElement>('.model-window');
@@ -243,9 +269,10 @@ test('renders a complete semantic landing page without horizontal overflow', asy
         footerRect !== undefined &&
         footerRect.left >= 0 &&
         footerRect.right <= window.innerWidth &&
-        footerRect.width <= 1080,
+        // Matches the landing .home-shell column (84rem).
+        footerRect.width <= 1344,
       desktopProductEntersViewport:
-        window.innerWidth < 1152 ||
+        window.innerWidth < desktopEdge ||
         (productRect !== undefined && productRect.top < window.innerHeight),
       modelProofDepthStack:
         modelWindowRect !== undefined &&
@@ -264,7 +291,7 @@ test('renders a complete semantic landing page without horizontal overflow', asy
         modelSummaryRect !== undefined &&
         modelSummaryRect.top - modelHeadingRect.bottom >= 20,
     };
-  });
+  }, BP.desktop);
 
   expect(layout).toEqual({
     hasHorizontalOverflow: false,
@@ -333,9 +360,12 @@ test('uses concise section copy and a compact editorial rhythm', async ({ page }
 
     return {
       width: window.innerWidth,
-      // Release announcements vary independently of the homepage's editorial spacing.
-      pageHeight: document.documentElement.scrollHeight -
-        (document.querySelector('[data-aspire-banner]')?.getBoundingClientRect().height ?? 0),
+      // Release announcements and the decorative footer banner vary independently of the
+      // homepage's editorial spacing.
+      pageHeight:
+        document.documentElement.scrollHeight -
+        (document.querySelector('[data-aspire-banner]')?.getBoundingClientRect().height ?? 0) -
+        (document.querySelector('[data-pixel-banner]')?.getBoundingClientRect().height ?? 0),
       headingLines,
       modelHeadingOffset:
         sectionIndex && sectionHeading
@@ -389,14 +419,14 @@ test('uses lavender canvases, theme-matched product surfaces, and an inverted ba
     };
   });
 
-  expect(lightPalette.environment.backgroundColor).toBe('rgb(240, 237, 249)');
-  expect(lightPalette.dashboard.backgroundColor).toBe('rgb(240, 237, 249)');
-  expect(lightPalette.closing.backgroundImage).toContain('rgb(240, 237, 249)');
-  expect(lightPalette.controls.backgroundColor).not.toBe('rgb(32, 30, 49)');
+  expect(lightPalette.environment.backgroundColor).toBe('rgb(237, 234, 251)');
+  expect(lightPalette.dashboard.backgroundColor).toBe('rgb(237, 234, 251)');
+  expect(lightPalette.closing.backgroundImage).toContain('rgb(237, 234, 251)');
+  expect(lightPalette.controls.backgroundColor).not.toBe('rgb(31, 30, 51)');
   expect(
     new Set([lightPalette.topology.backgroundColor, lightPalette.dashboardStage.backgroundColor])
   ).toEqual(new Set(['rgb(255, 255, 255)']));
-  expect(lightPalette.dashboardMediaStage.backgroundColor).toBe('rgb(240, 238, 248)');
+  expect(lightPalette.dashboardMediaStage.backgroundColor).toBe('rgb(237, 234, 251)');
   expect(lightPalette.dashboardPlayback.backgroundColor).toBe('rgb(255, 255, 255)');
   expect(lightPalette.dashboardPlayback.color).toBe('rgb(31, 30, 51)');
   expect(lightPalette.banner.backgroundColor).toBe('rgb(116, 85, 221)');
@@ -424,14 +454,14 @@ test('uses lavender canvases, theme-matched product surfaces, and an inverted ba
   });
 
   expect(darkSurfaces).toEqual({
-    controls: 'rgb(32, 30, 49)',
-    topology: 'rgb(32, 30, 49)',
-    dashboardStage: 'rgb(32, 30, 49)',
+    controls: 'rgb(31, 30, 51)',
+    topology: 'rgb(31, 30, 51)',
+    dashboardStage: 'rgb(31, 30, 51)',
     dashboardMediaStage: 'rgb(21, 20, 35)',
-    dashboardPlayback: 'rgba(229, 226, 244, 0.08)',
+    dashboardPlayback: 'color(srgb 0.898039 0.886275 0.956863 / 0.08)',
   });
   await expect(page.locator('.sl-banner')).toHaveCSS('background-color', 'rgb(220, 213, 246)');
-  await expect(page.locator('.sl-banner')).toHaveCSS('color', 'rgb(32, 30, 49)');
+  await expect(page.locator('.sl-banner')).toHaveCSS('color', 'rgb(31, 30, 51)');
 });
 
 test('uses deliberate landing-page tracking across responsive layouts', async ({
@@ -731,7 +761,7 @@ test('starts finite motion after complete presentation and rail motion on entry'
 test('pauses and resumes the runtime story without restarting it', async ({ page }) => {
   const viewport = page.viewportSize();
   test.skip(
-    !viewport || viewport.width < 1152 || viewport.height < 768,
+    !viewport || viewport.width < BP.desktop || viewport.height < 768,
     'Runtime pause and resume is exercised where the complete control can remain in view.'
   );
   const story = page.locator('[data-model-story]');
@@ -1239,7 +1269,7 @@ test('presents every AI tool with the same persistent Aspire connection', async 
   expect(presentation.logoOrder).toEqual(['github-copilot', 'claude', 'openai']);
   expect(new Set(presentation.routeOpacity)).toEqual(new Set(['1']));
   expect(new Set(presentation.routeStrokeWidth)).toEqual(new Set(['2.25px']));
-  if (presentation.width < 800) {
+  if (presentation.width < BP.tablet) {
     expect(Math.max(...presentation.compactCardBalance)).toBeLessThanOrEqual(1);
   }
 });
@@ -1893,7 +1923,7 @@ test('provides an explicit integrations motion control and non-tabbable duplicat
   const control = rail.locator('[data-rail-control]');
   const duplicate = rail.locator('.rail-group[aria-hidden="true"]');
   const tracks = rail.locator('.rail-track');
-  const isMobile = (page.viewportSize()?.width ?? 0) < 800;
+  const isMobile = (page.viewportSize()?.width ?? 0) < BP.tablet;
 
   await expect(rail.locator('.rail-viewport')).toHaveCount(3);
   await expect(duplicate).toHaveCount(3);
@@ -2286,7 +2316,7 @@ async function expectHeroCopyReceded(page: Page) {
 test('uses bounded hero motion to advance product proof on large viewports', async ({ page }) => {
   const viewport = page.viewportSize();
   test.skip(
-    !viewport || viewport.width < 1152 || viewport.height < 768,
+    !viewport || viewport.width < BP.desktop || viewport.height < 768,
     'The hero uses normal document flow below the desktop motion breakpoint.'
   );
 
@@ -2324,7 +2354,7 @@ test('uses bounded hero motion to advance product proof on large viewports', asy
 test('waits for the hero scroll frame before checking receded copy', async ({ page }) => {
   const viewport = page.viewportSize();
   test.skip(
-    !viewport || viewport.width < 1152 || viewport.height < 768,
+    !viewport || viewport.width < BP.desktop || viewport.height < 768,
     'The hero uses normal document flow below the desktop motion breakpoint.'
   );
 

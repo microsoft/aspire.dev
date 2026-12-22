@@ -83,6 +83,7 @@ import { brandAssets, brandColors, brandGradients, brandAccents, brandLicenseUrl
 import daTranslations from '../../src/content/i18n/da.json';
 import deTranslations from '../../src/content/i18n/de.json';
 import enTranslations from '../../src/content/i18n/en.json';
+import zhCNTranslations from '../../src/content/i18n/zh-CN.json';
 import esTranslations from '../../src/content/i18n/es.json';
 import frTranslations from '../../src/content/i18n/fr.json';
 import hiTranslations from '../../src/content/i18n/hi.json';
@@ -98,8 +99,8 @@ import zhCnTranslations from '../../src/content/i18n/zh-CN.json';
 import { normalizeHtml, renderComponent, type StarlightRoute } from './astro-test-utils';
 import {
   currentAspireMajorMinorVersion,
-  currentAspireReleaseDate,
-  currentAspireVersion,
+  latestAspireReleaseDate,
+  latestAspireReleaseVersion,
 } from '../../config/aspire-versions.mjs';
 
 type BasicRenderCase = {
@@ -591,6 +592,42 @@ const basicRenderCases: BasicRenderCase[] = [
     ],
   },
   {
+    name: 'ContainerRuntimeChoices renders per-choice runtime setup',
+    Component: ContainerRuntimeChoices,
+    props: {
+      ariaLabel: 'Container runtime choices',
+      intro: 'Pick a runtime.',
+      choices: [
+        {
+          id: 'wslc',
+          title: 'WSLc',
+          href: 'https://learn.microsoft.com/windows/wsl/tutorials/wsl-containers',
+          linkLabel: 'Set up WSLc',
+          statusLabel: 'Windows only',
+          statusHref: '#wslc-limitations',
+          description: 'Built into WSL.',
+          setup: {
+            heading: 'Use WSLc with Aspire',
+            body: 'Run `wsl --update`, then set `ASPIRE_CONTAINER_RUNTIME` to `wslc`.',
+            value: 'wslc',
+            bashTitle: 'Set WSLc runtime (Bash)',
+            powershellTitle: 'Set WSLc runtime (PowerShell)',
+          },
+        },
+      ],
+    },
+    slots: { wslc: '<p>WSLc limitations</p>' },
+    includes: [
+      'Use WSLc with Aspire',
+      'href="#wslc-limitations"',
+      '>wsl --update</code>',
+      'ASPIRE_CONTAINER_RUNTIME=wslc',
+      '&#x22;wslc&#x22;',
+      'Set WSLc runtime (PowerShell)',
+      '<p>WSLc limitations</p>',
+    ],
+  },
+  {
     name: 'FluidGrid renders slot content',
     Component: FluidGrid,
     props: { minColumnWidth: '18rem', gap: '1rem' },
@@ -693,6 +730,13 @@ const basicRenderCases: BasicRenderCase[] = [
     Component: YouTubeEmbed,
     props: { playlistId: 'UUW_UJkc7RhM_NPcDXnOCfrQ', title: 'Aspire uploads' },
     includes: ['youtube-nocookie.com/embed/videoseries', 'list=UUW_UJkc7RhM_NPcDXnOCfrQ', 'autoplay=0', 'Aspire uploads'],
+  },
+  {
+    name: 'YouTubeEmbed defers the player behind an accessible play button',
+    Component: YouTubeEmbed,
+    props: { videoId: 'dQw4w9WgXcQ', title: 'Conference replay' },
+    includes: ['data-yt-src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ', 'hidden', 'aria-label="Play: Conference replay"', 'href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"', 'i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'],
+    excludes: [' src="https://www.youtube-nocookie.com'],
   },
   {
     name: 'TwitchEmbed defers its URL until the browser hostname is known',
@@ -939,8 +983,8 @@ const basicRenderCases: BasicRenderCase[] = [
       'data-version="staging"',
       'More installation options',
       'data-quality="release"',
-      `>${currentAspireVersion}</strong>`,
-      `datetime="${currentAspireReleaseDate}"`,
+      `>${latestAspireReleaseVersion}</strong>`,
+      `datetime="${latestAspireReleaseDate}"`,
       `href="/whats-new/aspire-${currentAspireMajorMinorVersion.replace('.', '-').replace(/-0$/, '')}/"`,
     ],
   },
@@ -1858,7 +1902,9 @@ describe('custom Astro component render coverage', () => {
   });
 
   it('renders the custom not-found recovery surface', async () => {
-    const html = normalizeHtml(await renderComponent(NotFoundPage));
+    const html = normalizeHtml(await renderComponent(NotFoundPage, {
+      locals: { t: createTestTranslator(enTranslations) },
+    }));
 
     expect(html).toContain('404 / Not found');
     expect(html).toContain('>Wrong <span');
@@ -1866,6 +1912,20 @@ describe('custom Astro component render coverage', () => {
     expect(html).toContain('not-found-map.webp');
     expect(html).toContain('Go home');
     expect(html).toContain('Go back');
+    expect(html).toContain('href="/"');
+  });
+
+  it('localizes the not-found page from locale strings and links to the locale home', async () => {
+    const html = normalizeHtml(await renderComponent(NotFoundPage, {
+      requestUrl: 'https://aspire.dev/zh-cn/404/',
+      locals: { t: createTestTranslator(zhCNTranslations) },
+    }));
+
+    expect(html).toContain(zhCNTranslations['404'].eyebrow);
+    expect(html).toContain(`>${zhCNTranslations['404'].titleLead}<span`);
+    expect(html).toContain(zhCNTranslations['404'].goHome);
+    expect(html).toContain('href="/zh-cn/"');
+    expect(html).not.toContain('Wrong ');
   });
 
   it('renders current sample metadata from repository data without throwing', async () => {

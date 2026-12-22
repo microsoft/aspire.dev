@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -42,15 +43,61 @@ import type { TopicMetadata } from './topic-resolver.ts';
 const FONTS_DIR = path.join('src', 'assets', 'fonts');
 const BG_IMAGE_PATH = path.join('public', 'og-image.png');
 
-const CARD_BG = 'rgba(15, 14, 30, 0.82)';
-const DESCRIPTION_BG = 'rgba(15, 14, 30, 0.68)';
-const TOPIC_PILL_BG = 'rgba(116, 85, 221, 0.96)';
-const CTA_CHIP_BG = 'rgba(116, 85, 221, 0.96)';
-const TITLE_COLOR = '#ffffff';
-const DESCRIPTION_COLOR = 'rgb(220, 213, 246)';
-const DETAIL_LABEL_COLOR = 'rgb(176, 160, 240)';
-const TOPIC_TEXT_COLOR = '#ffffff';
-const CTA_TEXT_COLOR = '#ffffff';
+const BRAND_TOKENS_PATH = path.join('src', 'styles', 'aspire-brand.css');
+
+/**
+ * Card colors, resolved from the design token primitives in `aspire-brand.css`.
+ * Satori has no CSS cascade, so `var(--aspire-*)` can't be used directly; the
+ * token file is read from disk (like the fonts) because Vitest stubs CSS imports.
+ */
+interface OgPalette {
+  cardBg: string;
+  descriptionBg: string;
+  topicPillBg: string;
+  ctaChipBg: string;
+  ctaShadow: string;
+  titleColor: string;
+  descriptionColor: string;
+  detailLabelColor: string;
+  topicTextColor: string;
+  topicIconColor: string;
+  ctaTextColor: string;
+  scrimGradient: string;
+}
+
+let palette: OgPalette | undefined;
+
+function getPalette(): OgPalette {
+  if (!palette) {
+    const tokensCss = readFileSync(path.resolve(BRAND_TOKENS_PATH), 'utf8');
+    const color = (token: string, alpha?: number): string => {
+      const match = new RegExp(`${token}:\\s*(#[0-9a-fA-F]{6})\\s*;`).exec(tokensCss);
+      if (!match) {
+        throw new Error(`Design token ${token} is not a hex primitive in ${BRAND_TOKENS_PATH}.`);
+      }
+      const hex = match[1].toLowerCase();
+      if (alpha === undefined) return hex;
+      const [r, g, b] = [1, 3, 5].map((start) => Number.parseInt(hex.slice(start, start + 2), 16));
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    };
+
+    palette = {
+      cardBg: color('--aspire-ink-950', 0.82),
+      descriptionBg: color('--aspire-ink-950', 0.68),
+      topicPillBg: color('--aspire-purple-600', 0.96),
+      ctaChipBg: color('--aspire-purple-600', 0.96),
+      ctaShadow: color('--aspire-black', 0.32),
+      titleColor: color('--aspire-white'),
+      descriptionColor: color('--aspire-purple-200'),
+      detailLabelColor: color('--aspire-purple-400'),
+      topicTextColor: color('--aspire-white'),
+      topicIconColor: color('--aspire-white'),
+      ctaTextColor: color('--aspire-white'),
+      scrimGradient: `linear-gradient(to top, ${color('--aspire-ink-950', 0.92)} 0%, ${color('--aspire-ink-950', 0.45)} 55%, ${color('--aspire-ink-950', 0)} 100%)`,
+    };
+  }
+  return palette;
+}
 
 const CTA_LABEL = 'Read on aspire.dev →';
 
@@ -286,8 +333,7 @@ function buildBaseTree(backgroundDataUri: string) {
           right: 0,
           bottom: 0,
           display: 'flex',
-          backgroundImage:
-            'linear-gradient(to top, rgba(15,14,30,0.92) 0%, rgba(15,14,30,0.45) 55%, rgba(15,14,30,0) 100%)',
+          backgroundImage: getPalette().scrimGradient,
         },
       },
     },
@@ -329,8 +375,8 @@ function topicPill(topic: TopicMetadata) {
         alignItems: 'center',
         gap: 14,
         alignSelf: 'flex-start',
-        backgroundColor: TOPIC_PILL_BG,
-        color: TOPIC_TEXT_COLOR,
+        backgroundColor: getPalette().topicPillBg,
+        color: getPalette().topicTextColor,
         borderRadius: 999,
         padding: '12px 26px 12px 18px',
         fontSize: 28,
@@ -367,14 +413,14 @@ function ctaChip() {
         right: 56,
         display: 'flex',
         alignItems: 'center',
-        backgroundColor: CTA_CHIP_BG,
-        color: CTA_TEXT_COLOR,
+        backgroundColor: getPalette().ctaChipBg,
+        color: getPalette().ctaTextColor,
         borderRadius: 999,
         padding: '10px 24px',
         fontSize: 24,
         fontWeight: 600,
         letterSpacing: 0.2,
-        boxShadow: '0 8px 24px rgba(0, 0, 0, 0.32)',
+        boxShadow: `0 8px 24px ${getPalette().ctaShadow}`,
       },
       children: CTA_LABEL,
     },
@@ -387,8 +433,8 @@ function titleBubble(title: string) {
     props: {
       style: {
         display: 'flex',
-        backgroundColor: CARD_BG,
-        color: TITLE_COLOR,
+        backgroundColor: getPalette().cardBg,
+        color: getPalette().titleColor,
         borderRadius: 28,
         padding: '32px 40px',
         maxWidth: '100%',
@@ -420,8 +466,8 @@ function descriptionBubble(description: string) {
     props: {
       style: {
         display: 'flex',
-        backgroundColor: DESCRIPTION_BG,
-        color: DESCRIPTION_COLOR,
+        backgroundColor: getPalette().descriptionBg,
+        color: getPalette().descriptionColor,
         borderRadius: 22,
         padding: '20px 32px',
         maxWidth: '92%',
@@ -455,7 +501,7 @@ function detailsBubble(details: OgImageDetail[]) {
         display: 'flex',
         flexDirection: 'column',
         gap: 12,
-        backgroundColor: DESCRIPTION_BG,
+        backgroundColor: getPalette().descriptionBg,
         borderRadius: 22,
         padding: '22px 32px',
       },
@@ -477,7 +523,7 @@ function detailRow({ label, value }: OgImageDetail) {
               display: 'flex',
               width: 244,
               flexShrink: 0,
-              color: DETAIL_LABEL_COLOR,
+              color: getPalette().detailLabelColor,
               fontSize: 24,
               fontWeight: 700,
               letterSpacing: 1.5,
@@ -491,7 +537,7 @@ function detailRow({ label, value }: OgImageDetail) {
           props: {
             style: {
               display: '-webkit-box',
-              color: TITLE_COLOR,
+              color: getPalette().titleColor,
               fontSize: 32,
               fontWeight: 700,
               lineHeight: 1.2,
@@ -523,7 +569,7 @@ function pickTitleFontSize(title: string): number {
 }
 
 function iconDataUri(pathMarkup: string): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#ffffff">${pathMarkup}</svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="${getPalette().topicIconColor}">${pathMarkup}</svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
@@ -541,4 +587,3 @@ export function __setRendererCachesForTests(overrides: {
   fontsPromise = undefined;
   baseLayerPromise = undefined;
 }
-

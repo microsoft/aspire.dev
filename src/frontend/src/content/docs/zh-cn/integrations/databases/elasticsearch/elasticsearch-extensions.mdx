@@ -1,0 +1,97 @@
+---
+title: Elasticsearch 扩展集成
+description: 使用社区工具包托管扩展，将 Elasticvue 管理界面添加到官方 Aspire Elasticsearch 资源。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Badge } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+import elasticIcon from '@assets/icons/elastic-icon.png';
+
+<Badge text="⭐ 社区工具包" variant="tip" size="large" />
+
+<Image
+  src={elasticIcon}
+  alt="Elasticsearch 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+此附加组件使用 [Elasticvue](https://github.com/cars10/elasticvue)（一个基于浏览器的 Elasticsearch 管理界面）扩展官方 Aspire Elasticsearch 托管资源。它不是单独的 Elasticsearch 服务器集成。
+
+## 先决条件
+
+- 将官方 [📦 Aspire.Hosting.Elasticsearch](https://www.nuget.org/packages/Aspire.Hosting.Elasticsearch) 包添加到 AppHost。
+- 使用 Docker 运行 Elasticsearch 和 Elasticvue 容器。
+
+## 安装扩展
+
+在 AppHost 中安装社区工具包扩展：
+
+<InstallPackage
+  packageName="CommunityToolkit.Aspire.Hosting.Elasticsearch.Extensions"
+  shortName="communitytoolkit-elasticsearch-extensions"
+/>
+
+## 将 Elasticvue 添加到 Elasticsearch 资源
+
+在官方 Elasticsearch 资源上调用 `WithElasticvue`。Elasticvue 会等待 Elasticsearch 变为就绪。该扩展还会为 Elasticvue 终结点启用 Elasticsearch CORS，并配置 Elasticvue 使用资源的 `elastic` 凭据进行连接。
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var elasticsearch = builder.AddElasticsearch("elasticsearch")
+    .WithElasticvue();
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(elasticsearch);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+<Aside type="note">
+  该扩展导出 TypeScript `withElasticvue` 功能，但官方 Elasticsearch 托管包
+  目前不公开 TypeScript 的 `addElasticsearch` 资源生成器，因此面向
+  完整 Elasticsearch 扩展流程的 TypeScript AppHost 支持
+  尚不可用。
+</Aside>
+
+该扩展在配置 Elasticvue 时会读取 Elasticsearch 资源生成的密码。请确保官方资源名称（例如 `elasticsearch`）与依赖项目使用的名称一致。
+
+多次调用 `WithElasticvue` 会重用同一个 Elasticvue 容器，并将 Elasticsearch 集群添加到其配置中。Elasticvue 容器不包含在部署清单中，也没有专用运行状况检查；其就绪依赖项是 Elasticsearch 资源。
+
+## 配置 Elasticvue 容器
+
+可选的 `configureContainer` 回调让你配置 Elasticvue 容器生成器。使用其导出的 `WithHostPort` 方法选择一个稳定的本地端口，而不是由 Aspire 分配端口：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var elasticsearch = builder.AddElasticsearch("elasticsearch")
+    .WithElasticvue(configureContainer: elasticvue =>
+        elasticvue.WithHostPort(8080));
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+`containerName` 可以选择性地更改 Elasticvue 资源名称。它默认为 `elasticvue`。主机端口是可选的；省略它可让 Aspire 分配端口。
+Elasticvue 侦听容器端口 `8080`；`WithHostPort` 选择相应的固定主机端口。
+
+## 导出的 AppHost API
+
+扩展包导出以下 API：
+
+- `WithElasticvue(configureContainer, containerName)` 为官方 `ElasticsearchResource` 添加并配置 Elasticvue 容器。
+- `WithHostPort(port)` 在 Elasticvue 资源生成器上设置主机端口。从 `configureContainer` 中调用它；该扩展不公开用于独立添加 Elasticvue 的公共方法。
+
+## 另请参阅
+
+- [Elasticsearch 托管集成](/zh-cn/integrations/databases/elasticsearch/elasticsearch-host/)
+- [连接到 Elasticsearch](/zh-cn/integrations/databases/elasticsearch/elasticsearch-connect/)
+- [Elasticvue](https://github.com/cars10/elasticvue)
+- [📦 CommunityToolkit.Aspire.Hosting.Elasticsearch.Extensions](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.Elasticsearch.Extensions)

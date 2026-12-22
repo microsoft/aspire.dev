@@ -1,0 +1,90 @@
+---
+title: 在 AppHost 中设置 Azure AI Inference
+description: 在 AppHost 中将现有的 Azure AI Inference 终结点注册为命名连接字符串，供任何使用方应用引用。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import aiFoundryIcon from '@assets/icons/foundry-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={aiFoundryIcon}
+  alt="Azure AI Inference 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+<Badge text="🧪 预览" variant="note" size="large" />
+
+本文是在 AppHost 中使用 Azure AI Inference 的参考。Aspire 不提供专用的 Azure AI Inference 托管包——而是将现有的 Azure AI Inference 终结点注册为命名的**连接字符串**，供使用方应用引用。
+
+如果你刚接触 Azure AI Inference，请从 [Azure AI Inference 集成入门](/zh-cn/integrations/cloud/azure/azure-ai-inference/azure-ai-inference-get-started/)开始。有关使用方应用如何读取此页公开的连接信息，请参阅[连接到 Azure AI Inference](/zh-cn/integrations/cloud/azure/azure-ai-inference/azure-ai-inference-connect/)。
+
+## 添加 Azure AI Inference 连接
+
+使用 <ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.AddConnectionString" /> 将现有的 Azure AI Inference 终结点注册到 AppHost，然后从任何使用方应用引用它：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var aiInference = builder.AddConnectionString("ai-foundry");
+
+builder.AddDotnetProject("myapp", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(aiInference);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from "./.aspire/modules/aspire.mjs";
+
+const builder = await createBuilder();
+
+const aiInference = await builder.addConnectionString("ai-foundry");
+
+const myapp = await builder.addDotnetProject("myapp", "../ExampleProject/ExampleProject.csproj");
+await myapp.withReference(aiInference);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+## 配置连接字符串
+
+将 Azure AI Inference 连接字符串存储在你的 AppHost 配置中。在本地开发期间，使用用户机密使凭据不进入源代码管理。键必须与你传递给 `AddConnectionString` 的资源名称匹配（上例中为 "ai-foundry"）：
+
+```json title="User Secrets"
+{
+  "ConnectionStrings": {
+    "ai-foundry": "Endpoint=https://{endpoint}/;Key={apikey};DeploymentId={deploymentName}"
+  }
+}
+```
+
+连接字符串支持以下段：
+
+| 段 | 说明 |
+| --- | --- |
+| `Endpoint` | Azure AI Inference 终结点 URL——例如 `https://{your-foundry-resource}.services.ai.azure.com/models`。 |
+| `Key` | Azure AI Inference 终结点的 API 密钥。当使用方应用通过 `DefaultAzureCredential` 进行身份验证时省略。 |
+| `DeploymentId` | 已部署模型的名称（例如 `gpt-4o`）。 |
+
+<Aside type="note">
+连接字符串表示任何连接信息——数据库连接、消息代理、终结点 URI 和其他服务。有关详细信息，请参阅[使用连接字符串添加现有 Azure 资源](/zh-cn/integrations/cloud/azure/overview/#使用连接字符串添加现有-azure-资源)。
+</Aside>
+
+## 连接属性
+
+有关此连接如何作为环境变量公开的使用方视角——以及分语言客户端示例——请参阅[连接到 Azure AI Inference](/zh-cn/integrations/cloud/azure/azure-ai-inference/azure-ai-inference-connect/)。

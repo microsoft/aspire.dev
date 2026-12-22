@@ -1,0 +1,234 @@
+---
+title: 配置设置
+description: 了解 Aspire CLI 配置、aspire.config.json 设置及其默认值，以及用于编辑器补全和验证的 JSON 架构。
+---
+
+import Include from '@components/Include.astro';
+import LearnMore from '@components/LearnMore.astro';
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+Aspire 配置是一个位于根的 `aspire.config.json` 文件，用于项目范围的 CLI 配置。使用 `aspire config` 命令族检查并更新这些设置，并使用 `aspire config list --all` 查看已安装 CLI 公开的功能标志。
+
+要通过 Git 共享组织特定的技能、集成和模板默认值，请参阅[配置源](/zh-cn/extensibility/config-sources/)，其中包含将配置和下游内容固定到已批准提交的示例。
+
+## 配置文件模型
+
+<Include relativePath="zh-cn/reference/cli/includes/config-file-description.md" />
+
+整合后的 `aspire.config.json` 文件还存储其他位于根的 Aspire 配置，例如 SDK 版本、启动配置文件和集成包。[设置表](#aspire-config-展示的设置)列出了你可以在此文件中配置的设置及其默认值。
+
+## `aspire.config.json` 示例
+
+```json title="aspire.config.json" {2}
+{
+  "$schema": "https://aspire.dev/reference/cli/configuration/schema.json",
+  "appHost": {
+    "path": "./apphost.mts"
+  },
+  "channel": "staging",
+  "features": {
+    "defaultWatchEnabled": true,
+    "showAllTemplates": true,
+    "updateNotificationsEnabled": true
+  }
+}
+```
+
+:::tip[突出显示的 `$schema` 属性是可选添加的]
+默认情况下，配置文件不包含 `$schema` 属性。你可以手动添加它，以启用编辑器对 JSON 架构的支持。
+:::
+
+## JSON 架构支持
+
+Aspire 为 `aspire.config.json` 发布 JSON 架构，以便编辑器在你编辑文件时提供补全、验证和悬停文档。
+
+有两个可用 URL：
+
+- **latest** URL 始终指向最新发布的架构：
+
+  ```text title="Latest schema URL"
+  https://aspire.dev/reference/cli/configuration/schema.json
+  ```
+
+  [`schema.json`](/reference/cli/configuration/schema.json)
+
+- **versioned** URL 固定到特定的 Aspire 版本，例如 `%ASPIRE_VERSION%`：
+
+  ```text title="Versioned schema URL"
+  https://aspire.dev/reference/cli/configuration/schema/%ASPIRE_VERSION%.json
+  ```
+
+  从 13.2.0 开始的每个 Aspire 稳定版本都有带版本的架构，并且该架构在版本发布后不再更改。
+
+### 在 `aspire.config.json` 中引用架构
+
+当 JSON 文件声明顶层 `$schema` 属性时，大多数编辑器会自动采用该架构：
+
+```json title="aspire.config.json" ins={2}
+{
+  "$schema": "https://aspire.dev/reference/cli/configuration/schema.json",
+  "appHost": {
+    "path": "./apphost.mts"
+  }
+}
+```
+
+:::note
+当你希望架构行为与固定的 Aspire CLI 版本一起保持稳定时，请使用带版本的 URL，例如 `.../schema/%ASPIRE_VERSION%.json`。当你希望始终针对最新版本进行验证时，请使用不带版本的 `schema.json`。
+:::
+
+### 在 Visual Studio Code 中关联架构
+
+安装 [Aspire VS Code 扩展](/zh-cn/get-started/aspire-vscode-extension/)后，架构会为 `aspire.config.json` 自动注册。未安装扩展时，请在 `aspire.config.json` 顶部添加 `$schema` 属性（见上文），或在 `.vscode/settings.json` 的 `json.schemas` 下手动映射该架构。
+
+### 其他编辑器
+
+任何理解 JSON Schema draft-07 的编辑器或工具都可以使用托管的架构，包括 JetBrains IDE（**Settings → Languages & Frameworks → Schemas and DTDs → JSON Schema Mappings**）、带 [`jsonls`](https://github.com/microsoft/vscode-json-languageservice) 的 Neovim，以及命令行验证器，例如 [`ajv`](https://ajv.js.org/) 或 [`check-jsonschema`](https://github.com/python-jsonschema/check-jsonschema)。请将该工具指向上面的 latest 或 versioned URL。
+
+## `aspire config` 展示的设置
+
+使用 `aspire config list` 查看当前设置的值，使用 `aspire config list --all` 枚举已安装 CLI 可以配置的功能标志。下表列出了这些设置、它们的默认值以及它们所控制的内容。
+
+<Include relativePath="zh-cn/reference/cli/includes/config-settings-table.md" />
+
+### 配置 AppHost 路径
+
+使用 `appHost.path` 为当前配置根设置默认 AppHost 入口点：
+
+```bash title="Set the local AppHost path"
+aspire config set appHost.path ./apphost.mts
+```
+
+CLI 会将此值写入本地 `aspire.config.json` 文件：
+
+```json title="aspire.config.json"
+{
+  "appHost": {
+    "path": "./apphost.mts"
+  }
+}
+```
+
+AppHost 路径可以指向你的 AppHost 语言使用的入口点，例如 `apphost.mts`、`Program.cs` 或 AppHost 项目文件。该路径特定于项目，无法全局配置。如果全局设置文件包含 `appHost.path` 或旧式 `appHostPath` 键，CLI 会忽略该值，并警告 AppHost 路径必须在本地配置。旧式 `appHostPath` 键也会被 `aspire config set` 阻止；请改用 `appHost.path`。
+
+### 在 Linux 上配置浏览器证书信任
+
+在 Linux 上，可以通过 `certificates.nssDbPaths` 配置用于信任 Aspire HTTPS 开发证书的 NSS 数据库，包括用户级配置：
+
+```bash title="Set the NSS database paths globally"
+aspire config set --global certificates.nssDbPaths "firefox=/path/to/firefox/profile:chromium=/path/to/chromium/nssdb"
+```
+
+为路径添加 `firefox=` 或 `chromium=` 前缀，以应用该浏览器系列期望的信任设置，并使用平台路径分隔符分隔多个路径。
+
+如果未设置 `certificates.nssDbPaths`，`aspire certs trust` 还会遵循 `DOTNET_DEV_CERTS_NSSDB_PATHS` 环境变量，但存在 Aspire 配置时其优先级更高。在未提供特定配置时，Aspire 会将证书信任应用到 Firefox 和 Chrome/Chromium 众所周知的浏览器特定路径下的 NSS 数据库。运行 [`aspire certs trust`](/zh-cn/reference/cli/commands/aspire-certs-trust/) 以应用配置的信任设置。
+
+### 配置 AI 代理插件和技能源
+
+[`aspire agent init`](/zh-cn/reference/cli/commands/aspire-agent-init/) 会读取 `skillSources`，以选择要启用哪些 AI 代理插件和技能目录。对每个命名源，项目设置会覆盖全局默认值。
+
+在没有 `skillSources` 设置时，安装会使用内置的 `default` 源：对 GitHub Copilot 和 Claude Code 使用来自 `microsoft/aspire-skills` 的 `aspire@aspire-skills`，对 OpenCode 使用 Aspire 目录。
+
+配置源后，选择 `aspire` 会应用所有已启用的条目。其他源会保持内置源启用，除非你覆盖其设置或禁用它。例如，排除内置 Aspire 源并添加你团队的插件或目录：
+
+```json title="aspire.config.json"
+{
+  "skillSources": {
+    "default": {
+      "enabled": false
+    },
+    "team": {
+      "repository": "example-org/team-skills",
+      "marketplace": "team-skills",
+      "plugins": ["platform", "deployment"],
+      "ref": "main",
+      "openCodeV1Catalog": "https://skills.example.com/opencode/v1/",
+      "openCodeV2Catalog": "https://skills.example.com/opencode/v2/"
+    }
+  }
+}
+```
+
+请将示例值替换为你信任的源。要在 `team` 之外同时包含内置 Aspire 源，请将 `skillSources.default.enabled` 设置为 `true`。
+
+每个源支持以下字段：
+
+| 字段 | 行为 |
+| ----- | -------- |
+| `enabled` | 是否配置此源。默认为 `true`。 |
+| `repository` | 对附加源为必填。接受 GitHub 的 `owner/repository` 简写或 HTTPS 或 SSH 的 Git URL。 |
+| `marketplace` | 面向 GitHub Copilot 和 Claude Code 的市场标识符。默认为源名称；`default` 使用 `aspire-skills`。 |
+| `plugins` | 非空的市场插件名称数组。默认为 `["aspire"]`。 |
+| `ref` | 可选的市场 Git ref。CLI 会保留代理端现有的固定值。 |
+| `openCodeV1Catalog` | OpenCode V1 的可选 HTTPS 技能目录 URL。 |
+| `openCodeV2Catalog` | OpenCode V2 的可选 HTTPS 技能目录 URL。 |
+
+OpenCode 使用目录 URL，而不是 `plugins` 列表。对于没有 OpenCode 技能的源，请省略目录字段。
+
+共享的 Git 配置源也可以提供 `skillSources`。在编辑或刷新设置后，运行 `aspire agent init` 以应用所有已启用的源：
+
+```bash title="Apply skill sources to project agent settings"
+aspire agent init --agents all --skills aspire --scope project --non-interactive
+```
+
+对于 GitHub Copilot 和 Claude Code，CLI 会在其设置中写入市场条目并启用插件。对于 OpenCode，它会写入目录 URL。代理会下载并加载内容。
+
+禁用某个源会跳过今后的注册。它不会卸载插件，也不会移除已在代理设置中注册的目录。
+
+## 切换预览功能体验
+
+使用功能标志选择启用已安装 Aspire CLI 支持的预览体验。
+
+:::tip
+可用的功能标志取决于你安装的 CLI 版本。请将 `aspire config list --all` 的输出视为功能标志及其默认值的权威列表。
+:::
+
+<Steps>
+
+1. 运行 `aspire config list --all` 以发现可用的 `features.*` 键。
+
+2. 使用 `aspire config set` 为当前项目启用功能标志：
+
+   ```bash title="Enable a project-scoped preview feature"
+   aspire config set features.<featureKey> true
+   ```
+
+3. 当你希望在各个项目中默认启用该功能时，使用 `--global`（或 `-g`）。请从 `aspire config list --all` 中原样复制键名：
+
+   ```bash title="Enable a user-scoped preview feature default"
+   aspire config set features.<featureKey> true --global
+   ```
+
+   例如，下面的命令为 Rust 启用全局支持：
+
+   ```bash title="Enable global Rust support"
+   aspire config set features.experimentalPolyglotRust true --global
+   ```
+
+4. 将功能设置为 `false` 即可关闭，或使用 `aspire config delete <key>` 移除覆盖。
+
+</Steps>
+
+## 使用配置
+
+- 使用 `aspire config list` 显示当前设置的项目范围和全局值。
+
+- 使用 `aspire config list --all` 包含已安装 CLI 可以配置的功能标志。
+
+- 使用 `aspire config get <key>` 检查特定设置，例如 `channel` 或 `appHost.path`。
+
+- 使用 `aspire config set <key> <value>` 更新设置，当你需要用户范围的默认值时使用 `aspire config set --global ...`。
+
+## CLI 命令
+
+| 命令                                                                         | 状态 | 功能                                                                       |
+| ------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------ |
+| [`aspire config`](/zh-cn/reference/cli/commands/aspire-config/)                       | 稳定 | 用于管理 Aspire 配置的命令驱动程序。                              |
+| [`aspire config list`](/zh-cn/reference/cli/commands/aspire-config-list/)             | 稳定 | 列出当前配置的值，或使用 `--all` 列出所有可用的功能标志。 |
+| [`aspire config get <key>`](/zh-cn/reference/cli/commands/aspire-config-get/)         | 稳定 | 获取配置值。                                                     |
+| [`aspire config set <key> <value>`](/zh-cn/reference/cli/commands/aspire-config-set/) | 稳定 | 设置配置值。                                                     |
+| [`aspire config delete <key>`](/zh-cn/reference/cli/commands/aspire-config-delete/)   | 稳定 | 删除配置值。                                                  |
+
+<LearnMore>
+  有关命令级别的详细信息，请参阅 [`aspire config` 命令参考](/zh-cn/reference/cli/commands/aspire-config/)。
+</LearnMore>

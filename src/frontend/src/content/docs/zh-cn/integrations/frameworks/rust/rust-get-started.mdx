@@ -1,0 +1,107 @@
+---
+title: Rust 集成入门
+seoTitle: '在 Aspire 中开始使用 Rust：运行 Cargo 应用'
+description: 使用 Cargo、服务发现、OpenTelemetry、受信任的开发证书、调试和生成的 Dockerfile，从 Aspire AppHost 运行 Rust 应用。
+category: quickstart
+prev: false
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import rustIcon from '@assets/icons/rust-icon.png';
+
+<Image
+  src={rustIcon}
+  alt="Rust 徽标"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Rust](https://www.rust-lang.org/) 是一种系统编程语言，它无需垃圾回收器即可保证内存安全，因此成为快速、可靠的 Web 服务、辅助进程和命令行工具的热门选择。Rust 项目使用 Rust 的构建工具和包管理器 [Cargo](https://doc.rust-lang.org/cargo/) 进行构建和运行。Aspire Rust 托管集成让你能够在 AppHost 中将 Cargo 应用建模为一等资源，并将它们连接到应用的其余部分，无论每个部分使用哪种语言编写。
+
+:::note[Aspire 13.6 新增]
+[📦 Aspire.Hosting.Rust](https://www.nuget.org/packages/Aspire.Hosting.Rust) 是官方 Rust 托管集成。从 Aspire 13.6 起，它取代 [📦 CommunityToolkit.Aspire.Hosting.Rust](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.Rust) 用于 Cargo 应用。如果你使用 Community Toolkit 包（包括仍保留在工具包中的 Bacon 支持），请参阅[从 Community Toolkit 迁移](/zh-cn/integrations/frameworks/rust/rust-host/#从-community-toolkit-迁移)。
+:::
+
+## 为什么将 Rust 与 Aspire 一起使用
+
+通过 Aspire 添加 Rust 应用，而不是手动启动每个 `cargo run` 并自行配置端口、URL 和凭据，可带来以下好处：
+
+- **Cargo 原生配置。** Aspire 会在各应用自己的目录中使用 `cargo run` 运行每个应用，因此 Cargo 会像在终端中一样找到应用的清单、工作区和锁定文件。使用 AppHost 方法选择功能、二进制文件、示例、工作区成员、配置文件和目标三元组，并单独传递你自己的程序参数。
+- **服务发现和连接信息。** 从其他资源引用 Rust 应用，或从 Rust 应用引用数据库、缓存和其他服务，Aspire 会将 URL 和连接详细信息作为环境变量注入，你的应用可使用 `std::env::var` 读取它们。
+- **仪表板中的遥测。** 每个 Rust 资源都会收到标准的 OpenTelemetry 导出器设置，因此使用 OpenTelemetry SDK for Rust 导出遥测的应用会在仪表板中显示其跟踪、指标和日志。Cargo 的构建输出和应用的控制台输出会显示在仪表板的控制台日志中。
+- **受信任的开发证书。** Aspire 将 OpenSSL 和 `rustls-native-certs` crate 指向包含开发证书的目录，因此本地资源之间的 HTTPS 调用无需关闭证书验证即可工作。
+- **调试。** 使用标准的 Aspire 调试流程在 VS Code 中调试 Rust 应用。Aspire 使用与 `cargo run` 相同的 Cargo 选项构建每个应用，并在原生调试器下启动二进制文件。
+- **无需手写 Dockerfile 即可发布。** 发布时，Aspire 会使用应用目录中的 `Dockerfile` 将每个 Rust 应用构建为容器映像；如果没有 `Dockerfile`，则使用它生成的多阶段 Dockerfile。默认情况下，生成的 Dockerfile 会进行发布构建（当应用有 `Cargo.lock` 时，锁定到其中的依赖版本），并以非特权用户身份运行应用。
+
+## 先决条件
+
+- 对于 AppHost 在本地运行的每个 Rust 应用，需要 Rust 工具链，且 `PATH` 上要有 Cargo 1.71 或更高版本。使用 [rustup](https://www.rust-lang.org/tools/install) 安装。当 Aspire 生成用于发布应用的 Dockerfile 时，它会在容器映像内构建应用，但仍会在你的计算机上运行 `cargo metadata` 以查找应用的二进制文件。
+- 要在 VS Code 中调试，Windows 上需要 [C/C++](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools) 扩展，Linux 和 macOS 上需要 [CodeLLDB](https://marketplace.visualstudio.com/items?itemName=vadimcn.vscode-lldb) 扩展。
+- [Aspire CLI](/zh-cn/get-started/install-cli/)，以及其他 [Aspire 先决条件](/zh-cn/get-started/prerequisites/)。
+
+:::note
+C# 或 TypeScript AppHost 无需启用任何实验性功能即可托管 Rust 应用。用 Rust 编写 AppHost 本身是一个独立的实验性场景，需要通过 `features.experimentalPolyglotRust` [配置设置](/zh-cn/reference/cli/configuration/)启用。
+:::
+
+## 各部分如何协同工作
+
+Rust 集成是一个**托管集成**。你将其安装在 AppHost 中，并为每个 Rust 应用添加一个资源。Rust 应用启动时，Aspire 会用 Cargo 运行它，以环境变量形式提供其配置，并在仪表板中显示其日志、状态和遥测。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group rustapp(iconoir:app-window)[Rust app]
+
+  service hosting(iconoir:puzzle)[Rust hosting integration] in apphost
+  service resource(logos:rust)[Rust app resource] in apphost
+  service toolchain(logos:rust)[Cargo] in rustapp
+  service app(logos:rust)[Rust process] in rustapp
+
+  hosting:R --> L:resource
+  resource:R --> L:toolchain
+  toolchain:R --> L:app
+```
+
+Rust 没有 Aspire 客户端 crate。你的应用使用 `std::env::var` 或你选择的配置 crate 读取 Aspire 注入的环境变量，并使用 OpenTelemetry SDK for Rust 导出遥测。
+
+这分为两步：先在 AppHost 中为 Rust 应用建模，然后将它们与应用中的其他资源双向连接。
+
+<Steps>
+
+1. ### 在 AppHost 中为 Rust 应用建模
+
+    将 Rust 托管集成添加到 AppHost，然后为每个 Rust 应用声明一个资源。[在 AppHost 中设置 Rust 应用](/zh-cn/integrations/frameworks/rust/rust-host/)一文通过并排的 TypeScript 和 C# 示例，介绍了每项功能：终结点和运行状况检查、Cargo 功能、二进制文件、工作区成员、配置文件和目标三元组、程序参数、证书信任、调试和发布。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/frameworks/rust/rust-host/'>
+        在 AppHost 中设置 Rust 应用
+    </LinkButton>
+
+2. ### 与 Rust 应用双向连接
+
+    当从其他资源引用 Rust 应用时，Aspire 会将应用的 URL 注入该资源。当从 Rust 应用引用其他资源时，Aspire 会将这些资源的连接信息注入应用的环境。有关环境变量参考、C#、Go、Python 和 TypeScript 示例，以及 Rust 应用如何读取 Aspire 配置并向仪表板发送遥测，请参阅[连接到 Rust 应用](/zh-cn/integrations/frameworks/rust/rust-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/frameworks/rust/rust-connect/'>
+        连接到 Rust 应用
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [学习 Rust](https://www.rust-lang.org/learn)
+- [Cargo 手册](https://doc.rust-lang.org/cargo/)
+- [OpenTelemetry Rust](https://opentelemetry.io/docs/languages/rust/)
+- [Aspire 集成概述](/zh-cn/integrations/overview/)

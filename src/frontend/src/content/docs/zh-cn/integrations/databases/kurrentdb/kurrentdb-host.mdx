@@ -1,0 +1,332 @@
+---
+title: 在 AppHost 中设置 KurrentDB
+seoTitle: "在 Aspire AppHost 中设置 KurrentDB：托管集成"
+description: 了解如何使用 Aspire KurrentDB 托管集成在 Aspire 解决方案中编排和配置 KurrentDB 资源。
+---
+
+import { Aside, Badge, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+import LearnMore from '@components/LearnMore.astro';
+import ThemeImage from '@components/ThemeImage.astro';
+import kurrentIcon from '@assets/icons/kurrent-icon.png';
+import kurrentLightIcon from '@assets/icons/kurrent-light-icon.png';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<ThemeImage
+  light={kurrentLightIcon}
+  dark={kurrentIcon}
+  alt="KurrentDB 徽标"
+  width={100}
+  height={100}
+  zoomable={false}
+  classOverride="float-inline-left icon"
+/>
+
+本文是 Aspire KurrentDB 托管集成的参考。它列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 KurrentDB 资源建模的 AppHost API。
+
+如果你刚接触 KurrentDB 集成，请从 [KurrentDB 集成入门](/zh-cn/integrations/databases/kurrentdb/kurrentdb-get-started/) 指南开始。有关使用方应用如何读取本页公开的连接信息，请参阅[连接到 KurrentDB](../kurrentdb-connect/)。
+
+## 安装
+
+若要开始构建使用 KurrentDB 的 Aspire 应用，请安装 [📦 CommunityToolkit.Aspire.Hosting.KurrentDB](https://nuget.org/packages/CommunityToolkit.Aspire.Hosting.KurrentDB) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.KurrentDB" />
+
+或者，选择手动安装方法：
+
+```csharp title="AppHost.cs"
+#:package CommunityToolkit.Aspire.Hosting.KurrentDB@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="CommunityToolkit.Aspire.Hosting.KurrentDB" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.KurrentDB
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会在 `aspire.config.json` 中添加 KurrentDB 托管集成包：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.KurrentDB": "*"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.KurrentDB
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会在 `aspire.config.json` 中添加 KurrentDB 托管集成包：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "CommunityToolkit.Aspire.Hosting.KurrentDB": "*"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 KurrentDB 资源
+
+在 AppHost 项目中安装托管集成后，可以添加 KurrentDB 资源，如以下示例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var kurrentdb = builder.AddKurrentDB("kurrentdb");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(kurrentdb);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const kurrentdb = await builder.addKurrentDB("kurrentdb");
+
+const exampleProject = await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj");
+await exampleProject.withReference(kurrentdb);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	kurrentdb := builder.AddKurrentDB("kurrentdb")
+
+	exampleProject := builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+	exampleProject.WithReference(kurrentdb)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 当 Aspire 将容器映像添加到 AppHost 时（如前面的示例中使用 `docker.kurrent.io/kurrent-latest/kurrentdb` 映像所示），它会在本地计算机上创建新的 KurrentDB 实例。
+
+1. AppHost 的引用调用会在使用方项目中配置一个连接，其名称与所引用的 KurrentDB 资源相同，例如前面示例中的 `kurrentdb`。
+
+</Steps>
+
+<Aside type="note">
+    当你从 AppHost 引用 KurrentDB 资源时，Aspire 会向使用方项目提供若干属性，例如连接 URI、主机名和端口号。有关这些属性的完整列表和各语言连接示例，请参阅[连接到 KurrentDB](../kurrentdb-connect/)。
+</Aside>
+
+## 添加带数据卷的 KurrentDB 资源
+
+按下例为 KurrentDB 资源添加数据卷：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var kurrentdb = builder.AddKurrentDB("kurrentdb")
+    .WithDataVolume();
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(kurrentdb);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const kurrentdb = await builder.addKurrentDB("kurrentdb");
+await kurrentdb.withDataVolume();
+
+const exampleProject = await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj");
+await exampleProject.withReference(kurrentdb);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	kurrentdb := builder.AddKurrentDB("kurrentdb")
+	kurrentdb.WithDataVolume()
+
+	exampleProject := builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+	exampleProject.WithReference(kurrentdb)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+数据卷用于在容器的生命周期之外持久保存 KurrentDB 数据。数据卷装载在 KurrentDB 容器中的 `/var/lib/kurrentdb` 路径，如果未提供 `name` 参数，则会随机生成名称。有关数据卷的详细信息，以及为何优先使用数据卷而不是[绑定装载](#添加带数据绑定装载的-kurrentdb-资源)，请参阅 [Docker 文档：卷](https://docs.docker.com/engine/storage/volumes)。
+
+## 添加带数据绑定装载的 KurrentDB 资源
+
+按下例为 KurrentDB 资源添加数据绑定装载：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var kurrentdb = builder.AddKurrentDB("kurrentdb")
+    .WithDataBindMount(source: @"C:\KurrentDB\Data");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(kurrentdb);
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const kurrentdb = await builder.addKurrentDB("kurrentdb");
+await kurrentdb.withDataBindMount("C:\\KurrentDB\\Data");
+
+const exampleProject = await builder.addDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj");
+await exampleProject.withReference(kurrentdb);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	kurrentdb := builder.AddKurrentDB("kurrentdb")
+	kurrentdb.WithDataBindMount(`C:\KurrentDB\Data`)
+
+	exampleProject := builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+	exampleProject.WithReference(kurrentdb)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+    与[卷](https://docs.docker.com/engine/storage/volumes/)相比，数据[绑定装载](https://docs.docker.com/engine/storage/bind-mounts/)的功能有限；卷提供更好的性能、可移植性和安全性，因此更适合生产环境。但是，绑定装载允许直接访问和修改主机系统上的文件，非常适合需要实时更改的开发和测试。
+</Aside>
+
+数据绑定装载依赖主机的文件系统，在容器重启之间保留 KurrentDB 数据。数据绑定装载在 KurrentDB 容器中装载到主机上的 `C:\KurrentDB\Data`（Windows）或 `/KurrentDB/Data`（Unix）路径。有关数据绑定装载的详细信息，请参阅 [Docker 文档：绑定装载](https://docs.docker.com/engine/storage/bind-mounts)。
+
+## 托管集成运行状况检查
+
+KurrentDB 托管集成会自动为 KurrentDB 资源添加运行状况检查。该运行状况检查验证 KurrentDB 实例正在运行，并且可以与其建立连接。该运行状况检查已连接到 `/health` HTTP 终结点——必须先通过所有已注册的运行状况检查，应用才会被视为已准备好接受流量。

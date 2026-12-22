@@ -1,0 +1,208 @@
+---
+title: 'OpenTelemetry Collector 集成：托管'
+description: 使用 Community Toolkit 托管集成配置 OpenTelemetry Collector 容器，并将 Aspire 资源遥测路由到该容器。
+---
+
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+本文介绍用于添加 OpenTelemetry Collector 资源并将遥测路由到该资源的 AppHost API。有关此集成的简介，请参阅 [OpenTelemetry Collector 集成](/zh-cn/integrations/observability/opentelemetry-collector/opentelemetry-collector-get-started/)。
+
+## 安装
+
+在 AppHost 项目中安装 [📦 CommunityToolkit.Aspire.Hosting.OpenTelemetryCollector](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.OpenTelemetryCollector) 包：
+
+<InstallPackage packageName="CommunityToolkit.Aspire.Hosting.OpenTelemetryCollector" />
+
+## 添加 OpenTelemetry Collector 资源
+
+调用 `AddOpenTelemetryCollector` 并传入资源名称，然后调用 `WithConfig` 将 Collector 配置文件装载到容器中。`WithOpenTelemetryCollectorRouting` 转发来自特定资源的遥测：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const collector = await builder.addOpenTelemetryCollector('otel-collector');
+await collector.withConfig('./otel-collector-config.yaml');
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withOpenTelemetryCollectorRouting(collector);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var collector = builder.AddOpenTelemetryCollector("otel-collector")
+    .WithConfig("./otel-collector-config.yaml");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithOpenTelemetryCollectorRouting(collector);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+`WithConfig` 将指定文件绑定装载到容器中的 `/config/{filename}`，并通过 `--config` 将该路径传递给 Collector。例如，`./otel-collector-config.yaml` 会装载到 `/config/otel-collector-config.yaml`。
+
+<Aside type="caution">
+  该集成会公开 OTLP 终结点，但 Collector 配置仍需要匹配的 OTLP 接收器和
+  管道定义。请确保配置文件中的接收器端口和协议与资源上启用的终结点
+  选项一致。
+</Aside>
+
+## 路由来自所有兼容资源的遥测
+
+在 Collector 资源上调用 `WithAppForwarding`，为具有 `OtlpExporterAnnotation` 的应用程序资源配置转发。这包括已配置 OTLP 导出器的资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const collector = await builder.addOpenTelemetryCollector('otel-collector');
+await collector.withConfig('./otel-collector-config.yaml');
+await collector.withAppForwarding();
+
+await builder.addDotnetProject('api', '../Api/Api.csproj');
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var collector = builder.AddOpenTelemetryCollector("otel-collector")
+    .WithConfig("./otel-collector-config.yaml")
+    .WithAppForwarding();
+
+builder.AddDotnetProject("api", "../Api/Api.csproj");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+该集成会对在 AppHost 启动之前发现的兼容资源应用相同的路由行为。当只有特定资源应把遥测发送到 Collector 时，请改用 `WithOpenTelemetryCollectorRouting`。
+
+## 配置 Collector 资源
+
+`AddOpenTelemetryCollector` 接受一个设置回调。这些设置控制容器映像、OTLP 终结点和运行状况检查：
+
+| 设置                       | 默认值                                                                            | 说明                                                             |
+| -------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `Image`                    | `open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib` | Collector 映像路径。                                             |
+| `Registry`                 | `ghcr.io`                                                                         | 容器映像注册表。                                                 |
+| `CollectorTag`             | `latest`                                                                          | Collector 映像标记。                                             |
+| `EnableGrpcEndpoint`       | `true`                                                                            | 在容器端口 `4317` 上公开 OTLP gRPC 终结点。                       |
+| `EnableHttpEndpoint`       | `true`                                                                            | 在容器端口 `4318` 上公开 OTLP HTTP 终结点。                       |
+| `ForceNonSecureReceiver`   | `false`                                                                           | 当 Aspire 配置为 HTTPS 时，使 OTLP 接收器保持 HTTP。             |
+| `DisableHealthcheck`       | `false`                                                                           | 禁用 Collector 运行状况终结点和 Aspire 运行状况检查。            |
+
+`CollectorImage` 是一个只读设置，返回合并后的注册表和映像路径。要更改映像，请分别配置 `Registry`、`Image` 和 `CollectorTag`。
+
+添加资源时在回调中设置：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const collector = await builder.addOpenTelemetryCollector(
+  'otel-collector',
+  async (settings) => {
+    await settings.enableHttpEndpoint.set(false);
+    await settings.collectorTag.set('0.135.0');
+  }
+);
+await collector.withConfig('./otel-collector-config.yaml');
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var collector = builder.AddOpenTelemetryCollector("otel-collector", settings =>
+{
+    settings.EnableHttpEndpoint = false;
+    settings.CollectorTag = "0.135.0";
+})
+    .WithConfig("./otel-collector-config.yaml");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+该示例禁用了 Aspire 的 HTTP 终结点公开，并选择特定的映像标记。此设置不会更改已装载的 Collector 配置中的接收器。请选择与配置所支持的 Collector 版本匹配的映像标记。
+
+## Collector 终结点
+
+该资源公开以下终结点属性：
+
+| 资源属性        | 终结点名称    | 容器端口      | 说明                          |
+| --------------- | ------------- | ------------- | ----------------------------- |
+| `GrpcEndpoint`  | `grpc`        | `4317`        | OTLP gRPC 接收器终结点。      |
+| `HttpEndpoint`  | `http`        | `4318`        | OTLP HTTP 接收器终结点。      |
+
+两个终结点默认均启用。当 Aspire 配置为 HTTPS 时，该集成会将启用的终结点配置为 HTTPS，并将证书路径传递给 Collector。将 `ForceNonSecureReceiver` 设置为 `true` 可使这些接收器保持 HTTP。
+
+当 `WithOpenTelemetryCollectorRouting` 配置资源时，它会从该资源读取 `OTEL_EXPORTER_OTLP_PROTOCOL`（默认为 `grpc`），并将其值用作 Collector 终结点名称。请将其设置为 `grpc` 或 `http`，分别对应 `GrpcEndpoint` 和 `HttpEndpoint`。标准 OTLP 值 `http/protobuf` 和 `http/json` 不是终结点名称，无法通过此帮助器解析。该资源还会先等待 Collector 变为正常状态，然后再启动。
+
+## 托管集成运行状况检查
+
+运行状况检查默认启用。该集成在容器端口 `13233` 上配置 Collector 的 `health_check` 扩展，并注册针对 `/health` 的 HTTP 运行状况检查。将 `DisableHealthcheck` 设置为 `true` 可禁用此终结点和检查。
+
+## 导出的 AppHost API
+
+该包导出以下 API：
+
+| API                                                       | 说明                                                                                            |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `AddOpenTelemetryCollector(name, configureSettings?)`     | 添加 Collector 容器资源，并可选择配置其设置。                                                   |
+| `WithConfig(configPath)`                                  | 装载配置文件并将其容器路径传递给 Collector。                                                    |
+| `WithOpenTelemetryCollectorRouting(collectorBuilder)`     | 将资源的 OTLP 遥测路由到指定 Collector，并等待其变为正常状态。                                 |
+| `WithAppForwarding()`                                     | 将所有兼容的应用程序资源路由到 Collector。                                                      |
+| `GrpcEndpoint`                                            | 获取资源的 gRPC 终结点引用。                                                                    |
+| `HttpEndpoint`                                            | 获取资源的 HTTP 终结点引用。                                                                    |
+
+`OpenTelemetryCollectorSettings` 类公开 `CollectorTag`、`Registry`、`Image`、`CollectorImage`、`ForceNonSecureReceiver`、`EnableGrpcEndpoint`、`EnableHttpEndpoint` 和 `DisableHealthcheck`。`CollectorImage` 为只读；其他设置可配置。
+
+## 另请参阅
+
+- [OpenTelemetry Collector 集成](/zh-cn/integrations/observability/opentelemetry-collector/opentelemetry-collector-get-started/)
+- [OpenTelemetry Collector 文档](https://opentelemetry.io/docs/collector/)
+- [OpenTelemetry Collector 配置](https://opentelemetry.io/docs/collector/configuration/)

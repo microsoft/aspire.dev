@@ -5,6 +5,7 @@ import {
 import { createFilterHistory } from './filter-history';
 import { emptyResultsMessage } from './empty-results';
 import { setSearchActiveFilters } from '../search/search-empty-state';
+import { MEDIA, matchesMedia } from '@utils/breakpoints';
 
 class ResourceBrowser extends HTMLElement {
   private controller?: AbortController;
@@ -250,7 +251,7 @@ class ResourceBrowser extends HTMLElement {
         const panel = group.querySelector<HTMLElement>('.browse-filter-panel')!;
         panel.style.removeProperty('left');
         panel.style.removeProperty('--browse-options-height');
-        if (!matchMedia('(max-width: 599px)').matches) {
+        if (!matchesMedia(MEDIA.mobile)) {
           panel.style.left = '0';
           const box = panel.getBoundingClientRect();
           panel.style.left = `${Math.min(0, viewportWidth - 16 - box.right)}px`;

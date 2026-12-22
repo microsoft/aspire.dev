@@ -1,0 +1,630 @@
+---
+title: TypeScript AppHost 项目结构
+seoTitle: Aspire TypeScript AppHost 项目结构概述
+description: 了解构成 TypeScript AppHost 项目的文件和配置——入口点、包清单、依赖项，以及 AppHost 如何运行 Aspire 资源。
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import FileTree from 'starlight-plugin-icons/components/FileTree.astro';
+import LearnMore from '@components/LearnMore.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+使用 `aspire new` 创建 TypeScript AppHost 时，CLI 会生成如下结构的项目：
+
+<FileTree>
+
+- my-apphost/
+  - .aspire/modules/  生成的 TypeScript SDK（请勿编辑）
+    - aspire.mts
+    - base.mts
+    - transport.mts
+  - apphost.mts  AppHost 入口点
+  - aspire.config.json  Aspire 配置
+  - package.json
+  - tsconfig.apphost.json
+
+</FileTree>
+
+当你在已有根 `package.json` 的现有 JavaScript 或 TypeScript 应用中运行 `aspire init --language typescript` 时，Aspire 会在嵌套的 `aspire-apphost/` 包中创建 AppHost。根 `aspire.config.json` 指向 `aspire-apphost/apphost.mts`，根 `package.json` 会获得 Aspire 委托脚本，从而让现有应用包保留自己的模块和工具链设置：
+
+<FileTree>
+
+- my-existing-app/
+  - aspire-apphost/
+    - .aspire/modules/  生成的 TypeScript SDK（请勿编辑）
+      - aspire.mts
+      - base.mts
+      - transport.mts
+    - apphost.mts  AppHost 入口点
+    - package.json
+    - tsconfig.apphost.json
+  - aspire.config.json  Aspire 配置
+  - package.json  带有 Aspire 委托脚本的现有应用包
+
+</FileTree>
+
+## aspire.config.json
+
+`aspire.config.json` 文件是 AppHost 的中心配置。它取代了较早的 `.aspire/settings.json` 和 `apphost.run.json` 文件。
+
+```json title="aspire.config.json"
+{
+  "appHost": {
+    "path": "apphost.mts",
+    "language": "typescript/nodejs"
+  },
+  "packages": {
+    "Aspire.Hosting.JavaScript": "%ASPIRE_VERSION%"
+  },
+  "profiles": {
+    "https": {
+      "applicationUrl": "https://localhost:17127;http://localhost:15118",
+      "environmentVariables": {
+        "ASPIRE_DASHBOARD_OTLP_ENDPOINT_URL": "https://localhost:21169",
+        "ASPIRE_RESOURCE_SERVICE_ENDPOINT_URL": "https://localhost:22260"
+      }
+    }
+  }
+}
+```
+
+### 关键部分
+
+| 部分 | 说明 |
+|------|------|
+| `appHost.path` | AppHost 入口点的路径（`apphost.mts`） |
+| `appHost.language` | 语言运行时（`typescript/nodejs`） |
+| `packages` | 托管集成包及其版本。由 `aspire add` 自动添加。 |
+| `profiles` | 包含仪表板 URL 和环境变量的启动配置文件 |
+
+### 添加并还原集成
+
+在 AppHost 根目录下使用 `aspire add` 添加托管集成。CLI 会把包添加到 `packages` 部分、还原 AppHost 依赖项，并重新生成 `.aspire/modules/` 中的 TypeScript SDK：
+
+```bash title="Add an integration"
+aspire add redis
+```
+
+这会更新 `aspire.config.json`，以便下次运行 AppHost 时还原该包：
+
+```json title="aspire.config.json" ins={4}
+{
+  "packages": {
+    "Aspire.Hosting.JavaScript": "%ASPIRE_VERSION%",
+    "Aspire.Hosting.Redis": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+当你想在不启动 AppHost 的情况下重新生成 `.aspire/modules/` 时（例如切换分支、更新包版本或准备 CI 作业之后），请运行 `aspire restore`：
+
+```bash title="Restore a TypeScript AppHost"
+aspire restore
+```
+
+### 用于本地开发的项目引用
+
+你可以使用 `.csproj` 路径而不是版本号来引用本地托管集成项目：
+
+```json title="aspire.config.json"
+{
+  "packages": {
+    "MyIntegration": "../src/MyIntegration/MyIntegration.csproj"
+  }
+}
+```
+
+<LearnMore>
+  有关构建可与 TypeScript AppHost 配合使用的托管集成的详细信息，请参阅[多语言集成](/zh-cn/extensibility/multi-language-integration-authoring/)。
+</LearnMore>
+
+## .aspire/modules/ 目录
+
+AppHost 根目录下的 `.aspire/modules/` 目录包含生成的 TypeScript SDK。它由 Aspire CLI 自动创建和更新——**请勿编辑这些文件**。
+
+| 文件 | 用途 |
+|------|------|
+| `aspire.mts` | 为所有已安装集成生成的强类型 API |
+| `base.mts` | 基类型和句柄基础结构 |
+| `transport.mts` | JSON-RPC 传输层 |
+
+SDK 会在以下情况重新生成：
+
+- 运行 `aspire add` 添加或更新集成时
+- 运行 `aspire run` 或 `aspire start` 且包列表发生变化时
+- 运行 `aspire restore` 手动重新生成时
+
+你的 `apphost.mts` 会从此 SDK 导入：
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+```
+
+<Aside type="tip">
+将 `.aspire/` 添加到你的 `.gitignore` ——它包含生成的产物，随时可以从 `aspire.config.json` 重新创建。
+</Aside>
+
+## apphost.mts
+
+AppHost 的入口点。你在此定义应用程序的资源及其关系：
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const cache = await builder.addRedis("cache");
+
+const api = await builder
+    .addNodeApp("api", "./api", "src/index.ts")
+    .withHttpEndpoint({ env: "PORT" })
+    .withReference(cache);
+
+await builder.build().run();
+```
+
+<Aside type="note">
+使用低于 13.4 的 Aspire CLI 版本创建的项目使用的是 `apphost.ts` 和 `./.modules/`。它们在 Aspire 13.4 上仍可正常工作。
+有关兼容性详细信息和可选的迁移步骤，请参阅 [Aspire 13.4 发行说明中的旧版 `apphost.ts` 项目](/zh-cn/whats-new/aspire-13-4/#旧版-apphostts-项目134-之前)。
+</Aside>
+
+## 使用 appsettings.json 进行配置
+
+TypeScript AppHost 从 `apphost.mts` 旁边的 JSON 文件读取配置。向 AppHost 添加 `appsettings.json` 文件后，Aspire 会在启动时将其加载到 AppHost 的配置中。你可以通过生成器提供的配置访问器在 `apphost.mts` 中读取生效值。
+
+<FileTree>
+
+- example-app/
+  - .aspire/modules/
+  - apphost.mts
+  - aspire.config.json
+  - appsettings.json  基础配置
+  - appsettings.Development.json  特定于环境的替代值
+  - appsettings.Production.json  特定于环境的替代值
+  - package.json
+
+</FileTree>
+
+先使用纯 JSON 的基础设置。设置可以是平铺的（如 `message`），也可以分组到嵌套对象中（如 `deployment.region`）。键匹配不区分大小写，因此在 TypeScript 项目中 camelCase 很自然：
+
+```json title="appsettings.json"
+{
+  "message": "From appsettings.json",
+  "deployment": {
+    "region": "westus"
+  }
+}
+```
+
+只存在 `appsettings.json` 时，按关键字读取平铺值。对于嵌套值，使用 `:` 分隔 JSON 路径的每一层。如果找不到键，`getConfigValue()` 方法返回 `null`：
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const configuration = await builder.getConfiguration();
+
+const message = await configuration.getConfigValue('message');
+// message === 'From appsettings.json';
+
+const region = await configuration.getConfigValue('deployment:region');
+// region === 'westus';
+```
+
+### 特定于环境的设置
+
+Aspire 总是先加载 `appsettings.json`，然后在其上叠加 `appsettings.{Environment}.json`。传给 `--environment` 的值会替换文件名中的 `{Environment}`。例如，`--environment Development` 加载 `appsettings.Development.json`，而 `--environment Production` 加载 `appsettings.Production.json`。
+
+特定于环境的文件会覆盖 `appsettings.json` 中匹配的值。AppHost 启动时，可通过 `getConfiguration()` 获取合并后的配置。
+
+#### 开发环境
+
+添加 Development 替代值：
+
+```json title="appsettings.Development.json"
+{
+  "message": "From appsettings.Development.json",
+  "deployment": {
+    "region": "westus2"
+  }
+}
+```
+
+使用 `Development` 环境启动 AppHost：
+
+```bash title="Start with Development settings"
+aspire start --environment Development
+```
+
+`apphost.mts` 中的查找现在返回 Development 的值：
+
+```typescript title="apphost.mts — Development values"
+const message = await configuration.getConfigValue('message');
+// message === 'From appsettings.Development.json';
+
+const region = await configuration.getConfigValue('deployment:region');
+// region === 'westus2';
+```
+
+#### 生产环境
+
+添加 Production 替代值：
+
+```json title="appsettings.Production.json"
+{
+  "message": "From appsettings.Production.json",
+  "deployment": {
+    "region": "eastus2"
+  }
+}
+```
+
+使用 `Production` 环境启动 AppHost：
+
+```bash title="Start with Production settings"
+aspire start --environment Production
+```
+
+相同的查找现在返回 Production 的值：
+
+```typescript title="apphost.mts — Production values"
+const message = await configuration.getConfigValue('message');
+// message === 'From appsettings.Production.json';
+
+const region = await configuration.getConfigValue('deployment:region');
+// region === 'eastus2';
+```
+
+<LearnMore>
+  有关运行选项的完整列表，请参阅 [`aspire start` CLI 参考](/zh-cn/reference/cli/commands/aspire-start/)。
+</LearnMore>
+
+<Aside type="note">
+Aspire 会在 `apphost.mts` 所在的同一目录中查找 `appsettings.json` 和 `appsettings.{Environment}.json`。如果有多个机制设置了活动环境，`--environment` 优先于 `DOTNET_ENVIRONMENT` 和 `ASPIRE_ENVIRONMENT`。环境变量和命令行参数的优先级高于这两个 JSON 文件，因此你可以在运行时覆盖设置，而无需编辑 JSON。
+</Aside>
+
+## 包管理器
+
+Aspire CLI 在 **AppHost 根目录**（即包含 `apphost.mts` 和 `aspire.config.json` 的目录）支持以下包管理器。CLI 通过检查包管理器信号（包括 `package.json` 中的 `packageManager` 字段、锁文件以及 AppHost 根目录中的包管理器配置）来选择其中之一。
+
+| 包管理器 | 检测信号 | 版本要求 |
+|---|---|---|
+| npm | `packageManager`、`package-lock.json`，或没有其他信号 | npm 10 或更高版本；npm 为默认值 |
+| pnpm | `packageManager` 或 `pnpm-lock.yaml` | pnpm 10 或更高版本 |
+| Yarn | `packageManager`、`yarn.lock`、`.yarnrc.yml` 或 `.yarn/` | Yarn 4 或更高版本（Berry） |
+| Bun | `packageManager`、`bun.lock` 或 `bun.lockb` | Bun 1.2 或更高版本 |
+| Deno | `packageManager`、`deno.lock`、`deno.json` 或 `deno.jsonc` | Deno 2 或更高版本 |
+| Yarn Classic (v1) | 带有 `# yarn lockfile v1` 的 `yarn.lock`，或带 `yarn@1.x` 的 `packageManager` | 不受支持 |
+
+此策略仅适用于 **AppHost 根目录**。AppHost 所编排的应用——例如使用 <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddNodeApp" /> 添加的 Node.js 服务、Bun 来宾应用或工作区包——可以使用其自身工具链所需的任何包管理器；它们独立于 AppHost 根目录的工具链。
+
+Aspire 端到端测试使用具有代表性的 `packageManager` 固定值（如 `npm@10.0.0`、`pnpm@10.0.0`、`yarn@4.14.1` 和 `bun@1.2.0`）覆盖 TypeScript AppHost。这些经过测试的版本是受支持范围内的代表性版本，而不是你可以使用的唯一版本。
+
+<Aside type="caution">
+**不支持 Yarn Classic (v1)。** 如果 Aspire CLI 检测到 Yarn Classic 锁文件（`# yarn lockfile v1`）或 `package.json` 中形如 `"yarn@1.x"` 的 `packageManager` 字段，它会抛出错误并停止。请升级到 Yarn 4 或更高版本，或改用 npm、pnpm、Bun 或 Deno。
+
+要升级到 Yarn 4，请运行：
+
+```bash title="Upgrade to Yarn 4"
+corepack enable yarn
+corepack use yarn@stable
+```
+</Aside>
+
+## package.json
+
+生成的 `package.json` 包含便捷脚本和所需的 Node.js 版本：
+
+```json title="package.json"
+{
+  "name": "my-apphost",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "aspire:lint": "eslint apphost.mts",
+    "aspire:start": "aspire run",
+    "aspire:build": "tsc -p tsconfig.apphost.json",
+    "aspire:dev": "tsc --watch -p tsconfig.apphost.json",
+    "lint": "npm run aspire:lint",
+    "dev": "npm run aspire:start",
+    "build": "npm run aspire:build",
+    "watch": "npm run aspire:dev"
+  },
+  "engines": {
+    "node": "^20.19.0 || ^22.13.0 || >=24"
+  }
+}
+```
+
+有了 `dev` 脚本，你也可以使用 `npm run dev`（或所用工具链的等效命令，例如 `bun run dev` 或 `pnpm run dev`）启动 AppHost。
+
+### 支持的 Node.js 引擎
+
+使用 Node.js 时，TypeScript AppHost 以 `aspire init` 写入生成的 AppHost `package.json` 中的引擎范围为目标。Deno 和 Bun 使用各自的运行时运行 AppHost：
+
+```json title="package.json — supported engines.node"
+{
+  "engines": {
+    "node": "^20.19.0 || ^22.13.0 || >=24"
+  }
+}
+```
+
+支持的范围是：
+
+- **Node.js 20.19+** ——受支持。
+- **Node.js 22.13+**（22.x LTS）——受支持。
+- **Node.js 24.x 及更高版本**——由生成的 `engines.node` 约束提供支持。
+
+不支持较旧的 Node.js 版本。包管理器可能会在安装时强制执行 `engines.node`（例如 pnpm 默认如此，而 npm 仅在配置了 `engine-strict` 时才执行），因此即使某个工具链只发出警告，最好也将不受支持的运行时视为已阻止。
+
+<Aside type="note">
+如果你将 `engines.node` 放宽到生成的约束之外，你需要自行承担兼容性责任。Aspire CLI 行为、TypeScript SDK 生成以及 `tsc --noEmit` 启动验证都是针对上面列出的范围进行测试的。
+</Aside>
+
+## 包管理器工具链
+
+Aspire CLI 会自动检测你的 TypeScript AppHost 工具链，并相应调整安装和运行命令。支持以下工具链：**npm**（默认）、**Bun**、**Yarn**、**pnpm** 和 **Deno**。
+
+### 工具链检测
+
+检测遵循[受支持的 AppHost 根目录包管理器](#包管理器)策略。CLI 通过检查 AppHost 目录及其父目录（最多八层）来确定工具链。它按以下顺序检查：
+
+<Steps>
+
+1. `package.json` 中的 `packageManager` 字段——例如 `"packageManager": "pnpm@10.0.0"`。
+2. 工具链标记：`bun.lock` 或 `bun.lockb` → Bun；`pnpm-lock.yaml` → pnpm；`yarn.lock`、`.yarnrc.yml` 或 `.yarn/` 目录 → Yarn；`deno.lock`、`deno.json` 或 `deno.jsonc` → Deno。
+3. 如果未找到任何内容，则使用 npm 作为默认值。
+
+</Steps>
+
+搜索会向上遍历父目录，因此嵌套的 AppHost 会自动采用工作区级的 `packageManager` 设置或锁文件。
+
+### 声明你的工具链
+
+固定工具链的推荐方式是使用 `package.json` 中的 `packageManager` 字段，Aspire 会用它来检测工具链。该字段也被 [Node.js Corepack](https://nodejs.org/api/corepack.html) 用于 Yarn 和 pnpm 等包管理器：
+
+<Tabs syncKey="toolchain">
+<TabItem label="npm (default)" icon="npm">
+
+无需额外配置——npm 是默认值。如果你想显式固定 npm，请设置 `packageManager` 字段：
+
+```json title="package.json" ins={2}
+{
+  "packageManager": "npm@10.0.0",
+  "name": "my-apphost",
+  "private": true,
+  "type": "module"
+}
+```
+
+</TabItem>
+<TabItem label="pnpm" icon="pnpm">
+
+```json title="package.json" ins={2}
+{
+  "packageManager": "pnpm@10.0.0",
+  "name": "my-apphost",
+  "private": true,
+  "type": "module"
+}
+```
+
+</TabItem>
+<TabItem label="Yarn" icon="seti:yarn">
+
+```json title="package.json" ins={2}
+{
+  "packageManager": "yarn@4.14.1",
+  "name": "my-apphost",
+  "private": true,
+  "type": "module"
+}
+```
+
+</TabItem>
+<TabItem label="Bun"  icon="bun">
+
+```json title="package.json" ins={2}
+{
+  "packageManager": "bun@1.2.0",
+  "name": "my-apphost",
+  "private": true,
+  "type": "module"
+}
+```
+
+</TabItem>
+</Tabs>
+
+或者，提交特定于工具链的锁文件（`pnpm-lock.yaml`、`yarn.lock`、`bun.lock` 等）也足以进行检测。
+
+### 各工具链的安装和运行命令
+
+检测到非 npm 工具链时，CLI 会替换为匹配的命令：
+
+| 工具链 | 安装命令 | 执行命令 | 监视命令 |
+|-----------|----------------|-----------------|---------------|
+| npm | `npm install` | `npx tsx ...` | `npx nodemon ...` |
+| pnpm | `pnpm install` | `pnpm exec tsx ...` | `pnpm exec nodemon ...` |
+| Yarn | `yarn install` | `yarn exec tsx ...` | `yarn exec nodemon ...` |
+| Bun | `bun install` | `bun run {appHostFile}` | `bun --watch run {appHostFile}` |
+| Deno | `deno install` | `deno run -A --unstable-sloppy-imports {appHostFile}` | `deno run -A --unstable-sloppy-imports --check --watch {appHostFile}` |
+
+:::note
+Bun 内置 TypeScript 支持，因此它可以直接运行 `apphost.mts`，无需 `tsx`。
+:::
+
+### 将 Deno 用作 AppHost 运行时
+
+安装 Deno 2 或更高版本，并通过 Deno 配置文件、锁文件或形如 `"deno@2.0.0"` 的 `packageManager` 条目来选择它。生成的 AppHost 模块和资源 API 保持不变。这与[托管 Deno 应用程序](/zh-cn/integrations/frameworks/deno/deno-host/)不同：<ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddDenoApp" /> 为来宾资源建模，并不选择 AppHost 运行时。
+
+Aspire 使用 `deno install` 还原依赖项，并使用 `deno check` 验证 AppHost。Deno 使用自己的配置而不是 `tsconfig.apphost.json`。监视模式使用 Deno 原生监视器，并在每次重启时检查类型，不使用 `tsx` 或 `nodemon`。CLI 会拒绝 Deno 1.x。
+
+:::caution[AppHost 权限]
+Aspire 使用 `--allow-all` 启动 Deno AppHost，因为 AppHost 需要环境、文件系统、网络和进程访问权限来编排资源。这不是 Deno 沙盒：请只运行你信任的 AppHost 代码和集成。
+:::
+
+### aspire doctor 检查
+
+`aspire doctor` 命令会检查所选工具链可执行文件是否可用。如果检测到 Bun、Yarn、pnpm 或 Deno 但未安装，该命令会报告错误并提供安装指导。对于 Deno，它还会检查 Deno 2 的最低版本。
+
+```bash title="Aspire CLI"
+aspire doctor
+```
+
+## 异步链式调用
+
+TypeScript AppHost 支持生成器方法的流畅链式调用——例如 `builder.addContainer(...).withReference(...)`——因此你可以用紧凑、可读的风格构建资源图。从 Aspire 13.4 开始，生成的 SDK 将这一点扩展到**所有**返回可链式包装类型的生成异步方法：环境帮助器、执行上下文查询和终结点属性访问器。
+
+以前，使用这些方法需要拆分链或使用双重 `await`：
+
+```typescript title="apphost.ts (before)"
+// Two separate awaits were needed when chaining through async wrapper-returning methods
+const envContext = await builder.environment();
+const isDevelopment = await envContext.isDevelopment();
+```
+
+现在你可以使用**单个 `await`** 链式调用它们：
+
+```typescript title="apphost.ts (after)"
+const isDevelopment = await builder.environment().isDevelopment();
+const isRunMode = await context.executionContext().isRunMode();
+const endpointHost = await container.getEndpoint("http").property(EndpointProperty.Host);
+```
+
+这之所以可行，是因为代码生成器现在会为所有返回类型本身是可链式包装的生成异步方法发出 thenable 包装器。
+
+<Aside type="note">
+thenable 包装器会自动生成——你无需更改 `aspire.config.json` 或运行任何额外命令。升级 `Aspire.Hosting.JavaScript` 包版本后，重新运行 `aspire run` 或 `aspire restore` 会用更新后的类型重新生成 `.aspire/modules/` SDK。
+</Aside>
+
+## 启动前的 TypeScript 验证
+
+在启动 TypeScript AppHost 之前，Aspire CLI 会运行 `tsc --noEmit`（Deno 则运行 `deno check`）来检查类型错误，以防止仪表板和资源在部分损坏的状态下启动。如果你的 AppHost 有 TypeScript 编译错误，`aspire run` 和 `aspire publish` 会在 AppHost 启动之前停止并显示诊断输出：
+
+```text
+apphost.mts(22,7): error TS2322: Type 'string' is not assignable to type 'number'.
+```
+
+### 监视模式行为
+
+在基于 nodemon 的工具链中以监视模式使用 `aspire run` 时，TypeScript 验证嵌入在重启命令中。即使存在初始类型错误，监视器**仍然可以启动**——当你编辑并保存修复错误的文件时，它会自动恢复。Deno 则使用其原生的 `--watch --check` 流程。
+
+## HTTPS 开发证书
+
+使用 HTTPS 启动配置文件运行 TypeScript AppHost 时，Aspire CLI
+需要你的机器上存在受信任的 HTTPS 开发证书。
+与通常在 `PATH` 上装有 .NET SDK 的 .NET AppHost 用户不同，TypeScript
+AppHost 用户可能没有可用的 `dotnet`，因此 Aspire CLI 提供了自己的
+证书管理命令。
+
+如果在运行 `aspire run` 时看到类似以下内容的错误：
+
+```text
+Unable to configure HTTPS endpoint. No server certificate was specified, and the default
+developer certificate could not be found or is out of date. To generate and trust a
+developer certificate run 'aspire certs trust'. For more information on configuring
+HTTPS see https://aspire.dev/docs/.
+```
+
+请运行以下命令创建并信任开发证书：
+
+```bash title="Aspire CLI"
+aspire certs trust
+```
+
+<Aside type="tip">
+  如果在运行 `aspire certs trust` 后仍看到证书错误，请先尝试
+  清理现有证书：
+
+  ```bash title="Aspire CLI"
+  aspire certs clean
+  aspire certs trust
+  ```
+</Aside>
+
+### 信任证书以用于出站 TLS 连接
+
+当 AppHost 代码在运行时打开到 Aspire 托管资源的 TLS 连接时（例如从自定义 AppHost 逻辑直接连接到仪表板的 OTLP 终结点），Aspire CLI 会确保 Node.js 信任与开发人员控制平面 (DCP) 相同的开发证书。CLI 会将受信任的开发证书导出到 Aspire 主目录（`ASPIRE_HOME`）下按内容寻址的 PEM 缓存中，并配置 Node.js 通过 `NODE_EXTRA_CA_CERTS` 环境变量信任该捆绑包。
+
+如果你已经为自己的证书设置了 `NODE_EXTRA_CA_CERTS`，CLI 会通过生成同时包含你的证书和 Aspire 开发证书的组合捆绑包来保留你的值，而不是覆盖你的设置。
+
+对于 Deno AppHost，Aspire 使用 `DENO_CERT` 存放受信任的 PEM 捆绑包，并通过与 Aspire 的开发证书组合来保留现有捆绑包。这在 Deno 2 的各个版本中都有效；Deno 中对 `NODE_EXTRA_CA_CERTS` 的支持从 Deno 2.8 才开始。
+
+<LearnMore>
+  有关 Aspire 中 HTTPS 证书管理的详细信息（包括特定于 Linux 的
+  设置），请参阅[证书配置](/zh-cn/app-host/certificate-configuration/)。
+</LearnMore>
+
+## 排查代码生成失败
+
+Aspire CLI 运行 TypeScript (Node.js) AppHost 时，会联系托管服务器来生成 TypeScript SDK。该服务器加载通过 NuGet 还原的包（`Aspire.Hosting.JavaScript`、`Aspire.TypeSystem` 和相关程序集）。如果 CLI 版本与 `aspire.config.json` 中的 SDK 版本在主版本、次版本、修补版本或预发布标识符上不同（不包括构建元数据），代码生成可能会失败。
+
+### CLI/SDK 版本不匹配警告
+
+在启动 AppHost 之前，CLI 会将其内置 SDK 版本与用于代码生成的 SDK 版本（`aspire.config.json` 中的 `sdk.version` 值，或 `aspire update` 期间的目标版本）进行比较。当 CLI 比 SDK 旧时，CLI 会输出警告：
+
+```text
+⚠  The installed Aspire CLI version (<CLI_VERSION>) differs from the Aspire SDK
+   version (<SDK_VERSION>) used for code generation. If you run into errors,
+   update the Aspire CLI to match or exceed the SDK version.
+```
+
+运行固定到较旧 SDK 的 AppHost 的较新 CLI 不会产生此警告，并且会忽略构建元数据。出现警告后 AppHost 仍会启动。如果代码生成成功，则无需进一步操作。如果代码生成失败，请使用 `aspire update --self` 更新 CLI。
+
+### 代码生成失败输出
+
+代码生成失败时，CLI 会立即退出并输出：
+
+```text
+❌ TypeScript (Node.js) SDK code generation failed because the installed Aspire CLI appears
+   to be incompatible with the configured Aspire SDK. Run 'aspire update' to align the CLI
+   and SDK and try again.
+ℹ  Run 'aspire update' to align the installed Aspire CLI with the configured SDK version,
+   then retry.
+ℹ  Run with '--debug' for full diagnostic details.
+```
+
+<Aside type="tip">
+在此改进之前，CLI/SDK 版本不匹配会产生空的 `System.TypeLoadException` 消息，随后是 60 秒超时。如果你看到过这种行为，请使用 `aspire update` 更新 CLI。
+</Aside>
+
+### 获取完整的诊断详细信息
+
+将 `--debug` 传递给 `aspire run` 以获取详细的诊断输出：
+
+```bash title="Aspire CLI"
+aspire run --debug
+```
+
+除了标准失败消息外，CLI 还会输出诊断块：
+
+```text
+🔬 Diagnostic details:
+   Exception: System.TypeLoadException
+   Type: Aspire.Hosting.SomeType
+   Runtime Aspire.Hosting: <CLI_VERSION>+<COMMIT_SHA>
+   • Aspire.Hosting.CodeGeneration.TypeScript <SDK_VERSION>+<COMMIT_SHA>
+   • Aspire.TypeSystem <SDK_VERSION>+<COMMIT_SHA>
+```
+
+即使不传递 `--debug`，相同信息也始终写入 `~/.aspire/logs/cli_*.log` 下的 CLI 日志文件。
+
+### 解决不匹配
+
+运行 `aspire update` 将 `aspire.config.json` 中的包更新为与已安装的 CLI 版本匹配，或重新安装 CLI 以与已在使用的 SDK 版本匹配：
+
+```bash title="Aspire CLI"
+aspire update
+```
+
+## 另请参阅
+
+- [构建你的第一个应用](/zh-cn/get-started/first-app/?lang=typescript)
+- [AppHost 概述](/zh-cn/get-started/app-host/)
+- [多语言体系结构](/zh-cn/architecture/multi-language-architecture/)
+- [aspire doctor 命令](/zh-cn/reference/cli/commands/aspire-doctor/)
+- [aspire update 命令](/zh-cn/reference/cli/commands/aspire-update/)
+- [aspire certs trust 命令](/zh-cn/reference/cli/commands/aspire-certs-trust/)
+- [证书配置](/zh-cn/app-host/certificate-configuration/)

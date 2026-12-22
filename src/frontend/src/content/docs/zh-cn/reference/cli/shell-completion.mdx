@@ -1,0 +1,284 @@
+---
+title: Shell 补全
+seoTitle: 在四种 shell 中设置 Aspire CLI shell 补全
+description: 在 Bash、Zsh、Fish 和 PowerShell 7+ 中为 Aspire CLI 启用 Tab 补全，使其持久生效、移除补全，并排查常见的激活问题。
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+
+Shell 补全让你可以按 <kbd>Tab</kbd> 补全 `aspire` 命令、子命令、选项和选项值。Aspire CLI 使用 [`aspire completions script`](/zh-cn/reference/cli/commands/aspire-completions-script/) 命令为你的 shell 生成补全脚本。然后，你在当前会话或 shell 配置文件中加载该脚本。
+
+:::note[可用性]
+Shell 补全是 Aspire 17.0 中新增的功能。`aspire completions` 命令在 13.6 稳定版中不可用。要在 17.0 发布之前试用，请使用[安装脚本](/zh-cn/reference/cli/install-script/)并传入 `--quality dev`（在 Windows 上为 `-Quality dev`）安装 `dev` 生成。
+:::
+
+## 生成补全脚本
+
+`aspire completions script` 命令将补全脚本写入标准输出：
+
+```bash title="Aspire CLI"
+aspire completions script [bash|fish|pwsh|zsh]
+```
+
+支持的 shell 包括：
+
+| Shell | 参数 | 备注 |
+| ----- | -------- | ----- |
+| Bash | `bash` | |
+| Zsh | `zsh` | |
+| Fish | `fish` | |
+| PowerShell | `pwsh` | 仅支持 PowerShell 7 或更高版本。 |
+
+不支持 `cmd.exe` 和 Windows PowerShell（`powershell.exe`）。
+
+如果省略 shell 参数，CLI 会从 `SHELL` 环境变量推断。在 Windows 上，当 `SHELL` 未指定受支持的 shell 时，CLI 会回退到 `pwsh`。在其他平台上，如果无法推断 shell，命令会失败，并要求你指定 `bash`、`fish`、`pwsh` 或 `zsh` 之一。
+
+<Aside type="tip">
+  在脚本、安装程序和配置文件片段中务必显式指定 shell。你的登录 shell
+  不一定是当前正在运行的 shell，因此从 `SHELL` 推断可能会选错。
+</Aside>
+
+该命令只将脚本写入标准输出，不包含横幅、颜色或标记，因此可以安全地重定向或通过管道传递。
+
+## 准备工作
+
+- `aspire` 命令必须位于你的 `PATH` 中。生成的脚本在每次按 <kbd>Tab</kbd> 时都会通过 `PATH` 解析 `aspire`，因此升级以及在[安装途径](#安装途径)之间切换时，补全不会固定到旧的二进制文件。不要在这些片段中用带版本的 npm 缓存、.NET 工具存储或 Homebrew 暂存路径替换 `aspire`。
+- 使用 Bash、Zsh、Fish 或 PowerShell 7+ 会话。如果还没有 CLI，请参阅[安装 Aspire CLI](/zh-cn/get-started/install-cli/)。
+
+## Bash
+
+在当前 shell 中启用补全：
+
+```bash title="Bash"
+source <(aspire completions script bash)
+```
+
+要在今后所有交互式 shell 中启用，请向 `~/.bashrc` 添加以下代码块一次：
+
+```bash title="~/.bashrc"
+if command -v aspire >/dev/null 2>&1; then
+    source <(aspire completions script bash)
+fi
+```
+
+如果你使用登录 shell，请确保登录配置文件（例如 `~/.bash_profile` 或 `~/.profile`）加载了 `~/.bashrc`。Bash 仅在交互式非登录 shell 中读取 `~/.bashrc`，因此除非登录配置文件加载它，否则登录 shell 中不会激活补全。请参阅[疑难解答](#疑难解答)。
+
+要移除持久补全，请从 `~/.bashrc` 中删除该代码块。要在不重启当前 shell 的情况下取消注册补全，请运行：
+
+```bash title="Bash"
+complete -r aspire
+```
+
+## Zsh
+
+如果你自行管理 Zsh 初始化，请在 `compinit` 调用之后加载该脚本。否则，生成的脚本会为你初始化补全系统，并在排除不安全的补全目录，而不是在配置文件加载时弹出提示。
+
+在当前 shell 中启用补全：
+
+```zsh title="Zsh"
+source <(aspire completions script zsh)
+```
+
+要在今后所有 shell 中启用，请向 `${ZDOTDIR:-$HOME}/.zshrc` 添加以下代码块一次，位置在现有的 `compinit` 调用之后：
+
+```zsh title="~/.zshrc"
+if (( $+commands[aspire] )); then
+    source <(aspire completions script zsh)
+fi
+```
+
+或者，将生成的脚本保存为 `_aspire`，放在 `fpath` 中的某个目录里，并确保它在 `compinit` 运行*之前*可用。
+
+要移除持久补全，请从 `.zshrc` 中删除该代码块，或删除 `_aspire` 文件。要取消注册当前 shell 中的补全，请运行：
+
+```zsh title="Zsh"
+compdef -d aspire
+```
+
+## Fish
+
+在当前 shell 中启用补全：
+
+```fish title="Fish"
+aspire completions script fish | source
+```
+
+要在今后所有 shell 中启用，请将生成的脚本保存到 Fish 的用户补全目录：
+
+```fish title="Fish"
+set -l completion_dir ~/.config/fish/completions
+if set -q XDG_CONFIG_HOME
+    set completion_dir "$XDG_CONFIG_HOME/fish/completions"
+end
+mkdir -p "$completion_dir"
+aspire completions script fish > "$completion_dir/aspire.fish"
+```
+
+要移除持久补全，请从该目录中删除 `aspire.fish` 文件。要取消注册当前 shell 中的补全及其辅助函数，请运行：
+
+```fish title="Fish"
+complete --erase --command aspire
+functions --erase __aspire_complete
+```
+
+## PowerShell 7+
+
+在当前会话中启用补全：
+
+```powershell title="PowerShell"
+aspire completions script pwsh | Out-String | Invoke-Expression
+```
+
+要在今后所有会话中启用，请向 PowerShell 配置文件添加以下代码块一次：
+
+```powershell title="PowerShell profile"
+if (Get-Command aspire -ErrorAction SilentlyContinue) {
+    aspire completions script pwsh | Out-String | Invoke-Expression
+}
+```
+
+选择与你所需作用域匹配的配置文件：
+
+| 配置文件 | 适用于 |
+| ------- | ---------- |
+| `$PROFILE.CurrentUserAllHosts` | 当前用户和版本的所有 PowerShell 主机。 |
+| `$PROFILE` | 仅当前主机。 |
+
+请从 `pwsh` 中获取配置文件路径，而不是 Windows PowerShell，因为这两个版本使用不同的配置文件位置。如果配置文件或其父目录不存在，请在创建时不替换现有内容。例如：
+
+```powershell title="PowerShell"
+New-Item -ItemType File -Path $PROFILE.CurrentUserAllHosts -Force | Out-Null
+```
+
+<Aside type="caution">
+  `New-Item -Force` 会覆盖现有文件，因此仅当
+  `Test-Path $PROFILE.CurrentUserAllHosts` 返回 `False` 时才运行它。然后使用编辑器或
+  `Add-Content` 追加该代码块。
+</Aside>
+
+要移除持久补全，请从配置文件中删除该代码块。补全会在当前会话中保持注册，直到你启动新会话。使用 `-NoProfile` 启动 `pwsh` 会有意跳过你的配置文件，因此该会话中不会启用补全。
+
+## 可补全的内容
+
+补全挂钩会查询 CLI 的实时命令模型，因此可以补全：
+
+- 命令和子命令，例如 `aspire config set`。
+- 选项，例如 `--log-level`。
+- 具有补全来源的选项值和参数值，例如枚举值。
+
+建议始终与 `PATH` 上的 CLI 版本匹配。这些挂钩不需要 `dotnet-suggest`。
+
+### 不可补全的内容
+
+补全有意限制在 CLI 的静态模型内：
+
+- 建议不会查询正在运行的资源、AppHost 或包源。例如，补全不会列出正在运行的 AppHost 的资源，也不会在 NuGet 中搜索集成。
+- 按 <kbd>Tab</kbd> 不会执行命令、启动 AppHost、预取包、收集遥测或写入 CLI 日志或首次使用状态。
+- 本地 .NET 工具（`Aspire` 或 `dotnet tool run aspire`）以及 `npx` 或 `npm exec` 是不同的外部命令，因此这些挂钩不会补全它们。请安装 `aspire` 使其在 `PATH` 中可用。
+
+## 安全指南
+
+- **配置文件编辑由你负责。** 本页的手动片段只会更改你所选择的配置文件，并且仅在你添加它们时才更改。移除补全时，只删除 Aspire 代码块和所有生成的补全文件。不要删除配置文件的其他部分。
+- **不要修改已签名的 PowerShell 配置文件或更改执行策略。** 如果你的配置文件已签名，或执行策略为 `AllSigned`，编辑配置文件会使签名失效或阻止脚本运行。不要为了启用补全而放宽执行策略；请改为仅对当前会话激活补全。
+- **字面参数保持字面形式。** Bash 和 Zsh 会在分隔符之后补全当前命令，并保留单引号或双引号内的字面参数。Bash 还会解码 ANSI-C 引号，例如 `$'a\tb'`。输入会被解码而不会执行 shell 替换，因此接受建议绝不会执行其内容。
+- **设置只读取，不重写。** 补全使用的设置会在内存中规范化，不会重写你的 CLI 配置文件。
+- **安装程序只作用于你的用户配置文件。** 安装程序绝不会修改全机范围的配置文件或 shell 执行策略。提升权限的安装不会改动 shell 配置文件，因此请从非提升权限的 shell 激活补全。
+
+## 安装途径
+
+补全的设置方式取决于你如何安装 Aspire CLI。在每种情况下，你都可以使用本页中的手动设置。
+
+| 安装途径 | 补全设置 |
+| ------------------ | ---------------- |
+| [安装脚本](/zh-cn/reference/cli/install-script/)（release） | 脚本会生成补全文件，并为当前用户的 shell 注册它。使用 `--skip-completions`（`aspire-install.sh`）或 `-SkipCompletions`（`aspire-install.ps1`）选择退出。试运行不会写入注册。 |
+| PR 和 dogfood 脚本 | 临时安装不会写入持久配置文件。请使用脚本针对当前会话输出的激活说明。 |
+| WinGet | 便携式 ZIP 安装没有安装后挂钩。请按照本页中的手动设置操作。 |
+| npm 全局安装 | 请按照手动设置操作。npm 生命周期挂钩无法可靠识别你的 shell、可能被禁用，且没有卸载挂钩，因此 npm 不会编辑你的配置文件。 |
+| .NET 全局工具或 `--tool-path` 安装 | 在将工具垫片放入 `PATH` 后，请按照手动设置操作。`dotnet tool install` 没有受支持的安装后挂钩。 |
+| Homebrew cask | Homebrew 负责生成的 Bash、Zsh 和 Fish 脚本以及一个 PowerShell 加载器。激活由你控制。请参阅 [Homebrew](#homebrew)。 |
+
+<Aside type="note">
+  子安装程序无法将 shell 函数安装到父进程中。任何安装程序运行后，
+  请打开新的 shell 或显式加载生成的文件以激活补全。
+</Aside>
+
+### 安装脚本详细信息
+
+发布版安装脚本会将生成的文件保存在 `$HOME/.aspire/completions/aspire.{bash,zsh,fish,ps1}`，并用 `Aspire CLI completions` 标记其配置文件条目。它们按如下方式注册补全：
+
+| Shell | 注册方式 |
+| ----- | ------------ |
+| Bash | `~/.bashrc` 以及第一个存在的登录配置文件。新建的 `.bash_profile` 也会加载 `.bashrc`。 |
+| Zsh | `${ZDOTDIR:-$HOME}/.zshrc` |
+| Fish | `${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/aspire-completions.fish` |
+| PowerShell | `$PROFILE.CurrentUserAllHosts` |
+
+需要注意的其他行为：
+
+- 重新安装会更新生成的文件，而不会重复注册。
+- 当你使用 `--skip-path` 或 `-SkipPath`，或使用存档式 dogfood 安装时，脚本只会在 `<CLI-directory>/completions` 下生成工件，并输出手动激活说明。包管理器式 dogfood 模式不会注册配置文件。
+- 自动写入配置文件和持久补全文件仅限于你的主目录。重定向或符号链接的配置文件、提升权限的安装、不受支持的 shell、较旧的 PowerShell 引擎以及已签名的配置文件可能需要手动设置，而 `AllSigned` 执行策略会使生成的 PowerShell 文件保持不变。安装程序会报告原因，但不会更改执行策略。
+- 如果已安装的 CLI 没有 `completions` 命令，安装程序会保留所有可用的补全文件不变。
+- 保存的脚本会动态查询当前 CLI。升级到更改了 shell 集成协议的版本时，请重新生成它们。
+- 卸载 CLI 不会移除你的配置文件条目。请自行移除 Aspire 代码块和生成的补全文件。
+
+### Homebrew
+
+Homebrew 将补全文件安装在 `brew --prefix` 下：
+
+- `etc/bash_completion.d/aspire`
+- `share/zsh/site-functions/_aspire`
+- `share/fish/vendor_completions.d/aspire.fish`
+- `share/pwsh/completions/_aspire.ps1`
+
+请按照 [Homebrew 的 shell 补全文档](https://docs.brew.sh/Shell-Completion)所述配置 shell 的 Homebrew 补全路径或加载器。对于 PowerShell，请在你选择的配置文件中显式点源加载该加载器：
+
+```powershell title="PowerShell profile"
+. (Join-Path (brew --prefix) 'share/pwsh/completions/_aspire.ps1')
+```
+
+该 PowerShell 文件是一个加载器，在加载时从 `aspire` 获取当前脚本。Homebrew 会在卸载时移除其文件，但不会移除你的配置文件条目；`--skip-completions` 等自定义安装程序标志不适用于 Homebrew。
+
+## 疑难解答
+
+### 在 Bash 登录 shell 中补全不起作用
+
+Bash 仅在交互式非登录 shell 中读取 `~/.bashrc`。启动登录 shell 的终端（某些 Linux 终端模拟器、SSH 会话以及默认情况下的 macOS 终端）会读取 `~/.bash_profile`，如果它不存在则读取 `~/.profile`，并跳过 `~/.bashrc`。让登录配置文件加载 `~/.bashrc`：
+
+```bash title="~/.bash_profile"
+if [ -f ~/.bashrc ]; then
+    . ~/.bashrc
+fi
+```
+
+### 添加片段后没有任何补全
+
+<Steps>
+
+1. 确认 `aspire` 可在 `PATH` 上解析：在 Bash 或 Zsh 中运行 `command -v aspire`，在 Fish 中运行 `type aspire`，在 PowerShell 中运行 `Get-Command aspire`。当找不到 `aspire` 时，配置文件片段会跳过注册。
+1. 打开新的 shell，或再次加载你的配置文件。安装程序无法更改启动它们的 shell。
+1. 用你正在使用的 shell 运行 `aspire completions script <shell>`，并检查它输出脚本而不是错误。
+1. 确保你使用的是匹配的 shell。为 `bash` 编写的脚本无法在 Zsh 中工作，反之亦然。
+
+</Steps>
+
+### 推断出了错误的 shell
+
+当你省略 shell 参数时，命令会从 `SHELL` 推断，它指向你的登录 shell。请显式传入 shell，例如 `aspire completions script zsh`。
+
+### PowerShell 补全未激活
+
+补全需要 PowerShell 7 或更高版本。不支持 Windows PowerShell。请检查你编辑的是 `pwsh` 的配置文件而不是 `powershell.exe`，配置文件未被 `-NoProfile` 跳过，并且你的执行策略允许加载该配置文件。
+
+### 使用 `Aspire` 或 `npx` 时补全不起作用
+
+这些挂钩只补全 `aspire` 命令。请将 `aspire` 放到 `PATH` 上，例如通过全局安装它。
+
+## 另请参阅
+
+- [`aspire completions script` 命令参考](/zh-cn/reference/cli/commands/aspire-completions-script/)
+- [`aspire completions` 命令参考](/zh-cn/reference/cli/commands/aspire-completions/)
+- [安装 Aspire CLI](/zh-cn/get-started/install-cli/)
+- [安装脚本参考](/zh-cn/reference/cli/install-script/)
+- [Aspire CLI 概述](/zh-cn/reference/cli/overview/)

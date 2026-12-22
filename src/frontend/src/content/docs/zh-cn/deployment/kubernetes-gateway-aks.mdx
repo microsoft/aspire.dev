@@ -1,0 +1,943 @@
+---
+title: 在 AKS 上配置 Gateway API
+seoTitle: 为 Aspire 部署在 AKS 上配置 Gateway API
+description: 使用 Application Gateway for Containers 通过 Kubernetes Gateway API 在 AKS 上公开 Aspire 服务——路由、TLS，以及按资源配置网关注解。
+sidebar:
+  badge:
+    text: 预览
+    variant: caution
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import OsAwareTabs from '@components/OsAwareTabs.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+本演练展示如何使用 <ApiReference name="Aspire.Hosting.KubernetesGatewayExtensions.AddGateway" /> 在 Azure Kubernetes Service (AKS) 上通过 **Application Gateway for Containers (AGC)** 公开 Aspire 服务，并借助 **cert-manager 的 HTTP-01** 质询自动预配 TLS 证书。
+
+对 AKS 上的 TLS 来说，使用 HTTP-01 的 Gateway API 是**推荐做法**，因为：
+
+- **无需 DNS API 访问权限**——cert-manager 通过 HTTP 而非 DNS TXT 记录来验证域所有权。
+- **不需要 Azure DNS 区域或托管标识**——基础设施比 DNS-01 简单得多。
+- **适用于任何域**——包括自动分配的 AGC FQDN（`*.alb.azure.com`）、你自己的自定义域，甚至在没有预先存在的 DNS 区域时也可以。
+
+<Aside type="tip">
+**使用的是 <ApiReference name="Aspire.Hosting.AzureKubernetesEnvironmentExtensions.AddAzureKubernetesEnvironment" />？** [部署到 AKS——将应用暴露到 Internet](/zh-cn/deployment/kubernetes/aks/#将应用暴露到-internet) 中的集成演练，使用 Aspire 预配的集群端到端地介绍了 Gateway API + AGC + cert-manager (HTTP-01)。只有在你的 AKS 集群是预先存在、并非由 Aspire 预配时，才需要阅读本页。
+</Aside>
+
+<Aside type="note">
+  本指南采用 **自带集群（bring-your-own-cluster）** 模式，由你自己预配并
+  管理 AKS 集群和容器注册表。如果你希望 Aspire 把 AKS 集群和注册表作为
+  应用程序模型的一部分进行预配，请改用
+  [`AddAzureKubernetesEnvironment`](/zh-cn/deployment/kubernetes/aks/)。
+</Aside>
+
+## 设置 AKS 环境
+
+以下步骤创建使用 HTTP-01 TLS 的 Gateway API 所需的 Azure 基础设施。如果你已经有了配置好 ALB 和 cert-manager 的 AKS 集群，请跳到[配置 AppHost](#配置-apphost)。
+
+### 注册资源提供程序和功能
+
+Application Gateway for Containers 要求在你的 Azure 订阅中注册若干资源提供程序和预览功能：
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash
+# Register required resource providers
+az provider register --namespace Microsoft.ContainerService
+az provider register --namespace Microsoft.Network
+az provider register --namespace Microsoft.NetworkFunction
+az provider register --namespace Microsoft.ServiceNetworking
+
+# Register preview features for ALB controller and Gateway API
+az feature register --namespace Microsoft.ContainerService \
+  --name ManagedGatewayAPIPreview
+az feature register --namespace Microsoft.ContainerService \
+  --name ApplicationLoadBalancerPreview
+
+# Wait for registration to complete (may take a few minutes)
+az feature show --namespace Microsoft.ContainerService \
+  --name ApplicationLoadBalancerPreview --query properties.state -o tsv
+
+# Re-register the provider after feature registration
+az provider register --namespace Microsoft.ContainerService
+
+# Install required CLI extensions
+az extension add --name alb
+az extension add --name aks-preview
+```
+
+</div>
+<div slot="windows">
+
+```powershell
+# Register required resource providers
+az provider register --namespace Microsoft.ContainerService
+az provider register --namespace Microsoft.Network
+az provider register --namespace Microsoft.NetworkFunction
+az provider register --namespace Microsoft.ServiceNetworking
+
+# Register preview features for ALB controller and Gateway API
+az feature register --namespace Microsoft.ContainerService `
+  --name ManagedGatewayAPIPreview
+az feature register --namespace Microsoft.ContainerService `
+  --name ApplicationLoadBalancerPreview
+
+# Wait for registration to complete (may take a few minutes)
+az feature show --namespace Microsoft.ContainerService `
+  --name ApplicationLoadBalancerPreview --query properties.state -o tsv
+
+# Re-register the provider after feature registration
+az provider register --namespace Microsoft.ContainerService
+
+# Install required CLI extensions
+az extension add --name alb
+az extension add --name aks-preview
+```
+
+</div>
+</OsAwareTabs>
+
+<Aside type="note">
+  功能注册可能需要几分钟。请使用 `az feature show` 检查状态。关于最新的
+  先决条件和受支持的区域，请参阅
+  [Application Gateway for Containers
+  文档](https://learn.microsoft.com/azure/application-gateway/for-containers/)。
+</Aside>
+
+### 创建资源组和集群
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash
+# Variables — customize these for your environment
+RESOURCE_GROUP=my-aspire-aks
+LOCATION=westus3
+CLUSTER_NAME=my-aspire-aks
+ACR_NAME=myaspireacr
+
+# Create resource group
+az group create --name $RESOURCE_GROUP --location $LOCATION
+
+# Create AKS cluster with ALB controller, OIDC issuer, and workload identity
+az aks create \
+  --resource-group $RESOURCE_GROUP \
+  --name $CLUSTER_NAME \
+  --location $LOCATION \
+  --enable-oidc-issuer \
+  --enable-workload-identity \
+  --generate-ssh-keys
+
+# Enable the ALB controller addon
+az aks update \
+  --resource-group $RESOURCE_GROUP \
+  --name $CLUSTER_NAME \
+  --enable-alb
+
+# Get cluster credentials
+az aks get-credentials \
+  --resource-group $RESOURCE_GROUP \
+  --name $CLUSTER_NAME
+```
+
+</div>
+<div slot="windows">
+
+```powershell
+# Variables — customize these for your environment
+$RESOURCE_GROUP = "my-aspire-aks"
+$LOCATION = "westus3"
+$CLUSTER_NAME = "my-aspire-aks"
+$ACR_NAME = "myaspireacr"
+
+# Create resource group
+az group create --name $RESOURCE_GROUP --location $LOCATION
+
+# Create AKS cluster with ALB controller, OIDC issuer, and workload identity
+az aks create `
+  --resource-group $RESOURCE_GROUP `
+  --name $CLUSTER_NAME `
+  --location $LOCATION `
+  --enable-oidc-issuer `
+  --enable-workload-identity `
+  --generate-ssh-keys
+
+# Enable the ALB controller addon
+az aks update `
+  --resource-group $RESOURCE_GROUP `
+  --name $CLUSTER_NAME `
+  --enable-alb
+
+# Get cluster credentials
+az aks get-credentials `
+  --resource-group $RESOURCE_GROUP `
+  --name $CLUSTER_NAME
+```
+
+</div>
+</OsAwareTabs>
+
+### 创建并附加容器注册表
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash
+# Create Azure Container Registry
+az acr create \
+  --resource-group $RESOURCE_GROUP \
+  --name $ACR_NAME \
+  --sku Basic
+
+# Attach ACR to AKS (grants AcrPull access)
+az aks update \
+  --resource-group $RESOURCE_GROUP \
+  --name $CLUSTER_NAME \
+  --attach-acr $ACR_NAME
+```
+
+</div>
+<div slot="windows">
+
+```powershell
+# Create Azure Container Registry
+az acr create `
+  --resource-group $RESOURCE_GROUP `
+  --name $ACR_NAME `
+  --sku Basic
+
+# Attach ACR to AKS (grants AcrPull access)
+az aks update `
+  --resource-group $RESOURCE_GROUP `
+  --name $CLUSTER_NAME `
+  --attach-acr $ACR_NAME
+```
+
+</div>
+</OsAwareTabs>
+
+### 创建 ApplicationLoadBalancer
+
+在集群的 VNet 中为 AGC 创建专用子网，然后部署 `ApplicationLoadBalancer` 自定义资源：
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash
+# Get the managed cluster resource group and VNet
+MC_RG=$(az aks show --resource-group $RESOURCE_GROUP --name $CLUSTER_NAME \
+  --query nodeResourceGroup -o tsv)
+VNET_NAME=$(az network vnet list --resource-group $MC_RG --query "[0].name" -o tsv)
+
+# Create a subnet for the ALB (delegated to ServiceNetworking)
+az network vnet subnet create \
+  --resource-group $MC_RG \
+  --vnet-name $VNET_NAME \
+  --name subnet-alb \
+  --address-prefix 10.237.0.0/24 \
+  --delegations Microsoft.ServiceNetworking/trafficControllers
+
+# Get the full subnet ID
+SUBNET_ID=$(az network vnet subnet show \
+  --resource-group $MC_RG \
+  --vnet-name $VNET_NAME \
+  --name subnet-alb \
+  --query id -o tsv)
+
+# Deploy the ApplicationLoadBalancer CRD
+kubectl apply -f - <<EOF
+apiVersion: alb.networking.azure.io/v1
+kind: ApplicationLoadBalancer
+metadata:
+  name: alb-aspire
+  namespace: default
+spec:
+  associations:
+  - $SUBNET_ID
+EOF
+
+# Wait for it to become ready
+kubectl get applicationloadbalancer alb-aspire --watch
+```
+
+</div>
+<div slot="windows">
+
+```powershell
+# Get the managed cluster resource group and VNet
+$MC_RG = $(az aks show --resource-group $RESOURCE_GROUP --name $CLUSTER_NAME `
+  --query nodeResourceGroup -o tsv)
+$VNET_NAME = $(az network vnet list --resource-group $MC_RG --query "[0].name" -o tsv)
+
+# Create a subnet for the ALB (delegated to ServiceNetworking)
+az network vnet subnet create `
+  --resource-group $MC_RG `
+  --vnet-name $VNET_NAME `
+  --name subnet-alb `
+  --address-prefix 10.237.0.0/24 `
+  --delegations Microsoft.ServiceNetworking/trafficControllers
+
+# Get the full subnet ID
+$SUBNET_ID = $(az network vnet subnet show `
+  --resource-group $MC_RG `
+  --vnet-name $VNET_NAME `
+  --name subnet-alb `
+  --query id -o tsv)
+
+# Deploy the ApplicationLoadBalancer CRD
+@"
+apiVersion: alb.networking.azure.io/v1
+kind: ApplicationLoadBalancer
+metadata:
+  name: alb-aspire
+  namespace: default
+spec:
+  associations:
+  - $SUBNET_ID
+"@ | kubectl apply -f -
+
+# Wait for it to become ready
+kubectl get applicationloadbalancer alb-aspire --watch
+```
+
+</div>
+</OsAwareTabs>
+
+### 安装 cert-manager
+
+安装启用了 Gateway API 支持的 cert-manager。与 DNS-01 验证不同，HTTP-01 **不需要**托管标识、联合凭据或工作负载标识配置——cert-manager 只需在网关上创建一个临时的 `HTTPRoute`。
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash
+# Install cert-manager with Gateway API support
+helm upgrade --install cert-manager oci://quay.io/jetstack/charts/cert-manager \
+  --namespace cert-manager \
+  --create-namespace \
+  --set crds.enabled=true \
+  --set config.enableGatewayAPI=true \
+  --wait
+
+# Verify cert-manager is running
+kubectl get pods -n cert-manager
+```
+
+</div>
+<div slot="windows">
+
+```powershell
+# Install cert-manager with Gateway API support
+helm upgrade --install cert-manager oci://quay.io/jetstack/charts/cert-manager `
+  --namespace cert-manager `
+  --create-namespace `
+  --set crds.enabled=true `
+  --set config.enableGatewayAPI=true `
+  --wait
+
+# Verify cert-manager is running
+kubectl get pods -n cert-manager
+```
+
+</div>
+</OsAwareTabs>
+
+### 创建 HTTP-01 ClusterIssuer
+
+创建一个使用 `gatewayHTTPRoute` 求解器的 `ClusterIssuer`。这会告诉 cert-manager：通过在网关上创建临时 `HTTPRoute` 来响应 ACME HTTP-01 质询——该质询由与你的应用程序**相同的前端和 IP** 提供服务。
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-http01
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: your-email@example.com
+    privateKeySecretRef:
+      name: letsencrypt-http01-account-key
+    solvers:
+    - http01:
+        gatewayHTTPRoute:
+          parentRefs:
+          - kind: Gateway
+EOF
+
+# Verify the issuer is ready
+kubectl get clusterissuer letsencrypt-http01
+```
+
+</div>
+<div slot="windows">
+
+```powershell
+@"
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-http01
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: your-email@example.com
+    privateKeySecretRef:
+      name: letsencrypt-http01-account-key
+    solvers:
+    - http01:
+        gatewayHTTPRoute:
+          parentRefs:
+          - kind: Gateway
+"@ | kubectl apply -f -
+
+# Verify the issuer is ready
+kubectl get clusterissuer letsencrypt-http01
+```
+
+</div>
+</OsAwareTabs>
+
+<Aside type="note">
+`ClusterIssuer` 中的 `parentRefs` 只指定了 `kind: Gateway`，没有指定具体的名称或命名空间。这允许求解器附加到拥有 `Certificate` 资源的任意网关上。cert-manager 会自动发现正确的网关。
+</Aside>
+
+## 配置 AppHost
+
+向 AppHost 项目添加一个 Kubernetes 网关，以便通过 AGC 公开你的前端服务。网关配置包括网关类、ALB 注解、路由、主机名和 TLS 设置。
+
+<Tabs syncKey="aspire-lang">
+<TabItem label="C#">
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Parameters for deployment configuration
+var registryEndpoint = builder.AddParameter("registryEndpoint");
+var gatewayClassName = builder.AddParameter("gatewayClassName");
+var loadBalancerName = builder.AddParameter("loadBalancerName");
+var loadBalancerNamespace = builder.AddParameter("loadBalancerNamespace");
+var clusterIssuer = builder.AddParameter("clusterIssuer");
+var externalFqdn = builder.AddParameter("externalFqdn");
+
+// Kubernetes environment
+var k8s = builder.AddKubernetesEnvironment("k8s");
+
+// Container registry
+var acr = builder.AddContainerRegistry("acr", registryEndpoint);
+
+// Application services
+var api = builder.AddDotnetProject("api", "../ApiService/ApiService.csproj");
+
+var frontend = builder.AddDotnetProject("frontend", "../Frontend/Frontend.csproj")
+    .WithReference(api);
+
+// Gateway with TLS
+var gateway = k8s.AddGateway("ingress")
+    .WithGatewayClass(gatewayClassName)
+    .WithGatewayAnnotation(
+        "alb.networking.azure.io/alb-name", loadBalancerName)
+    .WithGatewayAnnotation(
+        "alb.networking.azure.io/alb-namespace", loadBalancerNamespace)
+    .WithRoute("/", frontend.GetEndpoint("http"))
+    .WithHostname(externalFqdn)
+    .WithTls();
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+```typescript
+import { DistributedApplication } from "@aspire/apphost";
+
+const builder = DistributedApplication.createBuilder();
+
+// Parameters for deployment configuration
+const registryEndpoint = builder.addParameter("registryEndpoint");
+const gatewayClassName = builder.addParameter("gatewayClassName");
+const loadBalancerName = builder.addParameter("loadBalancerName");
+const loadBalancerNamespace = builder.addParameter("loadBalancerNamespace");
+const clusterIssuer = builder.addParameter("clusterIssuer");
+const externalFqdn = builder.addParameter("externalFqdn");
+
+// Kubernetes environment
+const k8s = builder.addKubernetesEnvironment("k8s");
+
+// Container registry
+const acr = builder.addContainerRegistry("acr", registryEndpoint);
+
+// Application services
+const api = builder.addDotnetProject("api", "../ApiService/ApiService.csproj");
+
+const frontend = builder.addDotnetProject("frontend", "../Frontend/Frontend.csproj")
+    .withReference(api);
+
+// Gateway with TLS
+const gateway = k8s.addGateway("ingress")
+    .withGatewayClass(gatewayClassName)
+    .withGatewayAnnotation(
+        "alb.networking.azure.io/alb-name", loadBalancerName)
+    .withGatewayAnnotation(
+        "alb.networking.azure.io/alb-namespace", loadBalancerNamespace)
+    .withRoute("/", frontend.getEndpoint("http"))
+    .withHostname(externalFqdn)
+    .withTls();
+
+builder.build().run();
+```
+
+</TabItem>
+<TabItem label="Go">
+
+```go
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	// Parameters for deployment configuration
+	registryEndpoint := builder.AddParameter("registryEndpoint")
+	gatewayClassName := builder.AddParameter("gatewayClassName")
+	loadBalancerName := builder.AddParameter("loadBalancerName")
+	loadBalancerNamespace := builder.AddParameter("loadBalancerNamespace")
+
+	// Kubernetes environment
+	k8s := builder.AddKubernetesEnvironment("k8s")
+
+	// Container registry
+	builder.AddContainerRegistry("acr", registryEndpoint)
+
+	// Application services
+	api := builder.AddGoApp("api", "./api")
+	frontend := builder.AddGoApp("frontend", "./frontend").
+		WithReference(api)
+
+	// Gateway with TLS. In Go, the hostname is a literal string and
+	// WithTls takes the name of the TLS secret.
+	k8s.AddGateway("ingress").
+		WithGatewayClassParam(gatewayClassName).
+		WithGatewayAnnotationParam(
+			"alb.networking.azure.io/alb-name", loadBalancerName).
+		WithGatewayAnnotationParam(
+			"alb.networking.azure.io/alb-namespace", loadBalancerNamespace).
+		WithGatewayPathRoute("/", frontend.GetEndpoint("http")).
+		WithHostname("app.example.com").
+		WithTls("ingress-tls")
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+不带参数的 <ApiReference name="Aspire.Hosting.KubernetesGatewayExtensions.WithTls" /> 调用会自动生成 TLS 机密名称（`ingress-tls`），并向网关添加一条 cert-manager 注解，引用通过 `clusterIssuer` 参数指定的 `ClusterIssuer`。
+
+## 部署
+
+设置环境变量以提供参数值，然后运行 `aspire deploy`：
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash
+export Parameters__registryEndpoint=myaspireacr.azurecr.io
+export Parameters__gatewayClassName=azure-alb-external
+export Parameters__loadBalancerName=alb-aspire
+export Parameters__loadBalancerNamespace=default
+export Parameters__clusterIssuer=letsencrypt-http01
+export Parameters__externalFqdn=myapp.example.com
+
+aspire deploy
+```
+
+</div>
+<div slot="windows">
+
+```powershell
+$env:Parameters__registryEndpoint = "myaspireacr.azurecr.io"
+$env:Parameters__gatewayClassName = "azure-alb-external"
+$env:Parameters__loadBalancerName = "alb-aspire"
+$env:Parameters__loadBalancerNamespace = "default"
+$env:Parameters__clusterIssuer = "letsencrypt-http01"
+$env:Parameters__externalFqdn = "myapp.example.com"
+
+aspire deploy
+```
+
+</div>
+</OsAwareTabs>
+
+<Aside type="note">
+  参数值通过环境变量提供，命名约定为 `Parameters__<name>`。你也可以在
+  `appsettings.json` 或用户机密文件中设置它们。Aspire CLI 会以交互方式
+  提示输入任何缺失的参数值。
+</Aside>
+
+## 把 DNS 指向网关
+
+部署后，AGC 会为网关分配一个公共 FQDN。请创建一条 DNS 记录，把你的主机名指向该地址。
+
+<Steps>
+
+1. **获取网关地址：**
+
+   ```bash
+   kubectl get gateway ingress -o jsonpath='{.status.addresses[0].value}'
+   ```
+
+   这会返回 AGC 前端 FQDN，例如：`abc123.fz50.alb.azure.com`。
+
+2. **在你的 DNS 提供商处创建 CNAME 记录**，把你的主机名（例如 `myapp.example.com`）指向该 AGC FQDN。
+
+   如果使用 Azure DNS：
+
+   <OsAwareTabs syncKey="terminal">
+   <div slot="unix">
+
+   ```bash
+   AGC_FQDN=$(kubectl get gateway ingress \
+     -o jsonpath='{.status.addresses[0].value}')
+
+   az network dns record-set cname set-record \
+     --resource-group $RESOURCE_GROUP \
+     --zone-name example.com \
+     --record-set-name myapp \
+     --cname $AGC_FQDN
+   ```
+
+   </div>
+   <div slot="windows">
+
+   ```powershell
+   $AGC_FQDN = $(kubectl get gateway ingress `
+     -o jsonpath='{.status.addresses[0].value}')
+
+   az network dns record-set cname set-record `
+     --resource-group $RESOURCE_GROUP `
+     --zone-name example.com `
+     --record-set-name myapp `
+     --cname $AGC_FQDN
+   ```
+
+   </div>
+   </OsAwareTabs>
+
+3. **等待 cert-manager** 完成 HTTP-01 质询。cert-manager 会在部署时立刻开始质询，并以指数退避重试，直到 DNS 解析成功。DNS 记录生效后，通常需要 5–10 分钟。
+
+</Steps>
+
+<Aside type="tip">
+**使用 AGC 自动分配的 FQDN：** 如果你没有自定义域，可以直接把 AGC 分配的 FQDN（例如 `abc123.fz50.alb.azure.com`）用作 `externalFqdn` 参数。cert-manager 的 HTTP-01 可与这些地址配合使用——无需自定义域或 DNS 区域。可以先在不设置主机名的情况下部署一次以获知 FQDN，然后再以该 FQDN 作为 `externalFqdn` 重新部署。
+</Aside>
+
+## 验证
+
+部署并等待 DNS 传播之后，验证网关配置是否正确、TLS 是否正常工作。
+
+<Steps>
+
+1. **检查网关状态：**
+
+   ```bash
+   kubectl get gateway ingress -o wide
+   ```
+
+   `ADDRESS` 列应显示 AGC 分配的公共 FQDN。如果地址为空，请参阅[故障排查](#故障排查)部分。
+
+2. **检查证书状态：**
+
+   ```bash
+   kubectl get certificate
+   kubectl describe certificate ingress-tls
+   ```
+
+   一旦 cert-manager 完成 HTTP-01 质询，证书应显示 `Ready: True`。DNS 指向网关后，这通常需要 5–10 分钟。
+
+3. **测试 HTTPS 访问：**
+
+   ```bash
+   curl https://myapp.example.com
+   ```
+
+   你应收到有效响应，并带有来自 Let's Encrypt 的可信 TLS 证书。
+
+</Steps>
+
+## 工作原理
+
+当你部署带有 <ApiReference name="Aspire.Hosting.KubernetesGatewayExtensions.WithHostname" /> 和 `WithTls()` 的网关时，会依次发生以下过程：
+
+<Steps>
+
+1. **引导 TLS。** 首次部署时，Aspire 会生成自签名占位证书，并创建网关 HTTPS 侦听器所引用的 Kubernetes 机密。这样侦听器立即就是有效的，AGC 可以开始编程前端。
+
+2. **网关编程。** AGC 检测到网关资源，并预配带有公共 FQDN 的前端。HTTPS 侦听器有效（使用引导证书），因此 AGC 开始路由流量。
+
+3. **HTTP-01 质询。** cert-manager 检测到网关上的 `cert-manager.io/issuer` 注解，并创建 `Certificate` 资源。HTTP-01 求解器在**同一个网关**上创建临时 `HTTPRoute`，在 `/.well-known/acme-challenge/<token>` 处响应 ACME 质询。由于该 `HTTPRoute` 共享相同的前端和 IP，ACME 服务器的验证请求会直接到达求解器。
+
+4. **证书签发。** ACME 服务器验证质询响应后，Let's Encrypt 签发可信证书。cert-manager 将其存入 Kubernetes 机密，替换引导证书。AGC 会自动采用新证书。
+
+5. **自动续期。** cert-manager 会在到期前（默认为到期前 30 天）续期证书。HTTP-01 流程会透明地重复执行。
+
+</Steps>
+
+## 为什么 HTTP-01 适用于 Gateway API 而不适用于 Ingress
+
+AGC 会为每个 Ingress 资源创建**单独的前端**（自带 FQDN 和 IP）。当 cert-manager 为 HTTP-01 质询创建求解器 Ingress 时，AGC 会为它分配**另一个**前端——ACME 服务器的验证请求会发往错误的 IP 并失败。
+
+使用 Gateway API 时，多个 `HTTPRoute` 资源共享**单个网关**，因此共享单个前端。当 cert-manager 创建临时求解器 `HTTPRoute` 时，它会附加到同一个网关，并由同一个 IP 提供服务。ACME 验证请求能够到达求解器，质询成功。
+
+### cert-manager 对比
+
+| 方式 | 适用于 Ingress？ | 适用于 Gateway？ | 需要 DNS API？ |
+|---|---|---|---|
+| HTTP-01（`gatewayHTTPRoute`） | ❌（每个 Ingress 使用单独前端） | ✅ | 否 |
+| DNS-01（Azure DNS） | ✅ | ✅ | 是 |
+| 手动（`acme.sh` / `openssl`） | ✅ | ✅ | 手动 DNS TXT |
+
+## 备选方案：使用 Azure DNS 的 DNS-01
+
+如果你已经有 Azure DNS 区域，并且更倾向于基于 DNS 的验证，可以使用 DNS-01 而不是 HTTP-01。这需要额外的基础设施：具有 **DNS Zone Contributor** 角色的托管标识、用于工作负载标识的联合凭据，以及为 cert-manager 部署打补丁。
+
+关于 DNS-01 的完整设置步骤，请参阅[在 AKS 上配置 Ingress](/zh-cn/deployment/kubernetes-ingress-aks/#安装支持-azure-dns-的-cert-manager) 的 cert-manager 部分。AppHost 配置相同——只有 `ClusterIssuer` 和 `clusterIssuer` 参数值不同。
+
+## 不启用 TLS 部署
+
+<details>
+<summary>不启用 TLS 部署（不推荐）</summary>
+
+<Aside type="danger">
+不启用 TLS 部署会让所有流量以明文传输。这仅适用于开发环境或具备网络层加密的内部专用集群。**切勿在生产环境中用于面向公网的服务。**
+</Aside>
+
+要不启用 TLS 部署，请从网关配置中省略 `WithTls()`：
+
+<Tabs syncKey="aspire-lang">
+<TabItem label="C#">
+
+```csharp
+var gateway = k8s.AddGateway("ingress")
+    .WithGatewayClass(gatewayClassName)
+    .WithGatewayAnnotation(
+        "alb.networking.azure.io/alb-name", loadBalancerName)
+    .WithGatewayAnnotation(
+        "alb.networking.azure.io/alb-namespace", loadBalancerNamespace)
+    .WithRoute("/", frontend.GetEndpoint("http"))
+    .WithHostname(externalFqdn);
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+```typescript
+const gateway = k8s.addGateway("ingress")
+    .withGatewayClass(gatewayClassName)
+    .withGatewayAnnotation(
+        "alb.networking.azure.io/alb-name", loadBalancerName)
+    .withGatewayAnnotation(
+        "alb.networking.azure.io/alb-namespace", loadBalancerNamespace)
+    .withRoute("/", frontend.getEndpoint("http"))
+    .withHostname(externalFqdn);
+```
+
+</TabItem>
+<TabItem label="Go">
+
+```go
+k8s.AddGateway("ingress").
+	WithGatewayClassParam(gatewayClassName).
+	WithGatewayAnnotationParam(
+		"alb.networking.azure.io/alb-name", loadBalancerName).
+	WithGatewayAnnotationParam(
+		"alb.networking.azure.io/alb-namespace", loadBalancerNamespace).
+	WithGatewayPathRoute("/", frontend.GetEndpoint("http")).
+	WithHostname("app.example.com")
+```
+
+</TabItem>
+</Tabs>
+
+</details>
+
+## 不设置主机名部署
+
+<details>
+<summary>不设置主机名部署</summary>
+
+<Aside type="caution">
+不设置主机名部署意味着网关会接受**任何**主机名的流量。这会导致 TLS 无法工作（没有 SNI 匹配），不推荐用于生产环境。仅用于使用原始 IP 地址的快速测试。
+</Aside>
+
+要不设置主机名部署，请省略 `WithHostname()` 和 `WithTls()`：
+
+<Tabs syncKey="aspire-lang">
+<TabItem label="C#">
+
+```csharp
+var gateway = k8s.AddGateway("ingress")
+    .WithGatewayClass(gatewayClassName)
+    .WithGatewayAnnotation(
+        "alb.networking.azure.io/alb-name", loadBalancerName)
+    .WithGatewayAnnotation(
+        "alb.networking.azure.io/alb-namespace", loadBalancerNamespace)
+    .WithRoute("/", frontend.GetEndpoint("http"));
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+```typescript
+const gateway = k8s.addGateway("ingress")
+    .withGatewayClass(gatewayClassName)
+    .withGatewayAnnotation(
+        "alb.networking.azure.io/alb-name", loadBalancerName)
+    .withGatewayAnnotation(
+        "alb.networking.azure.io/alb-namespace", loadBalancerNamespace)
+    .withRoute("/", frontend.getEndpoint("http"));
+```
+
+</TabItem>
+<TabItem label="Go">
+
+```go
+k8s.AddGateway("ingress").
+	WithGatewayClassParam(gatewayClassName).
+	WithGatewayAnnotationParam(
+		"alb.networking.azure.io/alb-name", loadBalancerName).
+	WithGatewayAnnotationParam(
+		"alb.networking.azure.io/alb-namespace", loadBalancerNamespace).
+	WithGatewayPathRoute("/", frontend.GetEndpoint("http"))
+```
+
+</TabItem>
+</Tabs>
+
+部署后，获取网关分配到的地址：
+
+```bash
+kubectl get gateway ingress -o jsonpath='{.status.addresses[0].value}'
+```
+
+</details>
+
+## 故障排查
+
+### 网关拿不到地址
+
+如果 `kubectl get gateway` 显示没有地址：
+
+1. **核实 GatewayClassName**：确保 `gatewayClassName` 参数与集群中有效的 `GatewayClass` 匹配：
+   ```bash
+   kubectl get gatewayclass
+   ```
+2. **检查 ALB 注解**：`alb.networking.azure.io/alb-name` 和 `alb.networking.azure.io/alb-namespace` 注解必须引用已存在的 `ApplicationLoadBalancer` 资源：
+   ```bash
+   kubectl get applicationloadbalancer -A
+   ```
+3. **检查 ALB 控制器日志**：查看 ALB 控制器 Pod 中的错误：
+   ```bash
+   kubectl logs -n kube-system -l app=alb-controller --tail=50
+   ```
+
+### cert-manager HTTP-01 质询无法完成
+
+如果证书一直处于 `Pending` 状态：
+
+1. **检查质询状态：**
+   ```bash
+   kubectl get challenge
+   kubectl describe challenge
+   ```
+
+2. **验证 DNS 解析到网关。** ACME 服务器必须能够访问 `http://<your-hostname>/.well-known/acme-challenge/<token>`。如果 DNS 尚未指向网关的 AGC 地址，质询会失败并以指数退避重试（从约 1 分钟开始，最长约 32 分钟）。
+
+3. **确保网关具有有效的 HTTPS 侦听器。** 只要有任何侦听器引用了不存在的 TLS 机密，AGC 就不会编程前端。Aspire 会在首次部署时自动创建引导自签名证书。如果该机密被手动删除，请重新创建它：
+
+   ```bash
+   # Check if the secret exists
+   kubectl get secret ingress-tls
+
+   # If missing, redeploy with aspire deploy to recreate the bootstrap cert
+   ```
+
+4. **验证 cert-manager 已启用 Gateway API 支持：**
+   ```bash
+   kubectl get deployment cert-manager -n cert-manager \
+     -o jsonpath='{.spec.template.spec.containers[0].args}'
+   ```
+   在该 args 中查找 `--enable-gateway-api-routes=true`。如果缺失，请使用 `--set config.enableGatewayAPI=true` 升级 Helm 发布。
+
+### 网关未配置任何路由
+
+如果你部署的网关没有任何 `WithRoute(...)` 调用，Aspire 会完全跳过它——网关、其路由、TLS 证书和负载均衡器前端都不会被创建。`aspire deploy` 会记录一条警告，而不是为被跳过的网关注册部署步骤：
+
+```text
+warn: Gateway 'public' has no routes configured. The Gateway, routes, TLS certificate, and load-balancer frontend will not be created.
+```
+
+请至少为网关添加一次 `WithRoute(...)` 调用，以便 Aspire 将其实体化。无路由的网关会被有意排除在部署之外——早期版本的 Aspire 会在部署管道的多个环节重新选中这些网关，导致 `aspire deploy` 轮询 `kubectl get gateway` 长达 15 分钟，等待一个永远不会出现的地址。
+
+如果该网关还通过 `WithTls(issuer)` 标注了 `clusterIssuer`，你可能还会看到：
+
+```text
+warn: ClusterIssuer 'letsencrypt' has an HTTP-01 solver but no Gateway in environment 'env' is both annotated with
+      cert-manager.io/cluster-issuer=letsencrypt and configured with at least one route. cert-manager will not be able
+      to satisfy ACME challenges until at least one routed Gateway adopts this issuer (e.g. via WithRoute(...) and
+      WithTls(issuer)).
+```
+
+这意味着该 `ClusterIssuer` 的 HTTP-01 求解器没有可附加的合格网关。请为同时以相同集群 issuer 调用 `WithTls(issuer)` 的网关添加 `WithRoute(...)` 来修复。
+
+### 证书 Order 卡在 "errored" 状态
+
+如果 cert-manager 的 `Order` 资源显示 `state: errored`，请删除 `Certificate` 以触发新的 ACME 流程：
+
+```bash
+# Check the order status
+kubectl get order
+kubectl describe order <order-name>
+
+# Delete the certificate to trigger re-issuance
+kubectl delete certificate ingress-tls
+
+# Redeploy to recreate
+aspire deploy
+```
+
+<Aside type="note">
+删除 `Certificate` 资源也会清理关联的 `CertificateRequest` 和 `Order` 资源。当下一次部署重新创建 `Certificate` 时，cert-manager 会启动全新的 ACME 流程。
+</Aside>
+
+<LearnMore>
+- [Kubernetes Gateway API 文档](https://gateway-api.sigs.k8s.io/)
+- [Application Gateway for Containers 文档](https://learn.microsoft.com/azure/application-gateway/for-containers/)
+- [快速入门：部署 ALB 控制器（AKS 加载项）](https://learn.microsoft.com/azure/application-gateway/for-containers/quickstart-deploy-application-gateway-for-containers-alb-controller-addon)
+- [cert-manager 的 Gateway API 支持](https://cert-manager.io/docs/usage/gateway/)
+- [在 AKS 上使用 Let's Encrypt 配置 cert-manager（Gateway API）](https://learn.microsoft.com/azure/application-gateway/for-containers/how-to-cert-manager-lets-encrypt-gateway-api)
+- [为 AGC 注册资源提供程序](https://learn.microsoft.com/azure/application-gateway/for-containers/quickstart-deploy-application-gateway-for-containers-alb-controller#register-the-required-resource-providers)
+- [Aspire 部署概述](/zh-cn/deployment/deploy-with-aspire/)
+- [使用 Aspire 部署到 AKS](/zh-cn/deployment/kubernetes/aks/)
+</LearnMore>

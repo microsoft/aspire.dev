@@ -1,0 +1,526 @@
+---
+title: 在 AppHost 中设置 RabbitMQ
+seoTitle: "在 Aspire AppHost 中设置 RabbitMQ：托管集成"
+description: 了解如何使用 Aspire RabbitMQ 托管集成在 Aspire 解决方案中协调和配置 RabbitMQ 资源。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import ContainerImages from '@components/ContainerImages.astro';
+import LearnMore from '@components/LearnMore.astro';
+import rabbitmqIcon from '@assets/icons/rabbitmq-icon.svg';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={rabbitmqIcon}
+  alt="RabbitMQ 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire RabbitMQ 托管集成的参考。它列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 RabbitMQ 服务器资源建模的 AppHost API，并提供了 `AppHost.cs` 和 `apphost.mts` 两种示例。
+
+如果你是 RabbitMQ 集成的新手，请先从 [RabbitMQ 集成入门](/zh-cn/integrations/messaging/rabbitmq/rabbitmq-get-started/)指南开始。有关使用方应用如何读取本页公开的连接信息，请参阅[连接到 RabbitMQ](../rabbitmq-connect/)。
+
+## 安装
+
+若要开始构建使用 RabbitMQ 的 Aspire 应用，请安装 [📦 Aspire.Hosting.RabbitMQ](https://www.nuget.org/packages/Aspire.Hosting.RabbitMQ) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add rabbitmq
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.RabbitMQ@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.RabbitMQ" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add rabbitmq
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会在 `aspire.config.json` 中更新 RabbitMQ 托管集成包：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.RabbitMQ": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add rabbitmq
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会在 `aspire.config.json` 中更新 RabbitMQ 托管集成包：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.RabbitMQ": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+    如果你更愿意连接到现有的 RabbitMQ 服务器，请参阅下面的[连接到现有 RabbitMQ 实例](#连接到现有-rabbitmq-实例)。
+</Aside>
+
+## 添加 RabbitMQ 服务器资源
+
+在 AppHost 项目中安装托管集成后，即可添加 RabbitMQ 服务器资源，如下例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var rabbitmq = builder.AddRabbitMQ("messaging");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(rabbitmq);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const rabbitmq = await builder.addRabbitMQ("messaging");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(rabbitmq);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+rabbitmq := builder.AddRabbitMQ("messaging")
+
+builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(rabbitmq)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 当 Aspire 将容器映像添加到 AppHost 时（如前面的示例中使用 `docker.io/library/rabbitmq` 映像所示），它会在本地计算机上创建一个新的 RabbitMQ 服务器实例。
+
+1. RabbitMQ 服务器资源包含默认凭据：`username` 为 `"guest"`，`password` 是使用 `CreateDefaultPasswordParameter` 方法随机生成的。
+
+1. AppHost 引用调用会在使用方项目中配置一个以所引用的 RabbitMQ 资源命名的连接，例如前面示例中的 `messaging`。
+
+</Steps>
+
+<Aside type="note">
+    当从 AppHost 引用 RabbitMQ 资源时，Aspire 会向使用方项目公开若干属性，例如连接 URI、主机名、端口号和凭据。有关这些属性的完整列表以及分语言连接示例，请参阅[连接到 RabbitMQ](../rabbitmq-connect/)。
+</Aside>
+
+<ContainerImages package="Aspire.Hosting.RabbitMQ" />
+
+## 添加带数据卷的 RabbitMQ 服务器资源
+
+为 RabbitMQ 服务器资源添加数据卷，如下例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var rabbitmq = builder.AddRabbitMQ("messaging")
+    .WithDataVolume(isReadOnly: false);
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(rabbitmq);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const rabbitmq = await builder.addRabbitMQ("messaging");
+await rabbitmq.withDataVolume({ isReadOnly: false });
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(rabbitmq);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+rabbitmq := builder.AddRabbitMQ("messaging").
+	WithDataVolume(aspire.DataVolumeIsReadOnly(false))
+
+builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(rabbitmq)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+数据卷用于在容器生命周期之外持久保存 RabbitMQ 服务器数据。数据卷会装载到 RabbitMQ 服务器容器中的 `/var/lib/rabbitmq` 路径；如果未提供 `name` 参数，则会随机生成名称。有关数据卷的详细信息以及为何首选数据卷而不是[绑定装载](#添加带数据绑定装载的-rabbitmq-服务器资源)，请参阅 [Docker 文档：卷](https://docs.docker.com/engine/storage/volumes)。
+
+## 添加带数据绑定装载的 RabbitMQ 服务器资源
+
+为 RabbitMQ 服务器资源添加数据绑定装载，如下例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var rabbitmq = builder.AddRabbitMQ("messaging")
+    .WithDataBindMount(
+        source: "/RabbitMQ/Data",
+        isReadOnly: false);
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(rabbitmq);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const rabbitmq = await builder.addRabbitMQ("messaging");
+await rabbitmq.withDataBindMount("/RabbitMQ/Data", { isReadOnly: false });
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(rabbitmq);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+rabbitmq := builder.AddRabbitMQ("messaging").
+	WithDataBindMount("/RabbitMQ/Data", aspire.DataBindMountIsReadOnly(false))
+
+builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(rabbitmq)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+    与[卷](https://docs.docker.com/engine/storage/volumes/)相比，数据[绑定装载](https://docs.docker.com/engine/storage/bind-mounts/)的功能有限；卷提供更好的性能、可移植性和安全性，因此更适合生产环境。不过，绑定装载允许直接访问和修改主机系统上的文件，非常适合需要实时更改的开发和测试。
+</Aside>
+
+数据绑定装载依赖主机的文件系统，以便在容器重启后仍保留 RabbitMQ 服务器数据。数据绑定装载会在 RabbitMQ 服务器容器中装载到主机上的 `C:\RabbitMQ\Data`（Windows）或 `/RabbitMQ/Data`（Unix）路径。有关数据绑定装载的详细信息，请参阅 [Docker 文档：绑定装载](https://docs.docker.com/engine/storage/bind-mounts)。
+
+## 添加带参数的 RabbitMQ 服务器资源
+
+如果需要显式提供容器映像使用的用户名和密码，可以将这些凭据作为参数提供。请考虑以下替代示例：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var username = builder.AddParameter("username", secret: true);
+var password = builder.AddParameter("password", secret: true);
+
+var rabbitmq = builder.AddRabbitMQ("messaging", username, password);
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(rabbitmq);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const userName = await builder.addParameter("username", { secret: true });
+const password = await builder.addParameter("password", { secret: true });
+
+const rabbitmq = await builder.addRabbitMQ("messaging", { userName, password });
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(rabbitmq);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+userName := builder.AddParameter("username", aspire.AddParameterSecret(true))
+password := builder.AddParameter("password", aspire.AddParameterSecret(true))
+
+rabbitmq := builder.AddRabbitMQ("messaging", aspire.AddRabbitMQUserName(userName),
+	aspire.AddRabbitMQPassword(password))
+
+builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(rabbitmq)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+如果未提供 `password` 参数，Aspire 会使用 `CreateDefaultPasswordParameter` 方法自动生成强密码。
+
+## 添加带管理插件的 RabbitMQ 服务器资源
+
+若要将 [RabbitMQ 管理插件](https://www.rabbitmq.com/docs/management)添加为子资源，请调用 <ApiReference name="Aspire.Hosting.RabbitMQBuilderExtensions.WithManagementPlugin" />。你需要使用已配置的凭据登录管理 UI：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var username = builder.AddParameter("username", secret: true);
+var password = builder.AddParameter("password", secret: true);
+
+var rabbitmq = builder.AddRabbitMQ("messaging", username, password)
+    .WithManagementPlugin();
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(rabbitmq);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const userName = await builder.addParameter("username", { secret: true });
+const password = await builder.addParameter("password", { secret: true });
+
+const rabbitmq = await builder.addRabbitMQ("messaging", { userName, password });
+await rabbitmq.withManagementPlugin();
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(rabbitmq);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+userName := builder.AddParameter("username", aspire.AddParameterSecret(true))
+password := builder.AddParameter("password", aspire.AddParameterSecret(true))
+
+rabbitmq := builder.AddRabbitMQ("messaging", aspire.AddRabbitMQUserName(userName),
+	aspire.AddRabbitMQPassword(password)).WithManagementPlugin()
+
+builder.AddNodeApp("api", "./api", "index.js").
+	WithReference(rabbitmq)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+RabbitMQ 管理插件提供基于 HTTP 的 API，用于管理和监视 RabbitMQ 服务器。Aspire 会使用 [`docker.io/library/rabbitmq`](https://hub.docker.com/_/rabbitmq) 管理变体向 AppHost 添加另一个容器映像，该映像默认在端口 `15672` 上运行管理插件。你可以在 Aspire 仪表板中选择 RabbitMQ 资源的终结点，以访问管理 UI。
+
+若要为管理插件配置自定义主机端口，请传递 `port` 选项：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var rabbitmq = builder.AddRabbitMQ("messaging")
+    .WithManagementPlugin(port: 15672);
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+await rabbitmq.withManagementPlugin({ port: 15672 });
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+rabbitmq := builder.AddRabbitMQ("messaging").
+	WithManagementPlugin(aspire.ManagementPluginPort(15672))
+```
+</TabItem>
+</Tabs>
+
+## 传递自定义环境变量
+
+默认情况下，Aspire 使用从资源名称派生的变量名（例如 `MESSAGING_URI`、`MESSAGING_HOST`、`MESSAGING_PORT`、`MESSAGING_USERNAME`、`MESSAGING_PASSWORD`）注入 RabbitMQ 连接信息。如果使用方应用需要不同的环境变量名称集合，请从 AppHost 传递各个连接属性：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var rabbitmq = builder.AddRabbitMQ("messaging");
+
+var app = builder.AddExecutable("my-app", "node", "app.js", ".")
+    .WithReference(rabbitmq)
+    .WithEnvironment(context =>
+    {
+        context.EnvironmentVariables["RABBITMQ_HOST"] = rabbitmq.Resource.PrimaryEndpoint.Property(EndpointProperty.Host);
+        context.EnvironmentVariables["RABBITMQ_PORT"] = rabbitmq.Resource.PrimaryEndpoint.Property(EndpointProperty.Port);
+        context.EnvironmentVariables["RABBITMQ_USER"] = rabbitmq.Resource.UserNameParameter;
+        context.EnvironmentVariables["RABBITMQ_PASSWORD"] = rabbitmq.Resource.PasswordParameter;
+    });
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder, EndpointProperty } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const rabbitmq = await builder.addRabbitMQ("messaging");
+const rabbitmqEndpoint = await rabbitmq.getEndpoint("tcp");
+const rabbitmqHost = await rabbitmqEndpoint.property(EndpointProperty.Host);
+const rabbitmqPort = await rabbitmqEndpoint.property(EndpointProperty.Port);
+
+await builder.addNodeApp("my-app", "./app", "index.js")
+    .withReference(rabbitmq)
+    .withEnvironment("RABBITMQ_HOST", rabbitmqHost)
+    .withEnvironment("RABBITMQ_PORT", rabbitmqPort)
+    .withEnvironment("RABBITMQ_USER", await rabbitmq.userNameParameter())
+    .withEnvironment("RABBITMQ_PASSWORD", await rabbitmq.passwordParameter());
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+rabbitmq := builder.AddRabbitMQ("messaging")
+rabbitmqEndpoint := rabbitmq.GetEndpoint("tcp")
+
+builder.AddNodeApp("my-app", "./app", "index.js").
+	WithReference(rabbitmq).
+	WithEnvironment("RABBITMQ_HOST", rabbitmqEndpoint.Property(aspire.EndpointPropertyHost)).
+	WithEnvironment("RABBITMQ_PORT", rabbitmqEndpoint.Property(aspire.EndpointPropertyPort)).
+	WithEnvironment("RABBITMQ_USER", rabbitmq.UserNameParameter()).
+	WithEnvironment("RABBITMQ_PASSWORD", rabbitmq.PasswordParameter())
+```
+</TabItem>
+</Tabs>
+
+## 连接到现有 RabbitMQ 实例
+
+若要引用外部管理的 RabbitMQ 实例而不是以容器方式运行一个实例，请使用 <ApiReference name="Aspire.Hosting.ParameterResourceBuilderExtensions.AddConnectionString" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var rabbitmq = builder.AddConnectionString("messaging");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(rabbitmq);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const rabbitmq = await builder.addConnectionString("messaging");
+
+await builder.addNodeApp("my-app", "./app", "index.js")
+    .withReference(rabbitmq);
+
+// After adding all resources, run the app...
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+rabbitmq := builder.AddConnectionString("messaging")
+
+builder.AddNodeApp("my-app", "./app", "index.js").
+	WithReference(rabbitmq)
+```
+</TabItem>
+</Tabs>
+
+使用 `AddConnectionString` 和 `addConnectionString` 时，Aspire 会从 AppHost 配置中的 `ConnectionStrings:messaging`（或环境变量 `ConnectionStrings__messaging`）解析 `messaging`。使用方应用会将该值作为单个连接字符串接收，而不是解构为 `MESSAGING_URI`、`MESSAGING_HOST` 或 `MESSAGING_PORT` 等 RabbitMQ 资源特定的连接属性变量。
+
+## 连接属性
+
+有关 RabbitMQ 资源连接属性的完整参考，以及 C#、TypeScript、Python 和 Go 中的使用方应用如何读取这些属性，请参阅[连接到 RabbitMQ](../rabbitmq-connect/)。
+
+<span id="rabbitmq-4-3-queue-declaration-requirements" aria-hidden="true"></span>
+
+## RabbitMQ 4.3 队列声明要求
+
+从 Aspire 13.4 开始，<ApiReference name="Aspire.Hosting.RabbitMQBuilderExtensions.AddRabbitMQ" /> 使用的默认 RabbitMQ 容器映像为 **4.3**。RabbitMQ 4.3 默认禁用已弃用的 `transient_nonexcl_queues` 功能。声明同时为非持久（瞬态）且非独占的队列会被代理拒绝，并返回 AMQP 错误 541（`INTERNAL_ERROR - Feature 'transient_nonexcl_queues' is deprecated.`）。
+
+如果你的应用程序声明此类队列，请改用以下受支持的模式之一：
+
+- **持久**（`durable: true`）— 队列定义在代理重启后仍然存在。
+- **瞬态独占**（`exclusive: true`）— 声明连接关闭时，队列会被自动删除。
+- **带队列 TTL 的持久队列** — 适用于短期存活的队列，其定义在重启后仍然存在，但内容会按计划过期。
+
+有关上游详细信息，请参阅 [RabbitMQ 4.3.0 发行说明](https://github.com/rabbitmq/rabbitmq-server/releases/tag/v4.3.0)。
+
+<Aside type="note">
+  Aspire RabbitMQ 托管集成（`Aspire.Hosting.RabbitMQ`）和客户端集成（`Aspire.RabbitMQ.Client`）都不会为你声明队列。托管集成将 RabbitMQ 代理作为资源进行建模并运行，同时公开连接字符串；客户端集成注册 `IConnection`，并配置依赖项注入、配置、遥测和运行状况检查。队列拓扑完全由你的应用程序代码负责，因此应用所做的任何队列声明都必须符合上述 RabbitMQ 4.3 要求。
+</Aside>
+
+## 托管集成运行状况检查
+
+RabbitMQ 托管集成会自动为 RabbitMQ 服务器资源添加运行状况检查。该运行状况检查验证 RabbitMQ 服务器正在运行，并且可以与其建立连接。
+
+该托管集成依赖 [📦 AspNetCore.HealthChecks.Rabbitmq](https://www.nuget.org/packages/AspNetCore.HealthChecks.Rabbitmq) NuGet 包。

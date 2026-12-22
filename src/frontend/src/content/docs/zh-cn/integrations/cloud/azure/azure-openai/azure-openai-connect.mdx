@@ -1,0 +1,531 @@
+---
+title: 连接到 Azure OpenAI
+seoTitle: 使用 Aspire 从 .NET 应用连接到 Azure OpenAI
+description: 了解如何在 Aspire 解决方案中从 C#、Go、Python 和 TypeScript 使用方应用连接到 Azure OpenAI。
+next: false
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import openaiIcon from '@assets/icons/azure-openai-icon.png';
+
+<Image
+  src={openaiIcon}
+  alt="Azure OpenAI 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍使用方应用如何连接已在 AppHost 中建模的 Azure OpenAI 资源。有关 AppHost 的 API（添加 Azure OpenAI 账户、部署资源、托管标识和基础结构自定义），请参阅 [Azure OpenAI 托管集成](../azure-openai-host/)。
+
+当你在 AppHost 中引用 Azure OpenAI 部署时，Aspire 会将连接信息以环境变量形式注入到使用方应用中。你的应用可以直接读取这些环境变量（此模式在任何语言中的工作方式都相同），或者在 C# 中使用 `Aspire.Azure.AI.Extensions.OpenAI` 客户端集成，以自动实现依赖项注入和遥测。
+
+## 连接属性
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `chat` 的资源的 `Uri` 属性会变为 `CHAT_URI`。
+
+### Azure OpenAI 账户资源
+
+Azure OpenAI 账户资源公开以下连接属性：
+
+| 属性名称 | 说明 |
+| ------------- | ----------- |
+| `Uri`         | Azure OpenAI 账户的终结点 URI，例如 `https://{account-name}.openai.azure.com/` |
+
+**示例连接字符串：**
+
+```
+https://{account-name}.openai.azure.com/
+```
+
+### Azure OpenAI 部署资源
+
+Azure OpenAI 部署资源继承其父账户资源的所有属性，并增加以下属性：
+
+| 属性名称 | 说明 |
+| ------------- | ----------- |
+| `ModelName`   | 部署的名称，例如 `chat` |
+
+**名为 `chat` 的部署资源的示例环境变量：**
+
+```
+CHAT_URI=https://{account-name}.openai.azure.com/
+CHAT_MODELNAME=chat
+```
+
+<Aside type="note">
+  默认情况下，Azure OpenAI 预配为 `disableLocalAuth: true`，因此
+  使用方应用通过托管标识进行身份验证。不会注入 API 密钥环境变量。
+  如果需要 API 密钥身份验证，请改用
+  `Endpoint=...;Key=...` 格式的连接字符串。
+</Aside>
+
+## 从应用连接
+
+请选择使用方应用所使用的语言。每个示例都假设你的 AppHost 添加了名为 `chat` 的 Azure OpenAI 部署资源，并从使用方应用引用该资源。
+
+<Tabs syncKey="azure-openai-consuming-lang">
+<TabItem label="C#">
+
+对于 C# 应用，建议使用 Aspire Azure AI 扩展 OpenAI 客户端集成。它通过依赖项注入注册标准 OpenAI SDK 中的 [`OpenAIClient`](https://github.com/openai/openai-dotnet)，并针对账户的 `/openai/v1/` 终结点进行配置；还可通过 `Microsoft.Extensions.AI` 注册 [`IChatClient`](https://learn.microsoft.com/dotnet/api/microsoft.extensions.ai.ichatclient) 或嵌入生成器。如果你希望直接读取环境变量，请参阅此选项卡末尾的[在 C# 中读取环境变量](#在-c-中读取环境变量)部分。
+
+:::note[升级到 Aspire 17？]
+`Aspire.Azure.AI.OpenAI` 已停用。请改用 `Aspire.Azure.AI.Extensions.OpenAI`，并参阅[从 Aspire.Azure.AI.OpenAI 迁移](#从-aspireazureaiopenai-迁移)。
+:::
+
+### 安装客户端集成
+
+在客户端使用方项目中安装 [📦 Aspire.Azure.AI.Extensions.OpenAI](https://www.nuget.org/packages/Aspire.Azure.AI.Extensions.OpenAI) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Azure.AI.Extensions.OpenAI" />
+
+### 添加 Azure OpenAI 客户端
+
+在 _Program.cs_ 中，对 `IHostApplicationBuilder` 调用 `AddAzureOpenAIClient` 以注册 `OpenAIClient`：
+
+```csharp title="Program.cs"
+builder.AddAzureOpenAIClient(connectionName: "chat");
+```
+
+<Aside type="tip">
+`connectionName` 必须与 AppHost 中的 Azure OpenAI 部署资源名称匹配。有关详细信息，请参阅[添加 Azure OpenAI 资源](../azure-openai-host/#添加-azure-openai-资源)。
+</Aside>
+
+通过依赖项注入解析客户端：
+
+```csharp title="ExampleService.cs"
+using OpenAI;
+
+public class ExampleService(OpenAIClient client)
+{
+    // Use client...
+}
+```
+
+### 添加聊天客户端
+
+在 `AddAzureOpenAIClient` 之后调用 `AddChatClient`，以同时注册 `Microsoft.Extensions.AI` 中的 `IChatClient`。引用部署资源时，其连接字符串包含部署名称，因此可以省略该参数。传入部署名称可覆盖该设置：
+
+```csharp title="Program.cs"
+builder.AddAzureOpenAIClient("chat")
+       .AddChatClient();
+```
+
+使用 `AddKeyedChatClient` 注册键控 `IChatClient`：
+
+```csharp title="Program.cs"
+builder.AddAzureOpenAIClient("chat")
+       .AddKeyedChatClient("serviceKey", "chat");
+```
+
+通过依赖项注入解析 `IChatClient`：
+
+```csharp title="ExampleService.cs"
+using Microsoft.Extensions.AI;
+
+public class ExampleService(IChatClient chatClient)
+{
+    public async Task<string> GetResponseAsync(string userMessage)
+    {
+        var response = await chatClient.GetResponseAsync(userMessage);
+        return response.Text;
+    }
+}
+```
+
+若要改为注册 `IEmbeddingGenerator<string, Embedding<float>>`，请调用 `AddEmbeddingGenerator`（或 `AddKeyedEmbeddingGenerator`）：
+
+```csharp title="Program.cs"
+builder.AddAzureOpenAIClient("embeddings")
+       .AddEmbeddingGenerator();
+```
+
+有关 `IChatClient` 和 `Microsoft.Extensions.AI` 的详细信息，请参阅[适用于 .NET 的统一 AI 构建基块](https://learn.microsoft.com/dotnet/core/extensions/artificial-intelligence)。
+
+### 添加键控 Azure OpenAI 客户端
+
+若要注册具有不同连接名称的多个 `OpenAIClient` 实例，请使用 `AddKeyedAzureOpenAIClient`：
+
+```csharp title="Program.cs"
+builder.AddKeyedAzureOpenAIClient(name: "chat");
+builder.AddKeyedAzureOpenAIClient(name: "embeddings");
+```
+
+然后按键解析每个实例：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(
+    [FromKeyedServices("chat")] OpenAIClient chatClient,
+    [FromKeyedServices("embeddings")] OpenAIClient embeddingsClient)
+{
+    // Use clients...
+}
+```
+
+### 配置
+
+客户端集成提供多种方式来提供配置。
+
+**连接字符串。** 使用 `ConnectionStrings` 配置节中的连接字符串时，请将连接名称传递给 `AddAzureOpenAIClient`：
+
+```csharp title="Program.cs"
+builder.AddAzureOpenAIClient("chat");
+```
+
+连接字符串从 `ConnectionStrings` 节解析。终结点必须是账户的 HTTPS 终结点；Aspire 会将其规范化为账户的 `/openai/v1/` 路由。支持两种身份验证格式：
+
+- **Microsoft Entra ID（推荐）：** 终结点，可选择性地带有默认 `Deployment`。也接受裸终结点 URI。
+
+  ```json title="appsettings.json"
+  {
+    "ConnectionStrings": {
+      "chat": "Endpoint=https://{account-name}.openai.azure.com/;Deployment=chat"
+    }
+  }
+  ```
+
+- **API 密钥：** 终结点和密钥。
+
+  ```json title="appsettings.json"
+  {
+    "ConnectionStrings": {
+      "chat": "Endpoint=https://{account-name}.openai.azure.com/;Key={api-key}"
+    }
+  }
+  ```
+
+没有密钥时，客户端使用 Microsoft Entra ID 进行身份验证：Aspire 在本地使用开发凭据，在部署到 Azure 时使用托管标识。默认令牌范围为 `https://ai.azure.com/.default`；对于其他 Azure 云，请设置 `TokenScope`。
+
+**配置提供程序。** 客户端集成支持 `Microsoft.Extensions.Configuration`。它使用 `Aspire:Azure:AI:OpenAI` 键从 _appsettings.json_（或任何其他配置源）加载 `AzureOpenAISettings`，随后是连接特定的子节：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Azure": {
+      "AI": {
+        "OpenAI": {
+          "DisableTracing": false,
+          "DisableMetrics": false,
+          "EnableSensitiveTelemetryData": false
+        }
+      }
+    }
+  }
+}
+```
+
+**内联委托。** 使用 `Action<AzureOpenAISettings>` 内联配置设置，例如提供自定义凭据：
+
+```csharp title="Program.cs"
+using Azure.Identity;
+
+builder.AddAzureOpenAIClient(
+    "chat",
+    settings => settings.Credential = new AzureCliCredential());
+```
+
+若要内联配置 `OpenAIClientOptions`：
+
+```csharp title="Program.cs"
+using Microsoft.Extensions.Azure;
+
+builder.AddAzureOpenAIClient(
+    connectionName: "chat",
+    configureClientBuilder: clientBuilder =>
+    {
+        clientBuilder.ConfigureOptions(options =>
+        {
+            options.NetworkTimeout = TimeSpan.FromSeconds(60);
+        });
+    });
+```
+
+### 从配置添加 OpenAI 客户端
+
+当同一个应用可能针对 Azure OpenAI 或其他 OpenAI 兼容终结点运行时，请使用 `AddOpenAIClientFromConfiguration`（或 `AddKeyedOpenAIClientFromConfiguration`）。它始终注册 `OpenAIClient`，并根据连接字符串的值选择注册方式：
+
+```csharp title="Program.cs"
+builder.AddOpenAIClientFromConfiguration("chat")
+       .AddChatClient();
+```
+
+| 连接字符串示例 | 注册 |
+| ------------------------- | ------------ |
+| `https://{account}.openai.azure.com/` | Azure OpenAI 账户，Microsoft Entra ID |
+| `Endpoint=https://{account}.openai.azure.com/;Key={key}` | Azure OpenAI 账户，API 密钥 |
+| `Endpoint=https://{account}.services.ai.azure.com/api/projects/{project}` | Foundry 项目（请参阅[连接到 Microsoft Foundry](/zh-cn/integrations/ai/foundry/foundry-connect/)） |
+| `Endpoint=https://{account}.openai.azure.com/;Key={key};IsAzure=false` | OpenAI 兼容终结点，API 密钥 |
+| `Endpoint=https://localhost:18889;Key={key}` | OpenAI 兼容终结点，API 密钥 |
+
+Azure 主机上的终结点（例如 `*.azure.com`）会被视为 Azure。使用 `IsAzure=true` 或 `IsAzure=false` 可覆盖检测，例如用于自定义域。
+
+### 客户端集成运行状况检查
+
+客户端集成不会注册运行状况检查，因此绝不会进行计费推理调用来探测服务。
+
+### 可观测性与遥测
+
+聊天和嵌入帮助程序通过 OpenTelemetry 注册 `Microsoft.Extensions.AI` 跟踪和指标，使用以下活动源和计量器：
+
+- `Experimental.Microsoft.Extensions.AI`
+- `Microsoft.Extensions.AI`
+
+使用 `DisableTracing` 和 `DisableMetrics` 可分别关闭每个信号。除非将 `EnableSensitiveTelemetryData` 设置为 `true`（或将 `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` 环境变量设置为 `true`），否则不会捕获消息内容。直接在 `OpenAIClient` 上进行的调用使用 OpenAI SDK 自身的诊断。
+
+### 从 Aspire.Azure.AI.OpenAI 迁移
+
+若要升级使用已停用的 `Aspire.Azure.AI.OpenAI` 包的应用：
+
+1. 将 `Aspire.Azure.AI.OpenAI` 包引用替换为 `Aspire.Azure.AI.Extensions.OpenAI`。
+2. 保留 `AddAzureOpenAIClient`、`AddKeyedAzureOpenAIClient`、`AddOpenAIClientFromConfiguration`、`AddChatClient` 和 `AddEmbeddingGenerator` 调用。设置仍位于 `Aspire:Azure:AI:OpenAI` 下。
+3. 更新依赖于旧类型的代码：
+
+| 之前（`Aspire.Azure.AI.OpenAI`） | 之后（`Aspire.Azure.AI.Extensions.OpenAI`） |
+| --------------------------------- | ------------------------------------------- |
+| 解析 `Azure.AI.OpenAI.AzureOpenAIClient` | 解析 `OpenAI.OpenAIClient` |
+| `Aspire.Azure.AI.OpenAI.AzureOpenAISettings` | `Aspire.Azure.AI.Extensions.OpenAI.AzureOpenAISettings` |
+| `configureClientBuilder` 自定义 `AzureOpenAIClientOptions` | `configureClientBuilder` 自定义 `OpenAIClientOptions` |
+| 部署特定的路由 | `/openai/v1/` 路由 |
+
+新包使用标准 OpenAI SDK 的 v1 API，因此注册模式兼容，但客户端类型不兼容。有关 API 差异，请参阅 [Azure OpenAI SDK 迁移指南](https://github.com/Azure/azure-sdk-for-net/blob/main/sdk/openai/Azure.AI.OpenAI/migration-guidance.md)。
+
+### 在 C\# 中读取环境变量
+
+如果你不想使用 Aspire 客户端集成，可以从环境中读取 Aspire 注入的终结点，并使用 `DefaultAzureCredential` 直接构造 `AzureOpenAIClient` 以实现托管标识：
+
+```csharp title="Program.cs"
+using Azure.AI.OpenAI;
+using Azure.Identity;
+
+var endpoint = Environment.GetEnvironmentVariable("CHAT_URI");
+var deploymentName = Environment.GetEnvironmentVariable("CHAT_MODELNAME");
+
+var client = new AzureOpenAIClient(
+    new Uri(endpoint!),
+    new DefaultAzureCredential());
+
+var chatClient = client.GetChatClient(deploymentName);
+// Use chatClient...
+```
+
+</TabItem>
+<TabItem label="Go">
+
+使用 [Azure SDK for Go OpenAI 客户端](https://pkg.go.dev/github.com/Azure/azure-sdk-for-go/sdk/ai/azopenai)：
+
+```bash title="Terminal"
+go get github.com/Azure/azure-sdk-for-go/sdk/ai/azopenai
+go get github.com/Azure/azure-sdk-for-go/sdk/azidentity
+```
+
+读取注入的环境变量并使用托管标识进行连接：
+
+```go title="main.go"
+package main
+
+import (
+    "context"
+    "fmt"
+    "os"
+
+    "github.com/Azure/azure-sdk-for-go/sdk/ai/azopenai"
+    "github.com/Azure/azure-sdk-for-go/sdk/azidentity"
+)
+
+func main() {
+    // Read the Aspire-injected connection properties
+    endpoint := os.Getenv("CHAT_URI")
+    deploymentName := os.Getenv("CHAT_MODELNAME")
+
+    credential, err := azidentity.NewDefaultAzureCredential(nil)
+    if err != nil {
+        panic(err)
+    }
+
+    client, err := azopenai.NewClient(endpoint, credential, nil)
+    if err != nil {
+        panic(err)
+    }
+
+    resp, err := client.GetChatCompletions(
+        context.Background(),
+        azopenai.ChatCompletionsOptions{
+            DeploymentName: &deploymentName,
+            Messages: []azopenai.ChatRequestMessageClassification{
+                &azopenai.ChatRequestUserMessage{
+                    Content: azopenai.NewChatRequestUserMessageContent("Hello!"),
+                },
+            },
+        },
+        nil,
+    )
+    if err != nil {
+        panic(err)
+    }
+
+    fmt.Println(*resp.Choices[0].Message.Content)
+}
+```
+
+<Aside type="note">
+  `azidentity.NewDefaultAzureCredential` 调用使用 Aspire 通过
+  `CognitiveServicesOpenAIUser` 角色分配预配的托管标识。
+  在 Azure 中使用托管标识运行时不需要 API 密钥。
+</Aside>
+
+</TabItem>
+<TabItem label="Python">
+
+安装官方 [OpenAI Python 库](https://github.com/openai/openai-python) 和 Azure Identity 库：
+
+```bash title="Terminal"
+pip install openai azure-identity
+```
+
+读取注入的环境变量并使用托管标识进行连接：
+
+```python title="app.py"
+import os
+from openai import AzureOpenAI
+from azure.identity import DefaultAzureCredential, get_bearer_token_provider
+
+# Read the Aspire-injected connection properties
+endpoint = os.environ["CHAT_URI"]
+deployment_name = os.environ["CHAT_MODELNAME"]
+
+# Obtain a token provider for managed identity
+token_provider = get_bearer_token_provider(
+    DefaultAzureCredential(),
+    "https://cognitiveservices.azure.com/.default"
+)
+
+client = AzureOpenAI(
+    azure_endpoint=endpoint,
+    azure_ad_token_provider=token_provider,
+    api_version="2024-10-21",
+)
+
+response = client.chat.completions.create(
+    model=deployment_name,
+    messages=[{"role": "user", "content": "Hello!"}],
+)
+
+print(response.choices[0].message.content)
+```
+
+<Aside type="tip">
+  或者，使用 [azure-ai-inference](https://pypi.org/project/azure-ai-inference/)
+  包：统一的 Azure AI 推理客户端，可用于 Azure OpenAI
+  和其他 Azure AI 模型：
+
+  ```bash title="Terminal"
+  pip install azure-ai-inference azure-identity
+  ```
+
+  ```python title="app.py (azure-ai-inference)"
+  import os
+  from azure.ai.inference import ChatCompletionsClient
+  from azure.identity import DefaultAzureCredential
+
+  endpoint = os.environ["CHAT_URI"]
+  deployment_name = os.environ["CHAT_MODELNAME"]
+
+  client = ChatCompletionsClient(
+      endpoint=endpoint,
+      credential=DefaultAzureCredential(),
+  )
+
+  response = client.complete(
+      model=deployment_name,
+      messages=[{"role": "user", "content": "Hello!"}],
+  )
+
+  print(response.choices[0].message.content)
+  ```
+</Aside>
+
+</TabItem>
+<TabItem label="TypeScript">
+
+安装官方 [Azure OpenAI TypeScript 库](https://www.npmjs.com/package/@azure/openai)：
+
+```bash title="Terminal"
+npm install @azure/openai @azure/identity
+```
+
+读取注入的环境变量并使用托管标识进行连接：
+
+```typescript title="index.ts"
+import { AzureOpenAI } from '@azure/openai';
+import { DefaultAzureCredential, getBearerTokenProvider } from '@azure/identity';
+
+// Read Aspire-injected connection properties
+const endpoint = process.env.CHAT_URI!;
+const deploymentName = process.env.CHAT_MODELNAME ?? 'chat';
+
+const credential = new DefaultAzureCredential();
+const tokenProvider = getBearerTokenProvider(
+    credential,
+    'https://cognitiveservices.azure.com/.default'
+);
+
+const client = new AzureOpenAI({
+    endpoint,
+    azureADTokenProvider: tokenProvider,
+    apiVersion: '2024-10-21',
+    deployment: deploymentName,
+});
+
+const response = await client.chat.completions.create({
+    model: deploymentName,
+    messages: [{ role: 'user', content: 'Hello!' }],
+});
+
+console.log(response.choices[0].message.content);
+```
+
+<Aside type="tip">
+  也可以使用社区 [`openai`](https://www.npmjs.com/package/openai)
+  包来替代 `@azure/openai`：
+
+  ```typescript title="index.ts (openai)"
+  import OpenAI from 'openai';
+  import { DefaultAzureCredential, getBearerTokenProvider } from '@azure/identity';
+
+  const endpoint = process.env.CHAT_URI!;
+  const deploymentName = process.env.CHAT_MODELNAME ?? 'chat';
+
+  const credential = new DefaultAzureCredential();
+  const tokenProvider = getBearerTokenProvider(
+      credential,
+      'https://cognitiveservices.azure.com/.default'
+  );
+
+  const client = new OpenAI({
+      baseURL: `${endpoint}openai`,
+      apiKey: '',
+      defaultHeaders: {
+          Authorization: `Bearer ${await tokenProvider()}`,
+      },
+  });
+
+  const response = await client.chat.completions.create({
+      model: deploymentName,
+      messages: [{ role: 'user', content: 'Hello!' }],
+  });
+
+  console.log(response.choices[0].message.content);
+  ```
+</Aside>
+
+</TabItem>
+</Tabs>
+
+## 另请参阅
+
+- [Azure OpenAI 集成入门](/zh-cn/integrations/cloud/azure/azure-openai/azure-openai-get-started/)
+- [Azure OpenAI 托管集成](/zh-cn/integrations/cloud/azure/azure-openai/azure-openai-host/)
+- [Azure OpenAI 服务文档](https://learn.microsoft.com/azure/ai-services/openai/)

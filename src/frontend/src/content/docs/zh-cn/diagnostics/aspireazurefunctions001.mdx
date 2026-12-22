@@ -1,0 +1,70 @@
+---
+title: 编译器错误 ASPIREAZUREFUNCTIONS001
+seoTitle: "ASPIREAZUREFUNCTIONS001：基于目录的 Azure Functions 应用"
+description: 了解 Aspire 编译器错误 ASPIREAZUREFUNCTIONS001 的成因，以及如何修复它，使 AppHost 能够顺利生成。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+<Badge
+  text="Version introduced: 17.0"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> Directory-based Azure Functions app APIs are for evaluation purposes only and are subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+当使用 `Aspire.Hosting.Azure.Functions` 包中实验性的基于目录的 Azure Functions 应用 API 时，默认会将该诊断报告为错误。这些 API 允许你将一个 TypeScript 或 JavaScript Azure Functions 应用（即没有 .NET 项目文件的应用）建模为 AppHost 中的资源。受影响的 API 如下：
+
+- `IDistributedApplicationBuilder` 上的 `AddAzureFunctionsApp` 扩展方法
+- `IResourceBuilder<AzureFunctionsAppResource>` 上的 `WithHostStorage` 扩展方法
+- `IResourceBuilder<AzureFunctionsAppResource>` 上的 `WithReference` 扩展方法
+- `AzureFunctionsAppResource` 类
+- `AzureFunctionsLanguage` 枚举
+
+这些 API 尚待 API 评审，在正式发布 (GA) 之前可能会改变形态或被移除。现有的 .NET 项目 API（例如 `AddAzureFunctionsProject`）不受影响，也不需要此抑制。
+
+## 示例
+
+以下代码会生成 `ASPIREAZUREFUNCTIONS001`：
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.AddAzureStorage("storage").RunAsEmulator();
+var blob = storage.AddBlobs("blob");
+
+builder.AddAzureFunctionsApp("functions", "../functions", AzureFunctionsLanguage.TypeScript)
+    .WithReference(blob);
+
+builder.Build().Run();
+```
+
+## 更正此诊断
+
+可通过以下任一方法抑制此诊断：
+
+- 在使用该 API 的源文件中添加 `#pragma warning disable` 指令：
+
+  ```csharp title="AppHost.cs"
+  #pragma warning disable ASPIREAZUREFUNCTIONS001
+  builder.AddAzureFunctionsApp("functions", "../functions", AzureFunctionsLanguage.TypeScript);
+  #pragma warning restore ASPIREAZUREFUNCTIONS001
+  ```
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIREAZUREFUNCTIONS001</NoWarn>
+  </PropertyGroup>
+  ```
+
+<Badge text="TypeScript and Go AppHosts" variant="note" size="medium" class:list={'mb-1'} /> 此 C# 编译器诊断不适用于 TypeScript 中的 `addAzureFunctionsApp` 调用或 Go 中的 `AddAzureFunctionsApp` 调用。
+
+## 另请参阅
+
+- [Azure Functions 托管集成](/zh-cn/integrations/cloud/azure/azure-functions/azure-functions-host/) —— 了解 Azure Functions 托管集成，包括对 TypeScript 和 JavaScript 的基于目录的应用支持。

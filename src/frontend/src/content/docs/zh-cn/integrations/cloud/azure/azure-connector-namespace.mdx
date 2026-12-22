@@ -1,0 +1,143 @@
+---
+title: Azure Connector Namespace 托管集成
+description: 在 C# 和 TypeScript Aspire AppHost 中为 Azure Connector Namespace 连接、托管 MCP 服务器、操作允许列表和访问策略建模。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import InstallPackage from '@components/InstallPackage.astro';
+import ApiReference from '@components/ApiReference.astro';
+
+Azure Connector Namespace 将应用程序连接到 Office 365 和 SharePoint 等外部服务。Aspire 会一起为命名空间、经过身份验证的连接、托管 MCP 服务器配置和访问策略建模。
+
+:::caution[预览访问权限]
+该包和 Azure 服务是预览功能。你的订阅和区域需要 Connector Namespace 预览访问权限。你需要有创建命名空间和子资源的权限，并且必须由已授权用户完成任何特定于连接器的 OAuth 同意。
+:::
+
+## 安装集成
+
+<InstallPackage packageName="Aspire.Hosting.Azure.ConnectorNamespace" />
+
+在运行或部署 AppHost 之前，请配置 [Azure 预配](/zh-cn/integrations/cloud/azure/local-provisioning/)。该集成会预配真实的 Azure 资源；它不提供本地连接器模拟器。
+
+## 添加连接和托管 MCP 服务器
+
+**连接**是对服务进行身份验证的绑定。**托管 MCP 服务器配置**将该连接中的选定操作公开为 MCP 工具。当前预览版支持每个托管 MCP 服务器配置使用一个连接器。
+
+此示例仅公开 Office 365 的 `GetEmailsV3` 操作。请将租户 ID 和主体 ID 替换为你自己的 Microsoft Entra ID，并对照你所在区域可用的元数据验证连接器的操作 ID。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import {
+  AzureConnectorNamespaceMcpAccessPolicyPrincipalType,
+  createBuilder,
+} from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const connectors = await builder.addAzureConnectorNamespace('connectors');
+const outlook = await connectors.addConnection('outlook', 'office365', {
+  connectionName: 'office365-outlook',
+  displayName: 'Office 365 Outlook',
+});
+await outlook.withAccessPolicy('worker-access', {
+  objectId: '33333333-3333-3333-3333-333333333333',
+  tenantId: '22222222-2222-2222-2222-222222222222',
+});
+
+const worker = await builder.addDotnetProject('worker', '../Worker/Worker.csproj');
+await worker.withReference(outlook);
+
+const mcp = await connectors.addMcpServerConfig('outlook-mcp');
+await mcp.withConnector('office365', outlook, {
+  operations: [{ name: 'GetEmailsV3', displayName: 'Get emails' }],
+});
+await mcp.withAccessPolicy('developer-access', {
+  objectId: '11111111-1111-1111-1111-111111111111',
+  tenantId: '22222222-2222-2222-2222-222222222222',
+  principalType: AzureConnectorNamespaceMcpAccessPolicyPrincipalType.User,
+});
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+var builder = DistributedApplication.CreateBuilder(args);
+var connectors = builder.AddAzureConnectorNamespace("connectors");
+var outlook = connectors.AddConnection(
+    "outlook",
+    "office365",
+    new AzureConnectorNamespaceConnectionOptions
+    {
+        ConnectionName = "office365-outlook",
+        DisplayName = "Office 365 Outlook"
+    })
+    .WithAccessPolicy("worker-access", new AzureConnectorNamespaceAccessPolicyOptions
+    {
+        ObjectId = "33333333-3333-3333-3333-333333333333",
+        TenantId = "22222222-2222-2222-2222-222222222222"
+    });
+
+builder.AddDotnetProject("worker", "../Worker/Worker.csproj")
+    .WithReference(outlook);
+
+connectors.AddMcpServerConfig("outlook-mcp")
+    .WithConnector("office365", outlook, new AzureConnectorNamespaceMcpConnectorOptions
+    {
+        Operations =
+        [
+            new AzureConnectorNamespaceMcpOperationOptions
+            {
+                Name = "GetEmailsV3",
+                DisplayName = "Get emails"
+            }
+        ]
+    })
+    .WithAccessPolicy("developer-access", new AzureConnectorNamespaceMcpAccessPolicyOptions
+    {
+        ObjectId = "11111111-1111-1111-1111-111111111111",
+        TenantId = "22222222-2222-2222-2222-222222222222",
+        PrincipalType = AzureConnectorNamespaceMcpAccessPolicyPrincipalType.User
+    });
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+worker 引用为 Azure Connector SDK 提供 `outlook__connectorGatewayName` 和 `outlook__connectionName`。它**不会授予访问权限**：连接策略必须标识 worker 实际使用的 Entra 主体。引用上显式的连接名称可能会更改使用方的配置前缀。
+
+预配完成后，请打开 `https://connectors.azure.com/<subscription-id>/<resource-group>/<connector-namespace-name>/overview` 并授权需要同意的连接。Aspire 不会自动执行同意，也不会存储 OAuth 凭据。
+
+## 限制和撤消访问权限
+
+请将两个授权面分开：
+
+- **连接策略**授予指定 Entra 主体对连接的访问权限。对于用户分配的托管标识，请使用 <ApiReference name="Aspire.Hosting.AzureConnectorNamespaceExtensions.WithIdentityAccessPolicy" />，而无需硬编码其主体 ID。
+- **MCP 服务器策略**授予 Entra 用户或组对托管 MCP 终结点的访问权限。此预览版不支持将服务主体或托管标识用于 MCP 访问策略。
+- **操作允许列表**限制作为 MCP 工具公开的连接器操作。仅公开应用程序所需的内容；不要在说明或操作元数据中放置凭据或令牌。
+
+:::danger[删除代码不会撤消已部署的访问权限]
+增量 ARM 部署不会删除下一次部署中省略的子资源。从 AppHost 中删除连接、MCP 配置或访问策略不会撤消其已部署的访问权限。在停用子资源时，请在 Azure 中显式删除该子资源，或拆除其预配环境。
+:::
+
+## 引用现有资源
+
+对命名空间使用标准的 Azure <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.PublishAsExisting" /> 和 <ApiReference name="Aspire.Hosting.ExistingAzureResourceExtensions.AsExisting" /> 工作流。现有的连接和 MCP 配置子资源支持 `AsExisting` / `asExisting`，并作为只读 Bicep 引用发出。
+
+在现有命名空间下添加新的访问策略时，请将 Azure 部署位置设置为该命名空间的位置。Bicep 无法足够早地读取现有位置来自动分配子资源位置。
+
+该集成不支持机密值连接参数集、连接器触发器、事件订阅、托管的 MCP 服务器或任意 MCP 操作参数架构。对于需要不受支持的机密参数集的连接，请在 Aspire 外部创建它们，并将其作为现有资源引用。
+
+## 另请参阅
+
+- [Azure Connector Namespace 概述](https://learn.microsoft.com/azure/connector-namespace/connector-namespace-overview)
+- [创建 Connector Namespace 连接](https://learn.microsoft.com/azure/connector-namespace/create-connector-namespace-connection)
+- [本地 Azure 预配](/zh-cn/integrations/cloud/azure/local-provisioning/)
+- [自定义 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)

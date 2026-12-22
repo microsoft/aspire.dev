@@ -37,7 +37,7 @@ type TopicSidebarItem = {
 };
 
 const TOPIC_ICON_SVG: Record<string, string> = {
-  // Mirrors `node_modules/@astrojs/starlight/components-internals/Icons.ts`
+  // Mirrors `node_modules/@astrojs/starlight/dist/components-internals/Icons.js`
   // and `user-components/file-tree-icons.ts`. These are the icons referenced
   // by `config/sidebar/*.topics.ts`.
   'open-book':

@@ -1,0 +1,343 @@
+---
+title: Azure Log Analytics 集成
+seoTitle: 适用于 Aspire 应用的 Azure Log Analytics 集成
+description: 了解如何使用 Azure Log Analytics 托管集成，将 Log Analytics 工作区添加到 Aspire 应用程序，以实现集中式日志记录和监视。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import logAnalyticsIcon from '@assets/icons/azure-loganalytics-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={logAnalyticsIcon}
+  alt="Azure Log Analytics 徽标"
+  height={80}
+  width={80}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Azure Log Analytics 托管集成的参考。它列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 Azure Log Analytics 工作区资源建模的 AppHost API，并为 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 提供了示例。
+
+[Azure Log Analytics](https://azure.microsoft.com/services/monitor/) 是 Azure Monitor 中的一种工具，可用于针对 Azure Monitor Logs 中的数据编辑和运行日志查询。Aspire Azure Log Analytics 集成使你能够预配 Log Analytics 工作区，以实现集中式日志记录和监视。
+
+## 安装
+
+若要开始构建使用 Azure Log Analytics 的 Aspire 应用，请安装 [📦 Aspire.Hosting.Azure.OperationalInsights](https://www.nuget.org/packages/Aspire.Hosting.Azure.OperationalInsights) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add azure-operational-insights
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Azure.OperationalInsights@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Azure.OperationalInsights" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add azure-operational-insights
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Azure Log Analytics 托管集成包添加到 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.OperationalInsights": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add azure-operational-insights
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 Azure Log Analytics 托管集成包添加到 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.OperationalInsights": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 Azure Log Analytics 工作区资源
+
+Aspire Azure Log Analytics 托管集成将 Log Analytics 工作区建模为 `AzureLogAnalyticsWorkspaceResource` 类型。若要向 AppHost 添加 Log Analytics 工作区资源，请调用 <ApiReference name="Aspire.Hosting.AzureLogAnalyticsWorkspaceExtensions.AddAzureLogAnalyticsWorkspace" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var logAnalytics = builder.AddAzureLogAnalyticsWorkspace("log-analytics");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const logAnalytics = await builder.addAzureLogAnalyticsWorkspace("log-analytics");
+
+// After adding all resources, run the app...
+await builder.build().run();
+
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddAzureLogAnalyticsWorkspace("log-analytics")
+
+	// After adding all resources, run the app...
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+前面的代码向应用程序模型添加了一个名为 `log-analytics` 的 Azure Log Analytics 工作区资源。
+
+<Aside type="caution">
+  调用 `AddAzureLogAnalyticsWorkspace`（或
+  `addAzureLogAnalyticsWorkspace`）时，它会隐式调用
+  <ApiReference name="Aspire.Hosting.AzureProvisionerExtensions.AddAzureProvisioning" />，从而添加在应用启动期间动态生成 Azure 资源的支持。
+  应用必须配置适当的订阅和位置。有关详细信息，请参阅[本地预配：
+  配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)。
+</Aside>
+
+## 与 Application Insights 配合使用
+
+一种常见模式是将 Log Analytics 工作区与 Application Insights 配合使用，以实现集中式遥测收集。你可以将 Application Insights 资源链接到 Log Analytics 工作区：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var logAnalytics = builder.AddAzureLogAnalyticsWorkspace("log-analytics");
+var appInsights = builder.AddAzureApplicationInsights("app-insights", logAnalytics);
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+.WithReference(appInsights);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+
+````
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const logAnalytics =
+  await builder.addAzureLogAnalyticsWorkspace('log-analytics');
+const appInsights = await builder.addAzureApplicationInsights('app-insights');
+await appInsights.withLogAnalyticsWorkspace(logAnalytics);
+
+const api = await builder.addNodeApp('api', './api', 'index.js');
+await api.withReference(appInsights);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	logAnalytics := builder.AddAzureLogAnalyticsWorkspace("log-analytics")
+	appInsights := builder.AddAzureApplicationInsights("app-insights").
+		WithLogAnalyticsWorkspace(logAnalytics)
+
+	api := builder.AddNodeApp("api", "./api", "index.js").
+		WithReference(appInsights)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+前面的代码：
+
+- 添加一个名为 `log-analytics` 的 Azure Log Analytics 工作区资源。
+- 添加一个名为 `app-insights` 的 Azure Application Insights 资源，它使用该 Log Analytics 工作区存储日志。
+- 在使用方项目中引用该 Application Insights 资源。
+
+有关详细信息，请参阅 [Azure Application Insights 集成](/zh-cn/integrations/cloud/azure/azure-application-insights/)。
+
+## 连接属性
+
+Azure Log Analytics 工作区资源公开以下连接属性：
+
+| 属性名称                  | 描述                                       |
+| ------------------------- | ----------------------------------------------- |
+| `logAnalyticsWorkspaceId` | Log Analytics 工作区的资源 ID。            |
+
+## 预配生成的 Bicep
+
+如果你是初次接触 [Bicep](https://learn.microsoft.com/azure/azure-resource-manager/bicep/overview)，它是一种用于定义 Azure 资源的域特定语言。使用 Aspire 时，你无需手动编写 Bicep，预配 API 会为你生成 Bicep。发布应用时，生成的 Bicep 会与清单文件一起输出。添加 Azure Log Analytics 工作区资源时，会生成以下 Bicep：
+
+```bicep title="Generated Bicep — log-analytics.bicep"
+@description('The location for the resource(s) to be deployed.')
+param location string = resourceGroup().location
+
+resource log_analytics 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
+  name: take('log-analytics-${uniqueString(resourceGroup().id)}', 63)
+  location: location
+  properties: {
+    sku: {
+      name: 'PerGB2018'
+    }
+  }
+  tags: {
+    'aspire-resource-name': 'log-analytics'
+  }
+}
+
+output logAnalyticsWorkspaceId string = log_analytics.id
+```
+
+前面的 Bicep 会预配一个使用按 GB 付费定价层的 Azure Log Analytics 工作区。
+
+生成的 Bicep 只是一个起点，并会受到 C# 中预配基础结构更改的影响。直接对 Bicep 文件所做的自定义会被覆盖，因此请通过 C# 预配 API 进行更改，以确保这些更改反映在生成的文件中。
+
+### 自定义预配基础结构
+
+所有 Aspire Azure 资源都是 `AzureProvisioningResource` 类型的子类。该类型通过提供 Fluent API，可使用 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> API 配置 Azure 资源，从而支持自定义生成的 Bicep。例如，你可以配置 SKU、保留期等。以下示例演示如何自定义 Azure Log Analytics 工作区：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var logAnalytics = builder.AddAzureLogAnalyticsWorkspace("log-analytics")
+    .ConfigureInfrastructure(infra =>
+    {
+        var workspace = infra.GetProvisionableResources()
+            .OfType<OperationalInsightsWorkspace>()
+            .Single();
+
+        workspace.Sku = new OperationalInsightsWorkspaceSku(
+            OperationalInsightsWorkspaceSkuName.PerGB2018);
+        workspace.RetentionInDays = 90;
+        workspace.Tags.Add("environment", "production");
+    });
+
+var appInsights = builder.AddAzureApplicationInsights("app-insights", logAnalytics);
+```
+
+<Aside type="note">
+  TypeScript AppHost 可以使用集成公开的特选预配帮助程序 API。本示例通过 `ConfigureInfrastructure` 直接自定义 Azure.Provisioning
+  对象；当前只有 C# 支持该 API，除非集成将该场景包装到[多语言](/zh-cn/get-started/glossary/#polyglot)友好的帮助程序中。
+</Aside>
+
+前面的代码：
+
+- 链接对 `ConfigureInfrastructure` API 的调用：
+  - `infra` 参数是 `AzureResourceInfrastructure` 类型的实例。
+  - 通过调用 `GetProvisionableResources` 检索可预配资源。
+  - `OperationalInsightsWorkspace` 配置为 90 天保留期并带有一个自定义标记。
+
+有关详细信息，请参阅[自定义 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)。有关可配置属性的完整列表，请参阅 [Azure.Provisioning.OperationalInsights](https://learn.microsoft.com/dotnet/api/azure.provisioning.operationalinsights) API 文档。
+
+## 客户端集成
+
+<Aside type="note">
+  Azure Log Analytics 托管集成不包含相应的客户端集成包。请使用
+  [Azure Monitor 查询客户端库](https://learn.microsoft.com/dotnet/api/overview/azure/monitor.query-readme)
+  以编程方式查询日志。
+</Aside>
+
+## 另请参阅
+
+- [Azure Monitor Logs 概述](https://learn.microsoft.com/azure/azure-monitor/logs/data-platform-logs)
+- [Log Analytics 工作区概述](https://learn.microsoft.com/azure/azure-monitor/logs/log-analytics-workspace-overview)
+- [Azure Application Insights 集成](/zh-cn/integrations/cloud/azure/azure-application-insights/)
+- [Azure 集成概述](/zh-cn/integrations/cloud/azure/overview/)

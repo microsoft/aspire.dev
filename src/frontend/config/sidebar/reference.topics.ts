@@ -129,6 +129,27 @@ export const referenceTopics: StarlightSidebarTopicsUserConfig[number] = {
       collapsed: false,
       items: [
         {
+          label: 'Overview',
+          translations: {
+            da: 'Oversigt',
+            de: 'Übersicht',
+            en: 'Overview',
+            es: 'Descripción general',
+            fr: "Vue d'ensemble",
+            hi: 'अवलोकन',
+            id: 'Ikhtisar',
+            it: 'Panoramica',
+            ja: '概要',
+            ko: '개요',
+            'pt-BR': 'Visão geral',
+            ru: 'Обзор',
+            tr: 'Genel Bakış',
+            uk: 'Огляд',
+            'zh-CN': '概述',
+          },
+          link: '/reference/api/',
+        },
+        {
           label: 'Search C# APIs',
           translations: {
             da: "Søg i C# API'er",
@@ -770,10 +791,6 @@ export const referenceTopics: StarlightSidebarTopicsUserConfig[number] = {
               link: '/diagnostics/aspireacanaming001',
             },
             {
-              label: 'ASPIREAZUREFUNCTIONS001',
-              link: '/diagnostics/aspireazurefunctions001',
-            },
-            {
               label: 'ASPIREBLAZOR001',
               link: '/diagnostics/aspireblazor001',
             },
@@ -898,7 +915,7 @@ export const referenceTopics: StarlightSidebarTopicsUserConfig[number] = {
             { label: 'ASPIRE011', link: '/diagnostics/aspire011' },
             { label: 'ASPIRE013', link: '/diagnostics/aspire013' },
             {
-              label: 'ASPIREACADOMAIN001',
+              label: 'ASPIREACADOMAINS001',
               link: '/diagnostics/aspireacadomains001',
             },
             {
@@ -977,6 +994,10 @@ export const referenceTopics: StarlightSidebarTopicsUserConfig[number] = {
             { label: 'ASPIREAZURE005', link: '/diagnostics/aspireazure005' },
             { label: 'ASPIREAZURE006', link: '/diagnostics/aspireazure006' },
             { label: 'ASPIREAZURE007', link: '/diagnostics/aspireazure007' },
+            {
+              label: 'ASPIREAZUREFUNCTIONS001',
+              link: '/diagnostics/aspireazurefunctions001',
+            },
             {
               label: 'ASPIREBROWSERLOGS001',
               link: '/diagnostics/aspirebrowserlogs001',

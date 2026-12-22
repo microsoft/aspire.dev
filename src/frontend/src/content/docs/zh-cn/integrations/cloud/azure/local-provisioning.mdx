@@ -1,0 +1,394 @@
+---
+title: 本地 Azure 预配
+description: 了解如何在本地开发期间使用 Aspire 在你的 Aspire AppHost 中自动预配 Azure 资源。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import azureIcon from '@assets/icons/azure-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={azureIcon}
+  alt="Azure 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文介绍如何在 Aspire [`AppHost`](/zh-cn/get-started/app-host/) 项目中启用本地 Azure 预配。本地 Azure 预配让 Aspire 能够在本地开发期间自动在你的 Azure 订阅中创建和配置 Azure 资源，无需手动设置门户或 CLI。
+
+## 工作原理
+
+当你使用 <ApiReference name="Aspire.Hosting.AzureStorageExtensions.AddAzureStorage" /> 或 <ApiReference name="Aspire.Hosting.AzureServiceBusExtensions.AddAzureServiceBus" /> 等方法添加 Azure 资源时，Aspire 会：
+
+<Steps>
+
+1. 检测资源在本地不存在
+2. 生成 Bicep 基础结构即代码
+3. 使用配置的 Azure 凭据和 Azure API 部署资源
+4. 自动配置连接信息
+5. 将配置注入到你的应用程序
+
+</Steps>
+
+## 先决条件
+
+使用本地预配之前，请确保你已具备：
+
+- **Azure 订阅**：有效的 Azure 订阅
+- **Azure 凭据**：受支持的本地凭据源，例如 Azure CLI（`az login`）、Visual Studio、Visual Studio Code 或 Azure Developer CLI
+- **适当的权限**：用于创建资源的参与者访问权限
+- **Aspire 9.0+**：本地预配要求 Aspire 9.0 或更高版本
+
+## 配置
+
+本地预配需要配置 Azure 订阅和位置。你可以通过多种方式完成此操作：
+
+### 用户机密
+
+开发时推荐的方法是使用 Aspire CLI：
+
+```bash
+aspire secret set "Azure:SubscriptionId" "your-subscription-id"
+aspire secret set "Azure:Location" "eastus"
+```
+
+### appsettings.json
+
+或者，在 `appsettings.Development.json` 中进行配置：
+
+```json
+{
+  "Azure": {
+    "SubscriptionId": "your-subscription-id",
+    "Location": "eastus"
+  }
+}
+```
+
+<Aside type="caution">
+  不要在 appsettings.json 中将订阅 ID 提交到源代码管理。请改用用户机密或
+  环境变量。
+</Aside>
+
+### 环境变量
+
+也可以使用环境变量：
+
+<Tabs>
+<TabItem label="Linux/macOS">
+
+```bash
+export Azure__SubscriptionId="your-subscription-id"
+export Azure__Location="eastus"
+```
+
+</TabItem>
+<TabItem label="Windows">
+
+```powershell
+$env:Azure__SubscriptionId = "your-subscription-id"
+$env:Azure__Location = "eastus"
+```
+
+</TabItem>
+</Tabs>
+
+## 配置选项
+
+以下配置选项可用：
+
+| 设置 | 说明 | 默认值 |
+| --- | --- | --- |
+| `Azure:SubscriptionId` | 你的 Azure 订阅 ID | （必需） |
+| `Azure:Location` | 资源所在的 Azure 区域 | （必需） |
+| `Azure:TenantId` | 选择订阅和凭据时要使用的 Azure 租户 | 当前凭据租户 |
+| `Azure:ResourceGroup` | 要创建或重用的特定资源组 | 自动生成 |
+| `Azure:ResourceGroupPrefix` | Aspire 生成资源组名称时使用的前缀 | `rg-aspire` |
+| `Azure:CredentialSource` | 本地预配的身份验证方法 | `Default` |
+| `Azure:AllowResourceGroupCreation` | 允许创建资源组 | `true` |
+| `Azure:CredentialProcessTimeoutSeconds` | 凭据子进程操作的超时秒数（必须介于 5 和 600 之间） | Azure SDK 默认值 |
+
+## 资源组管理
+
+默认情况下，Aspire 会为预配的资源创建一个名为 `rg-aspire-{apphost-name}-{random-suffix}` 的资源组。如果设置 `Azure:ResourceGroupPrefix`，Aspire 将使用该前缀而不是 `rg-aspire`。
+
+### 使用现有资源组
+
+若要使用现有资源组：
+
+```json
+{
+  "Azure": {
+    "SubscriptionId": "your-subscription-id",
+    "Location": "eastus",
+    "ResourceGroup": "my-existing-rg"
+  }
+}
+```
+
+### 禁用资源组创建
+
+若要阻止 Aspire 创建资源组：
+
+```json
+{
+  "Azure": {
+    "SubscriptionId": "your-subscription-id",
+    "Location": "eastus",
+    "AllowResourceGroupCreation": false,
+    "ResourceGroup": "my-existing-rg"
+  }
+}
+```
+
+## 将 Azure 资源添加到 AppHost
+
+使用相关的 `Add*` API 将 Azure 资源添加到 AppHost，然后从使用方项目中引用它们：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var storage = builder.AddAzureStorage("storage");
+var blobs = storage.AddBlobs("blobs");
+
+builder.AddDotnetProject("webapp", "../WebApp/WebApp.csproj")
+       .WithReference(blobs);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const storage = await builder.addAzureStorage("storage");
+const blobs = await storage.addBlobs("blobs");
+
+await builder.addNodeApp("webapp", "./webapp", "index.js")
+    .withReference(blobs);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	storage := builder.AddAzureStorage("storage")
+	blobs := storage.AddBlobs("blobs")
+
+	webapp := builder.AddNodeApp("webapp", "./webapp", "index.js")
+	webapp.WithReference(blobs)
+
+	// After adding all resources, run the app...
+}
+```
+</TabItem>
+</Tabs>
+
+配置好 AppHost 后，运行应用程序，Aspire 会自动预配引用的 Azure 资源：
+
+<Steps>
+
+1. **配置 Azure 订阅**（如果尚未配置）
+
+   ```bash
+   aspire secret set "Azure:SubscriptionId" "your-sub-id"
+   aspire secret set "Azure:Location" "eastus"
+   ```
+
+2. **运行应用程序**
+
+   ```bash
+   aspire run
+   ```
+
+3. **自动预配**
+
+   Aspire 会检测 Azure 资源并自动预配它们。你将看到类似以下内容的输出：
+
+   ```txt data-disable-copy
+   [Azure Provisioning] Creating resource group: rg-myapp
+   [Azure Provisioning] Deploying storage account: stmyapp
+   [Azure Provisioning] Deployment complete
+   ```
+
+</Steps>
+
+## 身份验证
+
+当未设置 `Azure:CredentialSource` 时，本地预配会使用面向开发的 `DefaultAzureCredential` 链。该默认设置支持 Azure CLI、Visual Studio、Visual Studio Code 和 Azure Developer CLI 等本地凭据，同时排除托管标识和工作负荷标识等 Azure 托管凭据。
+
+如果你希望强制使用特定的本地凭据，请将 `Azure:CredentialSource` 设置为以下受支持的值之一：
+
+| 值 | 用途 |
+| --- | --- |
+| `Default` | 用于本地预配的开发凭据链 |
+| `AzureCli` | Azure CLI 登录（`az login`） |
+| `AzureDeveloperCli` | Azure Developer CLI 登录（`azd auth login`） |
+| `VisualStudio` | Visual Studio Azure 帐户 |
+| `VisualStudioCode` | Visual Studio Code Azure 帐户 |
+| `AzurePowerShell` | Azure PowerShell 登录 |
+| `InteractiveBrowser` | 基于浏览器的登录提示 |
+
+### 凭据进程超时
+
+大多数本地凭据源（Azure CLI、Azure PowerShell、Visual Studio 和 Azure Developer CLI）通过调用子进程获取令牌。在由于防病毒扫描或网络延迟等原因导致这些工具响应缓慢的计算机上，凭据验证可能会在身份验证完成之前超时。
+
+使用 `Azure:CredentialProcessTimeoutSeconds` 替代凭据子进程超时。该值必须介于 **5** 和 **600** 秒之间。未设置时，将使用 Azure SDK 的默认超时。
+
+```json title="appsettings.Development.json"
+{
+  "Azure": {
+    "CredentialProcessTimeoutSeconds": 120
+  }
+}
+```
+
+此设置适用于 `AzureCli`、`AzurePowerShell`、`VisualStudio` 和 `AzureDeveloperCli` 凭据源，以及在未显式设置 `CredentialSource` 时使用的开发凭据链。它对 `InteractiveBrowser` 或 `ManagedIdentity` 凭据没有影响，因为后者不会通过 shell 调用子进程。
+
+## 预配的资源命名
+
+Aspire 会按照 Azure 命名约定生成唯一的资源名称：
+
+- **存储帐户**：`st{appname}{hash}`（小写，不含连字符）
+- **密钥保管库**：`kv-{appname}-{hash}`（允许连字符）
+- **Service Bus**：`sb-{appname}-{hash}`
+- **Cosmos DB**：`cosmos-{appname}-{hash}`
+
+哈希可确保在订阅之间保持唯一性。
+
+## 生成的基础结构
+
+使用本地预配时，Aspire 会在 AppHost 项目的 `./infra` 目录中生成 Bicep 文件。这些文件：
+
+- 定义所有 Azure 资源
+- 包含配置和连接
+- 可以使用 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> 进行自定义
+- 同时用于本地预配和生产部署
+
+生成的结构的示例：
+
+```
+AppHost/
+└── infra/               # Bicep files
+    ├── main.bicep
+    ├── storage.bicep
+    └── servicebus.bicep
+Program.cs
+```
+
+## 更改资源的 Azure 位置
+
+本地预配的 Azure 资源公开一个 `change-location` 开发时资源命令，让你可以将现有资源移动到其他 Azure 区域，而无需先手动删除它。
+
+某些 Azure 资源类型的位置不可变。将它们移动到新区域需要 Aspire 删除现有的活动资源并在新位置重新创建它。以这种方式删除资源可能会永久销毁该资源中保存的任何数据，因此 Aspire 在作为更改位置的一部分删除活动 Azure 资源之前，需要显式确认：
+
+- **仪表板**：change-location 对话框显示一个 **允许删除并可能永久丢失数据** 复选框。必须先选中该复选框，Aspire 才会删除并重新创建该资源。
+- **Aspire CLI**：将 `--confirm-delete` 传递给 `change-location` 资源命令：
+
+  ```bash title="Aspire CLI"
+  aspire resource my-storage change-location --location westus2 --confirm-delete true
+  ```
+
+- **MCP**：调用 `change-location` 命令时，将 `arguments.confirmDelete` 设置为 `true`。
+
+如果缺少确认，Aspire 会在删除资源、保留任何位置覆盖、重置预配状态或重新预配之前使命令失败。
+
+<Aside type="note">
+Aspire 不要求此确认的情况包括：资源的当前位置已与请求的位置匹配；资源没有缓存的 Azure 资源 ID（无需删除任何内容）；或者缓存的资源在 Azure 中已不存在。
+</Aside>
+
+## 限制
+
+本地预配存在一些限制：
+
+- **首次运行延迟**：初始预配需要几分钟
+- **订阅限制**：受 Azure 订阅配额的限制
+- **网络要求**：需要 Internet 连接
+- **成本注意事项**：预配的资源会产生 Azure 费用
+
+<Aside type="tip">
+  在开发期间使用模拟器（例如用于存储的 Azurite）以避免预配成本。当你需要使用
+  真实 Azure 服务进行测试时，请改用本地预配。
+</Aside>
+
+## 故障排除
+
+### 身份验证失败
+
+如果看到身份验证错误：
+
+```bash
+az login
+az account set --subscription "your-subscription-id"
+```
+
+### 权限不足
+
+确保你的帐户具有参与者角色：
+
+```bash
+az role assignment list --assignee your-email@domain.com
+```
+
+### 资源命名冲突
+
+如果资源名称冲突，请删除现有资源或更改应用名称：
+
+```bash
+az group delete --name rg-myapp
+```
+
+### 查看预配日志
+
+启用详细日志记录：
+
+```json
+{
+  "Logging": {
+    "LogLevel": {
+      "Aspire.Hosting.Azure": "%ASPIRE_VERSION%"
+    }
+  }
+}
+```
+
+## 与手动预配的比较
+
+| 方面 | 本地预配 | 手动预配 |
+| -------------------------- | ---------------------------------- | ----------------------------- |
+| **设置时间** | 自动 | 手动 Azure 门户/CLI |
+| **配置** | 自动 | 手动连接字符串 |
+| **基础结构即代码** | 自动生成的 Bicep | 手动的 Bicep/ARM |
+| **开发速度** | 快 | 较慢 |
+| **学习曲线** | 较低 | 较高 |
+| **控制** | 良好（通过 ConfigureInfrastructure） | 完全控制 |
+| **成本** | 为预配的资源付费 | 为预配的资源付费 |
+
+## 另请参阅
+
+- [Azure 集成概述](/zh-cn/integrations/cloud/azure/overview/)
+- [自定义 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)
+- [Microsoft Entra ID 集成](/zh-cn/integrations/security/microsoft-entra-id/)
+- [部署到 Azure Container Apps](/zh-cn/get-started/deploy-first-app/)
+- [`aspire resource` 命令参考](/zh-cn/reference/cli/commands/aspire-resource/)

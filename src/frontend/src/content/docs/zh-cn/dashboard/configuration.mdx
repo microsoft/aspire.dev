@@ -1,0 +1,338 @@
+---
+title: Aspire 仪表板配置参考
+description: Aspire 仪表板配置参考——OTLP 终结点、前端身份验证、资源服务、遥测限制以及独立部署选项。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import OsAwareTabs from '@components/OsAwareTabs.astro';
+import LearnMore from '@components/LearnMore.astro';
+
+仪表板在启动时进行配置。配置包括前端和 OpenTelemetry 协议（<abbr title="OpenTelemetry Protocol" data-tooltip-placement="top">OTLP</abbr>）地址、资源服务终结点、身份验证、遥测限制等。
+
+<Aside type="caution">
+仪表板会显示资源的相关信息，包括其配置、控制台日志和深入的遥测数据。
+
+仪表板中显示的数据可能是敏感数据。例如，环境变量中的机密，以及遥测数据中的敏感运行时数据。应谨慎配置仪表板以保护访问安全。
+
+<LearnMore>
+详细信息请参阅[仪表板安全](/zh-cn/dashboard/security-considerations/)。
+</LearnMore>
+</Aside>
+
+## 如何配置仪表板
+
+配置仪表板的方式取决于它是由 Aspire AppHost 项目启动，还是以[独立模式](/zh-cn/dashboard/standalone/)运行。
+
+### Aspire AppHost
+
+AppHost 会自动配置仪表板，但你可以按需覆盖这些值。从 AppHost 配置仪表板的推荐做法是在 _aspire.config.json_ 的启动配置文件中添加环境变量。该配置同时适用于 C# 和 TypeScript AppHost。
+
+```json title="aspire.config.json" {6}
+{
+  "$schema": "https://aspire.dev/reference/cli/configuration/schema.json",
+  "profiles": {
+    "https": {
+      "environmentVariables": {
+        "DASHBOARD__TELEMETRYLIMITS__MAXLOGCOUNT": "50000"
+      }
+    }
+  }
+}
+```
+
+该配置文件把 `Dashboard:TelemetryLimits:MaxLogCount` [遥测限制](#遥测限制)提高到 50,000。在环境变量名中，`:` 分隔符必须替换为双下划线（`__`）。
+
+### 独立仪表板
+
+提供配置的方式有很多：
+
+- 命令行参数。
+- 环境变量。在环境变量名中，`:` 分隔符应替换为双下划线（`__`）。
+- 可选的 JSON 配置文件。可以使用 `ASPIRE_DASHBOARD_CONFIG_FILE_PATH` 设置指定 JSON 配置文件。
+
+使用 Aspire CLI 运行仪表板时，把仪表板配置作为附加参数传入：
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash title="Aspire CLI"
+aspire dashboard run \
+    --Dashboard:TelemetryLimits:MaxLogCount=1000 \
+    --Dashboard:TelemetryLimits:MaxTraceCount=1000 \
+    --Dashboard:TelemetryLimits:MaxMetricsCount=1000
+```
+
+</div>
+<div slot="windows">
+
+```powershell title="Aspire CLI"
+aspire dashboard run `
+    --Dashboard:TelemetryLimits:MaxLogCount=1000 `
+    --Dashboard:TelemetryLimits:MaxTraceCount=1000 `
+    --Dashboard:TelemetryLimits:MaxMetricsCount=1000
+```
+
+</div>
+</OsAwareTabs>
+
+如果你以容器映像方式运行独立仪表板，请用环境变量配置相同的值：
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash
+docker run --rm -it -p 18888:18888 -p 4317:18889 -p 4318:18890 -d --name aspire-dashboard \
+    -e DASHBOARD__TELEMETRYLIMITS__MAXLOGCOUNT='1000' \
+    -e DASHBOARD__TELEMETRYLIMITS__MAXTRACECOUNT='1000' \
+    -e DASHBOARD__TELEMETRYLIMITS__MAXMETRICSCOUNT='1000' \
+    mcr.microsoft.com/aspire/dashboard:latest
+```
+
+</div>
+<div slot="windows">
+
+```powershell
+docker run --rm -it -p 18888:18888 -p 4317:18889 -p 4318:18890 -d --name aspire-dashboard `
+    -e DASHBOARD__TELEMETRYLIMITS__MAXLOGCOUNT='1000' `
+    -e DASHBOARD__TELEMETRYLIMITS__MAXTRACECOUNT='1000' `
+    -e DASHBOARD__TELEMETRYLIMITS__MAXMETRICSCOUNT='1000' `
+    mcr.microsoft.com/aspire/dashboard:latest
+```
+
+</div>
+</OsAwareTabs>
+
+另外，也可以通过 `ASPIRE_DASHBOARD_CONFIG_FILE_PATH` 指定 JSON 配置文件来配置这些相同的值：
+
+```json title="appsettings.json"
+{
+  "Dashboard": {
+    "TelemetryLimits": {
+      "MaxLogCount": 50000,
+      "MaxTraceCount": 50000,
+      "MaxMetricsCount": 50000
+    }
+  }
+}
+```
+
+## 常用配置
+
+| 选项 | 说明 |
+|--------|-------------|
+| `ASPNETCORE_URLS`<br/>默认值：`http://localhost:18888` | 用于提供仪表板前端服务的一个或多个 HTTP 终结点。前端终结点用于在浏览器中查看仪表板。当仪表板由 Aspire AppHost 启动时，该地址受 HTTPS 保护。建议使用 HTTPS 保护仪表板。 |
+| `ASPIRE_DASHBOARD_OTLP_ENDPOINT_URL`<br/>默认值：`http://localhost:18889` | [OTLP/gRPC](https://opentelemetry.io/docs/specs/otlp/#otlpgrpc) 终结点。该终结点承载 OTLP 服务并使用 gRPC 接收遥测数据。当仪表板由 Aspire AppHost 启动时，该地址受 HTTPS 保护。建议使用 HTTPS 保护仪表板。 |
+| `ASPIRE_DASHBOARD_OTLP_HTTP_ENDPOINT_URL`<br/>默认值：`http://localhost:18890` | [OTLP/HTTP](https://opentelemetry.io/docs/specs/otlp/#otlphttp) 终结点。该终结点承载 OTLP 服务并通过 HTTP 使用 Protobuf 接收遥测数据。当仪表板由 Aspire AppHost 启动时，默认不配置 OTLP/HTTP 终结点。要在 AppHost 中配置 OTLP/HTTP 终结点，请在 _aspire.config.json_ 启动配置文件中设置 `ASPIRE_DASHBOARD_OTLP_HTTP_ENDPOINT_URL` 环境变量。建议使用 HTTPS 保护仪表板。 |
+| `ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS`<br/>默认值：`false` | 将仪表板配置为不使用身份验证并接受匿名访问。此设置是把 `Dashboard:Frontend:AuthMode`、`Dashboard:Otlp:AuthMode` 和 `Dashboard:Api:AuthMode` 配置为 `Unsecured` 的快捷方式。安全影响请参阅[仪表板安全注意事项](/zh-cn/dashboard/security-considerations/#匿名访问)。 |
+| `ASPIRE_DASHBOARD_CONFIG_FILE_PATH`<br/>默认值：`null` | JSON 配置文件的路径。如果仪表板在 Docker 容器中运行，则这是挂载卷中配置文件的路径。该值是可选的。 |
+| `ASPIRE_DASHBOARD_FILE_CONFIG_DIRECTORY`<br/>默认值：`null` | 仪表板查找 key-per-file 配置的目录。该值是可选的。 |
+| `ASPIRE_RESOURCE_SERVICE_ENDPOINT_URL`<br/>默认值：`null` | 仪表板用于获取数据的 gRPC 终结点。如果未指定该值，仪表板只会显示遥测数据，而没有资源列表或控制台日志。此设置是 `Dashboard:ResourceServiceClient:Url` 的快捷方式。 |
+
+## 前端
+
+仪表板前端终结点的身份验证通过 `Dashboard:Frontend:AuthMode` 配置。前端可以使用 OpenID Connect (OIDC) 或浏览器令牌身份验证来保护。
+
+浏览器令牌身份验证的工作方式是：前端主动请求令牌。令牌可以在 UI 中输入，也可以作为查询字符串值提供给登录页。例如 `https://localhost:1234/login?t=TheToken`。令牌验证成功后，身份验证 Cookie 会持久化到浏览器，浏览器随即重定向到应用。
+
+| 选项 | 说明 |
+|--------|-------------|
+| `Dashboard:Frontend:AuthMode`<br/>默认值：`BrowserToken` | 可以设置为 `BrowserToken`、`OpenIdConnect` 或 `Unsecured`。`Unsecured` 仅应在本地开发期间使用。在公开托管仪表板或其他场景中不建议使用。 |
+| `Dashboard:Frontend:BrowserToken`<br/>默认值：`null` | 指定浏览器令牌。如果未指定浏览器令牌，仪表板会生成一个。希望自动化浏览器令牌身份验证登录的工具可以指定令牌，并在查询字符串中带上令牌打开浏览器。每次启动仪表板时都应生成新令牌。 |
+| `Dashboard:Frontend:MaxConsoleLogCount`<br/>默认值：`100,000` | 每个数据库中保留的控制台日志消息上限。该限制由所有资源共享。达到上限时，最旧的消息会被移除。 |
+| `Dashboard:Frontend:PublicUrl`<br/>默认值：`null` | 指定用于访问仪表板前端的公共 URL。构造指向仪表板前端的链接时会使用该公共 URL。如果未指定公共 URL，则使用前端终结点。当仪表板通过代理访问且仪表板终结点无法直接访问时，此设置很重要。 |
+| `Dashboard:Frontend:DisableWebSocketCompression`<br/>默认值：`false` | 禁用 Blazor WebSocket 连接的压缩。当反向代理（例如 IIS 应用程序请求路由 (ARR)）不支持压缩的 WebSocket 消息时，请设置为 `true`。禁用压缩会增加 WebSocket 带宽占用。 |
+| `Dashboard:Frontend:OpenIdConnect:NameClaimType`<br/>默认值：`name` | 指定用于显示已通过身份验证用户全名的一个或多个声明类型。可以是单个声明类型，也可以是逗号分隔的声明类型列表。 |
+| `Dashboard:Frontend:OpenIdConnect:UsernameClaimType`<br/>默认值：`preferred_username` | 指定用于显示已通过身份验证用户用户名的一个或多个声明类型。可以是单个声明类型，也可以是逗号分隔的声明类型列表。 |
+| `Dashboard:Frontend:OpenIdConnect:RequiredClaimType`<br/>默认值：`null` | 指定授权用户必须具备的声明。缺少该声明时授权会失败。该值是可选的。 |
+| `Dashboard:Frontend:OpenIdConnect:RequiredClaimValue`<br/>默认值：`null` | 指定必需声明的值。仅在同时指定 `Dashboard:Frontend:OpenIdConnect:RequiredClaimType` 时使用。该值是可选的。 |
+| `Dashboard:Frontend:OpenIdConnect:ClaimActions`<br/>默认值：`null` | 在 OpenID Connect 选项上配置的声明操作的可选列表。每个条目指定 `ClaimType` 和 `JsonKey`，并可选指定 `SubKey`、`IsUnique` 和 `ValueType` 属性。 |
+| `Authentication:Schemes:OpenIdConnect:Authority`<br/>默认值：`null` | 标识提供者 (IdP) 的 URL。 |
+| `Authentication:Schemes:OpenIdConnect:ClientId`<br/>默认值：`null` | 依赖方 (RP) 的标识。 |
+| `Authentication:Schemes:OpenIdConnect:ClientSecret`<br/>默认值：`null` | 只有真正的 RP 才知道的机密。 |
+| `OpenIdConnectOptions` 的其他属性<br/>默认值：`null` | 配置节 `Authentication:Schemes:OpenIdConnect:*` 中的值会绑定到 `OpenIdConnectOptions`，例如 `Scope`。 |
+
+<Aside type="note">
+当在终止 SSL 的反向代理后面使用 `OpenIdConnect` 作为身份验证模式时，可能需要进行额外配置。请检查是否需要把 `ASPNETCORE_FORWARDEDHEADERS_ENABLED` 设置为 `true`。
+
+<LearnMore>
+详细信息请参阅[将 ASP.NET Core 配置为使用代理服务器和负载均衡器](https://learn.microsoft.com/aspnet/core/host-and-deploy/proxy-load-balancer)。
+</LearnMore>
+</Aside>
+
+## OTLP
+
+OTLP 终结点的身份验证通过 `Dashboard:Otlp:AuthMode` 配置。OTLP 终结点可以使用 API 密钥或客户端证书身份验证来保护。
+
+API 密钥身份验证的工作方式是：要求每个 OTLP 请求都携带有效的 `x-otlp-api-key` 标头值。该值必须与主密钥或辅助密钥之一匹配。
+
+客户端证书身份验证会验证 TLS 连接的客户端证书。收到带客户端证书的请求时，会执行两组验证：
+
+- **ASP.NET Core 证书身份验证验证：** 默认情况下，这会验证证书是否链接到计算机上的受信任根、证书是否已过期，以及其扩展密钥用法值是否适用于客户端身份验证。有关此验证及其配置方式的详细信息，请参阅[配置 ASP.NET Core 证书验证](https://learn.microsoft.com/aspnet/core/security/authentication/certauth#configure-certificate-validation)。
+- **可选的显式证书允许列表：** 你可以使用 `AllowedCertificates` 可选地配置允许的证书列表。如果配置了 `AllowedCertificates` 且客户端证书不匹配任何列出的指纹，请求会被拒绝。如果未指定允许的证书，则接受所有通过最低验证的证书。
+
+| 选项 | 说明 |
+|--------|-------------|
+| `Dashboard:Otlp:AuthMode`<br/>默认值：`Unsecured` | 可以设置为 `ApiKey`、`ClientCertificate` 或 `Unsecured`。`Unsecured` 仅应在本地开发期间使用。在公开托管仪表板或其他场景中不建议使用。 |
+| `Dashboard:Otlp:PrimaryApiKey`<br/>默认值：`null` | 指定主 API 密钥。API 密钥可以是任意文本，但建议使用至少具有 128 位熵的值。当身份验证模式为 API 密钥时，该值是必需的。 |
+| `Dashboard:Otlp:SecondaryApiKey`<br/>默认值：`null` | 指定辅助 API 密钥。API 密钥可以是任意文本，但建议使用至少具有 128 位熵的值。该值是可选的。如果指定了第二个 API 密钥，则传入的 `x-otlp-api-key` 标头值可以匹配主密钥或辅助密钥。 |
+| `Dashboard:Otlp:SuppressUnsecuredMessage`<br/>默认值：`false` | 当 `Dashboard:Otlp:AuthMode` 为 `Unsecured` 时，禁止显示仪表板中的不安全警告消息。只有在外部前置代理保护终结点访问时才应禁止该消息。 |
+| `Dashboard:Otlp:AllowedCertificates`<br/>默认值：`null` | 指定允许的客户端证书列表。详细信息请参阅[允许的证书](#允许的证书)。 |
+| [`CertificateAuthenticationOptions`](https://learn.microsoft.com/dotnet/api/microsoft.aspnetcore.authentication.certificate.certificateauthenticationoptions) 的属性<br/>默认值：`null` | 配置节 `Dashboard:Otlp:CertificateAuthOptions:*` 中的值会绑定到 `CertificateAuthenticationOptions`，例如 `AllowedCertificateTypes`。 |
+
+### 允许的证书
+
+使用客户端证书身份验证时，你可以使用 `AllowedCertificates` 可选地配置允许的证书列表。`Dashboard:Otlp:AllowedCertificates` 集合中的每个允许证书都支持以下属性：
+
+| 属性 | 说明 |
+|----------|-------------|
+| `Thumbprint`（必需） | 要允许的证书的 SHA256 指纹。 |
+
+以下示例演示如何使用 JSON 配置来配置允许的证书：
+
+```json title="appsettings.json"
+{
+  "Dashboard": {
+    "Otlp": {
+      "AllowedCertificates": [
+        {
+          "Thumbprint": "HEX_SHA256_THUMBPRINT"
+        }
+      ]
+    }
+  }
+}
+```
+
+或者使用环境变量进行配置：
+
+```bash
+export DASHBOARD__OTLP__ALLOWEDCERTIFICATES__0__THUMBPRINT="HEX_SHA256_THUMBPRINT"
+```
+
+<Aside type="note">
+如果未配置任何允许的证书，则所有通过 [ASP.NET Core 证书验证](https://learn.microsoft.com/aspnet/core/security/authentication/certauth#configure-certificate-validation)的证书都可以通过身份验证。
+</Aside>
+
+### 仪表板自身遥测
+
+仪表板可以通过 OTLP 导出自身的跟踪，与它从应用资源接收的遥测数据分开。设置 `OTEL_EXPORTER_OTLP_ENDPOINT` 即可启用导出；除非设置了该变量，否则仪表板不会配置 OpenTelemetry 资源，也不会导出自身跟踪。
+
+导出的跟踪默认使用 `aspire-dashboard` 作为 `service.name`。可通过 `OTEL_SERVICE_NAME` 或 `OTEL_RESOURCE_ATTRIBUTES` 中的 `service.name` 覆盖它。同时指定两者时，`OTEL_SERVICE_NAME` 优先。仪表板不会为自己生成 `service.instance.id`，但会保留通过 `OTEL_RESOURCE_ATTRIBUTES` 提供的一个。
+
+```bash
+export OTEL_EXPORTER_OTLP_ENDPOINT="http://localhost:4317"
+export OTEL_SERVICE_NAME="custom-dashboard"
+```
+
+## 数据持久化
+
+仪表板把资源和遥测数据存储在 SQLite 数据库中。持久化行为取决于仪表板的启动方式：由 AppHost 启动的仪表板默认保留各自独立的应用程序运行记录，而独立仪表板默认在停止时删除其临时数据库。[应用程序名称](#其他)用于划分持久化数据。
+
+| 选项 | 环境变量 | 说明 |
+|--------|----------------------|-------------|
+| `Dashboard:Data:Directory`<br/>默认值：`<ASPIRE_HOME>/dashboard` | `ASPIRE_DASHBOARD_DATA_DIRECTORY` | 持久化仪表板数据的根目录。默认的 `ASPIRE_HOME` 是当前用户配置文件目录下的 _.aspire_ 目录。此选项不影响 `None` 模式使用的临时目录。 |
+| `Dashboard:Data:PersistenceMode`<br/>默认值：`None` | `ASPIRE_DASHBOARD_PERSISTENCE_MODE` | 持久化模式。AppHost 会自动将其设置为 `Run`。有效值为 `None`、`Run` 和 `Resume`。 |
+
+`aspire dashboard run` 命令还提供 `--application-name` 和 `--persistence` 选项。例如，以下命令会在重启后重新打开同一个独立数据库：
+
+```bash title="Aspire CLI"
+aspire dashboard run --application-name my-app --persistence Resume
+```
+
+各模式的比较，以及运行历史、存储布局、保留策略和架构兼容性的详细信息，请参阅 [Aspire 仪表板数据持久化](/zh-cn/dashboard/data-persistence/)。
+
+## OTLP CORS
+
+可以配置跨源资源共享 (CORS)，以便允许浏览器应用向仪表板发送遥测数据。
+
+默认情况下，浏览器应用被限制进行跨域 API 调用。这会影响向仪表板发送遥测数据，因为仪表板和浏览器应用始终位于不同的域。要配置 CORS，请使用 `Dashboard:Otlp:Cors` 节并指定允许的源和标头：
+
+```json title="appsettings.json"
+{
+  "Dashboard": {
+    "Otlp": {
+      "Cors": {
+        "AllowedOrigins": "http://localhost:5000,https://localhost:5001"
+      }
+    }
+  }
+}
+```
+
+请考虑以下配置选项：
+
+| 选项 | 说明 |
+|--------|-------------|
+| `Dashboard:Otlp:Cors:AllowedOrigins`<br/>默认值：`null` | 指定 CORS 允许的源。它是逗号分隔的字符串，可以包含 `*` 通配符以允许任何域。此选项是可选的，可以使用 `DASHBOARD__OTLP__CORS__ALLOWEDORIGINS` 环境变量设置。 |
+| `Dashboard:Otlp:Cors:AllowedHeaders`<br/>默认值：`null` | 表示 CORS 允许标头的逗号分隔字符串。此设置是可选的，可以使用 `DASHBOARD__OTLP__CORS__ALLOWEDHEADERS` 环境变量设置。 |
+
+<Aside type="note">
+仪表板仅支持使用 `POST` 方法发送遥测数据，并且不允许配置 CORS 的*允许方法*（`Access-Control-Allow-Methods`）。
+</Aside>
+
+## API
+
+API 节用于配置仪表板的遥测 HTTP API（`/api/telemetry/*`）终结点。该 API 默认启用并受 API 密钥身份验证保护。如果未提供 API 密钥，会自动生成一个。
+
+| 选项 | 说明 |
+|--------|-------------|
+| `Dashboard:Api:Disabled`<br/>默认值：`false` | 禁用遥测 HTTP API（`/api/telemetry/*`）终结点。为 `true` 时不注册这些终结点。设置 `ASPIRE_DASHBOARD_API_DISABLED=true` 可通过环境变量禁用该 API。 |
+| `Dashboard:Api:Enabled`<br/>默认值：`true` | **已弃用。** 请改用 `Dashboard:Api:Disabled`。为 `false` 时禁用遥测 HTTP API 终结点。 |
+| `Dashboard:Api:AuthMode`<br/>默认值：`ApiKey` | 可以设置为 `ApiKey` 或 `Unsecured`。`Unsecured` 仅应在本地开发期间使用。 |
+| `Dashboard:Api:PrimaryApiKey`<br/>默认值：自动生成 | 指定主 API 密钥。API 密钥可以是任意文本，但建议使用至少具有 128 位熵的值。当身份验证模式为 `ApiKey` 且未提供密钥时，启动时会自动生成 128 位密钥。 |
+| `Dashboard:Api:SecondaryApiKey`<br/>默认值：`null` | 指定辅助 API 密钥。API 密钥可以是任意文本，但建议使用至少具有 128 位熵的值。该值是可选的。 |
+
+## 资源
+
+仪表板连接到资源服务以加载并显示资源信息。仪表板中配置了客户端如何连接到该服务。
+
+资源服务客户端的身份验证通过 `Dashboard:ResourceServiceClient:AuthMode` 配置。可以将客户端配置为支持 API 密钥或客户端证书身份验证。
+
+| 选项 | 说明 |
+|--------|-------------|
+| `Dashboard:ResourceServiceClient:Url`<br/>默认值：`null` | 仪表板用于获取数据的 gRPC 终结点。如果未指定该值，仪表板只会显示遥测数据，而没有资源列表或控制台日志。 |
+| `Dashboard:ResourceServiceClient:AuthMode`<br/>默认值：`null` | 可以设置为 `ApiKey`、`Certificate` 或 `Unsecured`。`Unsecured` 仅应在本地开发期间使用。在公开托管仪表板或其他场景中不建议使用。如果指定了资源服务 URL，则该值是必需的。 |
+| `Dashboard:ResourceServiceClient:ApiKey`<br/>默认值：`null` | 在 `x-resource-service-api-key` 标头中发送给资源服务的 API 密钥。当身份验证模式为 API 密钥时，该值是必需的。 |
+| `Dashboard:ResourceServiceClient:ClientCertificate:Source`<br/>默认值：`null` | 可以设置为 `File` 或 `KeyStore`。当身份验证模式为客户端证书时，该值是必需的。 |
+| `Dashboard:ResourceServiceClient:ClientCertificate:FilePath`<br/>默认值：`null` | PKCS#12/PFX 证书文件路径。该文件应包含客户端证书及其私钥。当源为 `File` 时，该值是必需的。 |
+| `Dashboard:ResourceServiceClient:ClientCertificate:Password`<br/>默认值：`null` | 证书文件的密码。该值是可选的。 |
+| `Dashboard:ResourceServiceClient:ClientCertificate:Subject`<br/>默认值：`null` | 证书主题。当源为 `KeyStore` 时，该值是必需的。 |
+| `Dashboard:ResourceServiceClient:ClientCertificate:Store`<br/>默认值：`My` | 证书的 `X509Certificates.StoreName`。 |
+| `Dashboard:ResourceServiceClient:ClientCertificate:Location`<br/>默认值：`CurrentUser` | 证书的 `X509Certificates.StoreLocation`。 |
+
+<Aside type="caution" title="基于文件的客户端证书必须是 PKCS#12/PFX">
+  基于文件的客户端证书加载只接受 PKCS#12/PFX 文件，无论是否带密码。它不接受独立的 DER/PEM 证书、PKCS#7 容器、Windows 序列化证书或 Authenticode 签名的文件。如需迁移，请把客户端证书及其私钥导出为 PKCS#12/PFX，或使用 `KeyStore` 选择已安装且带有关联私钥的证书。
+</Aside>
+
+### 遥测限制
+
+遥测数据存储在 SQLite 中。为了限制保留的遥测量，仪表板会对每个数据库应用限制。日志、跟踪和指标保留限制在达到上限时会清除最旧的存储值；属性和跨度事件限制会截断传入数据，资源限制会在达到上限后拒绝新资源的遥测数据。
+
+遥测限制的范围因遥测类型而异：
+
+- `MaxLogCount` 和 `MaxTraceCount` 由所有资源共享。例如，`MaxLogCount` 值为 5,000 时，仪表板最多为所有资源存储 5,000 条日志条目。
+- `MaxMetricsCount` 按维度计算。例如，`MaxMetricsCount` 值为 10,000 时，仪表板最多为每个维度存储 10,000 个指标数据点。
+
+| 选项 | 说明 |
+|--------|-------------|
+| `Dashboard:TelemetryLimits:MaxLogCount`<br/>默认值：`100,000` | 日志条目的最大数量。该限制由所有资源共享。 |
+| `Dashboard:TelemetryLimits:MaxTraceCount`<br/>默认值：`100,000` | 日志跟踪的最大数量。该限制由所有资源共享。 |
+| `Dashboard:TelemetryLimits:MaxMetricsCount`<br/>默认值：`50,000` | 指标数据点的最大数量。该限制按维度计算。 |
+| `Dashboard:TelemetryLimits:MaxAttributeCount`<br/>默认值：`128` | 遥测数据上属性的最大数量。 |
+| `Dashboard:TelemetryLimits:MaxAttributeLength`<br/>默认值：`null` | 属性的最大长度。 |
+| `Dashboard:TelemetryLimits:MaxSpanEventCount`<br/>默认值：`null` | 跨度属性上事件的最大数量。 |
+| `Dashboard:TelemetryLimits:MaxResourceCount`<br/>默认值：`10,000` | 仪表板跟踪的资源最大数量。 |
+
+## 其他
+
+| 选项 | 说明 |
+|--------|-------------|
+| `Dashboard:ApplicationName`<br/>默认值：`Aspire` | 用于划分持久化数据，以及限定身份验证 Cookie 和防伪造 Cookie 名称范围的逻辑应用程序名称。AppHost 会自动提供其应用程序名称。可通过 `ASPIRE_DASHBOARD_APPLICATION_NAME` 环境变量设置。对于 Cookie 应保持独立的仪表板，请配置不同的名称；请参阅[按应用程序名称限定 Cookie 范围](/zh-cn/dashboard/security-considerations/#按应用程序名称限定-cookie-范围)。 |
+| `Dashboard:LaunchContext`<br/>默认值：`null` | 在仪表板启动遥测数据中上报的启动上下文，例如 `apphost`、`cli` 或 `container`。AppHost 和 `aspire dashboard run` CLI 命令会自动设置它；容器部署可以显式设置为 `container`。请参阅 [Microsoft 收集的仪表板遥测数据](/zh-cn/dashboard/microsoft-collected-dashboard-telemetry/)。 |
+| `Dashboard:UI:DisableResourceGraph`<br/>默认值：`false` | 禁止在仪表板中显示资源关系图 UI。 |
+| `Dashboard:UI:DisableImport`<br/>默认值：`false` | 禁止显示仪表板中的遥测数据导入 UI。 |
+| `Dashboard:UI:DisableAgentHelp`<br/>默认值：`false` | 禁用仪表板标题栏中的 **AI Agents** 按钮。为 `false` 时，标题栏会显示一个按钮，打开后显示有关如何在仪表板中使用 AI 编码代理的说明对话框。 |
+
+## 后续步骤
+
+- [运行 Aspire 仪表板的安全注意事项](/zh-cn/dashboard/security-considerations/)

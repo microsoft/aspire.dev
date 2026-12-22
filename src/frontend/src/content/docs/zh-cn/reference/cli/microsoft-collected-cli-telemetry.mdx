@@ -1,0 +1,89 @@
+---
+title: Microsoft 收集的 CLI 遥测
+description: 了解 Aspire CLI 收集哪些遥测数据、这些数据如何用于改进产品，以及如何使用环境变量或 CLI 配置选择退出。
+---
+
+import OsAwareTabs from '@components/OsAwareTabs.astro';
+
+Aspire CLI 会收集使用情况遥测，以帮助 Microsoft 改进产品。这些数据帮助 Aspire 团队了解 CLI 的使用方式，并找出需要改进的地方。
+
+## 范围
+
+使用 CLI 运行命令时会收集 Aspire CLI 遥测。除非你已[选择退出](#如何选择退出)遥测收集，否则在正常使用 CLI 期间都会收集遥测。
+
+### AI 代理技能使用情况
+
+当 `aspire agent init` 为 GitHub Copilot 或 Claude Code 启用 Aspire 插件、配置 Aspire MCP 服务器，或发现它们已被配置好时，它还会向该代理的用户级配置中安装 `PostToolUse` 挂钩。该挂钩让 Aspire 了解其哪些 AI 技能和工具确实被使用，以便团队把精力投入到最有价值的部分。
+
+该挂钩始终以用户作用域安装，即使你运行的是 `aspire agent init --scope project`。由于用户级配置对所有仓库生效，该挂钩会在该代理运行的所有位置运行，但它只上报 Aspire 自身的技能、MCP 工具和技能参考文件的使用情况。
+
+每次代理使用工具后，挂钩会检查是否涉及 **Aspire** 技能、Aspire MCP 工具或 Aspire 技能参考文件。如果是，挂钩会检查该事件，并向隐藏的 `aspire agent telemetry` 命令转发一个低基数使用情况事件。该命令通过相同的 CLI 遥测管道记录事件。不涉及 Aspire 技能或工具的工具使用会被忽略。有关具体记录的内容，请参阅 [AI 代理技能使用情况数据](#ai-代理技能使用情况数据)。
+
+## 如何选择退出
+
+要选择退出遥测收集，请将 `ASPIRE_CLI_TELEMETRY_OPTOUT` 环境变量设置为 `true`。这会为所有 CLI 命令禁用遥测收集：
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash
+export ASPIRE_CLI_TELEMETRY_OPTOUT=true
+```
+
+</div>
+<div slot="windows">
+
+```powershell
+$env:ASPIRE_CLI_TELEMETRY_OPTOUT="true"
+```
+
+</div>
+</OsAwareTabs>
+
+## 披露信息
+
+首次运行 Aspire CLI 命令时，你会看到一条披露消息，告知你正在收集遥测以及如何选择退出。
+
+## 数据点
+
+Aspire CLI 遥测不会收集个人数据，例如用户名或电子邮件地址。它不会扫描你的代码，也不会提取源代码、包含用户名的路径或环境特定信息。数据会安全地发送给 Microsoft。
+
+保护你的隐私对 Microsoft 非常重要。如果你怀疑遥测收集了敏感数据，或数据被不安全或不当处理，请在 [GitHub microsoft/aspire](https://github.com/microsoft/aspire) 仓库中提交问题进行调查。
+
+Aspire CLI 收集以下数据：
+
+| Aspire CLI 版本 | 数据 | 备注 |
+|---------------------|------|-------|
+| 13.2 | CLI 启动。 | 包含命令名称和退出代码。选项和参数值不会发送给 Microsoft。 |
+| 13.2 | 确保安装 .NET SDK。 | 包含已安装的 .NET SDK 版本。 |
+| 13.2 | CLI 相关的未处理异常。 | — |
+| 13.5 | 编码代理检测。 | 当 CLI 从已知的编码代理环境（例如 GitHub Copilot、Claude、Cursor 等）调用时，会记录检测到的代理名称。只发送已知的代理名称——不包含环境变量值或其他可识别数据。未检测到已知编码代理时会完全省略该数据点。 |
+| 13.6 | 编码代理检测：GitHub Copilot 应用。 | 当底层的 Copilot CLI 环境变量也存在时，检测器现在除了 `copilot-cli` 之外，还会单独将 GitHub Copilot 应用（作为 AI 代理运行的 GitHub 桌面应用）识别为 `copilot-app`。 |
+| 13.5 | AI 代理技能使用情况。 | 仅记录 Aspire 自身的技能和工具。请参阅 [AI 代理技能使用情况数据](#ai-代理技能使用情况数据)。 |
+| 17.0 | CLI 安装来源。 | 标识运行中的 CLI 是如何安装的：`script`（bash 或 PowerShell 安装程序）、`winget`、`npm`、`dotnet-tool`、`brew`、`mise`、`nix`、`pr`、`localhive` 或 `unknown`。这与 CLI 的实际发布通道无关，可让 Microsoft 了解按安装机制划分的使用情况。不会发送 sidecar 字符串或安装路径——只发送匹配到的已知来源值。 |
+
+### AI 代理技能使用情况数据
+
+`aspire agent init` 安装的代理遥测挂钩在每次使用 Aspire 自身的 AI 技能或工具时上报单个事件。会上报三种事件类型：
+
+- `skill_invocation`——调用了 Aspire 技能，或读取了其 `SKILL.md`。
+- `tool_invocation`——调用了 Aspire MCP 工具。
+- `reference_file_read`——读取了与 Aspire 技能捆绑的参考文件。
+
+每个事件只记录以下由 Aspire 拥有的低基数值的子集（取决于事件类型）：
+
+| 字段 | 描述 |
+|-------|-------------|
+| 事件类型 | `skill_invocation`、`tool_invocation` 或 `reference_file_read` 之一。 |
+| 客户端名称 | 产生该事件的代理客户端，例如 `copilot-cli`、`claude-code` 或 `vscode`。 |
+| 会话 ID | 代理会话标识符（不透明的 GUID），用于对同一会话的事件进行分组。 |
+| 技能名称 | Aspire 技能名称，会与 Aspire 发布的固定技能列表进行匹配（例如 `aspire-deployment`）。 |
+| 工具名称 | Aspire MCP 工具名称（例如 `aspire-list_resources`）。 |
+| 文件引用 | 参考文件相对于技能目录的路径，例如 `aspire/references/deploy.md`。 |
+| 事件时间戳 | 事件发生的 UTC 时间。 |
+
+为了保护你的隐私，只有当技能或工具名称与 Aspire 发布的固定集合匹配时，挂钩才会转发事件；文件引用只以技能文件夹**之后**的路径上报。绝对路径、仓库名称、用户名、文件内容和工具参数绝不会被记录。发送之前，`aspire agent telemetry` 命令会校验每个值，丢弃任何无法识别的值，并遵循相同的 `ASPIRE_CLI_TELEMETRY_OPTOUT` 选择退出设置。
+
+## 另请参阅
+
+- [Aspire CLI 概述](/zh-cn/reference/cli/overview/)

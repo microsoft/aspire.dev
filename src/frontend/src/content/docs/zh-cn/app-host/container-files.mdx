@@ -1,0 +1,446 @@
+---
+title: 容器文件
+seoTitle: 在 Aspire AppHost 项目中注入容器文件
+description: 使用 WithContainerFiles 在开发和发布时将文件和目录注入 Aspire 容器资源，并提供源路径和权限选项。
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+Aspire 提供用于将文件和目录注入容器的 API，使你能够用自定义配置文件、脚本、证书和其他资产配置容器化资源。有两个互补的 API：
+
+- <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithContainerFiles" />：在开发时（`aspire run` 期间）容器启动时向其注入文件。
+- <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.PublishWithContainerFiles" />：在发布时（`aspire publish` 期间）将文件从一个资源的容器复制到另一个资源的容器，作为生成产物。
+
+## 在开发时注入文件
+
+`WithContainerFiles` 扩展方法在指定目标路径处创建或更新容器内的文件和目录。它支持三种方式，具体取决于你的需求：用于声明式文件定义的内联条目、用于从主机文件系统复制的源路径，以及用于动态生成文件的异步回调。
+
+<Aside type="caution">
+`WithContainerFiles` 主要面向开发时配置，发布时不支持使用。若要在发布时将文件注入容器，请改用 [`PublishWithContainerFiles`](#在发布时注入文件)。
+</Aside>
+
+### 内联条目
+
+使用内联条目重载，通过 `ContainerFileSystemItem` 对象以声明方式定义文件和目录。当文件内容在构建时已知或可以表示为字符串字面量时，这很有用。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddContainer("myapp", "myapp:latest")
+    .WithContainerFiles("/app/config", [
+        new ContainerFile
+        {
+            Name = "appsettings.json",
+            Contents = """
+                {
+                    "Logging": {
+                        "LogLevel": {
+                            "Default": "Information"
+                        }
+                    }
+                }
+                """
+        },
+        new ContainerDirectory
+        {
+            Name = "scripts",
+            Entries = [
+                new ContainerFile
+                {
+                    Name = "init.sh",
+                    Contents = "#!/bin/bash\necho 'Initializing...'",
+                    Mode = UnixFileMode.UserRead
+                        | UnixFileMode.UserWrite
+                        | UnixFileMode.UserExecute
+                }
+            ]
+        }
+    ]);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+:::note
+TypeScript AppHost SDK 中尚不提供 `withContainerFiles` API。
+:::
+</TabItem>
+</Tabs>
+
+在上面的示例中：
+
+- 在 `/app/config/appsettings.json` 处创建了一个具有指定内容的 JSON 配置文件。
+- 在 `/app/config/scripts/` 处创建了一个嵌套的 `scripts` 目录，其中包含一个可执行 shell 脚本。
+
+### 源路径
+
+使用源路径重载可将主机上某个目录中的文件复制到容器中。当你已有现成的配置文件或磁盘上的资产时，这很有用。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddContainer("myapp", "myapp:latest")
+    .WithContainerFiles("/app/config", "./config-files");
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const frontend = await builder.addViteApp("frontend", "../frontend");
+await frontend.withContainerFilesSource("/app/dist");
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj");
+await api.publishWithContainerFiles(frontend, "./wwwroot");
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+除非源路径是根路径（绝对路径），否则它会被解释为相对于 AppHost 项目目录的路径。容器启动时，源目录中的所有文件都会被复制到容器中的目标路径。
+
+### 异步回调
+
+使用回调重载可以在容器启动时动态生成文件。该回调接收一个 `ContainerFileSystemCallbackContext`，它提供对 `IServiceProvider` 和资源的 `IResource` 模型的访问，使你能够解析服务或检查应用模型。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddContainer("worker", "worker:latest")
+    .WithContainerFiles("/app/config",
+        async (context, cancellationToken) =>
+        {
+            var config = new
+            {
+                MachineName = Environment.MachineName,
+                Timestamp = DateTime.UtcNow
+            };
+
+            return
+            [
+                new ContainerFile
+                {
+                    Name = "runtime-config.json",
+                    Contents = JsonSerializer.Serialize(config)
+                }
+            ];
+        });
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+:::note
+TypeScript AppHost SDK 中尚不提供 `withContainerFiles` API。
+:::
+</TabItem>
+</Tabs>
+
+每次容器启动时都会调用该回调，因此生成的文件始终反映当前状态。
+
+## 文件类型
+
+`WithContainerFiles` API 使用以抽象类 `ContainerFileSystemItem` 为根的类型层次结构。每种类型代表不同的文件系统条目。
+
+### ContainerFile
+
+`ContainerFile` 表示标准文件。设置 `Contents`（字符串）或 `SourcePath`（主机上的绝对路径）来提供文件数据——两者互斥。
+
+```csharp title="AppHost.cs"
+// File with inline contents
+var configYaml = new ContainerFile
+{
+    Name = "config.yaml",
+    Contents = "key: value"
+};
+
+// File sourced from the host file system
+var dataCsv = new ContainerFile
+{
+    Name = "data.csv",
+    SourcePath = "/path/to/data.csv"
+};
+```
+
+将 `ContinueOnError` 设置为 `true`，以便即使创建此特定文件失败也能启动容器：
+
+```csharp title="AppHost.cs"
+var optionalJson = new ContainerFile
+{
+    Name = "optional-config.json",
+    Contents = "{}",
+    ContinueOnError = true
+};
+```
+
+### ContainerDirectory
+
+`ContainerDirectory` 表示可包含嵌套 `ContainerFileSystemItem` 条目的目录，使你能够构建任意目录树。
+
+```csharp title="AppHost.cs"
+var certsDir = new ContainerDirectory
+{
+    Name = "certs",
+    Entries = [
+        new ContainerFile
+        {
+            Name = "ca.pem",
+            SourcePath = "/path/to/ca.pem"
+        },
+        new ContainerDirectory
+        {
+            Name = "private",
+            Entries = [
+                new ContainerFile
+                {
+                    Name = "server.key",
+                    SourcePath = "/path/to/server.key",
+                    Mode = UnixFileMode.UserRead
+                }
+            ]
+        }
+    ]
+};
+```
+
+你还可以使用静态方法 `GetFileSystemItemsFromPath` 从磁盘上的文件填充 `ContainerDirectory`：
+
+```csharp title="AppHost.cs"
+var assetsDir = new ContainerDirectory
+{
+    Name = "assets",
+    Entries = ContainerDirectory.GetFileSystemItemsFromPath(
+        "/path/to/assets",
+        searchOptions: SearchOption.AllDirectories)
+};
+```
+
+### ContainerOpenSSLCertificateFile
+
+`ContainerOpenSSLCertificateFile` 表示 PEM 编码的公共证书。除了把证书文件放入容器外，Aspire 还会在同一目录中自动创建 OpenSSL 兼容的符号链接（`[subject hash].[n]`）——相当于运行 `openssl rehash`。这使使用 OpenSSL 进行证书验证的容器能够自动发现该证书。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+builder.AddContainer("myapp", "myapp:latest")
+    .WithContainerFiles("/certs", [
+        new ContainerOpenSSLCertificateFile
+        {
+            Name = "ca-cert.pem",
+            Contents = pemCertificateString
+        }
+    ]);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+:::note
+TypeScript AppHost SDK 中尚不提供 `withContainerFiles` API。
+:::
+</TabItem>
+</Tabs>
+
+## 文件权限与所有权
+
+所有 `WithContainerFiles` 重载都接受可选参数，用于控制文件所有权和权限。
+
+### 所有者和组
+
+`defaultOwner` 和 `defaultGroup` 参数设置应用于所有已创建文件和目录的默认 UID 和 GID。未指定时两者都默认为 `0`（root）。你可以使用任何 `ContainerFileSystemItem` 上的 `Owner` 和 `Group` 属性覆盖单个条目的所有权。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+builder.AddContainer("myapp", "myapp:latest")
+    .WithContainerFiles("/app/data",
+        [
+            new ContainerFile
+            {
+                Name = "shared.txt",
+                Contents = "shared data"
+            },
+            new ContainerFile
+            {
+                Name = "user-only.txt",
+                Contents = "private data",
+                Owner = 1000,
+                Group = 1000
+            }
+        ],
+        defaultOwner: 33,   // www-data
+        defaultGroup: 33);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+:::note
+TypeScript AppHost SDK 中尚不提供 `withContainerFiles` API。
+:::
+</TabItem>
+</Tabs>
+
+在此示例中，`shared.txt` 继承默认所有者/组 `33`，而 `user-only.txt` 覆盖为 UID/GID `1000`。
+
+### Umask
+
+`umask` 参数通过从基础默认值中减去（屏蔽）权限位来控制默认权限。当条目上没有显式设置 `Mode` 时：
+
+- **目录** 从 `0777`（所有人读/写/执行）开始，减去 umask
+- **文件** 从 `0666`（所有人读/写）开始，减去 umask
+
+默认 umask 是 `0022`，结果为：
+
+- 目录：`0755`（所有者：rwx，组：r-x，其他：r-x）
+- 文件：`0644`（所有者：rw-，组：r--，其他：r--）
+
+你可以直接在单个条目上设置 `Mode` 来覆盖基于 umask 的默认值：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+builder.AddContainer("myapp", "myapp:latest")
+    .WithContainerFiles("/app/scripts",
+        [
+            new ContainerFile
+            {
+                Name = "run.sh",
+                Contents = "#!/bin/bash\necho 'Running'",
+                Mode = UnixFileMode.UserRead
+                    | UnixFileMode.UserWrite
+                    | UnixFileMode.UserExecute
+            }
+        ],
+        umask: UnixFileMode.OtherRead
+            | UnixFileMode.OtherWrite
+            | UnixFileMode.OtherExecute);
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+:::note
+TypeScript AppHost SDK 中尚不提供 `withContainerFiles` API。
+:::
+</TabItem>
+</Tabs>
+
+### 持久容器
+
+对于使用 `ContainerLifetime.Persistent` 的容器，更改容器文件条目的内容会导致容器被重新创建。请确保通过 `WithContainerFiles` 写入的任何数据在给定的应用模型配置下都是幂等的，以避免意外的容器重启。
+
+## 在发布时注入文件
+
+`PublishWithContainerFiles` 方法在 `aspire publish` 期间将文件从一个资源的容器复制到另一个资源的容器。这是在发布时向容器注入文件的首选方法。
+
+一个关键用例是把单页应用（SPA）或静态 JavaScript 前端嵌入反向代理或 Web 服务器容器中，以便生产部署。在开发期间，Vite 或 React 之类的前端应用通常作为独立开发服务器运行。然而在生产环境中，编译后的静态资产通常由后端 API 或 Nginx 之类的专用 Web 服务器提供。`PublishWithContainerFiles` 弥合了这一差距：作为发布过程的一部分，把构建好的前端输出复制到提供服务的容器中——无需手动复制文件或编写多阶段 Dockerfile。
+
+### 将前端嵌入后端
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var frontend = builder.AddViteApp("frontend", "../frontend");
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .PublishWithContainerFiles(frontend, "./wwwroot");
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const frontend = await builder.addViteApp("frontend", "../frontend");
+
+const api = await builder.addDotnetProject("api", "../Api/Api.csproj")
+    .publishWithContainerFiles(frontend, "./wwwroot");
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+在此示例中：
+
+1. `frontend` 资源在它自己的容器中构建，生成编译后的 JavaScript、CSS 和 HTML。
+2. 在发布期间，Aspire 从 `frontend` 容器把这些文件复制到 `api` 容器的 `./wwwroot` 处。
+3. 生成的 `api` 容器同时包含 API 代码和前端静态资产，可直接为完整应用提供服务。
+
+### 从 YARP 提供前端
+
+你还可以把前端资产嵌入专用的反向代理容器中：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var frontend = builder.AddViteApp("frontend", "../frontend");
+
+var nginx = builder.AddYarp("gateway")
+    .PublishWithStaticFiles(frontend);
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const frontend = await builder.addViteApp("frontend", "../frontend");
+
+const nginx = await builder.addYarp("gateway")
+    .publishWithStaticFiles(frontend);
+
+await builder.build().run();
+```
+</TabItem>
+</Tabs>
+
+这会生成一个自包含的 Nginx 容器，为前端应用提供服务，无需外部卷挂载或运行时文件复制。
+
+`PublishWithContainerFiles` 仅在发布模式下适用——它在 `aspire run` 期间不起作用。目标资源必须实现 `IContainerFilesDestinationResource`（例如使用 `AddDotnetProject` 添加的 .NET 项目），源资源必须实现 `IResourceWithContainerFiles`。
+
+### 自定义源路径
+
+默认情况下，源资源会根据其配置的输出路径从其容器导出文件。使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithContainerFilesSource" /> 指定从源容器内的哪个路径复制：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+```csharp title="AppHost.cs"
+var frontend = builder.AddViteApp("frontend", "../frontend")
+    .WithContainerFilesSource("/app/dist");
+
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .PublishWithContainerFiles(frontend, "./wwwroot");
+```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+:::note
+TypeScript AppHost SDK 中尚不提供 `withContainerFiles` API。
+:::
+</TabItem>
+</Tabs>
+
+使用 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.ClearContainerFilesSources" /> 在添加新源路径之前移除任何先前配置的源路径。
+
+## 另请参阅
+
+- [证书配置](/zh-cn/app-host/certificate-configuration/)
+- [向应用模型添加 Dockerfile](/zh-cn/app-host/withdockerfile/)
+- [资源生命周期](/zh-cn/app-host/resource-lifetimes/)

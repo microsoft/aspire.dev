@@ -45,7 +45,11 @@ const { youtubeChannelId, youtubePlaylistId, twitchChannel } = Astro.props;
 
 <script>
   import { subscribe, type LiveSnapshot } from '@components/live-status.ts';
-  import { initializeTwitchEmbed, youtubeEmbedUrl } from '@components/stream-embeds';
+  import {
+    activateYouTubeEmbed,
+    initializeTwitchEmbed,
+    youtubeEmbedUrl,
+  } from '@components/stream-embeds';
 
   const PAGE_SELECTOR = '#aspire-live-tabs';
   let userSticky = false;
@@ -82,22 +86,27 @@ const { youtubeChannelId, youtubePlaylistId, twitchChannel } = Astro.props;
     wrapper.dataset.streamId = live ? (streamId ?? '') : '';
     wrapper.dataset.autoplay = autoplay ? 'true' : 'false';
 
-    let nextUrl: string;
     if (source === 'youtube') {
-      nextUrl = youtubeEmbedUrl({
+      const nextUrl = youtubeEmbedUrl({
         videoId: live && streamId ? streamId : undefined,
         channelId: live && !streamId ? root.dataset.youtubeChannelId : undefined,
         playlistId: live ? undefined : root.dataset.youtubePlaylistId,
         autoplay,
       });
-    } else {
-      initializeTwitchEmbed(iframe);
-      const url = new URL(iframe.src);
-      if (live && streamId) url.searchParams.set('channel', streamId);
-      url.searchParams.set('autoplay', autoplay ? 'true' : 'false');
-      url.searchParams.set('muted', autoplay ? 'true' : 'false');
-      nextUrl = url.toString();
+      // Compare against the canonical URL, not `src`: a user-started player
+      // carries autoplay=1 and must not be reloaded by unrelated status updates.
+      if (iframe.dataset.ytSrc === nextUrl) return;
+      iframe.dataset.ytSrc = nextUrl;
+      if (live || iframe.hasAttribute('src')) activateYouTubeEmbed(iframe, nextUrl);
+      return;
     }
+
+    initializeTwitchEmbed(iframe);
+    const url = new URL(iframe.src);
+    if (live && streamId) url.searchParams.set('channel', streamId);
+    url.searchParams.set('autoplay', autoplay ? 'true' : 'false');
+    url.searchParams.set('muted', autoplay ? 'true' : 'false');
+    const nextUrl = url.toString();
     if (iframe.src !== nextUrl) iframe.src = nextUrl;
   }
 

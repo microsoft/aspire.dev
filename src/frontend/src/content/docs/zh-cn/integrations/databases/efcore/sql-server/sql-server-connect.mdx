@@ -1,0 +1,281 @@
+---
+title: 连接到 SQL Server (EF Core)
+description: "了解在 Aspire 解决方案中，C# 使用方应用如何使用 Entity Framework Core 从 Aspire AppHost 连接到 SQL Server。"
+---
+
+import { Image } from 'astro:assets';
+import InstallDotNetPackage from '@components/InstallDotNetPackage.astro';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import sqlIcon from '@assets/icons/sql-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={sqlIcon}
+  alt="SQL Server 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本页介绍 C# 使用方应用如何使用 Entity Framework Core 连接到已在 AppHost 中建模的 SQL Server 资源。有关 AppHost API 面（添加 SQL Server 实例、数据库等）的信息，请参阅 [SQL Server 托管集成](/zh-cn/integrations/databases/sql-server/sql-server-host/)。
+
+Aspire SQL Server EF Core 客户端集成仅适用于 C#。它通过依赖注入注册 `DbContext` 子类，并自动添加运行状况检查和遥测。请在客户端使用方项目中安装 [📦 Aspire.Microsoft.EntityFrameworkCore.SqlServer](https://www.nuget.org/packages/Aspire.Microsoft.EntityFrameworkCore.SqlServer) NuGet 包：
+
+<InstallDotNetPackage packageName="Aspire.Microsoft.EntityFrameworkCore.SqlServer" />
+
+## 连接属性
+
+从 AppHost 引用 SQL Server 资源时，Aspire 会将连接信息作为环境变量注入使用方应用。
+
+Aspire 将每个属性公开为名为 `[RESOURCE]_[PROPERTY]` 的环境变量。例如，名为 `sqldb` 的资源的 `Host` 属性会变成 `SQLDB_HOST`。
+
+### SQL Server 服务器资源
+
+SQL Server 服务器资源公开以下连接属性：
+
+| 属性名称 | 描述 |
+| ------------- | ------------------------------------------------ |
+| `Host`        | SQL Server 的主机名或 IP 地址 |
+| `Port`        | SQL Server 侦听的端口号 |
+| `Username`    | 用于身份验证的用户名（默认为 sa） |
+| `Password`    | 用于身份验证的密码 |
+| `Uri`         | SQL Server 的 URI |
+
+### SQL Server 数据库资源
+
+SQL Server 数据库资源继承其父级 `SqlServerServerResource` 的所有属性，并新增：
+
+| 属性名称          | 描述 |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `DatabaseName`         | 数据库的名称 |
+| `JdbcConnectionString` | 数据库的 JDBC 连接字符串，格式为 `jdbc:sqlserver://{Host}:{Port};database={DatabaseName};user={Username};password={Password};encrypt=true;` |
+
+例如，如果你在 AppHost 项目中引用名为 `sqldb` 的数据库资源，则使用方项目中会提供以下环境变量：
+
+- `SQLDB_HOST`
+- `SQLDB_PORT`
+- `SQLDB_URI`
+- `SQLDB_USERNAME`
+- `SQLDB_PASSWORD`
+- `SQLDB_DATABASENAME`
+- `SQLDB_JDBCCONNECTIONSTRING`
+
+## 从应用连接
+
+将 Aspire EF Core SQL Server 客户端集成添加到 C# 使用方应用，以便为 SQL Server 注册 `DbContext`，并自动获得运行状况检查和遥测。
+
+<Tabs syncKey="sql-server-efcore-consuming-lang">
+<TabItem label="C#">
+
+### 添加 SQL Server 数据库上下文
+
+在客户端使用方项目的 `Program.cs` 文件中，对任意 `IHostApplicationBuilder` 调用 `AddSqlServerDbContext` 扩展方法，以注册可通过依赖注入容器使用的 `Microsoft.EntityFrameworkCore.DbContext`。该方法采用连接名称参数。
+
+```csharp title="Program.cs"
+builder.AddSqlServerDbContext<ExampleDbContext>(connectionName: "database");
+```
+
+<Aside type="tip">
+`connectionName` 参数必须与在 AppHost 项目中添加 SQL Server 数据库资源时使用的名称一致。换言之，当你调用 <ApiReference name="Aspire.Hosting.SqlServerBuilderExtensions.AddDatabase" /> 并提供名称 `database` 时，调用 `AddSqlServerDbContext` 也应使用同一名称。有关详细信息，请参阅[添加 SQL Server 资源和数据库资源](/zh-cn/integrations/databases/sql-server/sql-server-host/#添加-sql-server-资源)。
+</Aside>
+
+若要从服务中检索 `ExampleDbContext` 对象：
+
+```csharp title="ExampleService.cs"
+public class ExampleService(ExampleDbContext context)
+{
+    // Use context...
+}
+```
+
+有关依赖注入的详细信息，请参阅 [.NET 依赖注入](https://learn.microsoft.com/dotnet/core/extensions/dependency-injection)。
+
+### 丰富 SQL Server 数据库上下文
+
+你可能更愿意使用标准 EF Core 方法获取数据库上下文，并将其添加到依赖注入容器：
+
+```csharp title="Program.cs"
+builder.Services.AddDbContext<ExampleDbContext>(options =>
+    options.UseSqlServer(builder.Configuration.GetConnectionString("database")
+        ?? throw new InvalidOperationException("Connection string 'database' not found.")));
+```
+
+<Aside type="note">
+传递给 `Microsoft.Extensions.Configuration.ConfigurationExtensions.GetConnectionString` 方法的连接字符串名称必须与在 AppHost 项目中添加 SQL Server 资源时使用的名称一致。有关详细信息，请参阅[添加 SQL Server 资源和数据库资源](/zh-cn/integrations/databases/sql-server/sql-server-host/#添加-sql-server-资源)。
+</Aside>
+
+以这种方式创建数据库上下文时，你会获得更大的灵活性，例如：
+
+- 可以重用现有的数据库上下文配置代码，而无需为 Aspire 重写。
+- 可以使用 EF Core 拦截器来修改数据库操作。
+- 可以选择不使用 EF Core 上下文池，在某些情况下这样可能性能更好。
+
+如果使用此方法，可以调用 `EnrichSqlServerDbContext` 方法，为数据库上下文增强 Aspire 风格的重试、运行状况检查、日志记录和遥测功能：
+
+```csharp title="Program.cs"
+builder.EnrichSqlServerDbContext<ExampleDbContext>(
+    configureSettings: settings =>
+    {
+        settings.DisableRetry = false;
+        settings.CommandTimeout = 30; // seconds
+    });
+```
+
+`settings` 参数是 `MicrosoftEntityFrameworkCoreSqlServerSettings` 类的实例。
+
+### 配置
+
+Aspire SQL Server Entity Framework Core 集成提供多种配置方法和选项，以满足项目的需求和约定。
+
+#### 使用连接字符串
+
+使用 `ConnectionStrings` 配置节中的连接字符串时，请在调用 `builder.AddSqlServerDbContext<TContext>()` 时提供连接字符串的名称：
+
+```csharp title="Program.cs"
+builder.AddSqlServerDbContext<ExampleDbContext>("sql");
+```
+
+连接字符串从 `ConnectionStrings` 配置节中检索：
+
+```json title="appsettings.json"
+{
+  "ConnectionStrings": {
+    "sql": "Data Source=myserver;Initial Catalog=master"
+  }
+}
+```
+
+`EnrichSqlServerDbContext` 不会使用 `ConnectionStrings` 配置节，因为它要求在调用时已经注册了 `DbContext`。
+
+有关详细信息，请参阅 [ConnectionString](https://learn.microsoft.com/dotnet/api/system.data.sqlclient.sqlconnection.connectionstring#remarks)。
+
+#### 使用配置提供程序
+
+Aspire SQL Server EF Core 集成支持 [Microsoft.Extensions.Configuration](https://learn.microsoft.com/dotnet/api/microsoft.extensions.configuration)。它使用 `Aspire:Microsoft:EntityFrameworkCore:SqlServer` 键，从 `appsettings.json` 等配置文件加载 `MicrosoftEntityFrameworkCoreSqlServerSettings`。如果你已在 `Aspire:Microsoft:EntityFrameworkCore:SqlServer` 节中设置配置，则只需调用该方法而无需传递任何参数。
+
+以下示例的 `appsettings.json` 文件配置了一些可用选项：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Microsoft": {
+      "EntityFrameworkCore": {
+        "SqlServer": {
+          "ConnectionString": "YOUR_CONNECTIONSTRING",
+          "DbContextPooling": true,
+          "DisableHealthChecks": true,
+          "DisableTracing": true,
+          "DisableMetrics": false
+        }
+      }
+    }
+  }
+}
+```
+
+#### 使用内联配置
+
+你还可以传递 `Action<MicrosoftEntityFrameworkCoreSqlServerSettings>` 委托来内联设置部分或全部选项，例如关闭指标：
+
+```csharp title="Program.cs"
+builder.AddSqlServerDbContext<YourDbContext>(
+    "sql",
+    static settings =>
+        settings.DisableMetrics = true);
+```
+
+#### 配置多个 DbContext 连接
+
+如果要注册多个具有不同配置的 `DbContext`，可以使用 `$"Aspire.Microsoft.EntityFrameworkCore.SqlServer:{typeof(TContext).Name}"` 配置节名称。JSON 配置如下所示：
+
+```json title="appsettings.json"
+{
+  "Aspire": {
+    "Microsoft": {
+      "EntityFrameworkCore": {
+        "SqlServer": {
+          "ConnectionString": "YOUR_CONNECTIONSTRING",
+          "DbContextPooling": true,
+          "DisableHealthChecks": true,
+          "DisableTracing": true,
+          "DisableMetrics": false
+        },
+        "AnotherDbContext": {
+          "ConnectionString": "AnotherDbContext_CONNECTIONSTRING",
+          "DisableTracing": false
+        }
+      }
+    }
+  }
+}
+```
+
+然后，使用 `AnotherDbContext` 类型参数调用 `AddSqlServerDbContext` 方法时，将从 `Aspire:Microsoft:EntityFrameworkCore:SqlServer:AnotherDbContext` 节加载设置。
+
+```csharp title="Program.cs"
+builder.AddSqlServerDbContext<AnotherDbContext>("another-sql");
+```
+
+#### 配置选项
+
+以下是可配置选项及其对应的默认值：
+
+| 名称                  | 描述 |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `ConnectionString`    | 要连接的 SQL Server 数据库的连接字符串。 |
+| `DbContextPooling`    | 一个布尔值，指示数据库上下文是池化还是每次请求时显式创建。 |
+| `MaxRetryCount`       | 最大重试次数。默认值为 6，将其设置为 0 可禁用重试机制。 |
+| `DisableHealthChecks` | 一个布尔值，指示是否禁用数据库运行状况检查。 |
+| `DisableTracing`      | 一个布尔值，指示是否禁用 OpenTelemetry 跟踪。 |
+| `DisableMetrics`      | 一个布尔值，指示是否禁用 OpenTelemetry 指标。 |
+| `Timeout`             | 等待命令执行的时间（秒）。 |
+
+### 运行状况检查
+
+默认情况下，Aspire SQL Server Entity Framework Core 集成会执行以下操作：
+
+- 添加 [`DbContextHealthCheck`](https://github.com/Xabaril/AspNetCore.Diagnostics.HealthChecks/blob/master/src/HealthChecks.SqlServer/SqlServerHealthCheck.cs)，它调用 EF Core 的 `CanConnectAsync` 方法。运行状况检查的名称是 `TContext` 类型的名称。
+- 与 `/health` HTTP 终结点集成，该终结点规定所有已注册的运行状况检查都必须通过，应用才被视为已准备好接受流量。
+
+### 可观测性
+
+#### 日志记录
+
+Aspire SQL Server Entity Framework Core 集成使用以下日志类别：
+
+- `Microsoft.EntityFrameworkCore.ChangeTracking`
+- `Microsoft.EntityFrameworkCore.Database.Command`
+- `Microsoft.EntityFrameworkCore.Database.Connection`
+- `Microsoft.EntityFrameworkCore.Database.Transaction`
+- `Microsoft.EntityFrameworkCore.Infrastructure`
+- `Microsoft.EntityFrameworkCore.Migrations`
+- `Microsoft.EntityFrameworkCore.Model`
+- `Microsoft.EntityFrameworkCore.Model.Validation`
+- `Microsoft.EntityFrameworkCore.Query`
+- `Microsoft.EntityFrameworkCore.Update`
+
+#### 跟踪
+
+Aspire SQL Server Entity Framework Core 集成将使用 OpenTelemetry 发出以下跟踪活动：
+
+- `OpenTelemetry.Instrumentation.EntityFrameworkCore`
+
+#### 指标
+
+Aspire SQL Server Entity Framework Core 集成将使用 OpenTelemetry 发出以下指标：
+
+- Microsoft.EntityFrameworkCore:
+  - `ec_Microsoft_EntityFrameworkCore_active_db_contexts`
+  - `ec_Microsoft_EntityFrameworkCore_total_queries`
+  - `ec_Microsoft_EntityFrameworkCore_queries_per_second`
+  - `ec_Microsoft_EntityFrameworkCore_total_save_changes`
+  - `ec_Microsoft_EntityFrameworkCore_save_changes_per_second`
+  - `ec_Microsoft_EntityFrameworkCore_compiled_query_cache_hit_rate`
+  - `ec_Microsoft_Entity_total_execution_strategy_operation_failures`
+  - `ec_Microsoft_E_execution_strategy_operation_failures_per_second`
+  - `ec_Microsoft_EntityFramew_total_optimistic_concurrency_failures`
+  - `ec_Microsoft_EntityF_optimistic_concurrency_failures_per_second`
+
+</TabItem>
+</Tabs>

@@ -1,0 +1,67 @@
+---
+title: Redpanda 集成入门
+description: 从 Aspire AppHost 运行与 Kafka 兼容的 Redpanda 代理，并使用 Aspire 资源引用将 Kafka 客户端连接到它。
+---
+
+import { Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+[Redpanda](https://www.redpanda.com/) 是一个与 Kafka API 兼容的流式平台。Community Toolkit 集成在容器中运行 Redpanda 代理，并公开其 Kafka API、Schema Registry 和 Admin API 终结点。
+
+## 先决条件
+
+- 一个 Aspire AppHost 项目
+- 任何连接到该代理的应用程序所需的 Kafka 客户端集成
+
+## 将 Redpanda 添加到 AppHost
+
+在 AppHost 中安装 [📦 CommunityToolkit.Aspire.Hosting.RedPanda](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.RedPanda) 包：
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.RedPanda
+```
+
+添加代理，并从客户端资源中引用它。有关持久化、资源大小调整和可选 Web 控制台，请参阅[在 AppHost 中设置 Redpanda](../redpanda-host/)。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+const redpanda = await builder.addRedPanda('redpanda');
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(redpanda);
+await api.waitFor(redpanda);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+var redpanda = builder.AddRedPanda("redpanda");
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(redpanda)
+    .WaitFor(redpanda);
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+向引用资源公开的 Kafka 引导地址使用 `host:port` 格式。Redpanda 可与 Aspire Kafka 客户端集成一起使用。有关客户端设置，请参阅[连接到 Apache Kafka](/zh-cn/integrations/messaging/apache-kafka/apache-kafka-connect/)。
+
+## 另请参阅
+
+- [在 AppHost 中设置 Redpanda](../redpanda-host/)
+- [连接到 Apache Kafka](/zh-cn/integrations/messaging/apache-kafka/apache-kafka-connect/)
+- [Redpanda 文档](https://docs.redpanda.com/)
+- [CommunityToolkit.Aspire.Hosting.RedPanda 源代码和测试](https://github.com/CommunityToolkit/Aspire/tree/main/src/CommunityToolkit.Aspire.Hosting.RedPanda)

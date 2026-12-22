@@ -1,0 +1,1011 @@
+---
+title: 在 AppHost 中设置 PostgreSQL
+seoTitle: "在 Aspire AppHost 中设置 PostgreSQL：托管集成"
+description: 了解如何使用 Aspire PostgreSQL 托管集成在 Aspire 解决方案中编排和配置 PostgreSQL 数据库。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import ContainerImages from '@components/ContainerImages.astro';
+import LearnMore from '@components/LearnMore.astro';
+import postgresIcon from '@assets/icons/postgresql-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={postgresIcon}
+  alt="PostgreSQL 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire PostgreSQL 托管集成的参考文档。它列举了用于在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中为 PostgreSQL 服务器和数据库资源建模的 AppHost API，并提供了 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 的示例。
+
+如果你不熟悉 PostgreSQL 集成，请从 [PostgreSQL 集成入门](/zh-cn/integrations/databases/postgres/postgres-get-started/)指南开始。有关使用方应用如何读取本页公开的连接信息，请参阅[连接到 PostgreSQL](../postgres-connect/)。有关 PostgreSQL Entity Framework Core (EF Core) 客户端集成，请参阅 [PostgreSQL EF Core 集成入门](/zh-cn/integrations/databases/efcore/postgres/postgresql-get-started/)。
+
+## 安装
+
+若要开始构建使用 PostgreSQL 的 Aspire 应用，请安装 [📦 Aspire.Hosting.PostgreSQL](https://www.nuget.org/packages/Aspire.Hosting.PostgreSQL) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add postgres
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.PostgreSQL@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.PostgreSQL" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add postgres
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 PostgreSQL 托管集成包添加到你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.PostgreSQL": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add postgres
+```
+
+<LearnMore>
+  在命令参考中详细了解 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/)。
+</LearnMore>
+
+这会将 PostgreSQL 托管集成包添加到你的 `aspire.config.json`：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.PostgreSQL": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 添加 PostgreSQL 服务器资源
+
+在 AppHost 项目中安装托管集成后，可以添加 PostgreSQL 服务器资源，然后再添加数据库资源，如下例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres");
+var postgresdb = postgres.AddDatabase("postgresdb");
+
+var exampleProject = builder.AddDotnetProject("apiservice", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(postgresdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres("postgres");
+const postgresdb = await postgres.addDatabase("postgresdb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(postgresdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+postgres := builder.AddPostgres("postgres")
+postgresdb := postgres.AddDatabase("postgresdb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(postgresdb)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+<Steps>
+
+1. 当 Aspire 向 AppHost 添加容器映像时（如前面使用 `docker.io/library/postgres` 映像的示例所示），它会在本地计算机上创建一个新的 PostgreSQL 服务器实例。随后使用对 `postgresdb` 数据库资源的引用向使用方项目添加依赖项。
+
+1. 在向应用模型添加数据库资源时，如果数据库尚不存在，则会创建该数据库。数据库的创建依赖于 AppHost 事件 API，具体而言是 `ResourceReadyEvent`。换言之，当 `postgres` 资源处于_就绪_状态时，会引发该事件并创建数据库资源。
+
+1. PostgreSQL 服务器资源包含默认凭据：`username` 为 `"postgres"`，`password` 使用 `CreateDefaultPasswordParameter` 方法随机生成。
+
+1. AppHost 的引用调用会在使用方项目中配置一个连接，其名称与被引用的数据库资源相同，例如上一示例中的 `postgresdb`。
+
+</Steps>
+
+<Aside type="note">
+    当从 AppHost 引用 PostgreSQL 资源时，Aspire 会向使用方项目提供多个属性，例如连接 URI、主机名和端口号。有关这些属性的完整列表以及各语言的连接示例，请参阅[连接到 PostgreSQL](../postgres-connect/)。
+</Aside>
+
+<ContainerImages package="Aspire.Hosting.PostgreSQL" only="PostgreSQL" />
+
+## 添加带数据库脚本的 PostgreSQL 资源
+
+默认情况下，当你添加 `PostgresDatabaseResource` 时，它会依赖以下脚本创建数据库：
+
+```sql title="Default database creation script"
+CREATE DATABASE "<QUOTED_DATABASE_NAME>"
+```
+
+若要更改默认脚本，请使用自定义创建脚本配置数据库资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres");
+
+var databaseName = "app_db";
+var creationScript = $$"""
+    -- Create the database
+    CREATE DATABASE {{databaseName}};
+
+    """;
+
+var db = postgres.AddDatabase(databaseName)
+    .WithCreationScript(creationScript);
+
+builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(db)
+    .WaitFor(db);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres("postgres");
+
+const databaseName = "app_db";
+const creationScript = `
+-- Create the database
+CREATE DATABASE ${databaseName};
+`;
+
+const db = await postgres.addDatabase(databaseName);
+await db.withCreationScript(creationScript);
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(db)
+    .waitFor(db);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+postgres := builder.AddPostgres("postgres")
+
+databaseName := "app_db"
+creationScript := `
+-- Create the database
+CREATE DATABASE ` + databaseName + `;
+`
+
+db := postgres.AddDatabase(databaseName).
+	WithCreationScript(creationScript)
+
+builder.AddGoApp("api", "./api").
+	WithReference(db).
+	WaitFor(db)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+上述示例创建名为 `app_db` 的数据库。该脚本在创建数据库资源时运行。脚本作为字符串传递给数据库资源的创建脚本 API，然后在 PostgreSQL 资源的上下文中运行。
+
+<Aside type="note">
+    使用创建脚本时，不支持连接数据库命令（`\c`）。
+</Aside>
+
+<LearnMore>
+  有关创建数据库的其他方式，请参阅[创建数据库](/zh-cn/fundamentals/database-patterns/#创建数据库)。
+</LearnMore>
+
+## 添加 PostgreSQL pgAdmin 资源
+
+将 [**dpage/pgadmin4**](https://www.pgadmin.org/) 容器添加到 PostgreSQL 资源，以获得基于 Web 的管理仪表板，如下例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres")
+    .WithPgAdmin();
+
+var postgresdb = postgres.AddDatabase("postgresdb");
+
+var exampleProject = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(postgresdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres("postgres");
+await postgres.withPgAdmin();
+
+const postgresdb = await postgres.addDatabase("postgresdb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(postgresdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+postgres := builder.AddPostgres("postgres").
+	WithPgAdmin()
+
+postgresdb := postgres.AddDatabase("postgresdb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(postgresdb)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+上述代码添加一个基于 `docker.io/dpage/pgadmin4` 映像的容器。该容器用于管理 PostgreSQL 服务器和数据库资源，并为 PostgreSQL 数据库提供基于 Web 的管理仪表板。
+
+仪表板会从主资源列表中隐藏 pgAdmin 管理容器。请改为从 PostgreSQL 资源中打开其 **管理** 链接。
+
+<ContainerImages package="Aspire.Hosting.PostgreSQL" only="pgAdmin" />
+
+### 配置 pgAdmin 主机端口
+
+若要配置 pgAdmin 容器的主机端口，请在回调内配置 pgAdmin 资源，如下例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres")
+    .WithPgAdmin(pgAdmin => pgAdmin.WithHostPort(5050));
+
+var postgresdb = postgres.AddDatabase("postgresdb");
+
+var exampleProject = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(postgresdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres("postgres");
+await postgres.withPgAdmin({
+    configureContainer: async pgAdmin => {
+        await pgAdmin.withHostPort(5050);
+    }
+});
+
+const postgresdb = await postgres.addDatabase("postgresdb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(postgresdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+postgres := builder.AddPostgres("postgres").
+	WithPgAdmin(aspire.PgAdminConfigureContainer(func(pgAdmin aspire.PgAdminContainerResource) {
+		pgAdmin.WithHostPort(aspire.IntPtr(5050))
+	}))
+
+postgresdb := postgres.AddDatabase("postgresdb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(postgresdb)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+上述代码添加并配置 pgAdmin 容器的主机端口。否则，主机端口是随机分配的。
+
+## 添加 PostgreSQL pgWeb 资源
+
+将 [**sosedoff/pgweb**](https://sosedoff.github.io/pgweb/) 容器添加到 PostgreSQL 资源，以获得基于 Web 的管理仪表板，如下例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres")
+    .WithPgWeb();
+
+var postgresdb = postgres.AddDatabase("postgresdb");
+
+var exampleProject = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(postgresdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres("postgres");
+await postgres.withPgWeb();
+
+const postgresdb = await postgres.addDatabase("postgresdb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(postgresdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+postgres := builder.AddPostgres("postgres").
+	WithPgWeb()
+
+postgresdb := postgres.AddDatabase("postgresdb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(postgresdb)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+上述代码添加一个基于 `docker.io/sosedoff/pgweb` 映像的容器。所有已注册的 `PostgresDatabaseResource` 实例都会用于为每个实例创建配置文件，并且每个配置都绑定到 **pgweb** 容器的书签目录。有关详细信息，请参阅 [PgWeb 文档：服务器连接书签](https://github.com/sosedoff/pgweb/wiki/Server-Connection-Bookmarks)。
+
+<ContainerImages package="Aspire.Hosting.PostgreSQL" only="pgweb" />
+
+### 配置 pgWeb 主机端口
+
+若要配置 pgWeb 容器的主机端口，请在回调内配置 pgWeb 资源，如下例所示：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres")
+    .WithPgWeb(pgWeb => pgWeb.WithHostPort(5050));
+
+var postgresdb = postgres.AddDatabase("postgresdb");
+
+var exampleProject = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(postgresdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres("postgres");
+await postgres.withPgWeb({
+    configureContainer: async pgWeb => {
+        await pgWeb.withHostPort(5050);
+    }
+});
+
+const postgresdb = await postgres.addDatabase("postgresdb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(postgresdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+postgres := builder.AddPostgres("postgres").
+	WithPgWeb(aspire.PgWebConfigureContainer(func(pgWeb aspire.PgWebContainerResource) {
+		pgWeb.WithHostPort(aspire.IntPtr(5050))
+	}))
+
+postgresdb := postgres.AddDatabase("postgresdb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(postgresdb)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+上述代码添加并配置 pgWeb 容器的主机端口。否则，主机端口是随机分配的。
+
+## 添加带数据卷的 PostgreSQL 服务器资源
+
+按以下示例向 PostgreSQL 服务器资源添加数据卷：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres")
+    .WithDataVolume(isReadOnly: false);
+
+var postgresdb = postgres.AddDatabase("postgresdb");
+
+var exampleProject = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(postgresdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres("postgres");
+await postgres.withDataVolume({ isReadOnly: false });
+
+const postgresdb = await postgres.addDatabase("postgresdb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(postgresdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+postgres := builder.AddPostgres("postgres").
+	WithDataVolume(aspire.DataVolumeIsReadOnly(false))
+
+postgresdb := postgres.AddDatabase("postgresdb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(postgresdb)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+数据卷用于在容器的生命周期之外持久保留 PostgreSQL 服务器数据。容器数据目录取决于 PostgreSQL 映像版本：PostgreSQL 17 及更早版本使用 `/var/lib/postgresql/data`，PostgreSQL 18 及更高版本使用 `/var/lib/postgresql`。<ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.WithDataVolume" /> 会根据配置的映像标记自动选择正确的路径。如果未提供 `name` 参数，则会随机生成名称。有关数据卷的详细信息，以及为何优先使用数据卷而不是[绑定挂载](#添加带数据绑定挂载的-postgresql-服务器资源)，请参阅 [Docker 文档：卷](https://docs.docker.com/engine/storage/volumes)。
+
+<Aside type="caution">
+  Aspire 13.4 将默认 PostgreSQL 映像升级到 18，该映像使用的磁盘数据布局与 PostgreSQL 17 不同。在 PostgreSQL 17（Aspire 13.3 或更早版本）上创建的数据卷或数据绑定挂载在升级后不兼容。有关恢复选项，请参阅 [PostgreSQL 18 数据目录变更](#postgresql-18-数据目录变更)。
+</Aside>
+
+<Aside type="caution">
+    某些数据库集成（包括 Aspire PostgreSQL 集成）在部署到 Azure 容器应用 (ACA) 后无法成功使用数据卷。这是因为 ACA 使用服务器消息块 (SMB) 将容器连接到数据卷，而某些系统无法使用这种连接。在 Aspire 仪表板中，受此问题影响的数据库状态为 **正在激活** 或 **激活失败**，但永远不会显示为 **正在运行**。
+
+    可以通过使用托管服务 **Azure Database for PostgreSQL** 来托管已部署的数据库，而不是使用 ACA 中的容器，从而解决该问题；无论是否存在此问题，这都是建议采用的方法。有关该托管服务流程，请参阅 [Azure Database for PostgreSQL 托管集成](/zh-cn/integrations/cloud/azure/azure-postgresql/azure-postgresql-host/)。
+</Aside>
+
+<LearnMore>
+  有关持久性如何影响种子数据和初始化脚本，请参阅[在重启之间保留数据库](/zh-cn/fundamentals/database-patterns/#在重启之间保留数据库)。
+</LearnMore>
+
+## 添加带数据绑定挂载的 PostgreSQL 服务器资源
+
+按以下示例向 PostgreSQL 服务器资源添加数据绑定挂载：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres")
+    .WithDataBindMount(
+        source: "/PostgreSQL/Data",
+        isReadOnly: false);
+
+var postgresdb = postgres.AddDatabase("postgresdb");
+
+var exampleProject = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(postgresdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres("postgres");
+await postgres.withDataBindMount("/PostgreSQL/Data", { isReadOnly: false });
+
+const postgresdb = await postgres.addDatabase("postgresdb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(postgresdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+postgres := builder.AddPostgres("postgres").
+	WithDataBindMount("/PostgreSQL/Data", aspire.DataBindMountIsReadOnly(false))
+
+postgresdb := postgres.AddDatabase("postgresdb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(postgresdb)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+    数据的[绑定挂载](https://docs.docker.com/engine/storage/bind-mounts/)相比[卷](https://docs.docker.com/engine/storage/volumes/)功能更有限，而卷提供更好的性能、可移植性和安全性，因此更适合生产环境。不过，绑定挂载允许直接访问和修改主机系统上的文件，非常适合需要实时更改的开发和测试场景。
+</Aside>
+
+数据绑定挂载依赖主机的文件系统在容器重启之间持久保留 PostgreSQL 服务器数据。在 PostgreSQL 服务器容器中，数据绑定挂载会挂载到主机上的 `C:\PostgreSQL\Data`（Windows）或 `/PostgreSQL/Data`（Unix）路径。有关数据绑定挂载的详细信息，请参阅 [Docker 文档：绑定挂载](https://docs.docker.com/engine/storage/bind-mounts)。
+
+<LearnMore>
+  有关持久性如何影响种子数据和初始化脚本，请参阅[在重启之间保留数据库](/zh-cn/fundamentals/database-patterns/#在重启之间保留数据库)。
+</LearnMore>
+
+## 添加带初始化文件的 PostgreSQL 服务器资源
+
+使用初始化文件为 PostgreSQL 服务器填充种子数据。在 C# AppHost 中调用 `WithInitFiles(...)`，或在 TypeScript AppHost 中调用 `withInitFiles(...)`，即可将指定目录中的文件复制到容器的初始化文件夹。
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres")
+    .WithInitFiles("./postgres-init");
+
+var postgresdb = postgres.AddDatabase("postgresdb");
+
+var exampleProject = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(postgresdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres("postgres");
+await postgres.withInitFiles("./postgres-init");
+
+const postgresdb = await postgres.addDatabase("postgresdb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(postgresdb);
+
+// After adding all resources, run the app...
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+postgres := builder.AddPostgres("postgres").
+	WithInitFiles("./postgres-init")
+
+postgresdb := postgres.AddDatabase("postgresdb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(postgresdb)
+
+// After adding all resources, run the app...
+```
+
+Go AppHost 不会公开用于 PostgreSQL 初始化的已过时绑定挂载 API。请改用 <ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.WithInitFiles" /> 将初始化文件复制到容器中。
+</TabItem>
+</Tabs>
+
+指定目录中的文件会复制到 PostgreSQL 服务器容器的 _init_ 文件夹。该文件夹用于初始化，在创建 _postgres-data_ 文件夹之后运行任何可执行的 shell 脚本或 _.sql_ 命令文件。
+
+<LearnMore>
+  有关创建并填充数据库的示例初始化脚本，请参阅[在仪表板 REPL 终端中填充数据库](/zh-cn/fundamentals/database-patterns/#在仪表板-repl-终端中填充数据库)。有关填充数据库的其他方式，请参阅[使用示例数据填充数据库](/zh-cn/fundamentals/database-patterns/#使用示例数据填充数据库)。
+</LearnMore>
+
+## 添加带参数的 PostgreSQL 服务器资源
+
+当你想要显式提供容器映像使用的用户名和密码时，可以将这些凭据作为参数提供。请考虑以下替代示例：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var username = builder.AddParameter("username", secret: true);
+var password = builder.AddParameter("password", secret: true);
+
+var postgres = builder.AddPostgres("postgres", username, password);
+var postgresdb = postgres.AddDatabase("postgresdb");
+
+var exampleProject = builder.AddDotnetProject("exampleproject", "../ExampleProject/ExampleProject.csproj")
+    .WithReference(postgresdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const userName = await builder.addParameter("username", { secret: true });
+const password = await builder.addParameter("password", { secret: true });
+
+const postgres = await builder.addPostgres("postgres", { userName, password });
+const postgresdb = await postgres.addDatabase("postgresdb");
+
+await builder.addNodeApp("api", "./api", "index.js")
+    .withReference(postgresdb);
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+userName := builder.AddParameter("username", aspire.AddParameterSecret(true))
+password := builder.AddParameter("password", aspire.AddParameterSecret(true))
+
+postgres := builder.AddPostgres("postgres", aspire.AddPostgresUserName(userName),
+	aspire.AddPostgresPassword(password))
+postgresdb := postgres.AddDatabase("postgresdb")
+
+builder.AddGoApp("api", "./api").
+	WithReference(postgresdb)
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+## 传递自定义环境变量
+
+默认情况下，Aspire 使用从资源名称派生的变量名注入 PostgreSQL 连接信息（例如 `POSTGRESDB_URI`、`POSTGRESDB_HOST`、`POSTGRESDB_PORT`）。如果使用方应用需要不同的环境变量名集，请从 AppHost 传递各个连接属性：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("postgres");
+var database = postgres.AddDatabase("myDatabase");
+
+var app = builder.AddExecutable("my-app", "node", "app.js", ".")
+    .WithReference(database)
+    .WithEnvironment(context =>
+    {
+        context.EnvironmentVariables["POSTGRES_HOST"] = postgres.Resource.PrimaryEndpoint.Property(EndpointProperty.Host);
+        context.EnvironmentVariables["POSTGRES_PORT"] = postgres.Resource.PrimaryEndpoint.Property(EndpointProperty.Port);
+        context.EnvironmentVariables["POSTGRES_USER"] = postgres.Resource.UserNameParameter;
+        context.EnvironmentVariables["POSTGRES_PASSWORD"] = postgres.Resource.PasswordParameter;
+        context.EnvironmentVariables["POSTGRES_DATABASE"] = database.Resource.DatabaseName;
+    });
+
+builder.Build().Run();
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts" twoslash
+import { createBuilder, EndpointProperty } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres("postgres");
+const database = await postgres.addDatabase("myDatabase");
+const postgresEndpoint = await postgres.getEndpoint("tcp");
+const postgresHost = await postgresEndpoint.property(EndpointProperty.Host);
+const postgresPort = await postgresEndpoint.property(EndpointProperty.Port);
+
+await builder.addNodeApp("my-app", "./app", "index.js")
+    .withReference(database)
+    .withEnvironment("POSTGRES_HOST", postgresHost)
+    .withEnvironment("POSTGRES_PORT", postgresPort)
+    .withEnvironment("POSTGRES_USER", postgres.userNameParameter)
+    .withEnvironment("POSTGRES_PASSWORD", postgres.passwordParameter)
+    .withEnvironment("POSTGRES_DATABASE", "myDatabase");
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+postgres := builder.AddPostgres("postgres")
+database := postgres.AddDatabase("myDatabase")
+postgresEndpoint := postgres.GetEndpoint("tcp")
+
+builder.AddGoApp("my-app", "./app").
+	WithReference(database).
+	WithEnvironment("POSTGRES_HOST", postgresEndpoint.Property(aspire.EndpointPropertyHost)).
+	WithEnvironment("POSTGRES_PORT", postgresEndpoint.Property(aspire.EndpointPropertyPort)).
+	WithEnvironment("POSTGRES_USER", postgres.UserNameParameter()).
+	WithEnvironment("POSTGRES_PASSWORD", postgres.PasswordParameter()).
+	WithEnvironment("POSTGRES_DATABASE", "myDatabase")
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+</TabItem>
+</Tabs>
+
+## PostgreSQL 18 数据目录变更
+
+从 Aspire 13.4 开始，<ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.AddPostgres" /> 使用的默认 PostgreSQL 容器映像为 **18.3**（之前为 17.6）。PostgreSQL 18 更改了磁盘数据布局：官方 `postgres` 映像现在将集群文件存储在 `/var/lib/postgresql` 下与主版本相关的子目录中（例如 `/var/lib/postgresql/18/docker`），而 PostgreSQL 17 及更早版本将数据直接存储在 `/var/lib/postgresql/data` 中。有关上游详细信息，请参阅 [docker-library/postgres#1259](https://github.com/docker-library/postgres/issues/1259) 和 [docker-library/postgres#37](https://github.com/docker-library/postgres/issues/37)。
+
+`WithDataVolume(...)` 和 <ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.WithDataBindMount" /> 会识别版本：Aspire 在调用方法时根据配置的映像标记选择容器数据目录。PostgreSQL 17 及更早版本映射到 `/var/lib/postgresql/data`；PostgreSQL 18 及更高版本映射到 `/var/lib/postgresql`。
+
+由于这一布局变更，使用 `WithDataVolume(...)` 或 `WithDataBindMount(...)`（Aspire 13.3 或更早版本）持久保留的 PostgreSQL 17 数据在升级到 Aspire 13.4 后与 PostgreSQL 18 不兼容。容器启动失败，并出现类似以下内容的错误：
+
+```text
+Error: in 18+, these Docker images are configured to store database data in a format which is compatible with "pg_ctlcluster" ... Counter to that, there appears to be PostgreSQL data in: /var/lib/postgresql
+```
+
+有两种恢复方式。
+
+### 选项 1：保持使用 PostgreSQL 17（推荐，无需迁移）
+
+在调用 `WithDataVolume(...)` **之前**，使用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithImageTag" /> 将映像固定回 PostgreSQL 17 标记。随后 Aspire 会选择旧版 `/var/lib/postgresql/data` 路径，现有卷将继续正常工作，无需迁移：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var postgres = builder.AddPostgres("pgsql")
+    .WithImageTag("17.6")
+    .WithDataVolume();
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const postgres = await builder.addPostgres("pgsql");
+await postgres.withImageTag("17.6");
+await postgres.withDataVolume();
+
+// After adding all resources, run the app...
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+postgres := builder.AddPostgres("pgsql").
+	WithImageTag("17.6").
+	WithDataVolume()
+
+// After adding all resources, run the app...
+```
+</TabItem>
+</Tabs>
+
+<Aside type="caution">
+  在 `WithDataVolume(...)` **之前**调用 `WithImageTag(...)`。数据目录是在运行 `WithDataVolume(...)` 时根据配置的标记选择的，因此必须先设置标记。
+</Aside>
+
+### 选项 2：将数据卷升级到 PostgreSQL 18
+
+使用 `pg_dumpall`/还原或 `pg_upgrade`，按照官方 [PostgreSQL 升级文档](https://www.postgresql.org/docs/current/upgrading.html)进行操作。迁移前务必备份卷。
+
+如果数据是可弃用的，可以重新开始。停止应用，删除任何仍在引用旧卷的容器（卷正在使用时 `docker volume rm` 会失败），然后删除该卷，以便 Aspire 在下次运行时创建新的 PostgreSQL 18 卷：
+
+```bash
+docker volume ls
+docker ps -a --filter volume=<old-volume-name>
+docker rm -f <container-id>
+docker volume rm <old-volume-name>
+```
+
+<span id="add-postgresql-resource-with-a-repl-command"></span>
+
+## 打开交互式 REPL
+
+在 Aspire 13.6 或更高版本中，将 <ApiReference name="Aspire.Hosting.PostgresBuilderExtensions.WithRepl" /> 添加到 PostgreSQL 服务器资源，以启用 **REPL** 命令，该命令会在[终端停靠区](/zh-cn/dashboard/terminals/#使用终端停靠区)中打开 `psql`。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+await builder.addPostgres('postgres').withRepl();
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+builder, err := aspire.CreateBuilder()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+
+builder.AddPostgres("postgres").WithRepl()
+
+app, err := builder.Build()
+if err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+if err := app.Run(); err != nil {
+	log.Fatal(aspire.FormatError(err))
+}
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddPostgres("postgres").WithRepl();
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+该命令需要显式启用，仅在运行模式下且容器正在运行时可用。它通过 Docker 或 Podman 使用容器捆绑的客户端，因此无需本地 PostgreSQL 客户端。客户端使用资源配置的凭据连接到 `postgres` 数据库，凭据通过环境变量传递，而不是通过命令行参数传递。
+
+使用 `\connect` 切换数据库，并在关闭终端标签页之前使用 `\q` 退出。仅关闭标签页可能会使客户端继续在容器内运行；停止容器会结束任何剩余的进程。
+
+:::caution
+该客户端使用资源配置的凭据，可以修改或删除数据。请仅为受信任的仪表板用户启用它，包括通过隧道或远程开发会话访问仪表板的任何人。
+:::
+
+<LearnMore>
+  有关使用 REPL 创建、填充或更改数据库的示例，请参阅 [Aspire 数据库模式](/zh-cn/fundamentals/database-patterns/)。
+</LearnMore>
+
+## 连接属性
+
+有关 PostgreSQL 连接属性的完整参考，以及 C#、TypeScript、Python 和 Go 中的使用方应用如何读取这些属性，请参阅[连接到 PostgreSQL](../postgres-connect/)。
+
+## 托管集成运行状况检查
+
+PostgreSQL 托管集成会自动为 PostgreSQL 服务器资源添加运行状况检查。运行状况检查会验证 PostgreSQL 服务器正在运行，并且可以与其建立连接。
+
+该托管集成依赖于 [📦 AspNetCore.HealthChecks.Npgsql](https://www.nuget.org/packages/AspNetCore.HealthChecks.Npgsql) NuGet 包。

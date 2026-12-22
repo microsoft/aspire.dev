@@ -1,0 +1,1109 @@
+---
+title: Azure 虚拟网络
+description: 了解如何使用 Azure 虚拟网络集成来配置虚拟网络、子网、NAT 网关、网络安全组、专用终结点和网络安全外围。
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import azureIcon from '@assets/icons/azure-icon.png';
+import ApiReference from '@components/ApiReference.astro';
+
+<Image
+  src={azureIcon}
+  alt="Azure 虚拟网络徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+本文是 Aspire Azure 虚拟网络集成的参考。文中列举了你可以在 [`AppHost`](/zh-cn/get-started/app-host/) 项目中用来配置虚拟网络、子网、NAT 网关、网络安全组 (NSG)、专用终结点和网络安全外围的 AppHost API，并给出了 `AppHost.cs`、`apphost.mts` 和 `apphost.go` 的示例。
+
+[Azure 虚拟网络](https://learn.microsoft.com/azure/virtual-network/)使 Azure 资源能够彼此、与 Internet 以及与本地网络安全地通信。
+
+## 托管集成
+
+Azure 虚拟网络托管集成将网络资源建模为以下类型：
+
+- `AzureVirtualNetworkResource`：表示 Azure 虚拟网络。
+- `AzureSubnetResource`：表示虚拟网络中的子网。
+- `AzureNetworkSecurityGroupResource`：表示用于控制流量的网络安全组。
+- `AzureNatGatewayResource`：表示用于提供确定性出站 IP 地址的 NAT 网关。
+- `AzurePublicIPAddressResource`：表示公共 IP 地址。
+- `AzureNetworkSecurityPerimeterResource`：表示用于隔离 PaaS 服务的 Azure 网络安全外围。
+
+<Aside type="note">
+  Azure 虚拟网络集成是一种**托管**和**仅发布**集成。它会预配 Azure 网络基础结构（虚拟网络、子网、NSG 等），没有对应的客户端集成。在本地开发期间，不会在你的 Azure 订阅中预配这些资源。
+</Aside>
+
+## 安装
+
+若要开始构建使用 Azure 虚拟网络的 Aspire 应用，请安装 [📦 Aspire.Hosting.Azure.Network](https://www.nuget.org/packages/Aspire.Hosting.Azure.Network) NuGet 包：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add azure-network
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息。
+</LearnMore>
+
+或者，选择手动安装方式：
+
+```csharp title="AppHost.cs"
+#:package Aspire.Hosting.Azure.Network@*
+```
+
+```xml title="AppHost.csproj"
+<PackageReference Include="Aspire.Hosting.Azure.Network" Version="*" />
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add azure-network
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息。
+</LearnMore>
+
+这会将 Azure 网络托管集成包添加到 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.Network": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```bash title="Terminal"
+aspire add azure-network
+```
+
+<LearnMore>
+  在命令参考中了解有关 [`aspire add`](/zh-cn/reference/cli/commands/aspire-add/) 的详细信息。
+</LearnMore>
+
+这会将 Azure 网络托管集成包添加到 `aspire.config.json` 中：
+
+```json title="aspire.config.json" ins={3}
+{
+  "packages": {
+    "Aspire.Hosting.Azure.Network": "%ASPIRE_VERSION%"
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+  调用任何 Azure 虚拟网络 API 时，都会隐式调用 <ApiReference name="Aspire.Hosting.AzureProvisionerExtensions.AddAzureProvisioning" />，从而添加在应用启动期间动态生成 Azure 资源的支持。应用必须配置相应的订阅和位置。有关详细信息，请参阅[本地预配：配置](/zh-cn/integrations/cloud/azure/local-provisioning/#配置)。
+</Aside>
+
+### 添加虚拟网络
+
+若要添加虚拟网络，请在 `builder` 实例上调用 <ApiReference name="Aspire.Hosting.AzureVirtualNetworkExtensions.AddAzureVirtualNetwork" />：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var vnet = builder.AddAzureVirtualNetwork("vnet");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const vnet = await builder.addAzureVirtualNetwork("vnet");
+
+// After adding all resources, run the app...
+await builder.build().run();
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddAzureVirtualNetwork("vnet")
+
+	// After adding all resources, run the app...
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+默认情况下，虚拟网络使用地址前缀 `10.0.0.0/16`。你可以指定自定义地址前缀：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var vnet = builder.AddAzureVirtualNetwork("vnet", "10.1.0.0/16");
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const vnet = await builder.addAzureVirtualNetwork('vnet', '10.1.0.0/16');
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+vnet := builder.AddAzureVirtualNetwork("vnet", aspire.AddAzureVirtualNetworkAddressPrefix("10.1.0.0/16"))
+```
+
+</TabItem>
+</Tabs>
+
+### 添加子网
+
+在虚拟网络生成器上调用 <ApiReference name="Aspire.Hosting.AzureVirtualNetworkExtensions.AddSubnet" />，以添加具有名称和地址前缀的子网：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var vnet = builder.AddAzureVirtualNetwork("vnet");
+
+var subnet = vnet.AddSubnet("my-subnet", "10.0.1.0/24");
+
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+const vnet = await builder.addAzureVirtualNetwork("vnet");
+
+const subnet = vnet.addSubnet("my-subnet", "10.0.1.0/24");
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+vnet := builder.AddAzureVirtualNetwork("vnet")
+
+subnet := vnet.AddSubnet("my-subnet", "10.0.1.0/24")
+```
+
+</TabItem>
+</Tabs>
+
+可以将具有不同地址范围的多个子网添加到单个虚拟网络。子网地址前缀必须落在虚拟网络的地址空间内（例如，`10.0.1.0/24` 在 `10.0.0.0/16` 网络中是有效的）。
+
+### 添加 NAT 网关
+
+[NAT 网关](https://learn.microsoft.com/azure/nat-gateway/)为子网资源提供确定性的出站公共 IP 地址。调用 <ApiReference name="Aspire.Hosting.AzureNatGatewayExtensions.AddNatGateway" /> 创建 NAT 网关，然后使用 <ApiReference name="Aspire.Hosting.AzureVirtualNetworkExtensions.WithNatGateway" /> 将其与子网关联：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var natGateway = builder.AddNatGateway("nat");
+
+var vnet = builder.AddAzureVirtualNetwork("vnet");
+var subnet = vnet.AddSubnet("aca-subnet", "10.0.0.0/23")
+.WithNatGateway(natGateway);
+
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+const natGateway = await builder.addNatGateway("nat");
+
+const vnet = await builder.addAzureVirtualNetwork("vnet");
+const subnet = vnet.addSubnet("aca-subnet", "10.0.0.0/23")
+    .withNatGateway(natGateway);
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+natGateway := builder.AddNatGateway("nat")
+
+vnet := builder.AddAzureVirtualNetwork("vnet")
+subnet := vnet.AddSubnet("aca-subnet", "10.0.0.0/23").
+	WithNatGateway(natGateway)
+```
+
+</TabItem>
+</Tabs>
+
+默认情况下，会自动为 NAT 网关创建公共 IP 地址。若要提供显式公共 IP 地址以进行完全控制，请调用 <ApiReference name="Aspire.Hosting.AzurePublicIPAddressExtensions.AddPublicIPAddress" />，并将其与 <ApiReference name="Aspire.Hosting.AzureNatGatewayExtensions.WithPublicIPAddress" /> 关联：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var pip = builder.AddPublicIPAddress("nat-pip");
+var natGateway = builder.AddNatGateway("nat")
+    .WithPublicIPAddress(pip);
+```
+
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const pip = await builder.addPublicIPAddress('nat-pip');
+const natGateway = await builder.addNatGateway('nat').withPublicIPAddress(pip);
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+pip := builder.AddPublicIPAddress("nat-pip")
+natGateway := builder.AddNatGateway("nat").
+	WithPublicIPAddress(pip)
+```
+
+</TabItem>
+</Tabs>
+
+对于空闲超时或可用性区域等高级设置，请使用 [`ConfigureInfrastructure`](/zh-cn/integrations/cloud/azure/customize-resources/)。
+
+### 添加网络安全组
+
+[网络安全组 (NSG)](https://learn.microsoft.com/azure/virtual-network/network-security-groups-overview)控制子网上的入站和出站流量。该集成提供两种用于配置 NSG 的 API：用于常见场景的 **简写 API**，以及用于完全控制的 **显式 API**。
+
+#### 简写 API
+
+简写 API 使用子网生成器上的 Fluent 方法，这些方法会自动创建 NSG、自动递增优先级，并自动生成规则名称：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var vnet = builder.AddAzureVirtualNetwork("vnet");
+
+var subnet = vnet.AddSubnet("web", "10.0.1.0/24")
+.AllowInbound(
+port: "443",
+from: AzureServiceTags.AzureLoadBalancer,
+protocol: SecurityRuleProtocol.Tcp)
+.DenyInbound(from: AzureServiceTags.Internet);
+
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+const vnet = await builder.addAzureVirtualNetwork("vnet");
+
+const subnet = vnet.addSubnet("web", "10.0.1.0/24")
+    .allowInbound("443", "AzureLoadBalancer", undefined, "Tcp")
+    .denyInbound(undefined, "Internet");
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+vnet := builder.AddAzureVirtualNetwork("vnet")
+
+subnet := vnet.AddSubnet("web", "10.0.1.0/24").
+	AllowInbound(
+		aspire.AllowInboundPort("443"),
+		aspire.AllowInboundFrom(aspire.AzureServiceTags.AzureLoadBalancer),
+		aspire.AllowInboundProtocol(aspire.SecurityRuleProtocolTcp)).
+	DenyInbound(aspire.DenyInboundFrom(aspire.AzureServiceTags.Internet))
+```
+
+</TabItem>
+</Tabs>
+
+可用的简写方法包括：
+
+- <ApiReference name="Aspire.Hosting.AzureVirtualNetworkExtensions.AllowInbound" /> — 允许入站流量。
+- <ApiReference name="Aspire.Hosting.AzureVirtualNetworkExtensions.DenyInbound" /> — 拒绝入站流量。
+- <ApiReference name="Aspire.Hosting.AzureVirtualNetworkExtensions.AllowOutbound" /> — 允许出站流量。
+- <ApiReference name="Aspire.Hosting.AzureVirtualNetworkExtensions.DenyOutbound" /> — 拒绝出站流量。
+
+优先级按 100 自动递增（100、200、300...），规则名称根据访问权限、方向、端口和源自动生成（例如 `allow-inbound-443-AzureLoadBalancer`）。
+
+<Aside type="note">
+  `SecurityRuleProtocol`、`SecurityRuleDirection` 和 `SecurityRuleAccess` 类型需要对 `Azure.Provisioning.Network` 命名空间使用 `using` 指令。`AzureServiceTags` 类位于 `Aspire.Hosting.Azure` 命名空间中。
+</Aside>
+
+#### 显式 API
+
+若要对安全规则进行完全控制，请在 `builder` 上使用 <ApiReference name="Aspire.Hosting.AzureNetworkSecurityGroupExtensions.AddNetworkSecurityGroup" /> 创建独立 NSG，并使用 <ApiReference name="Aspire.Hosting.AzureVirtualNetworkExtensions.WithNetworkSecurityGroup" /> 将其附加到子网：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var vnet = builder.AddAzureVirtualNetwork("vnet");
+
+var nsg = builder.AddNetworkSecurityGroup("web-nsg")
+.WithSecurityRule(new AzureSecurityRule
+{
+Name = "allow-https",
+Priority = 100,
+Direction = SecurityRuleDirection.Inbound,
+Access = SecurityRuleAccess.Allow,
+Protocol = SecurityRuleProtocol.Tcp,
+DestinationPortRange = "443"
+});
+
+var subnet = vnet.AddSubnet("web-subnet", "10.0.1.0/24")
+.WithNetworkSecurityGroup(nsg);
+
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const vnet = await builder.addAzureVirtualNetwork("vnet");
+
+const nsg = builder.addNetworkSecurityGroup("web-nsg")
+    .withSecurityRule({
+        name: "allow-https",
+        priority: 100,
+        direction: "Inbound",
+        access: "Allow",
+        protocol: "Tcp",
+        destinationPortRange: "443"
+    });
+
+const subnet = vnet.addSubnet("web-subnet", "10.0.1.0/24")
+    .withNetworkSecurityGroup(nsg);
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	vnet := builder.AddAzureVirtualNetwork("vnet")
+
+	nsg := builder.AddNetworkSecurityGroup("web-nsg").
+		WithSecurityRule(&aspire.AzureSecurityRule{
+			Name:                 "allow-https",
+			Priority:             100,
+			Direction:            aspire.SecurityRuleDirectionInbound,
+			Access:               aspire.SecurityRuleAccessAllow,
+			Protocol:             aspire.SecurityRuleProtocolTcp,
+			DestinationPortRange: "443",
+		})
+
+	vnet.AddSubnet("web-subnet", "10.0.1.0/24").
+		WithNetworkSecurityGroup(nsg)
+
+}
+```
+
+</TabItem>
+</Tabs>
+
+`AzureSecurityRule` 类型提供合理的默认值：`SourcePortRange`、`SourceAddressPrefix` 和 `DestinationAddressPrefix` 均默认为 `"*"`。`Name`、`Priority`、`Direction`、`Access`、`Protocol` 和 `DestinationPortRange` 属性是必需的。
+
+单个 NSG 可以跨多个子网共享。
+
+<Aside type="caution">
+  不要在同一子网上混合使用简写 API 和显式 API。在简写方法之后调用 `WithNetworkSecurityGroup` 会抛出 `InvalidOperationException`，以防止规则被悄然丢弃。
+</Aside>
+
+### 将子网委托给计算环境
+
+支持区域虚拟网络集成的计算环境集成公开了 <ApiReference name="Aspire.Hosting.AzureVirtualNetworkExtensions.WithDelegatedSubnet" /> 扩展方法，该方法会将子网分配给环境，从而启用子网委托，使环境能够注入其基础结构。例如，[Azure 容器应用](/zh-cn/integrations/cloud/azure/configure-container-apps/)和 [Azure 应用服务](/zh-cn/integrations/cloud/azure/azure-app-service/azure-app-service-host/#区域虚拟网络集成)都支持 `WithDelegatedSubnet`：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var vnet = builder.AddAzureVirtualNetwork("vnet");
+var acaSubnet = vnet.AddSubnet("aca-subnet", "10.0.0.0/24");
+var appServiceSubnet = vnet.AddSubnet("app-service-subnet", "10.0.1.0/24");
+
+// Azure Container Apps environment
+builder.AddAzureContainerAppEnvironment("aca-env")
+    .WithDelegatedSubnet(acaSubnet);
+
+// Azure App Service environment (requires ASPIREAZURE003 suppression)
+#pragma warning disable ASPIREAZURE003
+builder.AddAzureAppServiceEnvironment("app-service-env")
+    .WithDelegatedSubnet(appServiceSubnet);
+#pragma warning restore ASPIREAZURE003
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+const vnet = await builder.addAzureVirtualNetwork("vnet");
+const acaSubnet = await vnet.addSubnet("aca-subnet", "10.0.0.0/24");
+const appServiceSubnet = await vnet.addSubnet("app-service-subnet", "10.0.1.0/24");
+
+// Azure Container Apps environment
+await builder.addAzureContainerAppEnvironment("aca-env")
+    .withDelegatedSubnet(acaSubnet);
+
+// Azure App Service environment
+await builder.addAzureAppServiceEnvironment("app-service-env")
+    .withDelegatedSubnet(appServiceSubnet);
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+vnet := builder.AddAzureVirtualNetwork("vnet")
+acaSubnet := vnet.AddSubnet("aca-subnet", "10.0.0.0/24")
+appServiceSubnet := vnet.AddSubnet("app-service-subnet", "10.0.1.0/24")
+
+// Azure Container Apps environment
+builder.AddAzureContainerAppEnvironment("aca-env").
+	WithDelegatedSubnet(acaSubnet)
+
+// Azure App Service environment
+builder.AddAzureAppServiceEnvironment("app-service-env").
+	WithDelegatedSubnet(appServiceSubnet)
+```
+
+</TabItem>
+</Tabs>
+
+每个计算环境会将子网委托给它自己的 Azure 服务（例如，应用服务委托给 `Microsoft.Web/serverFarms`）。区域虚拟网络集成仅影响出站流量，不会使入站流量私有化，也不会启用 Route All。
+
+### 将子网委托给 Azure 服务
+
+对于计算环境的 `WithDelegatedSubnet` 辅助方法未涵盖的场景，可直接在子网生成器上调用 <ApiReference name="Aspire.Hosting.AzureVirtualNetworkExtensions.WithServiceDelegation" />，将其委托给受支持的 Azure 服务。委托 `name` 默认为 `serviceName`，因此无需重复该值：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var vnet = builder.AddAzureVirtualNetwork("vnet");
+var subnet = vnet.AddSubnet("aci-subnet", "10.0.0.0/23")
+    .WithServiceDelegation(AzureSubnetServiceDelegations.ContainerInstances);
+
+// Or specify a custom delegation name.
+subnet.WithServiceDelegation(
+    AzureSubnetServiceDelegations.ContainerInstances,
+    name: "aci-delegation");
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { AzureSubnetServiceDelegations } from './.aspire/modules/aspire.mjs';
+
+const vnet = await builder.addAzureVirtualNetwork("vnet");
+const subnet = await vnet.addSubnet("aci-subnet", "10.0.0.0/23");
+
+await subnet.withServiceDelegation(AzureSubnetServiceDelegations.ContainerInstances);
+
+// Or specify a custom delegation name.
+await subnet.withServiceDelegation(
+    AzureSubnetServiceDelegations.ContainerInstances,
+    { name: "aci-delegation" });
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+vnet := builder.AddAzureVirtualNetwork("vnet")
+subnet := vnet.AddSubnet("aci-subnet", "10.0.0.0/23").
+	WithServiceDelegation(aspire.AzureSubnetServiceDelegations.ContainerInstances)
+
+// Or specify a custom delegation name.
+subnet.WithServiceDelegation(
+	aspire.AzureSubnetServiceDelegations.ContainerInstances,
+	aspire.ServiceDelegationName("aci-delegation"))
+```
+
+</TabItem>
+</Tabs>
+
+`AzureSubnetServiceDelegations` 提供可发现的已知服务标识符，因此你无需记住或重复底层的 Azure 资源提供程序字符串：
+
+| 常量 | 值 |
+| --------------------------------- | ------------------------------------------------------- |
+| `ContainerInstances`              | `Microsoft.ContainerInstance/containerGroups`           |
+| `ContainerAppEnvironments`        | `Microsoft.App/environments`                            |
+| `AppServiceEnvironments`          | `Microsoft.Web/serverFarms`                             |
+| `ApplicationGatewayForContainers` | `Microsoft.ServiceNetworking/trafficControllers`       |
+
+如果服务没有众所周知的常量，也可以将另一个受支持的 Azure 资源提供程序路径作为 `serviceName` 传递。Aspire 会为子网建模并发出一个服务委托，因此每个子网应使用一个计算环境委托辅助方法或服务委托。重复的直接 `WithServiceDelegation` 调用会替换先前的服务委托注释，因此最新的直接调用会生效。`WithDelegatedSubnet` 允许为同一所需服务使用现有委托，但当子网的有效现有服务委托不同时，会抛出 `InvalidOperationException`。
+
+### 添加专用终结点
+
+[专用终结点](https://learn.microsoft.com/azure/private-link/)可通过专用网络实现对 Azure 服务的安全连接。在子网生成器上调用 <ApiReference name="Aspire.Hosting.AzurePrivateEndpointExtensions.AddPrivateEndpoint" />，并传入要连接的 Azure 资源：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var vnet = builder.AddAzureVirtualNetwork("vnet");
+var peSubnet = vnet.AddSubnet("private-endpoints", "10.0.2.0/24");
+
+var storage = builder.AddAzureStorage("storage");
+var blobs = storage.AddBlobs("blobs");
+
+peSubnet.AddPrivateEndpoint(blobs);
+
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+const vnet = await builder.addAzureVirtualNetwork("vnet");
+const peSubnet = vnet.addSubnet("private-endpoints", "10.0.2.0/24");
+
+const storage = await builder.addAzureStorage("storage");
+const blobs = storage.addBlobs("blobs");
+
+peSubnet.addPrivateEndpoint(blobs);
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+vnet := builder.AddAzureVirtualNetwork("vnet")
+peSubnet := vnet.AddSubnet("private-endpoints", "10.0.2.0/24")
+
+storage := builder.AddAzureStorage("storage")
+blobs := storage.AddBlobs("blobs")
+
+peSubnet.AddPrivateEndpoint(blobs)
+```
+
+</TabItem>
+</Tabs>
+
+添加专用终结点时，会自动创建以下资源：
+
+1. 服务的**专用 DNS 区域**（例如 `privatelink.blob.core.windows.net`）。
+2. 将 DNS 区域连接到虚拟网络的**虚拟网络链接**。
+3. 专用终结点上的**DNS 区域组**，用于自动 DNS 注册。
+4. 目标资源会自动配置为**拒绝公共网络访问**。
+
+专用 DNS 区域确保虚拟网络中的服务自动将目标资源的主机名解析为其专用 IP 地址。引用目标的资源（例如通过 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithReference" />）使用相同的连接信息：DNS 解析负责通过专用网络路由流量。
+
+<Aside type="caution">
+  添加专用终结点会自动禁用目标资源的公共网络访问。这意味着虚拟网络外部的任何客户端都将无法访问该资源。如果你需要保持启用公共访问，请参阅[替代公共网络访问](#替代公共网络访问)。
+</Aside>
+
+#### 替代公共网络访问
+
+若要在具有专用终结点的资源上保持启用公共访问，请使用 <ApiReference name="Aspire.Hosting.AzureProvisioningResourceExtensions.ConfigureInfrastructure" /> 替代自动锁定：
+
+```csharp title="AppHost.cs"
+storage.ConfigureInfrastructure(infra =>
+{
+    var storageAccount = infra.GetProvisionableResources()
+        .OfType<StorageAccount>()
+        .Single();
+    storageAccount.PublicNetworkAccess = StoragePublicNetworkAccess.Enabled;
+});
+```
+
+<Aside type="note">
+  TypeScript AppHost 在集成公开精选预配辅助 API 时可以使用这些 API。此示例通过 `ConfigureInfrastructure` 直接自定义 Azure.Provisioning 对象；除非集成将该场景包装到[多语言](/zh-cn/get-started/glossary/#polyglot)友好的辅助方法中，否则目前仅支持 C#。
+</Aside>
+
+#### 特定于服务的要求
+
+##### Azure 服务总线
+
+[Azure 服务总线](/zh-cn/integrations/cloud/azure/azure-service-bus/azure-service-bus-get-started/)需要 **Premium** 层才能支持专用终结点。为服务总线资源添加专用终结点时，Aspire 会自动将 SKU 设置为 Premium。
+
+##### Azure SQL Server
+
+[Azure SQL Server](/zh-cn/integrations/cloud/azure/azure-sql-database/azure-sql-database-get-started/)使用部署脚本来授予应用程序的托管标识对 SQL 数据库的访问权限。为 SQL Server 资源添加专用终结点时，部署脚本需要通过 Azure 容器实例 (ACI) 在虚拟网络内运行。Aspire 会自动为部署脚本容器创建委托子网和存储账户。有关自定义此行为的详细信息，请参阅[管理员部署脚本](/zh-cn/integrations/cloud/azure/azure-sql-database/azure-sql-database-host/#管理员部署脚本)。
+
+##### Azure API 管理
+
+[Azure API 管理](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-get-started/)是自动锁定的一个例外。为 APIM 资源添加专用终结点会创建 `Gateway` 专用终结点和 `privatelink.azure-api.net` 专用 DNS 区域，但不会更改服务的公共网络访问设置。Consumption 层和 Basic v2 层不支持专用终结点，并且不能将专用终结点与经典虚拟网络注入或 Premium v2 注入结合使用。有关详细信息，请参阅 [Azure API 管理网络](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-networking/#添加专用终结点)。
+
+##### Azure 容器注册表
+
+[Azure 容器注册表](/zh-cn/integrations/cloud/azure/azure-container-registry/azure-container-registry-host/)需要 **Premium** SKU 才能支持专用终结点。为 Azure 容器注册表资源添加专用终结点时，Aspire 会自动将 SKU 升级到 Premium。
+
+<Aside type="caution">
+  在注册表上禁用公共网络访问时（添加专用终结点后的默认行为），除非从可通过专用终结点访问网络的计算机（例如虚拟网络内部的 Azure DevOps 或 GitHub Actions 自托管运行器）运行，否则 [`aspire deploy`](/zh-cn/reference/cli/commands/aspire-deploy/) 无法将容器映像推送到注册表。请考虑使用同一 VNet 中的自托管运行器，或为部署场景重新启用注册表上的公共访问。
+</Aside>
+
+### 添加网络安全外围
+
+[Azure 网络安全外围 (NSP)](https://learn.microsoft.com/azure/private-link/network-security-perimeter-concepts)为存储、Key Vault、Cosmos DB 和 SQL 等 Azure PaaS 服务提供逻辑安全边界。虚拟网络和专用终结点在基础结构层保护连接，而 NSP 在 PaaS 层运行：将资源分组，使它们可以相互通信，同时通过访问规则限制公共访问。
+
+#### 为什么使用网络安全外围？
+
+NSP 通过更高级别的分组模型来补充专用终结点。你无需为每个资源对配置专用终结点，而是将所有相关 PaaS 资源放在单个外围中。外围内的资源可以自由通信，并且你可以定义适用于整个边界的入站和出站访问规则。这在以下情况下很有用：
+
+- 你拥有许多需要相互通信但不应该可公开访问的 PaaS 资源。
+- 你希望有一组统一的访问规则（IP 范围、订阅允许列表、FQDN 允许列表），并统一应用于该组。
+- 你希望在强制执行限制之前通过**学习**模式审核流量。
+
+#### 创建外围
+
+在 `builder` 实例上调用 <ApiReference name="Aspire.Hosting.AzureNetworkSecurityPerimeterExtensions.AddNetworkSecurityPerimeter" />，以创建具有默认配置文件的 NSP：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var nsp = builder.AddNetworkSecurityPerimeter("my-nsp");
+
+// After adding all resources, run the app...
+builder.Build().Run();
+
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const nsp = await builder.addNetworkSecurityPerimeter("my-nsp");
+
+// After adding all resources, run the app...
+await builder.build().run();
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddNetworkSecurityPerimeter("my-nsp")
+
+	// After adding all resources, run the app...
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+#### 添加访问规则
+
+访问规则控制流入和流出外围的流量。调用 <ApiReference name="Aspire.Hosting.AzureNetworkSecurityPerimeterExtensions.WithAccessRule" /> 并传入 `AzureNspAccessRule` 来定义规则：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var nsp = builder.AddNetworkSecurityPerimeter("my-nsp")
+    .WithAccessRule(new AzureNspAccessRule
+    {
+        Name = "allow-my-ip",
+        Direction = NetworkSecurityPerimeterAccessRuleDirection.Inbound,
+        AddressPrefixes = { "203.0.113.0/24" }
+    })
+    .WithAccessRule(new AzureNspAccessRule
+    {
+        Name = "allow-outbound-fqdn",
+        Direction = NetworkSecurityPerimeterAccessRuleDirection.Outbound,
+        FullyQualifiedDomainNames = { "*.blob.core.windows.net" }
+    });
+```
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+const nsp = await builder.addNetworkSecurityPerimeter("my-nsp")
+    .withAccessRule({
+        name: "allow-my-ip",
+        direction: "Inbound",
+        addressPrefixes: ["203.0.113.0/24"]
+    })
+    .withAccessRule({
+        name: "allow-outbound-fqdn",
+        direction: "Outbound",
+        fullyQualifiedDomainNames: ["*.blob.core.windows.net"]
+    });
+```
+</TabItem>
+<TabItem id="go" label="Go">
+```go title="apphost.go"
+nsp := builder.AddNetworkSecurityPerimeter("my-nsp").
+	WithAccessRule(&aspire.AzureNspAccessRule{
+		Name:            "allow-my-ip",
+		Direction:       aspire.NetworkSecurityPerimeterAccessRuleDirectionInbound,
+		AddressPrefixes: []string{"203.0.113.0/24"},
+	}).
+	WithAccessRule(&aspire.AzureNspAccessRule{
+		Name:                      "allow-outbound-fqdn",
+		Direction:                 aspire.NetworkSecurityPerimeterAccessRuleDirectionOutbound,
+		FullyQualifiedDomainNames: []string{"*.blob.core.windows.net"},
+	})
+```
+</TabItem>
+</Tabs>
+
+`AzureNspAccessRule` 上提供以下属性：
+
+| 属性 | 方向 | 说明 |
+| --------------------------- | --------- | ------------------------------------------------------------------------- |
+| `AddressPrefixes` | 入站 | 允许访问外围的 CIDR 范围。 |
+| `Subscriptions` | 入站 | 允许访问的订阅资源 ID（格式：`/subscriptions/{id}`）。 |
+| `FullyQualifiedDomainNames` | 出站 | 外围内资源可以通信的 FQDN。 |
+
+每个属性还有一个对应的 `*References` 变体（例如 `AddressPrefixReferences`），它接受在部署时解析的 `ReferenceExpression` 值。
+
+<Aside type="note">
+  每条规则上 `Name` 和 `Direction` 都是必需的。规则名称在外围内必须唯一。`NetworkSecurityPerimeterAccessRuleDirection` 类型需要对 `Azure.Provisioning.Network` 命名空间使用 `using` 指令。
+</Aside>
+
+#### 将资源与外围关联
+
+在 PaaS 资源生成器上调用 <ApiReference name="Aspire.Hosting.AzureNetworkSecurityPerimeterExtensions.WithNetworkSecurityPerimeter" />，将其与 NSP 关联：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+var nsp = builder.AddNetworkSecurityPerimeter("my-nsp");
+
+var storage = builder.AddAzureStorage("storage")
+.WithNetworkSecurityPerimeter(nsp);
+var keyVault = builder.AddAzureKeyVault("kv")
+.WithNetworkSecurityPerimeter(nsp);
+
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+const nsp = await builder.addNetworkSecurityPerimeter("my-nsp");
+
+const storage = await builder.addAzureStorage("storage")
+    .withNetworkSecurityPerimeter(nsp);
+const keyVault = await builder.addAzureKeyVault("kv")
+    .withNetworkSecurityPerimeter(nsp);
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+nsp := builder.AddNetworkSecurityPerimeter("my-nsp")
+
+storage := builder.AddAzureStorage("storage").
+	WithNetworkSecurityPerimeter(nsp)
+keyVault := builder.AddAzureKeyVault("kv").
+	WithNetworkSecurityPerimeter(nsp)
+```
+
+</TabItem>
+</Tabs>
+
+关联后，外围内的资源可以相互通信，而公共访问由外围的访问规则控制。
+
+以下 Azure 资源支持 NSP 关联：
+
+- [Microsoft Foundry](/zh-cn/integrations/ai/foundry/foundry-get-started/)
+- [Azure AI 搜索](/zh-cn/integrations/cloud/azure/azure-ai-search/azure-ai-search-get-started/)
+- [Azure Cosmos DB](/zh-cn/integrations/cloud/azure/azure-cosmos-db/azure-cosmos-db-get-started/)
+- [Azure 事件中心](/zh-cn/integrations/cloud/azure/azure-event-hubs/azure-event-hubs-get-started/)
+- [Azure 密钥保管库](/zh-cn/integrations/cloud/azure/azure-key-vault/azure-key-vault-get-started/)
+- [Azure Log Analytics](/zh-cn/integrations/cloud/azure/azure-log-analytics/)
+- [Azure OpenAI](/zh-cn/integrations/cloud/azure/azure-openai/azure-openai-get-started/)
+- [Azure 服务总线](/zh-cn/integrations/cloud/azure/azure-service-bus/azure-service-bus-get-started/)
+- [Azure SQL Server](/zh-cn/integrations/cloud/azure/azure-sql-database/azure-sql-database-get-started/)
+- [Azure 存储](/zh-cn/integrations/cloud/azure/azure-storage-blobs/azure-storage-blobs-get-started/)
+
+#### 强制模式与学习模式
+
+默认情况下，关联使用**强制**模式：外围内的资源可以相互通信，任何不匹配访问规则的公共流量都会被阻止。你可以切换到**学习**模式，在不阻止流量的情况下记录违规，这有助于在载入资源时确定需要哪些访问规则，然后再切换到强制模式：
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+// Enforced mode (default) — blocks traffic that violates the rules
+storage.WithNetworkSecurityPerimeter(nsp);
+
+// Learning mode — logs violations without blocking
+keyVault.WithNetworkSecurityPerimeter(
+nsp, NetworkSecurityPerimeterAssociationAccessMode.Learning);
+
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+// Enforced mode (default) — blocks traffic that violates the rules
+storage.withNetworkSecurityPerimeter(nsp);
+
+// Learning mode — logs violations without blocking
+keyVault.withNetworkSecurityPerimeter(nsp, "Learning");
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+// Enforced mode (default) — blocks traffic that violates the rules
+storage.WithNetworkSecurityPerimeter(nsp)
+
+// Learning mode — logs violations without blocking
+keyVault.WithNetworkSecurityPerimeter(
+	nsp,
+	aspire.NetworkSecurityPerimeterAccessMode(aspire.NetworkSecurityPerimeterAssociationAccessModeLearning))
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="tip">
+  首次将 NSP 添加到现有应用程序时，请从**学习**模式开始。查看记录的违规以确定需要哪些访问规则，然后在规则就位后切换到**强制**模式。
+</Aside>
+
+## 完整示例
+
+以下示例演示了包含虚拟网络、子网、NSG 规则、NAT 网关、专用终结点和 Azure 容器应用环境的完整网络拓扑：
+
+<Aside type="note">
+  下面抑制的 `AZPROVISION001` 警告是必需的，因为 Azure.Provisioning.Network API 处于预览状态。当 API 标记为稳定后，可以移除此警告。
+</Aside>
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="csharp" label="C#">
+```csharp title="AppHost.cs"
+#pragma warning disable AZPROVISION001
+
+using Aspire.Hosting.Azure;
+using Azure.Provisioning.Network;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Create a virtual network with two subnets
+var vnet = builder.AddAzureVirtualNetwork("vnet");
+
+// Container Apps subnet with NSG rules and NAT gateway
+var containerAppsSubnet = vnet.AddSubnet("container-apps", "10.0.0.0/23")
+.AllowInbound(
+port: "443",
+from: AzureServiceTags.AzureLoadBalancer,
+protocol: SecurityRuleProtocol.Tcp)
+.DenyInbound(from: AzureServiceTags.VirtualNetwork)
+.DenyInbound(from: AzureServiceTags.Internet);
+
+var natGateway = builder.AddNatGateway("nat");
+containerAppsSubnet.WithNatGateway(natGateway);
+
+// Private endpoints subnet
+var peSubnet = vnet.AddSubnet("private-endpoints", "10.0.2.0/27")
+.AllowInbound(
+port: "443",
+from: AzureServiceTags.VirtualNetwork,
+protocol: SecurityRuleProtocol.Tcp)
+.DenyInbound(from: AzureServiceTags.Internet);
+
+// Configure the Container App Environment to use the VNet.
+// WithDelegatedSubnet assigns the subnet to the ACA environment,
+// enabling subnet delegation so ACA can inject its infrastructure.
+// For more information, see: https://learn.microsoft.com/azure/container-apps/custom-virtual-networks
+builder.AddAzureContainerAppEnvironment("env")
+.WithDelegatedSubnet(containerAppsSubnet);
+
+// Add storage with private endpoints
+var storage = builder.AddAzureStorage("storage");
+var blobs = storage.AddBlobs("blobs");
+var queues = storage.AddQueues("queues");
+
+peSubnet.AddPrivateEndpoint(blobs);
+peSubnet.AddPrivateEndpoint(queues);
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+.WithExternalHttpEndpoints()
+.WithReference(blobs)
+.WithReference(queues);
+
+builder.Build().Run();
+
+````
+</TabItem>
+<TabItem id="typescript" label="TypeScript">
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Create a virtual network with two subnets
+const vnet = await builder.addAzureVirtualNetwork("vnet");
+
+// Container Apps subnet with NSG rules and NAT gateway
+const containerAppsSubnet = vnet.addSubnet("container-apps", "10.0.0.0/23")
+    .allowInbound({ port: "443", from: "AzureLoadBalancer", protocol: "Tcp" })
+    .denyInbound({ from: "VirtualNetwork" })
+    .denyInbound({ from: "Internet" });
+
+const natGateway = await builder.addNatGateway("nat");
+containerAppsSubnet.withNatGateway(natGateway);
+
+// Private endpoints subnet
+const peSubnet = vnet.addSubnet("private-endpoints", "10.0.2.0/27")
+    .allowInbound({ port: "443", from: "VirtualNetwork", protocol: "Tcp" })
+    .denyInbound({ from: "Internet" });
+
+// Configure the Container App Environment to use the VNet.
+await builder.addAzureContainerAppEnvironment("env")
+    .withDelegatedSubnet(containerAppsSubnet);
+
+// Add storage with private endpoints
+const storage = await builder.addAzureStorage("storage");
+const blobs = storage.addBlobs("blobs");
+const queues = storage.addQueues("queues");
+
+peSubnet.addPrivateEndpoint(blobs);
+peSubnet.addPrivateEndpoint(queues);
+
+await builder.addDotnetProject("api", "../Api/Api.csproj")
+    .withExternalHttpEndpoints()
+    .withReference(blobs)
+    .withReference(queues);
+
+await builder.build().run();
+````
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	// Create a virtual network with two subnets
+	vnet := builder.AddAzureVirtualNetwork("vnet")
+
+	// Container Apps subnet with NSG rules and NAT gateway
+	containerAppsSubnet := vnet.AddSubnet("container-apps", "10.0.0.0/23").
+		AllowInbound(
+			aspire.AllowInboundPort("443"),
+			aspire.AllowInboundFrom(aspire.AzureServiceTags.AzureLoadBalancer),
+			aspire.AllowInboundProtocol(aspire.SecurityRuleProtocolTcp)).
+		DenyInbound(aspire.DenyInboundFrom(aspire.AzureServiceTags.VirtualNetwork)).
+		DenyInbound(aspire.DenyInboundFrom(aspire.AzureServiceTags.Internet))
+
+	natGateway := builder.AddNatGateway("nat")
+	containerAppsSubnet.WithNatGateway(natGateway)
+
+	// Private endpoints subnet
+	peSubnet := vnet.AddSubnet("private-endpoints", "10.0.2.0/27").
+		AllowInbound(
+			aspire.AllowInboundPort("443"),
+			aspire.AllowInboundFrom(aspire.AzureServiceTags.VirtualNetwork),
+			aspire.AllowInboundProtocol(aspire.SecurityRuleProtocolTcp)).
+		DenyInbound(aspire.DenyInboundFrom(aspire.AzureServiceTags.Internet))
+
+	// Configure the Container App Environment to use the VNet.
+	builder.AddAzureContainerAppEnvironment("env").
+		WithDelegatedSubnet(containerAppsSubnet)
+
+	// Add storage with private endpoints
+	storage := builder.AddAzureStorage("storage")
+	blobs := storage.AddBlobs("blobs")
+	queues := storage.AddQueues("queues")
+
+	peSubnet.AddPrivateEndpoint(blobs)
+	peSubnet.AddPrivateEndpoint(queues)
+
+	builder.AddDotnetProject("api", "../Api/Api.csproj").
+		WithExternalHttpEndpoints().
+		WithReference(blobs).
+		WithReference(queues)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+## 另请参阅
+
+- [Azure 虚拟网络文档](https://learn.microsoft.com/azure/virtual-network/)
+- [Azure NAT 网关文档](https://learn.microsoft.com/azure/nat-gateway/)
+- [Azure 专用链接文档](https://learn.microsoft.com/azure/private-link/)
+- [Azure 网络安全外围文档](https://learn.microsoft.com/azure/private-link/network-security-perimeter-concepts)
+- [配置 Azure 容器应用环境](/zh-cn/integrations/cloud/azure/configure-container-apps/)
+- [自定义 Azure 资源](/zh-cn/integrations/cloud/azure/customize-resources/)

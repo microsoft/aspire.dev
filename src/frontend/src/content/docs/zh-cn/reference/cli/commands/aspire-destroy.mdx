@@ -1,0 +1,176 @@
+---
+title: aspire destroy 命令
+description: 了解 aspire destroy 命令及其用法。此命令用于拆除之前部署的 Aspire 环境。
+sidebar:
+  badge: Preview
+---
+
+import Include from '@components/Include.astro';
+
+## 名称
+
+`aspire destroy` - 拆除之前部署的 Aspire 环境。
+
+## 语法
+
+```bash title="Aspire CLI"
+aspire destroy [options]
+```
+
+## 描述
+
+`aspire destroy` 命令拆除之前使用 `aspire deploy` 部署的环境。它完成了部署生命周期：`aspire publish` → `aspire deploy` → `aspire destroy`。
+
+<Include relativePath="zh-cn/reference/cli/includes/project-search-logic-description.md" />
+
+每个计算环境都以带上下文的确认方式实现自己的拆除步骤：
+
+- **Azure (ACA/App Service)**：通过 ARM 发现资源组中的资源，向用户显示这些资源，确认后删除资源组。
+- **Docker Compose**：确认后，使用持久化的部署状态运行 `docker compose down`。
+- **Kubernetes (Helm)**：确认后，使用持久化的发布名称和命名空间运行 `helm uninstall`。
+
+:::caution
+`aspire destroy` 命令会永久删除已部署的资源。对于 Azure 环境，这会删除整个资源组及其中的所有资源。此操作无法撤销。
+:::
+
+AppHost 和所选的计算环境必须提供 `destroy` 管道步骤。如果未注册任何拆除步骤，命令会失败且不会删除资源。
+
+在执行拆除操作之前，命令会显示关于将要删除哪些内容的上下文信息，并提示确认。在自动化或非交互式场景中，可使用 `--yes` 标志跳过确认提示。
+
+### 非交互式用法
+
+当你使用 `--non-interactive` 时，还需传递 `--yes` 以显式确认这一破坏性操作。在使用 `--non-interactive` 时省略 `--yes` 会报错：
+
+```bash title="Aspire CLI"
+aspire destroy --non-interactive --yes
+```
+
+如果指定 `--non-interactive` 而未指定 `--yes`，命令会以错误退出：
+
+```text title="Output"
+The destroy command requires --yes when the --non-interactive option is specified.
+```
+
+### 未知参数
+
+`aspire destroy` 会在发现或启动 AppHost 之前拒绝无法识别的选项和位置参数，因此拼错的选项不会静默运行拆除管道。例如，传递并非 `aspire destroy` 选项的 `--force` 会以代码 `1` 退出并报告：
+
+```text title="Output"
+Unrecognized command or argument '--force'.
+```
+
+## 输出
+
+在运行拆除管道之前，`aspire destroy` 会显示关于所选计算环境计划删除的已部署资源或部署状态的上下文信息，除非指定了 `--yes`。例如，Docker Compose 环境在执行 `docker compose down` 之前会提示：
+
+```text title="Output"
+Shut down Docker Compose environment 'compose'? This will stop and remove all containers, networks, and volumes.
+Confirm:  [y/N]:
+```
+
+确认后，命令会运行拆除管道并打印结果摘要。确切的步骤名称取决于所选的计算环境。
+
+```text title="Output"
+12:51:48 (destroy-compose-compose) → Running compose down for compose using Docker
+12:51:49 (destroy-compose-compose) ✓ Compose shutdown complete for compose (Docker) (1.3s)
+12:51:49 (destroy) i [INF] Deployment state cleared: <deployment-state-path>\production.json
+
+------------------------------------------------------------
+✅ 8/8 steps succeeded • Total time: 1.64s
+
+Steps Summary:
+                Step timeline:                 0s                       1.61s
+                                               │───────┬──────┬─────┬───────│
+      2.10ms  ✓ validate-compute-environments  │╴                           │
+       1.60s  ✓ pipeline-execution             │╶──────────────────────────╴│
+       1.60s  ✓   destroy-compose-compose      │╶──────────────────────────╴│
+       2.07ms ✓     destroy                    │                           ╴│
+
+✅ Pipeline succeeded  🗑️ Compose: compose
+------------------------------------------------------------
+```
+
+## 选项
+
+以下选项可用：
+
+- **`-y, --yes`**
+
+  跳过确认提示，无需用户交互即可继续执行拆除操作。在 CI/CD 管道或脚本环境中使用此标志。
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-project.md" />
+
+- **`-o, --output-path`**
+
+  包含要拆除的部署产物的输出路径。默认为相对于 AppHost 的 `aspire-output` 文件夹。
+
+- **`--pipeline-log-level`**
+
+  设置管道日志记录的最低日志级别。有效值为：`trace`、`debug`、`information`、`warning`、`error`、`critical`。默认为 `information`。
+
+- **`-e, --environment`**
+
+  用于操作的环境。默认为 `Production`。
+
+- **`--include-exception-details`**
+
+  在管道日志中包含异常详细信息（堆栈跟踪）。
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-list-steps.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-no-build.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-help.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-log-level.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-non-interactive.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-nologo.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-banner.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-wait.md" />
+
+## 示例
+
+- 搜索当前目录结构中的 AppHost 项目并拆除已部署的环境：
+
+  ```bash title="Aspire CLI"
+  aspire destroy
+  ```
+
+- 拆除已部署的环境而不提示确认：
+
+  ```bash title="Aspire CLI"
+  aspire destroy --yes
+  ```
+
+- 拆除特定 AppHost 项目的已部署环境：
+
+  ```bash title="Aspire CLI"
+  aspire destroy --apphost './projects/apphost/orchestration.AppHost.csproj'
+  ```
+
+- 拆除特定的（非默认）环境而不提示：
+
+  ```bash title="Aspire CLI"
+  aspire destroy --environment Staging --yes
+  ```
+
+- 在 CI/CD 管道或自动化脚本中拆除（非交互式，需要 `--yes`）：
+
+  ```bash title="Aspire CLI"
+  aspire destroy --non-interactive --yes
+  ```
+
+- 使用特定的输出路径进行拆除：
+
+  ```bash title="Aspire CLI"
+  aspire destroy --output-path './aspire-output'
+  ```
+
+## 另请参阅
+
+- [aspire deploy](/zh-cn/reference/cli/commands/aspire-deploy/)
+- [aspire publish](/zh-cn/reference/cli/commands/aspire-publish/)

@@ -67,10 +67,7 @@ for (const [tone, color] of [
       throw new Error(`The ${file} export is not font-independent vector artwork.`);
     }
     writeFileSync(new URL(file, brandDirectory), svg, 'utf8');
-    const gitBlob = createHash('sha1')
-      .update(`blob ${Buffer.byteLength(svg)}\0`)
-      .update(svg)
-      .digest('hex');
-    console.log(JSON.stringify({ file, width, height, gitBlob }));
+    const sha256 = createHash('sha256').update(svg).digest('hex');
+    console.log(JSON.stringify({ file, width, height, sha256 }));
   }
 }

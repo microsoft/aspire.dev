@@ -1,0 +1,148 @@
+---
+title: aspire stop 命令
+seoTitle: Aspire CLI 的 aspire stop 命令参考
+description: 了解 aspire stop 命令，该命令正常停止正在运行的 Aspire AppHost 进程，以便按正确顺序拆除资源。
+---
+
+import Include from '@components/Include.astro';
+
+## 名称
+
+`aspire stop` - 停止正在运行的 Aspire AppHost。
+
+## 语法
+
+```bash title="Aspire CLI"
+aspire stop [options]
+```
+
+## 描述
+
+`aspire stop` 命令停止正在运行的 Aspire AppHost 进程。未提供任何选项时，该命令会扫描正在运行的 AppHost，并直接停止范围内的 AppHost；如果有多个 AppHost 可用，则提示你选择一个。
+
+在未使用 `--apphost` 选项执行时，该命令：
+
+1. 扫描所有正在运行的 AppHost 进程。
+2. 如果当前目录范围内有多个 AppHost 正在运行，则提示你选择要停止的 AppHost。
+3. 如果范围内只有一个 AppHost 正在运行，则直接停止它。
+4. 如果未找到范围内的 AppHost，但存在范围外的 AppHost，则显示所有正在运行的 AppHost 供你选择。
+
+该命令请求所选 AppHost 进程（及其进程树）正常关闭，协调 AppHost、仪表板以及非持久容器和进程的干净关闭。配置了[持久生命周期](/zh-cn/app-host/resource-lifetimes/#持久生命周期)的资源仍可供后续运行使用。
+
+### 停止分离的 AppHost
+
+停止使用 [`aspire run --detach`](/zh-cn/reference/cli/commands/aspire-run/#选项) 启动的 AppHost 时，`aspire stop` 命令会等待 AppHost 进程终止，然后删除其反向通道套接字文件。删除套接字可防止后续 CLI 命令（例如 `aspire add` 或 `aspire describe`）尝试连接已停止的进程。
+
+### 清理持久资源
+
+使用 `--force` 停止所选 AppHost，然后删除与之关联的持久资源：
+
+```bash title="Aspire CLI"
+aspire stop --force
+```
+
+该命令先执行常规停止流程，然后删除与 AppHost 关联的持久资源。无论 AppHost 实例是否正在运行，该命令都会尝试清理持久资源。使用在添加 `--force` 支持之前发布的 Aspire CLI 版本启动的持久资源无法使用 `--force` 清理。默认情况下，`--force` 会保留持久卷，以便其数据在清理后仍能保留。
+
+:::caution
+`--force` 选项会永久删除所选 AppHost 的持久资源实例，且不会有额外的确认提示。仅存储在这些资源中的数据可能会丢失。对于容器资源，请使用[卷或绑定挂载](/zh-cn/fundamentals/persist-data-volumes/)使数据独立于特定资源的生命周期持久化。
+:::
+
+其他说明和限制：
+
+- 不能将 `--force` 与 `--all` 组合使用；仅当停止特定 AppHost 的实例时，才支持清理持久资源。
+- AppHost 实例及关联的持久资源根据 AppHost 路径解析。如果在 AppHost 创建持久资源后删除或重命名 AppHost，该命令不会把先前创建的持久资源与新路径下的 AppHost 关联。在这种情况下，请在重命名 AppHost 之前运行 `aspire stop --force`，或手动清理关联的持久资源。
+- 对于不使用 Aspire CLI 捆绑包的 .NET AppHost，清理需要 Aspire.Hosting 13.5 或更高版本。如果 AppHost 使用较旧版本、无法确定其版本或无法检查其项目，该命令会显示警告，并且仍会尝试清理。在缺少所需工作负载元数据的情况下创建的资源可能仍然存在。
+- 如果 AppHost 成功停止，但持久资源清理失败，该命令会以错误退出，但会使 AppHost 保持停止状态。你可以解决任何错误后再次运行 `aspire stop --force`，或根据需要手动清理任何剩余的持久资源。
+
+### 同时删除持久卷
+
+默认情况下，`aspire stop --force` 会保留为 AppHost 创建的任何[持久卷](/zh-cn/fundamentals/persist-data-volumes/)，以便其数据在清理后仍能保留。将 `--volumes` 与 `--force` 一起传递可同时删除这些卷：
+
+```bash title="Aspire CLI"
+aspire stop --force --volumes
+```
+
+`--volumes` 需要 `--force`；在不使用 `--force` 的情况下使用 `--volumes` 会报错失败。仅删除 Aspire 创建并跟踪其所有权的命名卷。匿名卷和绑定挂载不是 `--volumes` 的目标，但当 `--force` 删除持久容器时，与该容器关联的匿名卷可能会被删除。在 AppHost 启动之前就已存在的卷会被采用用于装载，但不会记录为 Aspire 拥有，因此清理会使其保持原样。
+
+:::caution
+删除持久卷会永久删除其数据。删除前不会有额外的确认提示。
+:::
+
+对于低于 Aspire.Hosting 13.6 的非捆绑 .NET AppHost，CLI 无法确定 AppHost 是否创建了清理所需的卷所有权记录，并会在仍尝试清理之前显示兼容性警告。
+
+在扫描要停止的 AppHost 之前，`aspire stop` 还会检测并清理启动它的 CLI 进程已终止的任何孤立 AppHost，因此即使正常停止无法触及某个泄漏进程，该进程也会被删除。
+
+## 选项
+
+以下选项可用：
+
+- **`--apphost <apphost>`**
+
+  Aspire AppHost 项目文件的路径。指定后，该命令只停止从该 AppHost 项目运行的 AppHost，而不提示选择。
+
+- **`--all`**
+
+  停止所有正在运行的 AppHost，而不提示选择。不能将此选项与 `--force` 组合使用。
+
+- **`--force`**
+
+  执行停止特定 AppHost 的所有实例的常规尝试，然后尝试清理与该 AppHost 关联的持久资源，默认保留持久卷。你可以将此选项与 `--apphost` 组合使用以指定要停止的 AppHost，但不能与 `--all` 组合使用。
+
+- **`--volumes`**
+
+  在清理持久资源时同时删除 Aspire 创建的持久卷。需要 `--force`。
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-help.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-log-level.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-non-interactive.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-nologo.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-banner.md" />
+
+- <Include relativePath="zh-cn/reference/cli/includes/option-wait.md" />
+
+## 示例
+
+- 停止当前目录范围内正在运行的 AppHost：
+
+  ```bash title="Aspire CLI"
+  aspire stop
+  ```
+
+- 停止特定的 AppHost 项目：
+
+  ```bash title="Aspire CLI"
+  aspire stop --apphost './src/MyApp.AppHost/MyApp.AppHost.csproj'
+  ```
+
+- 停止所有正在运行的 AppHost：
+
+  ```bash title="Aspire CLI"
+  aspire stop --all
+  ```
+
+- 停止 AppHost 并清理其持久资源，同时保留卷：
+
+  ```bash title="Aspire CLI"
+  aspire stop --force
+  ```
+
+- 停止 AppHost 并删除其持久资源，包括持久卷：
+
+  ```bash title="Aspire CLI"
+  aspire stop --force --volumes
+  ```
+
+- 当目标 AppHost 可能不明确时，停止任何正在运行的实例并清理特定 AppHost 的持久资源：
+
+  ```bash title="Aspire CLI"
+  aspire stop --force --apphost './src/MyApp.AppHost/MyApp.AppHost.csproj'
+  ```
+
+## 另请参阅
+
+- [aspire run 命令](/zh-cn/reference/cli/commands/aspire-run/)
+- [aspire ps 命令](/zh-cn/reference/cli/commands/aspire-ps/)

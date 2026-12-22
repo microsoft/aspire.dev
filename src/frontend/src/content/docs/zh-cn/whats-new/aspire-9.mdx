@@ -1,0 +1,706 @@
+---
+title: "Aspire 9.0 新增功能"
+resourceImage: ~/assets/whats-new/aspire-9/console-logs-ansi-text-format.png
+description: "了解 Aspire 9.0：ANSI 控制台日志格式、浏览器遥测、资源就绪健康门控、持久容器、Redis Insight 和 Azure Functions 支持。"
+tableOfContents:
+  maxHeadingLevel: 2
+publishDate: 2024-11-12
+---
+
+import { Image } from 'astro:assets';
+import { Aside } from '@astrojs/starlight/components';
+import ReleaseCommunity from '@components/ReleaseCommunity.astro';
+import { Kbd } from 'starlight-kbd/components';
+import consoleLogsAnsiTextFormat from '@assets/whats-new/aspire-9/console-logs-ansi-text-format.png';
+import dashboardBrowserTelemetry from '@assets/whats-new/aspire-9/dashboard-browser-telemetry.png';
+import waitingForUnhealthyResource from '@assets/whats-new/aspire-9/waiting-for-unhealthy-resource.png';
+import healthCheckDetails from '@assets/whats-new/aspire-9/health-check-details.png';
+import persistentContainer from '@assets/whats-new/aspire-9/persistent-container.png';
+import persistentContainerDockerDesktop from '@assets/whats-new/aspire-9/persistent-container-docker-desktop.png';
+import redisInsight from '@assets/whats-new/aspire-9/redis-insight.png';
+import functionsStep1 from '@assets/whats-new/aspire-9/functions-step-1.gif';
+import functionsDashboardScreenshot from '@assets/whats-new/aspire-9/functions-dashboard-screenshot.png';
+import functionsDebugScreenshot from '@assets/whats-new/aspire-9/functions-debug-screenshot.png';
+import ApiReference from '@components/ApiReference.astro';
+
+📢 Aspire 9.0 是 Aspire 的下一个主要正式发布版 (GA)；它**同时**支持以下两者：
+
+- .NET 8.0 长期支持 (LTS)，_或_
+- .NET 9.0 标准期限支持 (STS)。
+
+<Aside type="note">
+你可以在 .NET 8 或 .NET 9 上使用 Aspire 9.0！
+</Aside>
+
+此版本解决了社区中一些呼声最高的功能和痛点。最好的功能是社区驱动的！要加入社区，请访问我们的 [Discord](https://discord.com/invite/h87kDAHQgJ) 与团队成员交流，并在 [GitHub](https://github.com/microsoft/aspire) 上与我们协作。
+
+有关官方 .NET 版本和 Aspire 版本支持的详细信息，请参阅：
+
+- [.NET 支持策略](https://dotnet.microsoft.com/platform/support/policy)：LTS 和 STS 的定义。
+- [Aspire 支持策略](https://dotnet.microsoft.com/platform/support/policy/aspire)：重要的独特产品生命周期详细信息。
+
+## 升级到 Aspire 9
+
+要从早期版本的 Aspire 升级到 Aspire 9，请遵循官方升级指南中的说明。该指南详细说明了如何将现有 Aspire 解决方案升级到 Aspire 9。无论你是手动操作，还是使用升级助手，该指南都能让这个过程变得轻松快捷。
+
+### 工具改进
+
+Aspire 9 让配置开发 Aspire 应用程序的环境变得更加简单。你不再需要 .NET 工作负载。取而代之的是，将新的 [Aspire SDK](/zh-cn/get-started/aspire-sdk/) 安装到 Aspire 解决方案的 AppHost 项目中。有关详细信息，请参阅 [Aspire 设置和工具](/zh-cn/get-started/prerequisites/)。
+
+### 模板已迁移
+
+Aspire 9 正将过去通过工作负载安装的内容拆分到独立的 NuGet 包中。这包括用于创建新的 Aspire 项目和解决方案的模板。这些模板使用 `dotnet new install` 命令安装。可以通过运行以下命令来安装这些模板：
+
+```bash
+dotnet new install Aspire.ProjectTemplates::9.0.0
+```
+
+有关详细信息，请参阅 Aspire 模板。
+
+## 仪表板用户体验改进和新的交互功能
+
+[Aspire 仪表板](/zh-cn/dashboard/overview/)在每次发布中持续改进。
+
+### 管理资源生命周期
+
+仪表板呼声最高的功能是管理所编排的命名资源的生命周期。具体而言，就是停止、启动和重启资源的能力。此功能适用于项目、容器和可执行文件。它使你能够重启单个资源，而无需重启整个 AppHost。对于项目资源，附加调试器时，重启后会重新附加调试器。有关详细信息，请参阅 [Aspire 仪表板：停止或启动资源](/zh-cn/dashboard/explore/#停止或启动资源)。
+
+### 移动端和响应式支持
+
+Aspire 仪表板现在支持移动设备，可响应式地适应各种屏幕尺寸，并支持随时随地管理已部署的 Aspire 应用程序。还进行了其他辅助功能改进，包括在移动端显示设置和处理内容溢出。
+
+### 资源详细信息中的敏感属性、卷和健康检查
+
+资源详细信息的显示包含多项改进：
+
+- 属性可以标记为敏感，并在仪表板 UI 中自动掩码。此安全功能有助于避免在与他人共享屏幕时意外泄露密钥或密码。例如，容器参数可能会传递敏感信息，因此默认会被掩码。
+- 已配置的容器卷会列在资源详细信息中。
+- Aspire 9 增加了对健康检查的支持。现在可以在资源详细信息窗格中查看有关这些检查的详细信息，了解资源为何可能被标记为不健康或降级。有关详细信息，请参阅[资源健康检查](#资源健康检查)。
+
+### 彩色控制台日志
+
+[ANSI 转义码](https://wikipedia.org/wiki/ANSI_escape_code)通过控制颜色（前景色和背景色）以及粗体、下划线、斜体等样式来格式化终端中的文本。以前，仪表板的控制台日志页面一次只能呈现一个 ANSI 转义码，当多个码组合时会失败。例如，它可以显示红色文本，但无法显示同时为红色和粗体的文本。
+
+来自 [@mangeg](https://github.com/mangeg) 的社区贡献改进了对 ANSI 转义码的支持，并消除了这一限制。
+
+<Image src={consoleLogsAnsiTextFormat} alt="彩色控制台日志" />
+
+控制台日志的另一项改进是隐藏不受支持的转义码。与显示文本无关的转义码（例如定位光标或与操作系统通信）在此 UI 中没有意义，因此会被隐藏。
+
+## 以用户为中心的遥测新增功能
+
+[遥测](/zh-cn/fundamentals/telemetry/)仍然是 Aspire 的重要方面。在 Aspire 9 中，遥测服务引入了许多新功能。
+
+### 改进的遥测筛选
+
+可以使用属性值筛选跟踪。例如，如果你只想查看应用中某个终结点的跟踪，可以将 HTTP 请求上的 `http.route` 属性筛选为指定值。
+
+遥测筛选还支持现有值的自动补全。**添加筛选器**对话框提供了一个组合框，可从仪表板可用的值中进行选择。此功能使筛选真实数据变得容易得多，并有助于避免自己输入值时出现拼写错误。
+
+有关详细信息，请参阅 [Aspire 仪表板：筛选跟踪](/zh-cn/dashboard/explore/#筛选跟踪)。
+
+### 合并来自多个资源的遥测
+
+当资源具有多个副本时，你现在可以筛选遥测，一次查看所有实例的数据。选择标记为 `(application)` 的父资源。有关详细信息，请参阅 [Aspire 仪表板：合并来自多个资源的遥测](/zh-cn/dashboard/explore/#合并多个资源的遥测数据)。
+
+### 浏览器遥测支持
+
+仪表板支持通过 HTTP 和跨源资源共享 (CORS) 传输 OpenTelemetry 协议 (<abbr title="OpenTelemetry Protocol" data-tooltip-placement="top">OTLP</abbr>)。这些功能开启了从浏览器应用向 Aspire 仪表板发送 OpenTelemetry 的能力。
+
+例如，基于浏览器的单页应用 (SPA) 可以配置 [JavaScript OpenTelemetry SDK](https://opentelemetry.io/docs/languages/js/getting-started/browser/)，将浏览器中创建的结构化日志、跟踪和指标发送到仪表板。浏览器遥测会与服务器遥测一起显示。
+
+<Image src={dashboardBrowserTelemetry} alt="包含浏览器遥测的跟踪详细信息页面" />
+
+有关配置浏览器遥测的详细信息，请参阅[启用浏览器遥测](/zh-cn/dashboard/enable-browser-telemetry/)文档。
+
+## AppHost（编排）
+
+[Aspire AppHost](/zh-cn/get-started/app-host/)是 Aspire **最重要**的功能之一。在 Aspire 9 中，针对 AppHost 新增了多项功能。
+
+### 等待依赖项
+
+如果你一直在关注 Aspire，就会知道 AppHost 项目是你定义应用模型的地方。你创建分布式应用程序构建器，添加并配置资源，并表达它们之间的依赖关系。现在，你可以指定某个资源在启动前应_等待_另一个资源。这有助于避免启动期间的连接错误，因为只有在依赖项“就绪”时才会启动资源。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var rabbit = builder.AddRabbitMQ("rabbit");
+
+builder.AddProject<Projects.WebApplication1>("api")
+       .WithReference(rabbit)
+       .WaitFor(rabbit); // Don't start "api" until "rabbit" is ready...
+
+builder.Build().Run();
+```
+
+AppHost 启动时，会等待 `rabbit` 资源就绪，然后再启动 `api` 资源。
+
+公开了两个等待资源的方法：
+
+- <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitFor" />：等待资源就绪后再启动另一个资源。
+- <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WaitForCompletion" />：等待资源完成后再启动另一个资源。
+
+有关详细信息，请参阅 [Aspire AppHost：等待资源](/zh-cn/get-started/app-host/#添加-api-资源并声明依赖关系)。
+
+#### 资源健康检查
+
+`WaitFor` API 使用标准 [.NET 健康检查](/zh-cn/fundamentals/health-checks/)来确定资源是否就绪。但“资源已就绪”是什么意思？最棒的是，使用方可以在默认值之外进行配置。
+
+当资源未公开任何健康检查（应用中没有注册健康检查）时，AppHost 会等待资源进入运行状态，然后再启动依赖资源。
+
+对于公开 HTTP 终结点的资源，你可以轻松添加健康检查，轮询特定路径以获取 HTTP 200 响应。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var catalogApi = builder.AddContainer("catalog-api", "catalog-api")
+                        .WithHttpEndpoint(targetPort: 8080)
+                        .WithHttpHealthCheck("/health");
+
+builder.AddProject<Projects.WebApplication1>("store")
+       .WithReference(catalogApi.GetEndpoint("http"))
+       .WaitFor(catalogApi);
+
+builder.Build().Run();
+```
+
+前面的示例向 `catalog-api` 资源添加了健康检查。AppHost 会等待健康检查返回正常状态，然后再启动 `store` 资源。当 `/health` 终结点返回 HTTP 200 状态代码时，它会确定该资源已就绪。
+
+当 `store` 等待 `catalog-api` 变为健康状态时，仪表板中的资源显示如下：
+
+<Image src={waitingForUnhealthyResource} alt="启动前等待不健康的资源" />
+
+AppHost 的健康检查机制基于健康检查命名空间中的 `IHealthChecksBuilder` 实现构建。
+
+健康检查会报告数据，这些数据会显示在仪表板中：
+
+<Image src={healthCheckDetails} alt="仪表板资源详细信息视图中的健康检查详细信息" />
+
+创建自定义健康检查非常简单。首先定义健康检查，然后将其名称与其适用的任何资源关联。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var healthyAfter = DateTime.Now.AddSeconds(20);
+
+builder.Services.AddHealthChecks().AddCheck(
+    "delay20secs",
+    () => DateTime.Now > healthyAfter
+        ? HealthCheckResult.Healthy()
+        : HealthCheckResult.Unhealthy()
+    );
+
+var cache = builder.AddRedis("cache")
+                   .WithHealthCheck("delay20secs");
+
+builder.AddProject<Projects.MyApp>("myapp")
+       .WithReference(cache)
+       .WaitFor(cache);
+```
+
+前面的示例向 `cache` 资源添加了健康检查，该检查会在 AppHost 启动后的前 20 秒内将其报告为不健康。因此，`myapp` 资源会等待 20 秒后再启动，以确保 `cache` 资源处于健康状态。
+
+健康检查方法提供了一种简单的机制来创建健康检查并将它们与特定资源关联。
+
+### 持久容器
+
+AppHost 现在支持_持久_容器。持久容器不同于 Aspire 编排应用的典型容器生命周期。虽然它们由 Aspire 编排器_创建_和_启动_（当尚不可用时），但不会被 Aspire 销毁。
+
+当你希望即使 AppHost 已停止也保持容器运行时，这很有用。
+
+<Aside type="caution">
+要删除这些容器，必须使用容器运行时手动停止它们。
+</Aside>
+
+若要使用持久生存期定义 `IResourceBuilder<ContainerResource>`，请调用 <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithLifetime" /> 方法并传入持久容器生存期：
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var queue = builder.AddRabbitMQ("rabbit")
+                   .WithLifetime(ContainerLifetime.Persistent);
+
+builder.AddProject<Projects.WebApplication1>("api")
+       .WithReference(queue)
+       .WaitFor(queue);
+
+builder.Build().Run();
+```
+
+仪表板会使用图钉图标显示持久容器：
+
+<Image src={persistentContainer} alt="持久容器" />
+
+停止 AppHost 后，容器将继续运行：
+
+<Image src={persistentContainerDockerDesktop} alt="显示 RabbitMQ 的 Docker Desktop" />
+
+容器持久性机制会尝试识别你可能希望重新创建容器的时机。例如，如果容器的环境发生变化，则会重启容器，这样当资源的输入配置发生变化时，你无需手动停止容器。
+
+### 资源命令
+
+AppHost 支持向资源添加自定义命令。当你想要添加 AppHost 原生不支持的自定义功能时，这很有用。在资源上公开自定义扩展方法可能有很多有用的场景。[Aspire Community Toolkit](/zh-cn/integrations/overview/) 可能是分享这些扩展的好地方。
+
+定义自定义命令后，它会作为用户体验功能在仪表板中提供。
+
+<Aside type="caution">
+这些 Aspire 仪表板命令仅在本地运行仪表板时可用。在 Azure Container Apps 中运行仪表板时不可用。
+</Aside>
+
+有关创建自定义资源命令的详细信息，请参阅[操作说明：在 Aspire 中创建自定义资源命令](/zh-cn/fundamentals/custom-resource-commands/)。
+
+### 容器网络
+
+AppHost 现在会将所有容器添加到名为 `default-aspire-network` 的公共网络。当你希望在容器之间通信而不经过主机网络时，这很有用。这也使从 Docker Compose 迁移到 AppHost 变得更加容易，因为容器可以使用容器名称相互通信。
+
+### 事件模型
+
+事件模型允许开发人员挂钩到应用程序和资源的生命周期。这对于在应用程序生命周期的特定点运行自定义代码很有用。订阅事件有各种方式，包括全局事件和按资源的事件。
+
+**全局事件：**
+
+- `BeforeStartEvent`：在应用程序启动之前触发的事件。这是观察应用模型更改的最后位置。此事件在“运行”和“发布”两种模式下运行。它是阻塞性事件，意味着在所有处理程序完成之前应用程序不会启动。
+- `AfterResourcesCreatedEvent`：在创建资源后触发的事件。仅在运行模式下运行。
+- `AfterEndpointsAllocatedEvent`：在为所有资源分配终结点后触发的事件。仅在运行模式下运行。
+
+全局事件类似于 AppHost 生命周期事件。有关详细信息，请参阅 [AppHost 生命周期](/zh-cn/app-host/eventing/#apphost-事件)。
+
+**按资源的事件：**
+
+- `BeforeResourceStartedEvent`：在单个资源启动之前触发的事件。仅在运行模式下运行。它是阻塞性事件，意味着在所有处理程序完成之前资源不会启动。
+- `ConnectionStringAvailableEvent`：当资源有可用的连接字符串时触发的事件。仅在运行模式下运行。
+- `ResourceReadyEvent`：当资源可供使用时触发的事件。仅在运行模式下运行。
+
+有关详细信息，请参阅 [Aspire 中的事件处理](/zh-cn/app-host/eventing/)。
+
+## 集成
+
+Aspire 持续添加集成，让你可以轻松开始使用喜爱的服务和工具。有关详细信息，请参阅 [Aspire 集成概述](/zh-cn/integrations/overview/)。
+
+### Redis Insight
+
+Redis 资源现已支持 [Redis Insight](https://redis.io/insight/)：
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddRedis("redis")
+       .WithRedisInsight(); // Starts a Redis Insight container image
+                            // that is pre-configured to work with the
+                            // Redis instance.
+```
+
+<ApiReference name="Aspire.Hosting.RedisBuilderExtensions.WithRedisInsight" /> 扩展方法可以应用于多个 Redis 资源，它们都会显示在 Redis Insight 仪表板中。
+
+<Image src={redisInsight} alt="显示多个 Redis 实例的 Redis Insight 仪表板" />
+
+有关详细信息，请参阅[添加带有 Redis Insight 的 Redis 资源](/zh-cn/integrations/caching/redis/redis-host/#添加带有-redis-insight-的-redis-资源)。
+
+### OpenAI（预览）
+
+从 Aspire 9 开始，提供了另一个 OpenAI 集成，允许直接使用最新的官方 OpenAI .NET 库。客户端集成会将 OpenAIClient 注册为服务集合中的单一实例服务。该客户端可用于与 OpenAI REST API 交互。
+
+- [📦 Aspire.OpenAI](https://www.nuget.org/packages/Aspire.OpenAI/9.0.0)
+
+此外，现有的 Aspire Azure OpenAI 集成也得到了改进，通过新的构建器方法提供了一种灵活的方式来为 Azure AI OpenAI 服务或专用 OpenAI REST API 服务配置 `OpenAIClient`。下面的示例会检测连接字符串是否用于 Azure AI OpenAI 服务，并自动注册最合适的 `OpenAIClient` 实例。
+
+```csharp
+builder.AddOpenAIClientFromConfiguration("openai");
+```
+
+例如，如果 `openai` 连接看起来像 `Endpoint=https://{account}.azure.com;Key={key};`，它会根据域名猜测可以注册 Azure AI OpenAI 客户端。否则将使用通用的 `OpenAIClient`。
+
+有关更多详细信息，请阅读 [Azure 无关的客户端解析](https://github.com/microsoft/aspire/blob/release/9.0/src/Components/Aspire.Azure.AI.OpenAI/README.md#azure-agnostic-client-resolution)。
+
+### MongoDB
+
+添加了在使用 <ApiReference name="Aspire.Hosting.MongoDBBuilderExtensions.AddMongoDB" /> 扩展方法时指定 MongoDB 用户名和密码的支持。如果未指定，则会生成随机用户名和密码，但可以使用参数资源手动指定。
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var username = builder.AddParameter("mongousername");
+var password = builder.AddParameter("mongopassword", secret: true);
+
+var db = builder.AddMongo("db", username, password);
+```
+
+### 重要的 Azure 改进
+
+以下各部分介绍了 Aspire 9 中添加的 Azure 改进。有关所有破坏性变更的完整列表，请参阅 Aspire 9 中的破坏性变更。
+
+#### Azure 资源自定义
+
+在 Aspire 8 中，自定义 Azure 资源被标记为实验性，因为底层的 `Azure.Provisioning` 库是新的，需要收集反馈后才能标记为稳定。在 Aspire 9 中，这些 API 已更新并移除了实验性属性。
+
+**Azure 资源命名破坏性变更**
+
+作为预配库更新的一部分，Azure 资源的默认命名方案已更新，以更好地支持各种命名策略。但是，此更新导致资源的命名方式发生了变化。在将 Aspire 应用程序从 8 更新到 9 后，新的命名策略可能会导致现有 Azure 资源被放弃并创建新的 Azure 资源。要继续使用 Aspire 8 中的相同命名策略，可以将以下代码添加到 AppHost 的 _Program.cs_ 中：
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.Services.Configure<AzureProvisioningOptions>(options =>
+{
+    options.ProvisioningBuildOptions.InfrastructureResolvers.Insert(0, new AspireV8ResourceNamePropertyResolver());
+});
+```
+
+#### Azure SQL、PostgreSQL 和 Redis 更新
+
+Azure SQL、PostgreSQL 和 Redis 资源与其他 Azure 资源不同，因为这些技术都有本地容器资源。在 Aspire 8 中，若要创建这些 Azure 资源，你需要从本地容器资源开始，然后使用“As”或“PublishAs”将其转换为 Azure 资源。这种设计引入了问题，并且与其他 API 不协调。
+
+例如，在 Aspire 8 中你可能有以下代码：
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sql = builder.AddSqlServer("sql")
+                 .PublishAsAzureSqlDatabase();
+
+var pgsql = builder.AddPostgres("pgsql")
+                   .PublishAsAzurePostgresFlexibleServer();
+
+var cache = builder.AddRedis("cache")
+                   .PublishAsAzureSqlDatabase();
+```
+
+在 Aspire 9 中，这些 API 被标记为过时，并实现了新的 API 模式：
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sql = builder.AddAzureSqlServer("sql")
+                 .RunAsContainer();
+
+var pgsql = builder.AddAzurePostgresFlexibleServer("pgsql")
+                   .RunAsContainer();
+
+var cache = builder.AddAzureRedis("cache")
+                   .RunAsContainer();
+```
+
+##### 默认使用 Microsoft Entra ID
+
+为了使 Aspire 应用程序更加安全，Azure Database for PostgreSQL 和 Azure Cache for Redis 资源已更新为默认使用 Microsoft Entra ID。这需要对连接到这些资源的应用程序进行更改。有关更新应用程序以使用 Microsoft Entra ID 连接到这些资源的信息，请参阅以下内容：
+
+- [Azure Database for PostgreSQL](https://devblogs.microsoft.com/dotnet/using-postgre-sql-with-dotnet-and-entra-id/)
+- [Azure Cache for Redis](https://github.com/Azure/Microsoft.Azure.StackExchangeRedis)
+
+以下示例演示如何配置应用程序以使用 Microsoft Entra ID 连接到 Azure 资源：
+
+- [Aspire：Azure PostgreSQL 托管集成](/zh-cn/integrations/cloud/azure/azure-postgresql/azure-postgresql-host/)。
+- [Aspire：Azure Redis 托管集成](/zh-cn/integrations/cloud/azure/azure-cache-redis/azure-cache-redis-host/)。
+
+如果你需要使用密码或访问密钥身份验证（不建议），可以使用以下代码选择加入：
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var pgsql = builder.AddAzurePostgresFlexibleServer("pgsql")
+                   .WithPasswordAuthentication();
+
+var cache = builder.AddAzureRedis("cache")
+                   .WithAccessKeyAuthentication();
+```
+
+#### 支持 Azure Functions（预览）
+
+对 Azure Functions 的支持是 Aspire 问题跟踪器中呼声最高的功能之一，我们很高兴在此版本中为其引入预览支持。为了演示此支持，让我们使用 Aspire 创建并部署一个 webhook。
+
+若要开始，请使用 **Visual Studio 新建项目**对话框创建新的 Azure Functions 项目。出现提示时，在创建项目时选中 **加入 Aspire 编排**复选框。
+
+<Image src={functionsStep1} alt="创建新的 Aspire Azure Functions 项目" />
+
+在 AppHost 项目中，可以看到有一个指向新的 [📦 Aspire.Hosting.Azure.Functions](https://www.nuget.org/packages/Aspire.Hosting.Azure.Functions) NuGet 包的 `PackageReference`：
+
+```xml
+<ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" Version="9.0.0" />
+    <PackageReference Include="Aspire.Hosting.Azure.Functions" Version="9.0.0" />
+</ItemGroup>
+```
+
+此包提供了一个 <ApiReference name="Aspire.Hosting.AzureFunctionsProjectResourceExtensions.AddAzureFunctionsProject" /> API，可以在 AppHost 中调用它来配置 Aspire 主机内的 Azure Functions 项目：
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddAzureFunctionsProject<Projects.PigLatinApp>("piglatinapp");
+
+builder.Build().Run();
+```
+
+在此示例中，webhook 负责将输入字符串转换为 Pig Latin。使用以下代码更新触发器的内容：
+
+```csharp
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Azure.Functions.Worker;
+using Microsoft.Extensions.Logging;
+using System.Text;
+using FromBodyAttribute = Microsoft.Azure.Functions.Worker.Http.FromBodyAttribute;
+
+namespace PigLatinApp;
+
+public class Function1(ILogger<Function1> logger)
+{
+    public record InputText(string Value);
+    public record PigLatinText(string Value);
+
+    [Function("Function1")]
+    public IActionResult Run(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "post")] HttpRequest req,
+        [FromBody] InputText inputText)
+    {
+        logger.LogInformation("C# HTTP trigger function processed a request.");
+
+        var result = TranslateToPigLatin(inputText.Value);
+
+        return new OkObjectResult(new PigLatinText(result));
+    }
+
+    private static string TranslateToPigLatin(string input)
+    {
+        if (string.IsNullOrEmpty(input))
+        {
+            return input;
+        }
+
+        var words = input.Split(' ');
+        StringBuilder pigLatin = new();
+
+        foreach (string word in words)
+        {
+            if (IsVowel(word[0]))
+            {
+                pigLatin.Append(word + "yay ");
+            }
+            else
+            {
+                int vowelIndex = FindFirstVowelIndex(word);
+                if (vowelIndex is -1)
+                {
+                    pigLatin.Append(word + "ay ");
+                }
+                else
+                {
+                    pigLatin.Append(
+                        word.Substring(vowelIndex) + word.Substring(0, vowelIndex) + "ay ");
+                }
+            }
+        }
+
+        return pigLatin.ToString().Trim();
+    }
+
+    private static int FindFirstVowelIndex(string word)
+    {
+        for (var i = 0; i < word.Length; i++)
+        {
+            if (IsVowel(word[i]))
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static bool IsVowel(char c) =>
+        char.ToLower(c) is 'a' or 'e' or 'i' or 'o' or 'u';
+}
+```
+
+在 `Run` 方法的第一个 `logger.LogInformation` 行上设置断点，然后按 <Kbd windows="F5" /> 启动 Functions 主机。Aspire 仪表板启动后，你将看到以下内容：
+
+<Image src={functionsDashboardScreenshot} alt="运行 Azure Functions 应用时的 Aspire 屏幕截图" />
+
+Aspire 已经：
+
+- 配置了一个模拟的 Azure 存储资源，供主机用于记账。
+- 在本地启动了 Functions 主机，并将注册的 Functions 项目设为目标。
+- 连接了 functions 项目的 _launchSettings.json_ 中定义的端口以进行侦听。
+
+使用你喜欢的 HTTP 客户端向触发器发送请求，并在调试器中观察从请求正文绑定的输入。
+
+**Unix：**
+
+```bash
+curl --request POST \
+  --url http://localhost:7282/api/Function1 \
+  --header 'Content-Type: application/json' \
+  --data '{
+  "value": "Welcome to Azure Functions"
+}'
+```
+
+**Windows：**
+
+```powershell
+curl --request POST `
+  --url http://localhost:7282/api/Function1 `
+  --header 'Content-Type: application/json' `
+  --data '{
+  "value": "Welcome to Azure Functions"
+}'
+```
+
+<Image src={functionsDebugScreenshot} alt="Aspire 仪表板屏幕截图：调试 Azure Functions 应用" />
+
+现在，你已准备好将应用程序部署到 Azure Container Apps (ACA)。目前部署依赖于 Azure Functions Worker 和 Worker SDK 包的预览版本。如有必要，请升级 Functions 项目中引用的版本：
+
+```xml
+<ItemGroup>
+    <PackageReference Include="Microsoft.Azure.Functions.Worker" Version="2.0.0-preview2" />
+    <PackageReference Include="Microsoft.Azure.Functions.Worker.Sdk" Version="2.0.0-preview2" />
+</ItemGroup>
+```
+
+你还需要为 Azure Functions 项目公开一个公共终结点，以便可以将请求发送到我们的 HTTP 触发器：
+
+```csharp
+builder.AddAzureFunctionsProject<Projects.PigLatinApp>("piglatinapp")
+       .WithExternalHttpEndpoints();
+```
+
+要使用 `azd` CLI 部署应用程序，你需要先获取最新版本。若要安装最新版本，如果你的版本已过时，你会看到警告。请按照说明更新到最新版本。
+
+安装完成后，导航到包含 AppHost 项目的文件夹并运行 `azd init`：
+
+```bash
+$ azd init
+
+Initializing an app to run on Azure (azd init)
+
+? How do you want to initialize your app? Use code in the current directory
+  (✓) Done: Scanning app code in current directory
+
+Detected services:
+
+  .NET (Aspire)
+  Detected in: ./PigLatinApp/PigLatinApp.AppHost/PigLatinApp.AppHost.csproj
+
+azd will generate the files necessary to host your app on Azure using Azure Container Apps.
+
+? Select an option Confirm and continue initializing my app
+? Enter a new environment name: azfunc-piglatin
+
+Generating files to run your app on Azure:
+
+  (✓) Done: Generating ./azure.yaml
+  (✓) Done: Generating ./next-steps.md
+
+SUCCESS: Your app is ready for the cloud!
+```
+
+然后，通过运行 `azd up` 部署应用程序：
+
+```bash
+$ azd up
+? Select an Azure Subscription to use: 130. [redacted]
+? Select an Azure location to use: 50. (US) West US 2 (westus2)
+
+Packaging services (azd package)
+
+Provisioning Azure resources (azd provision)
+Provisioning Azure resources can take some time.
+
+Subscription: [redacted]
+Location: West US 2
+
+  You can view detailed progress in the Azure Portal:
+  [redacted]
+
+  (✓) Done: Resource group: rg-azfunc-piglatin (967ms)
+  (✓) Done: Container Registry: [redacted] (13.316s)
+  (✓) Done: Log Analytics workspace: [redacted] (16.467s)
+  (✓) Done: Container Apps Environment: [redacted] (1m35.531s)
+  (✓) Done: Storage account: [redacted] (21.37s)
+
+Deploying services (azd deploy)
+
+  (✓) Done: Deploying service piglatinapp
+  - Endpoint: {{endpoint-url}}
+
+  Aspire Dashboard: {{dashboard-url}}
+```
+
+最后，使用你喜欢的 HTTP 客户端测试已部署的 Functions 应用程序：
+
+**Unix：**
+
+```bash
+curl --request POST \
+  --url {{endpoint-url}}/api/Function1 \
+  --header 'Content-Type: application/json' \
+  --data '{
+  "value": "Welcome to Azure Functions"
+}'
+```
+
+**Windows：**
+
+```powershell
+curl --request POST `
+  --url {{endpoint-url}}/api/Function1 `
+  --header 'Content-Type: application/json' `
+  --data '{
+  "value": "Welcome to Azure Functions"
+}'
+```
+
+Aspire 中对 Azure Functions 的支持仍处于预览阶段，支持有限的一组触发器，包括：
+
+- [HTTP 触发器](https://learn.microsoft.com/azure/azure-functions/functions-triggers-bindings?pivots=programming-language-csharp#supported-bindings)
+- [Azure 存储队列触发器](https://learn.microsoft.com/azure/azure-functions/functions-bindings-storage-queue?pivots=programming-language-csharp)
+- [Azure 存储 Blob 触发器](https://learn.microsoft.com/azure/azure-functions/functions-bindings-storage-blob?pivots=programming-language-csharp)
+- [Azure 服务总线触发器](https://learn.microsoft.com/azure/azure-functions/functions-bindings-service-bus?pivots=programming-language-csharp)
+- [Azure 事件中心触发器](https://learn.microsoft.com/azure/azure-functions/functions-bindings-event-hubs?pivots=programming-language-csharp)
+
+有关详细信息，请参阅官方 [Aspire Azure Functions 集成（预览）](/zh-cn/integrations/cloud/azure/azure-functions/azure-functions-get-started/)。
+
+#### 自定义 Azure Container Apps
+
+呼声最高的功能之一是无需修改 Bicep 即可自定义 AppHost 创建的 Azure Container Apps。这可以通过使用 `Aspire.Hosting.Azure.AppContainers` 命名空间中的 `PublishAsAzureContainerApp` API 实现。这些方法会自定义 AppHost 创建的 Azure Container App 定义。
+
+将包引用添加到项目文件：
+
+```xml
+<ItemGroup>
+  <PackageReference Include="Aspire.Hosting.Azure.AppContainers"
+                    Version="9.0.0" />
+</ItemGroup>
+```
+
+以下示例演示如何将 Azure Container App 缩放为零 (`0`) 个副本：
+
+```csharp
+var builder = DistributedApplication.CreateBuilder(args);
+
+var db = builder.AddAzurePostgresFlexibleServer("pg")
+                .RunAsContainer()
+                .AddDatabase("db");
+
+// Type is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
+#pragma warning disable AZPROVISION001
+
+builder.AddProject<Projects.WebApplication1>("api")
+       .WithReference(db)
+       .PublishAsAzureContainerApp((module, containerApp) =>
+       {
+           // Scale to 0
+           containerApp.Template.Value!.Scale.Value!.MinReplicas = 0;
+       });
+
+#pragma warning restore AZPROVISION001
+
+builder.Build().Run();
+```
+
+前面的代码示例将 Azure Container App 定义的生成推迟到 AppHost。这使你可以自定义 Azure Container App 定义，而无需运行 `azd infra synth` 并危险地修改生成的 bicep 文件。
+
+## 🙏 社区
+
+Aspire 是公开构建的，如果没有你，此版本就不会是现在的样子。衷心感谢每一位帮助实现 Aspire 9.0 的人。
+
+<ReleaseCommunity version="9.0" />

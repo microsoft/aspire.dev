@@ -20,7 +20,10 @@ test('renders Mermaid as build-time SVG, without a code-highlight wrapper', asyn
   expect(selectAll('pre.mermaid svg.pele-flowchart', tree)).toHaveLength(1);
   expect(selectAll('pre.mermaid script, pre.mermaid foreignObject', tree)).toHaveLength(0);
   expect(selectAll('pre.mermaid code', tree)).toHaveLength(0);
-  expect(selectAll('pre code', tree)).toHaveLength(1);
+  expect(selectAll('pre:not([hidden]) code', tree)).toHaveLength(1);
+  const source = selectAll('pre[hidden] > code.language-mermaid', tree);
+  expect(source).toHaveLength(1);
+  expect(source[0].children).toMatchObject([{ type: 'text', value: definition }]);
 });
 
 test('renders SVG inside nested MDX content', async () => {
@@ -28,7 +31,7 @@ test('renders SVG inside nested MDX content', async () => {
     remarkPlugins: [remarkMermaid],
     outputFormat: 'function-body',
   });
-  type Node = { tag: string; props: { children?: Node | string; className?: string; 'data-processed'?: string } };
+  type Node = { tag: string; props: { children?: Node | Node[] | string; className?: string; 'data-processed'?: string } };
   const jsx = (tag: string, props: Node['props']): Node => ({ tag, props });
   const module: { default: () => Node } = runInNewContext(
     `(function () { ${String(compiled)} })({ jsx, jsxs: jsx });`,
@@ -36,14 +39,17 @@ test('renders SVG inside nested MDX content', async () => {
   );
   const section = module.default();
   expect(section.tag).toBe('section');
-  expect(section.props.children).toMatchObject({
+  expect(section.props.children).toContainEqual({
     tag: 'pre',
     props: {
       className: 'mermaid',
       'data-processed': 'true',
-      children: { tag: 'svg', props: { className: expect.stringContaining('pele-flowchart') } },
+      children: { tag: 'svg', props: expect.objectContaining({ className: expect.stringContaining('pele-flowchart') }) },
     },
   });
+  expect(section.props.children).toContainEqual(
+    expect.objectContaining({ tag: 'pre', props: expect.objectContaining({ hidden: true }) })
+  );
 });
 
 test('fails compilation for invalid diagrams instead of shipping an empty placeholder', async () => {

@@ -1,0 +1,333 @@
+---
+title: Azure API Management 虚拟网络
+description: 将 Azure API Management 连接到虚拟网络，包括经典注入、v2 集成、Premium v2 注入、专用终结点和专用后端。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+将 Azure API Management (APIM) 连接到 Azure 虚拟网络后，它可以访问专用后端并接受专用流量。Aspire 的 Azure API Management 托管集成通过 [Azure 虚拟网络集成](/zh-cn/integrations/cloud/azure/azure-virtual-network/) 支持 APIM 网络模型。本页假设你已按照 [Azure API Management 入门](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-get-started/#添加服务并路由工作负载) 创建了 `apim` 资源。
+
+:::danger[实验性]
+Azure 虚拟网络集成是实验性的。在 C# 中，虚拟网络、子网、专用终结点和内部负载均衡器 API 会报告 [ASPIREAZURE003](/zh-cn/diagnostics/aspireazure003/)。请抑制该诊断以使用它们，并预期这些 API 会发生变化。
+:::
+
+## 选择网络模型
+
+每种模型适用于特定的定价层。请选择与需要保护的流量相匹配的模型。
+
+| 模型 | 方法 | 层级 | 效果 |
+| ----- | ------ | ----- | ------ |
+| 经典虚拟网络注入 | `WithClassicVirtualNetwork` | Developer、Premium | 将服务放置在未委托的子网中，并使用外部或内部网关。 |
+| 出站虚拟网络集成 | `WithVirtualNetworkIntegration` | Standard v2、Premium v2 | 保持网关公开，并让 APIM 可以访问虚拟网络中的后端。 |
+| Premium v2 虚拟网络注入 | `WithVirtualNetworkInjection` | Premium v2 | 提供专用入站和出站访问。 |
+| 入站专用终结点 | `AddPrivateEndpoint` | 除 Consumption 和 Basic v2 之外的所有层级 | 为网关添加专用终结点，而不更改公共网络访问。 |
+
+以下规则适用于三种虚拟网络模型：经典注入、出站集成和 Premium v2 注入。
+
+- 每个 APIM 服务都需要专用子网。对于这些模型，一个 APIM 服务使用的子网不能由另一个 APIM 服务使用。
+- 一个服务只有一种虚拟网络配置。允许重复相同的调用，但不同的配置会引发 `InvalidOperationException`。
+- 现有服务无法更改其虚拟网络配置。
+- Aspire 为每个子网建模一个委托。具有冲突委托的子网会导致 `InvalidOperationException`。
+
+专用终结点不遵循这些规则。专用终结点不会为其 APIM 保留子网，因此无需为每个 APIM 服务使用单独的子网。专用终结点也适用于现有服务，因为它们不会修改服务。有关详细信息，请参阅 [添加专用终结点](#添加专用终结点)。
+
+## 将经典服务注入子网
+
+在 Developer 或 Premium 服务上调用 `WithClassicVirtualNetwork`。该子网不得委托给其他 Azure 服务，并且 Azure 要求在其上配置网络安全组 (NSG)。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { AzureApiManagementVirtualNetworkMode, SecurityRuleProtocol } from './.aspire/modules/aspire.mjs';
+
+const vnet = await builder.addAzureVirtualNetwork("vnet");
+const apimSubnet = await vnet.addSubnet("apim-subnet", "10.0.0.0/24");
+await apimSubnet.allowInbound({ port: "3443", from: "ApiManagement", protocol: SecurityRuleProtocol.Tcp });
+await apimSubnet.allowInbound({ port: "6390", from: "AzureLoadBalancer", protocol: SecurityRuleProtocol.Tcp });
+await apimSubnet.allowInbound({ port: "443", from: "Internet", protocol: SecurityRuleProtocol.Tcp });
+
+await apim.withClassicVirtualNetwork(apimSubnet, AzureApiManagementVirtualNetworkMode.External);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREAZURE003
+
+using Aspire.Hosting.Azure;
+using Azure.Provisioning.Network;
+
+var vnet = builder.AddAzureVirtualNetwork("vnet");
+var apimSubnet = vnet.AddSubnet("apim-subnet", "10.0.0.0/24")
+    .AllowInbound(port: "3443", from: "ApiManagement", protocol: SecurityRuleProtocol.Tcp)
+    .AllowInbound(port: "6390", from: AzureServiceTags.AzureLoadBalancer, protocol: SecurityRuleProtocol.Tcp)
+    .AllowInbound(port: "443", from: AzureServiceTags.Internet, protocol: SecurityRuleProtocol.Tcp);
+
+apim.WithClassicVirtualNetwork(apimSubnet, AzureApiManagementVirtualNetworkMode.External);
+```
+
+</TabItem>
+</Tabs>
+
+`mode` 参数选择网关的公开方式：
+
+| 模式 | 行为 |
+| ---- | -------- |
+| `External` | 通过公共负载均衡器公开 APIM，并允许其访问专用后端。 |
+| `Internal` | 仅通过内部负载均衡器公开 APIM。你需要为 APIM 的专用虚拟 IP 地址管理 DNS。 |
+
+示例中的 NSG 规则允许来自 `ApiManagement` 服务标记的 TCP 3443（用于管理终结点）、来自 `AzureLoadBalancer` 的 TCP 6390（用于运行状况探测），以及来自 `Internet` 的 TCP 443（在网关保持公开期间）。有关要求的详细信息，请参阅 [Azure API Management 虚拟网络概念](https://learn.microsoft.com/azure/api-management/virtual-network-concepts)。
+
+## 集成 v2 服务以实现出站访问
+
+在 Standard v2 或 Premium v2 服务上调用 `WithVirtualNetworkIntegration`。网关保持可公开访问，并且 APIM 可以访问虚拟网络中的资源。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { AzureApiManagementSku, createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const vnet = await builder.addAzureVirtualNetwork("vnet");
+const subnet = await vnet.addSubnet("apim-subnet", "10.0.0.0/24");
+
+const apim = await builder.addAzureApiManagement("apim", {
+    publisherEmail: "api-owners@example.com",
+    publisherName: "Contoso APIs",
+    sku: AzureApiManagementSku.StandardV2,
+});
+await apim.withVirtualNetworkIntegration(subnet);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREAZURE003
+
+using Aspire.Hosting.Azure;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var vnet = builder.AddAzureVirtualNetwork("vnet");
+var subnet = vnet.AddSubnet("apim-subnet", "10.0.0.0/24");
+
+var apim = builder.AddAzureApiManagement("apim", new()
+{
+    PublisherEmail = "api-owners@example.com",
+    PublisherName = "Contoso APIs",
+    Sku = AzureApiManagementSku.StandardV2,
+});
+apim.WithVirtualNetworkIntegration(subnet);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+Aspire 将该子网委托给 `Microsoft.Web/serverFarms`。该子网必须为 `/27` 或更大。
+
+## 注入 Premium v2 服务
+
+在 Premium v2 服务上调用 `WithVirtualNetworkInjection`，以获得专用入站和出站访问。Aspire 将该子网委托给 `Microsoft.Web/hostingEnvironments`，并且该子网必须为 `/27` 或更大。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { AzureApiManagementSku, createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const vnet = await builder.addAzureVirtualNetwork("vnet");
+const subnet = await vnet.addSubnet("apim-subnet", "10.0.0.0/24");
+
+const apim = await builder.addAzureApiManagement("apim", {
+    publisherEmail: "api-owners@example.com",
+    publisherName: "Contoso APIs",
+    sku: AzureApiManagementSku.PremiumV2,
+});
+await apim.withVirtualNetworkInjection(subnet);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREAZURE003
+
+using Aspire.Hosting.Azure;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var vnet = builder.AddAzureVirtualNetwork("vnet");
+var subnet = vnet.AddSubnet("apim-subnet", "10.0.0.0/24");
+
+var apim = builder.AddAzureApiManagement("apim", new()
+{
+    PublisherEmail = "api-owners@example.com",
+    PublisherName = "Contoso APIs",
+    Sku = AzureApiManagementSku.PremiumV2,
+});
+apim.WithVirtualNetworkInjection(subnet);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+必须在创建服务时选择 Premium v2 注入。服务之后无法从注入更改为集成。请按照 [将 Premium v2 API Management 实例注入虚拟网络](https://learn.microsoft.com/azure/api-management/inject-vnet-v2) 中的说明，为注入的网关主机名配置专用 DNS。
+
+### Azure Key Vault 的 NSG 规则
+
+两个 v2 帮助程序都要求子网允许到 `AzureKeyVault` 服务标记的出站 TCP 443。Aspire 会为你处理这一点：
+
+- 当子网没有 NSG 时，Aspire 会创建一个。
+- Aspire 会添加名为 `allow-apim-key-vault` 的出站允许规则。在现有 NSG 上，它使用一个空闲优先级，该优先级位于任何出站 TCP 443 拒绝规则之前。它会保守地将服务标记和地址表达式视为可能重叠。
+- 如果没有可用的更早优先级，则配置会失败，而不是添加一条将被拒绝规则遮蔽的规则。
+- 之后对建模的 NSG 所做的更改必须保留该允许规则及其顺序，否则部署会失败。
+
+## 路由到专用 Container Apps 环境
+
+注入虚拟网络的 APIM 服务可以访问没有公共终结点的 Container Apps 环境。请将该环境和 APIM 放置在同一个虚拟网络的不同子网中。使用内部负载均衡器配置该环境，并使用经典外部注入配置 APIM。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { AzureApiManagementVirtualNetworkMode, SecurityRuleProtocol, createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const vnet = await builder.addAzureVirtualNetwork("vnet");
+const containerAppsSubnet = await vnet.addSubnet("container-apps-subnet", "10.0.0.0/23");
+const apimSubnet = await vnet.addSubnet("apim-subnet", "10.0.2.0/24");
+await apimSubnet.allowInbound({ port: "3443", from: "ApiManagement", protocol: SecurityRuleProtocol.Tcp });
+await apimSubnet.allowInbound({ port: "6390", from: "AzureLoadBalancer", protocol: SecurityRuleProtocol.Tcp });
+await apimSubnet.allowInbound({ port: "443", from: "Internet", protocol: SecurityRuleProtocol.Tcp });
+
+const environment = await builder.addAzureContainerAppEnvironment("env");
+await environment.withDelegatedSubnet(containerAppsSubnet);
+await environment.withInternalLoadBalancer(vnet);
+
+const catalog = await builder.addDotnetProject("catalog", "../Catalog/Catalog.csproj")
+    .withComputeEnvironment(environment)
+    .withExternalHttpEndpoints();
+
+const apim = await builder.addAzureApiManagement("apim", {
+    publisherEmail: "api-owners@example.com",
+    publisherName: "Contoso APIs",
+});
+await apim.withClassicVirtualNetwork(apimSubnet, AzureApiManagementVirtualNetworkMode.External);
+await apim.addApi("catalog-api", catalog, "catalog");
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREAZURE003
+
+using Aspire.Hosting.Azure;
+using Azure.Provisioning.Network;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var vnet = builder.AddAzureVirtualNetwork("vnet");
+var containerAppsSubnet = vnet.AddSubnet("container-apps-subnet", "10.0.0.0/23");
+var apimSubnet = vnet.AddSubnet("apim-subnet", "10.0.2.0/24")
+    .AllowInbound(port: "3443", from: "ApiManagement", protocol: SecurityRuleProtocol.Tcp)
+    .AllowInbound(port: "6390", from: AzureServiceTags.AzureLoadBalancer, protocol: SecurityRuleProtocol.Tcp)
+    .AllowInbound(port: "443", from: AzureServiceTags.Internet, protocol: SecurityRuleProtocol.Tcp);
+
+var environment = builder.AddAzureContainerAppEnvironment("env")
+    .WithDelegatedSubnet(containerAppsSubnet)
+    .WithInternalLoadBalancer(vnet);
+
+var catalog = builder.AddDotnetProject("catalog", "../Catalog/Catalog.csproj")
+    .WithComputeEnvironment(environment)
+    .WithExternalHttpEndpoints();
+
+var apim = builder.AddAzureApiManagement("apim", new()
+{
+    PublisherEmail = "api-owners@example.com",
+    PublisherName = "Contoso APIs",
+});
+apim.WithClassicVirtualNetwork(apimSubnet, AzureApiManagementVirtualNetworkMode.External);
+
+apim.AddApi("catalog-api", catalog, path: "catalog");
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+`WithInternalLoadBalancer` 为 Container Apps 环境提供一个专用虚拟 IP 地址，并为该环境的默认域创建专用 DNS 区域、通配符 A 记录和虚拟网络链接。虽然 `WithExternalHttpEndpoints` 允许从环境外部进行入口访问，但环境本身没有公共终结点。APIM 通过虚拟网络访问应用，并充当公共网关。
+
+请注意以下事项：
+
+- 该工作负载公开环境的内部终结点，因此 APIM 服务必须能够连接到与该环境相同的虚拟网络。否则，Aspire 在发布时会引发 `InvalidOperationException`。
+- 无法使用 `WithOpenApiEndpoint` 导入此类工作负载的 OpenAPI 文档，因为 APIM 控制平面无法访问内部环境。请改用 `WithOpenApiDocument`。有关详细信息，请参阅 [导入 OpenAPI](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-openapi/)。
+- Container Apps Express 环境不支持内部负载均衡器。
+
+有关将子网委托给计算环境的详细信息，请参阅 [将子网委托给计算环境](/zh-cn/integrations/cloud/azure/azure-virtual-network/#将子网委托给计算环境)。
+
+## 添加专用终结点
+
+在子网上调用 `AddPrivateEndpoint` 并传入 APIM 资源，即可为网关创建入站专用终结点。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const vnet = await builder.addAzureVirtualNetwork("vnet");
+const privateEndpointSubnet = await vnet.addSubnet("private-endpoint-subnet", "10.0.0.0/24");
+
+await privateEndpointSubnet.addPrivateEndpoint(apim);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREAZURE003
+
+var vnet = builder.AddAzureVirtualNetwork("vnet");
+var privateEndpointSubnet = vnet.AddSubnet("private-endpoint-subnet", "10.0.0.0/24");
+
+privateEndpointSubnet.AddPrivateEndpoint(apim);
+```
+
+</TabItem>
+</Tabs>
+
+Aspire 为 `Gateway` 组和 `privatelink.azure-api.net` 专用 DNS 区域预配专用终结点。它适用于新的和现有的 APIM 服务。
+
+:::caution
+添加专用终结点并不会使网关仅限专用访问。新服务保持其默认的公共访问，现有服务保持其已配置的访问设置。这与其他 Azure 资源不同：在其他资源中，添加专用终结点时 Aspire 会禁用公共网络访问。若要限制网关仅通过专用终结点访问，请在配置并批准专用终结点后单独 [禁用公共网络访问](https://learn.microsoft.com/azure/api-management/private-endpoint#optionally-disable-public-network-access)。
+:::
+
+专用终结点不能与经典注入或 Premium v2 注入组合使用，发布该组合时 Aspire 会引发 `InvalidOperationException`。Consumption 和 Basic v2 层级不支持专用终结点。有关 Aspire 中专用终结点的详细信息，请参阅 [添加专用终结点](/zh-cn/integrations/cloud/azure/azure-virtual-network/#添加专用终结点)。
+
+## 另请参阅
+
+- [Azure 虚拟网络集成](/zh-cn/integrations/cloud/azure/azure-virtual-network/)
+- [Azure API Management 入门](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-get-started/)
+- [配置 Azure Container Apps 环境](/zh-cn/integrations/cloud/azure/configure-container-apps/)
+- [Azure 安全最佳做法](/zh-cn/deployment/azure/azure-security-best-practices/)
+- [Azure API Management 虚拟网络概念](https://learn.microsoft.com/azure/api-management/virtual-network-concepts)
+- [将 v2 API Management 实例与虚拟网络集成](https://learn.microsoft.com/azure/api-management/integrate-vnet-outbound)
+- [使用专用终结点以私密方式连接到 API Management](https://learn.microsoft.com/azure/api-management/private-endpoint)

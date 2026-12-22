@@ -1,0 +1,111 @@
+---
+title: 编译器警告 ASPIRECERTIFICATES001
+seoTitle: "ASPIRECERTIFICATES001：证书配置类型和成员"
+description: 了解导致 Aspire 编译器警告 ASPIRECERTIFICATES001 的原因，以及如何修复它，使你的 AppHost 顺利生成。
+---
+
+import { Badge } from '@astrojs/starlight/components';
+import ApiReference from '@components/ApiReference.astro';
+
+<Badge
+  text="Version introduced: 13.0"
+  variant="note"
+  size="large"
+  class:list={'mb-1'}
+/>
+
+> Certificate configuration types and members are for evaluation purposes only and are subject to change or removal in future updates. Suppress this diagnostic to proceed.
+
+在使用 Aspire 中的实验性证书配置 API 时会报告此诊断警告，包括：
+
+- `IDeveloperCertificateService` 接口
+- `HttpsCertificateAnnotation` 类
+- 与证书相关的扩展方法，例如 `WithHttpsCertificate`、<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpsDeveloperCertificate" />、<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithoutHttpsCertificate" />
+- 证书配置生成器扩展，例如 <ApiReference name="Aspire.Hosting.ApplicationModel.ExecutionConfigurationBuilderExtensions.WithHttpsCertificateConfig" /> 和 <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithHttpsCertificateConfiguration" />
+
+这些 API 使你可以为 Aspire 应用程序中的资源配置 HTTPS/TLS 服务器证书，包括支持自定义证书以及用于本地开发场景的开发人员证书。
+
+## 示例
+
+以下代码会生成 `ASPIRECERTIFICATES001`：
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+// Using developer certificate
+builder.AddViteApp("frontend")
+    .WithHttpsDeveloperCertificate();
+
+// Using a custom certificate
+var certificate = new X509Certificate2("path/to/certificate.pfx", "password");
+builder.AddYarp("gateway")
+    .WithHttpsCertificate(certificate);
+
+// Disabling HTTPS certificate configuration
+builder.AddRedis("cache")
+    .WithoutHttpsCertificate();
+
+// Using IDeveloperCertificateService
+var developerCertService = builder.Services
+    .BuildServiceProvider()
+    .GetRequiredService<IDeveloperCertificateService>();
+```
+
+## 了解证书配置
+
+Aspire 13.1 引入了 TLS 终止支持 API，使你可以为需要终止 TLS 连接的资源配置 HTTPS 证书。若干容器内置了 TLS 终止支持：
+
+| 容器              | 默认值     |
+| ----------------- | ---------- |
+| YARP              | 已启用     |
+| Redis             | 已启用     |
+| Keycloak          | 已启用     |
+| Uvicorn（Python） | 已启用     |
+| Vite（JavaScript）| 需选择启用 |
+
+当默认启用 TLS 时，如果 ASP.NET Core 开发人员证书可用且受信任，则会自动使用它。
+
+### 开发人员证书配置
+
+`IDeveloperCertificateService` 提供有关开发人员证书的信息：
+
+- **`Certificates`** — 可用于信任的有效开发证书列表
+- **`SupportsContainerTrust`** — 指示证书是否支持 `host.docker.internal` 等容器域
+- **`UseForHttps`** — 指示默认情况下是否应将开发人员证书用于 TLS 终止
+- **`TrustCertificate`** — 指示默认情况下是否应在运行时信任证书
+
+## 抑制此警告
+
+使用以下任一方法抑制该警告：
+
+- 在 _.editorconfig_ 文件中设置该规则的严重性。
+
+  ```ini title=".editorconfig"
+  [*.{cs,vb}]
+  dotnet_diagnostic.ASPIRECERTIFICATES001.severity = none
+  ```
+
+  有关编辑器配置文件的详细信息，请参阅[代码分析规则的配置文件](/zh-cn/diagnostics/overview/#在-editorconfig-文件中抑制)。
+
+- 将以下 `PropertyGroup` 添加到项目文件：
+
+  ```xml title="C# project file"
+  <PropertyGroup>
+      <NoWarn>$(NoWarn);ASPIRECERTIFICATES001</NoWarn>
+  </PropertyGroup>
+  ```
+
+- 在代码中使用 `#pragma warning disable ASPIRECERTIFICATES001` 指令抑制：
+
+  ```csharp title="Suppressing the warning"
+  #pragma warning disable ASPIRECERTIFICATES001
+  var developerCertService = builder.Services
+      .BuildServiceProvider()
+      .GetRequiredService<IDeveloperCertificateService>();
+  #pragma warning restore ASPIRECERTIFICATES001
+  ```
+
+## 另请参阅
+
+- [证书配置](/zh-cn/app-host/certificate-configuration/)
+- [Aspire 13.1 中的新增功能 - 证书与安全性](/zh-cn/whats-new/aspire-13-1/#-证书与安全性)

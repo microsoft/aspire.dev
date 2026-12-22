@@ -1,0 +1,100 @@
+---
+title: Redis 集成入门
+seoTitle: 在 .NET 中开始使用 Aspire Redis 集成
+description: "使用 Aspire Redis 托管集成和客户端集成启动 Redis 容器、在 C# 和 TypeScript 应用之间共享连接，并添加运行状况检查和跟踪。"
+---
+
+import { Image } from 'astro:assets';
+import { LinkButton, Steps } from '@astrojs/starlight/components';
+import redisIcon from '@assets/icons/redis-icon.png';
+
+<Image
+  src={redisIcon}
+  alt="Redis 徽标"
+  width={100}
+  height={100}
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+[Redis®](#registered-trademark) 是世界上最快的数据平台，适用于缓存、向量搜索和 NoSQL 数据库——它是一个被全球数百万应用使用的高性能键/值缓存、消息队列和主数据平台。Aspire Redis 集成让你可以在 AppHost 中把 Redis 服务器建模为一等资源，然后把连接信息交给任何使用它的应用——无论使用哪种语言。Valkey 和 Garnet 是可直接替换的替代方案，它们使用相同的协议，并可与相同的客户端库配合工作。
+
+## 为什么将 Redis 与 Aspire 配合使用
+
+通过 Aspire 添加 Redis——而不是手动接通容器和连接字符串——可以为你带来：
+
+- **零配置本地开发。** Aspire 从 [`docker.io/library/redis`](https://hub.docker.com/_/redis/) 容器映像运行 Redis，并自动为你生成密码。
+- **跨语言一致的连接信息。** 一旦从使用方应用引用 Redis 资源，Aspire 就会以可预测的格式将连接属性作为环境变量注入，适用于 C#、TypeScript、Python、Go 或任何其他语言。
+- **内置运行状况检查。** 托管集成会自动注册运行状况检查，因此仪表板和你的编排器可以判断 Redis 何时就绪。
+- **仪表板可观测性。** Redis 资源会连同日志、状态和遥测一起显示在 Aspire 仪表板中，与你的其他服务并列。
+- **一等 C# 客户端集成。** C# 应用使用 `Aspire.StackExchange.Redis` 包实现自动依赖关系注入、运行状况检查和 OpenTelemetry 跟踪——全部从同一个资源名称接通。
+- **管理 UI。** 可以选择将 [Redis Insight](https://redis.io/insight/) 或 [Redis Commander](https://joeferner.github.io/redis-commander/) 附加为子资源，以获取用于 Redis 数据的基于 Web 的仪表板。
+
+## 各部分如何协同工作
+
+Redis 集成有两个方面：你在 AppHost 中用来对 Redis 资源建模的**托管集成**，以及引用它的使用方应用的**连接方案**。
+
+```mermaid
+architecture-beta
+
+  group apphost(iconoir:network)[AppHost]
+  group consumer(iconoir:app-window)[Consuming app]
+
+  service hosting(iconoir:puzzle)[Hosting integration] in apphost
+  service redis(logos:redis)[Redis server] in apphost
+
+  service client(iconoir:server-connection)[Client integration] in consumer
+  service app(iconoir:code)[App] in consumer
+
+  hosting:R --> L:redis
+  redis:R --> L:client
+  client:R --> L:app
+```
+
+**托管集成**存在于你的 AppHost 项目中，并将 Redis 服务器建模为资源。**客户端集成**存在于每个使用方应用中，并使用 Aspire 注入的连接信息与 Redis 通信。
+
+实现这一目标分为两步：在 AppHost 中对 Redis 资源建模，然后从每个需要它的应用连接到该资源。
+
+<Steps>
+
+1. ### 在 AppHost 中对 Redis 建模
+
+    将 Redis 托管集成添加到 AppHost，然后声明一个 Redis 资源，并从需要它的应用中引用该资源。[Redis 托管集成](/zh-cn/integrations/caching/redis/redis-host/)一文通过并排的 C# 和 TypeScript 示例介绍了每项功能——数据卷、数据绑定装载、持久性快照、Redis Insight、Redis Commander 和自定义参数。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/caching/redis/redis-host/'>
+        在 AppHost 中设置 Redis
+    </LinkButton>
+
+2. ### 从使用方应用连接
+
+    当你从使用方应用引用 Redis 资源时，Aspire 会将其连接信息作为环境变量注入。有关连接属性参考以及 C#、Go、Python 和 TypeScript 的各语言示例（包括基于 `Aspire.StackExchange.Redis` 构建的完整 C# 客户端集成），请参阅[连接到 Redis](/zh-cn/integrations/caching/redis/redis-connect/)。
+
+    <LinkButton
+        variant='secondary'
+        iconPlacement='end'
+        icon='right-arrow'
+        href='/zh-cn/integrations/caching/redis/redis-connect/'>
+        连接到 Redis
+    </LinkButton>
+
+</Steps>
+
+## 另请参阅
+
+- [Redis 分布式缓存](/zh-cn/integrations/caching/redis-distributed/redis-distributed-get-started/)
+- [Redis 输出缓存](/zh-cn/integrations/caching/redis-output/redis-output-get-started/)
+- [Redis 托管扩展](/zh-cn/integrations/caching/redis-extensions/)——包括 DbGate 在内的 Community Toolkit 扩展。
+- [Valkey 集成](/zh-cn/integrations/caching/valkey/valkey-get-started/)——兼容 RESP 的开源 Redis 分支。
+- [Garnet 集成](/zh-cn/integrations/caching/garnet/garnet-get-started/)——Microsoft 的高性能、兼容 RESP 的服务器。
+
+:::tip[注册商标]{icon="information"}
+
+<span id="registered-trademark"></span>
+Redis 是 Redis Ltd. 的注册商标。其中的任何权利均归 Redis Ltd. 保留。
+Microsoft 的任何使用仅出于参考目的，并不表示 Redis 与 Microsoft 之间存在任何赞助、认可或隶属关系。
+
+:::

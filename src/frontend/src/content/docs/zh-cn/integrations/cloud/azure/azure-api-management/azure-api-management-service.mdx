@@ -1,0 +1,269 @@
+---
+title: 配置 API Management 服务
+description: 在 Aspire 中为 Azure API Management 配置托管标识、Application Insights 诊断、自定义域以及现有服务采用。
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+本页介绍适用于整个 Azure API Management (APIM) 服务的设置：它使用的托管标识、Application Insights 诊断、自定义域以及采用现有服务。本页假设你已按照 [Azure API Management 入门](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-get-started/#添加服务并路由工作负载)创建了 `apim` 和 `catalog` 资源。
+
+## 托管标识
+
+APIM 使用用户分配的托管标识向后端进行身份验证，并从 Azure 密钥保管库读取机密和证书。对于新服务，Aspire 会创建该标识、将其附加到服务，并通过标准的 Azure 角色分配管道授予配置所需角色：
+
+| 配置 | 授予标识的角色 |
+| ------------- | ---------------------------- |
+| `AddAzureOpenAIBackend` | 账户上的 Cognitive Services OpenAI User |
+| `AddFoundryBackend` | 账户上的 Cognitive Services User |
+| `AddBlobStorageBackend` | 存储账户上的 Storage Blob Data Reader |
+| `AddKeyVaultNamedValue` | 保管库上的 Key Vault Secrets User |
+| `WithCustomDomain` | 保管库上的 Key Vault Certificate User |
+
+角色分配模块部署在目标资源的范围内，包括不同的资源组或订阅。运行 `aspire deploy` 的主体需要在每个目标范围上具有 `Microsoft.Authorization/roleAssignments/write` 权限。
+
+若要使用你自己管理的标识，请将其添加为用户分配的标识资源并传递给 `WithAzureUserAssignedIdentity`。新服务会自动附加所提供的标识，而不是创建自己的标识。推断出的角色分配会遵循所选标识，因此你可以在添加后端和命名值之前或之后调用该方法。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const identity = await builder.addAzureUserAssignedIdentity("shared-identity");
+
+await apim.withAzureUserAssignedIdentity(identity);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+var identity = builder.AddAzureUserAssignedIdentity("shared-identity");
+
+apim.WithAzureUserAssignedIdentity(identity);
+```
+
+</TabItem>
+</Tabs>
+
+在 C# 中，APIM 使用的标识可通过 `apim.Resource.Identity` 获取。有关标识的详细信息，请参阅 [Azure 用户分配的托管标识](/zh-cn/integrations/cloud/azure/user-assigned-identity/)。
+
+## 将诊断发送到 Application Insights
+
+在服务上调用 `WithApplicationInsights`，以将每个 API 记录到 Azure Application Insights 资源；或者在 API 上调用它，单独配置该 API 的诊断。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { AzureApiManagementDiagnosticVerbosity } from './.aspire/modules/aspire.mjs';
+
+const insights = await builder.addAzureApplicationInsights("insights");
+
+await apim.withApplicationInsights(insights, { samplingPercentage: 25 });
+
+const catalogApi = await apim.addApi("catalog-api", catalog, "catalog");
+await catalogApi.withApplicationInsights(insights, {
+    samplingPercentage: 100,
+    verbosity: AzureApiManagementDiagnosticVerbosity.Error,
+});
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+var insights = builder.AddAzureApplicationInsights("insights");
+
+apim.WithApplicationInsights(insights, new()
+{
+    SamplingPercentage = 25,
+});
+
+var catalogApi = apim.AddApi("catalog-api", catalog, path: "catalog");
+catalogApi.WithApplicationInsights(insights, new()
+{
+    SamplingPercentage = 100,
+    Verbosity = AzureApiManagementDiagnosticVerbosity.Error,
+});
+```
+
+</TabItem>
+</Tabs>
+
+对于你使用的每个 Application Insights 资源，Aspire 都会创建一个 APIM 记录器，并在你配置的每个范围创建名为 `applicationinsights` 的诊断。该诊断使用 W3C 关联，始终记录错误，发出指标，并且不捕获请求或响应正文。
+
+诊断选项具有以下属性：
+
+| 选项 | 默认值 | 说明 |
+| ------ | ------- | ----------- |
+| `SamplingPercentage` | `100` | 要采样的请求百分比，范围为 0 到 100。 |
+| `Verbosity` | `Information` | `Error`、`Information` 或 `Verbose`。 |
+| `LogClientIp` | `false` | 遥测是否包含客户端 IP 地址。 |
+
+你可以为服务配置一次诊断，并为每个 API 配置一次。在同一范围第二次调用会引发 `InvalidOperationException`。有关 Application Insights 资源的详细信息，请参阅 [Azure Application Insights 集成](/zh-cn/integrations/cloud/azure/azure-application-insights/)。
+
+## 添加自定义域
+
+调用 `WithCustomDomain` 将主机名绑定到存储在 Azure 密钥保管库中的 PFX 证书机密。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const certificateVault = await builder.addAzureKeyVault("certificates")
+    .publishAsExisting("contoso-certificates");
+
+await apim.withCustomDomain("api.contoso.com", certificateVault, "gateway-certificate", {
+    defaultSslBinding: true,
+});
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+var certificateVault = builder.AddAzureKeyVault("certificates")
+    .PublishAsExisting("contoso-certificates", resourceGroup: null);
+
+apim.WithCustomDomain(
+    "api.contoso.com",
+    certificateVault.GetSecret("gateway-certificate"),
+    AzureApiManagementHostnameType.Proxy,
+    defaultSslBinding: true);
+```
+
+</TabItem>
+</Tabs>
+
+在 TypeScript 中，`withCustomDomain` 将密钥保管库资源和证书机密名称作为单独的参数。在 C# 中，传递 `GetSecret` 返回的密钥保管库机密引用。
+
+该方法具有以下参数：
+
+| 参数 | 默认值 | 说明 |
+| --------- | ------- | ----------- |
+| `hostname` | 无 | 完全限定的多标签 DNS 名称，例如 `api.contoso.com`。单标签主机名和 IP 地址会被拒绝。 |
+| `certificate` | 无 | 包含 PFX 证书的密钥保管库机密。 |
+| `type` | `Proxy` | 终结点：网关使用 `Proxy`，也可以是 `ConfigurationApi`、`DeveloperPortal`、`Portal`、`Management` 或 `Scm`。 |
+| `defaultSslBinding` | `false` | 证书是否为默认 SNI 回退。仅对网关主机名有效。 |
+| `negotiateClientCertificate` | `false` | 终结点是否协商客户端证书。 |
+
+证书 URI 不包含版本，因此 APIM 会自动刷新续订的证书。Aspire 授予 APIM 标识 Key Vault Certificate User 角色，并将主机名配置为使用该标识。通过受信任服务防火墙例外要求 APIM 使用系统分配的标识的密钥保管库不受支持。Aspire 不会为主机名创建 DNS 记录。
+
+Aspire 会验证主机名与层级的组合：
+
+- 只能有一个主机名作为默认 SSL 绑定。
+- Consumption 层级仅对网关终结点支持一个自定义域。
+- v2 层级（`BasicV2`、`StandardV2` 和 `PremiumV2`）不支持 `Management` 和 `Scm` 终结点的自定义域。
+- 只有 Developer、Premium 和 Premium v2 层级支持多个网关自定义域。
+- 每种非网关终结点类型支持一个主机名，且同一终结点类型不能重复使用同一个主机名。
+
+## 使用现有服务
+
+调用 `PublishAsExisting` 采用已存在的 APIM 服务。Aspire 将该服务本身视为只读，并管理你在此服务下声明的资源：API、操作、后端、后端池、策略、片段、产品、订阅、命名值和诊断。
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { AzureApiManagementSku, createBuilder, refExpr } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const apim = await builder.addAzureApiManagement("apim", {
+    publisherEmail: "api-owners@example.com",
+    publisherName: "Contoso APIs",
+    sku: AzureApiManagementSku.Premium,
+}).publishAsExisting("shared-apim", {
+    resourceGroup: "shared-infrastructure",
+});
+
+const backend = await apim.addBackend("catalog-backend", refExpr`https://catalog.example.com`);
+
+const catalogApi = await apim.addApiWithoutTarget("catalog-api", "catalog");
+await catalogApi.withApiBackend(backend);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var apim = builder.AddAzureApiManagement("apim", new()
+{
+    PublisherEmail = "api-owners@example.com",
+    PublisherName = "Contoso APIs",
+    Sku = AzureApiManagementSku.Premium,
+}).PublishAsExisting("shared-apim", resourceGroup: "shared-infrastructure");
+
+var backend = apim.AddBackend(
+    "catalog-backend",
+    ReferenceExpression.Create($"https://catalog.example.com"));
+
+apim.AddApi("catalog-api", path: "catalog")
+    .WithBackend(backend);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+采用服务具有以下要求和限制：
+
+- 将 `Sku` 设置为所采用服务的实际定价层级，即使该层级为 Developer。Aspire 不会查询或更改服务的层级。它使用该值验证依赖于此层级的子项，例如断路器（circuit breaker）和 OpenAI 后端。Developer 默认值仅适用于新服务，缺少 `Sku` 时在发布过程中会引发 `InvalidOperationException`。
+- 对于现有服务，Aspire 会拒绝服务级虚拟网络配置和自定义域，并且不会更改服务的托管标识。
+- 专用终结点可与现有服务配合使用，而无需修改这些服务。有关详细信息，请参阅[虚拟网络](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-networking/#添加专用终结点)。
+- 当你从其他资源组或订阅采用服务时，不支持诊断。对于部署资源组中的服务，该服务和 Application Insights 资源必须都位于该组中。
+
+### 提供现有标识
+
+APIM 为托管标识后端和由密钥保管库支持的命名值使用用户分配的标识。Aspire 无法将标识附加到现有服务，因此必须提供已附加的标识。将其配置为现有资源并传递给 `WithAzureUserAssignedIdentity`：
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+const identity = await builder.addAzureUserAssignedIdentity("existing-apim-identity")
+    .publishAsExisting("shared-apim-identity", {
+        resourceGroup: "shared-infrastructure",
+    });
+
+await apim.withAzureUserAssignedIdentity(identity);
+```
+
+</TabItem>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+using Aspire.Hosting.Azure;
+
+var identity = builder.AddAzureUserAssignedIdentity("existing-apim-identity")
+    .PublishAsExisting("shared-apim-identity", resourceGroup: "shared-infrastructure");
+
+apim.WithAzureUserAssignedIdentity(identity);
+```
+
+</TabItem>
+</Tabs>
+
+如果现有服务使用托管标识后端或由密钥保管库支持的命名值，而该标识未配置为现有资源，则发布时会引发 `InvalidOperationException`。Aspire 不会查询 Azure 来验证标识是否已附加，因此附加标识仍由你负责。仅使用匿名后端和字面命名值的现有服务不需要现有标识。
+
+## 另请参阅
+
+- [Azure API Management 入门](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-get-started/)
+- [策略和命名值](/zh-cn/integrations/cloud/azure/azure-api-management/azure-api-management-policies/)
+- [Azure 用户分配的托管标识](/zh-cn/integrations/cloud/azure/user-assigned-identity/)
+- [Azure 角色分配](/zh-cn/integrations/cloud/azure/role-assignments/)
+- [Azure Application Insights 集成](/zh-cn/integrations/cloud/azure/azure-application-insights/)
+- [Azure 密钥保管库集成](/zh-cn/integrations/cloud/azure/azure-key-vault/azure-key-vault-get-started/)
+- [为 Azure API Management 配置自定义域名](https://learn.microsoft.com/azure/api-management/configure-custom-domain)

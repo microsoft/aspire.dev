@@ -20,7 +20,7 @@ export interface BrandAsset {
   surface: 'light' | 'dark';
   width: number;
   height: number;
-  gitBlob: string;
+  sha256: string;
   sourceGitBlob?: string;
 }
 
@@ -33,7 +33,7 @@ export const brandAssets = [
     surface: 'light',
     width: 512,
     height: 160,
-    gitBlob: '46e6b9f8febd77929eb8ec1f1d91a76be3b2d430',
+    sha256: '7813da7242cb9794144feff6631d29022f984645183a9a8f11c3cc8c4468fb72',
     sourceGitBlob: '064d526c4e9d47b43bc1c0aa128805300bd9365c',
   },
   {
@@ -44,7 +44,7 @@ export const brandAssets = [
     surface: 'dark',
     width: 512,
     height: 160,
-    gitBlob: '5bc37b391bdc66c9663e7c7eff6abc35c8ccd7ff',
+    sha256: '16e45720f77c1415f1eea9747e15419c02386f39043126eb6d4cb7baaffb7dab',
     sourceGitBlob: 'ef83cb55ef2629451578bd475a43415727312ac0',
   },
   {
@@ -55,7 +55,7 @@ export const brandAssets = [
     surface: 'light',
     width: 400,
     height: 320,
-    gitBlob: '4413fe025ba480fbadf18af73afc42c0a1667e4d',
+    sha256: '07d9dd8b54ce4378a67d9d7d0da823c3712589a48a23602cff608579c22e842e',
     sourceGitBlob: '157478cce769be1115aab4bc34539b768591c933',
   },
   {
@@ -66,7 +66,7 @@ export const brandAssets = [
     surface: 'dark',
     width: 400,
     height: 320,
-    gitBlob: 'f1e144b72ff79ed7e6902b425bf56ce461b57129',
+    sha256: '69b5326711571f6703a6a1ef2ad14ef031a31859e3c02b68f3873e223fb254c2',
     sourceGitBlob: 'acf74b490883d2842e426952e25ec2cc731d7e41',
   },
   {
@@ -77,7 +77,7 @@ export const brandAssets = [
     surface: 'light',
     width: 256,
     height: 256,
-    gitBlob: '8119728471f0a020276d628797441fdecda087fe',
+    sha256: 'dd15191d14957c0781a77e9ce9aea8717c8963cf6a74b547814dcd8c9c69e775',
   },
   {
     name: 'Aspire icon, 32',
@@ -87,7 +87,7 @@ export const brandAssets = [
     surface: 'light',
     width: 32,
     height: 32,
-    gitBlob: '89fe2a3fc8e82a802e9ab198291662631bc41c10',
+    sha256: '31ab8ee8f1f0cf041af4ebf68bbdf97e9a27ce300efa4588ddab62a964b9f439',
   },
   {
     name: 'Original developer icon',
@@ -97,7 +97,7 @@ export const brandAssets = [
     surface: 'light',
     width: 128,
     height: 128,
-    gitBlob: '483809d1bd5d8960f788e9fc3c4ee8669dfd8c5e',
+    sha256: '148484d6e0fa5bbf80b1b5b1dc912ca63c5d69fdd632dbb11079036c3472f9d9',
   },
   {
     name: 'Line developer icon',
@@ -107,7 +107,7 @@ export const brandAssets = [
     surface: 'light',
     width: 128,
     height: 128,
-    gitBlob: '5ad70ad6cd7f8a5e00ebd3c06064ffdbe55cac08',
+    sha256: '5740731c0a7e5a1933fdf56c2abb929bc24b52416e594fe1fb04f149a4d44f39',
   },
   {
     name: 'Plain developer icon',
@@ -117,7 +117,7 @@ export const brandAssets = [
     surface: 'light',
     width: 128,
     height: 128,
-    gitBlob: '2ebd4ac88b1f0d9f72e01baf14ecf6bcc237595c',
+    sha256: '4f59138387bcb29fcb7cc1bdd7fec15290c43290ad6000fcef63a63fce8240a7',
   },
 ] as const satisfies readonly BrandAsset[];
 

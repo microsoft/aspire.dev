@@ -12,7 +12,7 @@ public sealed class DocumentationSanitizerTests
         var result = DocumentationSanitizer.RedactConnectionStringPasswords(input);
 
         Assert.Equal(
-            "A connection string for the SQL Server in the form \"Server=host,port;User ID=sa;Password=Placeholder;TrustServerCertificate=true\".",
+            "A connection string for the SQL Server in the form \"Server=host,port;User ID=sa;Password=placeholder-password;TrustServerCertificate=true\".",
             result);
     }
 
@@ -20,10 +20,10 @@ public sealed class DocumentationSanitizerTests
     // Password at the end of the example (no trailing ';').
     [InlineData(
         "Host=host;Port=port;Username=postgres;Password=password",
-        "Host=host;Port=port;Username=postgres;Password=Placeholder")]
+        "Host=host;Port=port;Username=postgres;Password=placeholder-password")]
     // Keyword casing is preserved and the 'Pwd' alias is handled.
-    [InlineData("Server=s;Pwd=hunter2;Uid=admin", "Server=s;Pwd=Placeholder;Uid=admin")]
-    [InlineData("server=s;PASSWORD=S0meThing!;uid=a", "server=s;PASSWORD=Placeholder;uid=a")]
+    [InlineData("Server=s;Pwd=hunter2;Uid=admin", "Server=s;Pwd=placeholder-hunter2;Uid=admin")]
+    [InlineData("server=s;PASSWORD=S0meThing!;uid=a", "server=s;PASSWORD=placeholder-S0meThing!;uid=a")]
     public void RedactConnectionStringPasswords_RedactsVariousFormats(string input, string expected)
     {
         Assert.Equal(expected, DocumentationSanitizer.RedactConnectionStringPasswords(input));
@@ -32,7 +32,7 @@ public sealed class DocumentationSanitizerTests
     [Fact]
     public void RedactConnectionStringPasswords_IsIdempotent()
     {
-        var alreadyRedacted = "Server=host,port;User ID=sa;Password=Placeholder;TrustServerCertificate=true";
+        var alreadyRedacted = "Server=host,port;User ID=sa;Password=placeholder-password;TrustServerCertificate=true";
 
         var result = DocumentationSanitizer.RedactConnectionStringPasswords(alreadyRedacted);
 
@@ -46,7 +46,7 @@ public sealed class DocumentationSanitizerTests
         // dropped as raw HTML when doc nodes are rendered to Markdown.
         var result = DocumentationSanitizer.RedactConnectionStringPasswords("Password=password");
 
-        Assert.Equal("Password=Placeholder", result);
+        Assert.Equal("Password=placeholder-password", result);
         Assert.DoesNotContain('<', result!);
         Assert.DoesNotContain('>', result!);
     }
@@ -71,14 +71,14 @@ public sealed class DocumentationSanitizerTests
 
     [Theory]
     // A following inline-code fence, link paren, table pipe, or bracket must not
-    // be swallowed into the redacted value; they delimit the value's end.
-    [InlineData("Use `Password=secret` in config.", "Use `Password=Placeholder` in config.")]
-    [InlineData("[docs](https://h/api?password=secret)", "[docs](https://h/api?password=Placeholder)")]
-    [InlineData("https://h/api?password=secret&uid=sa", "https://h/api?password=Placeholder&uid=sa")]
-    [InlineData("|Password=secret|Uid=sa|", "|Password=Placeholder|Uid=sa|")]
-    [InlineData("[Password=secret]", "[Password=Placeholder]")]
+    // be swallowed into the prefixed value; they delimit the value's end.
+    [InlineData("Use `Password=secret` in config.", "Use `Password=placeholder-secret` in config.")]
+    [InlineData("[docs](https://h/api?password=secret)", "[docs](https://h/api?password=placeholder-secret)")]
+    [InlineData("https://h/api?password=secret&uid=sa", "https://h/api?password=placeholder-secret&uid=sa")]
+    [InlineData("|Password=secret|Uid=sa|", "|Password=placeholder-secret|Uid=sa|")]
+    [InlineData("[Password=secret]", "[Password=placeholder-secret]")]
     // A trailing sentence period is preserved, not consumed into the value.
-    [InlineData("The default is Password=secret.", "The default is Password=Placeholder.")]
+    [InlineData("The default is Password=secret.", "The default is Password=placeholder-secret.")]
     public void RedactConnectionStringPasswords_StopsAtMarkdownAndUriDelimiters(string input, string expected)
     {
         Assert.Equal(expected, DocumentationSanitizer.RedactConnectionStringPasswords(input));

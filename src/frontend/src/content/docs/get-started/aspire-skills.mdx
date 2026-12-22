@@ -23,6 +23,14 @@ The [`microsoft/aspire-skills`](https://github.com/microsoft/aspire-skills) repo
 
 The Aspire CLI edits agent settings to enable plugins for GitHub Copilot and Claude Code, or skill catalogs for OpenCode. Each agent downloads and loads its configured content.
 
+:::note[Why plugins]
+Starting with Aspire 17, `aspire agent init` registers the `aspire@aspire-skills` plugin instead of copying skill files into your repository:
+
+- **One source of truth**: Earlier CLIs embedded their own copy of the skills, which drifted from the [`microsoft/aspire-skills`](https://github.com/microsoft/aspire-skills) repository. The CLI now configures that repository as the only source.
+- **Skill fixes without a CLI release**: Skill updates ship from `microsoft/aspire-skills`, so you don't need a new Aspire CLI to get them.
+- **Agent-managed updates**: Your agent downloads the skills through its own plugin or catalog system. Its update settings, such as automatic updates or a pinned version, control when you get newer skills.
+:::
+
 ### Set up or refresh agent guidance
 
 ```bash title="Aspire CLI"
@@ -345,12 +353,17 @@ The Aspire CLI setup flow can offer companion options, but they aren't part of t
 | Skill            | Use it for                                 | What it teaches                                                                                                   |
 | ---------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
 | `playwright-cli` | Testing running web resources in a browser | Use Playwright CLI for browser automation, including navigation, form interaction, screenshots, and visual checks |
-| `dotnet-inspect` | Inspecting .NET APIs outside Aspire        | Query .NET package and type surfaces that aren't covered by Aspire API docs                                       |
+| `dotnet-inspect` | Inspecting .NET APIs your services call    | Query API surfaces of NuGet packages and .NET platform libraries that aren't part of Aspire                       |
 
 Use `playwright-cli` when an agent needs to test or inspect a running frontend. For Playwright commands and options, see the [Playwright command line documentation](https://playwright.dev/docs/test-cli).
 
-:::caution[dotnet-inspect scope]
-Use `dotnet-inspect` only when an agent needs to inspect .NET code or packages outside Aspire. If you're only working with Aspire APIs, use the Aspire CLI instead: `aspire docs api` already provides C#, TypeScript, and Go API docs from aspire.dev.
+[`dotnet-inspect`](https://github.com/richlander/dotnet-inspect) is a .NET tool for querying package APIs. [`aspire agent init`](/reference/cli/commands/aspire-agent-init/) offers it only when the workspace contains a C# AppHost.
+
+:::caution[Choose between aspire docs api and dotnet-inspect]
+Most work in an Aspire app touches both Aspire APIs and the libraries your services use. Choose the tool based on the API the agent needs to look up:
+
+- **Aspire APIs**: Use `aspire docs api`, for example to find which `AddRedis` overloads an AppHost can call. It covers C#, TypeScript, and Go AppHost APIs. Don't use `dotnet-inspect` on Aspire hosting or client integration packages.
+- **Other .NET APIs**: Use `dotnet-inspect`, for example to check the signature of a NuGet package API that a service in your AppHost calls.
 :::
 
 <LearnMore>
@@ -406,7 +419,7 @@ Agents also recognize other locations that use the same skill folder names:
 | **OpenCode**      | `.opencode/skill/` | OpenCode specific                                  |
 
 :::caution[Existing local skills]
-Local Aspire skill files can override plugin guidance. The CLI warns you but leaves them unchanged. Keep copies only for intentional overrides.
+Local Aspire skill files can override plugin guidance. `aspire agent init` lists copies written by older CLIs and asks whether to delete them, and `--remove-skill-copies` deletes them without a prompt. Keep copies only for intentional overrides. For details, see [Remove copied Aspire skills](/reference/cli/commands/aspire-agent-init/#remove-copied-aspire-skills).
 :::
 
 ## See also
