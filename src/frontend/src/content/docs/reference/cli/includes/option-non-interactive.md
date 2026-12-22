@@ -6,4 +6,4 @@ title: Non-Interactive Option
 
 Run the command in non-interactive mode, disabling all interactive prompts and spinners.
 
-If a command needs a selection that you didn't supply, such as choosing an AppHost, and no interactive prompt is available, the command fails with exit code `21` and an error message that names the missing value and, when one exists, the option that supplies it (for example, `--apphost <path>`). Prompts are also unavailable when stdin or stdout is redirected, even without `--non-interactive`.
+If a command needs a selection that you didn't supply and can't display a prompt, it reports an error. For example, `aspire describe` exits with code `21` when it can't prompt you to choose among multiple running AppHosts. Pass `--apphost <path>` to select one explicitly. Exit codes vary by command. Prompts are unavailable when you use `--non-interactive` or redirect stdin or stdout.
