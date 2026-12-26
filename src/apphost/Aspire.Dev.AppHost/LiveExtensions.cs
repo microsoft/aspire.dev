@@ -286,7 +286,7 @@ internal static class LiveDevCommands
                 var bodyBytes = Encoding.UTF8.GetBytes(body);
                 var signature = SignYouTube(webhookSecret, bodyBytes);
                 AddCommandSecret(context, commandSecret);
-                context.Request.Headers.Add("X-Hub-Signature", $"sha1={signature}");
+                context.Request.Headers.Add("X-Hub-Signature", $"sha256={signature}");
                 context.Request.Content = Json(body, "application/atom+xml");
                 return Task.CompletedTask;
             },
@@ -316,9 +316,6 @@ internal static class LiveDevCommands
         return Convert.ToHexStringLower(hmac.Hash!);
     }
 
-    private static string SignYouTube(string secret, byte[] body)
-    {
-        using var hmac = new HMACSHA1(Encoding.UTF8.GetBytes(secret));
-        return Convert.ToHexStringLower(hmac.ComputeHash(body));
-    }
+    private static string SignYouTube(string secret, byte[] body) =>
+        Convert.ToHexStringLower(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), body));
 }

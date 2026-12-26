@@ -68,6 +68,7 @@ public sealed class LiveDevCommandsTests
         Assert.Equal(HttpMethod.Post, options.Method);
         Assert.Equal("ArrowSync", options.IconName);
         Assert.Equal("Key: command-secret", request.Headers.GetValues(LiveDevCommands.CommandSecretHeaderName).Single());
+        Assert.StartsWith("sha256=", signature, StringComparison.Ordinal);
         Assert.True(YouTubeWebhookHandler.IsValidSignature("webhook-secret", body, signature));
         Assert.Equal("dev-live-video", YouTubeWebhookHandler.ExtractVideoId(body));
         Assert.Equal("application/atom+xml", request.Content.Headers.ContentType?.MediaType);
