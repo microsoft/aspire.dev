@@ -195,6 +195,41 @@ const pythonApp = await builder.addUvicornApp("api", "../api", "app:main")
 await builder.build().run();
 ```
 </TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	// Explicitly use the developer certificate
+	builder.AddViteApp("frontend", "../frontend").
+		WithHttpsDeveloperCertificate()
+
+	// Use developer certificate with an encrypted private key
+	certPassword := builder.AddParameter("cert-password", aspire.AddParameterSecret(true))
+	builder.AddUvicornApp("api", "../api", "app:main").
+		WithHttpsDeveloperCertificate(aspire.HttpsDeveloperCertificatePassword(certPassword))
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+</TabItem>
 </Tabs>
 
 The `WithHttpsDeveloperCertificate` method:
@@ -231,27 +266,16 @@ builder.Build().Run();
 ```
 </TabItem>
 <TabItem id='typescript' label='TypeScript'>
-```typescript title="apphost.mts" twoslash
-import { createBuilder, refExpr } from './.aspire/modules/aspire.mjs';
-
-const builder = await createBuilder();
-
-const api = await builder.addContainer("api", {
-  image: "my-api",
-  tag: "latest",
-});
-
-api.createExecutionConfiguration()
-  .withArgumentsConfig()
-  .withEnvironmentVariablesConfig()
-  .withHttpsCertificateConfig(async () => ({
-    certificatePath: refExpr`/certs/tls.crt`,
-    keyPath: refExpr`/certs/tls.key`,
-    pfxPath: refExpr`/certs/tls.pfx`,
-  }));
-
-await builder.build().run();
-```
+<Aside type="note">
+  `WithHttpsCertificate` isn't available in TypeScript AppHosts because it
+  requires a .NET `X509Certificate2` object.
+</Aside>
+</TabItem>
+<TabItem id='go' label='Go'>
+<Aside type="note">
+  `WithHttpsCertificate` isn't available in Go AppHosts because it requires a
+  .NET `X509Certificate2` object.
+</Aside>
 </TabItem>
 </Tabs>
 
@@ -288,6 +312,36 @@ const redis = await builder.addRedis("cache")
     .withoutHttpsCertificate();
 
 await builder.build().run();
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	// Disable automatic HTTPS certificate configuration
+	builder.AddRedis("cache").
+		WithoutHttpsCertificate()
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 </TabItem>
 </Tabs>
@@ -337,27 +391,88 @@ builder.Build().Run();
 </TabItem>
 <TabItem id='typescript' label='TypeScript'>
 ```typescript title="apphost.mts" twoslash
-import { createBuilder, refExpr } from './.aspire/modules/aspire.mjs';
+import { createBuilder } from './.aspire/modules/aspire.mjs';
 
 const builder = await createBuilder();
 
-const api = await builder.addContainer("api", {
-  image: "myimage",
-  tag: "latest",
-});
+await builder.addContainer("api", "my-api:latest")
+    .withHttpsCertificateConfiguration(async (ctx) => {
+        const certificatePath = await ctx.certificatePath();
+        const keyPath = await ctx.keyPath();
+        const pfxPath = await ctx.pfxPath();
 
-api.createExecutionConfiguration()
-  .withArgumentsConfig()
-  .withEnvironmentVariablesConfig()
-  .withCertificateTrustConfig(async () => ({
-    certificateBundlePath: refExpr`/certs/ca-bundle.crt`,
-    certificateDirectoriesPath: refExpr`/certs`,
-    rootCertificatesPath: "/etc/ssl/certs",
-    isContainer: true,
-  }));
+        // Pass certificate paths as command line arguments
+        const args = await ctx.arguments();
+        await args.add("--tls-cert");
+        await args.add(certificatePath);
+        await args.add("--tls-key");
+        await args.add(keyPath);
+
+        // Or set environment variables
+        const env = await ctx.environment();
+        await env.set("TLS_CERT_FILE", certificatePath);
+        await env.set("TLS_KEY_FILE", keyPath);
+
+        // Use PFX format if the resource requires it
+        await env.set("TLS_PFX_FILE", pfxPath);
+    });
 
 await builder.build().run();
 ```
+
+<Aside type="note">
+  In TypeScript AppHosts, the callback context doesn't provide the private key
+  password. Use the `environment` method to set environment variables.
+</Aside>
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddContainer("api", "my-api:latest").
+		WithHttpsCertificateConfiguration(func(ctx aspire.HttpsCertificateConfigurationCallbackAnnotationContext) {
+			// Pass certificate paths as command line arguments
+			args := ctx.Arguments()
+			_ = args.Add("--tls-cert")
+			_ = args.Add(ctx.CertificatePath())
+			_ = args.Add("--tls-key")
+			_ = args.Add(ctx.KeyPath())
+
+			// Or set environment variables
+			env := ctx.Environment()
+			_ = env.Set("TLS_CERT_FILE", ctx.CertificatePath())
+			_ = env.Set("TLS_KEY_FILE", ctx.KeyPath())
+
+			// Use PFX format if the resource requires it
+			_ = env.Set("TLS_PFX_FILE", ctx.PfxPath())
+		})
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+<Aside type="note">
+  In Go AppHosts, the callback context doesn't provide the private key password.
+  Use the `Environment` method to set environment variables.
+</Aside>
 </TabItem>
 </Tabs>
 
@@ -443,6 +558,40 @@ const pythonApp = await builder.addPythonApp("api", "../api", "main.py")
 await builder.build().run();
 ```
 </TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	// Explicitly enable development certificate trust
+	builder.AddJavaScriptApp("frontend", "../frontend").
+		WithDeveloperCertificateTrust(true)
+
+	// Disable development certificate trust
+	builder.AddPythonApp("api", "../api", "main.py").
+		WithDeveloperCertificateTrust(false)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+</TabItem>
 </Tabs>
 
 ### Certificate authority collections
@@ -472,7 +621,7 @@ builder.Build().Run();
 ```
 
 <Aside type="note">
-  This API is not yet available in TypeScript AppHosts.
+  This API is not yet available in TypeScript or Go AppHosts.
 </Aside>
 
 In the preceding example, the certificate bundle is created with custom certificates and then applied to a Node.js application, enabling it to trust those certificates.
@@ -521,6 +670,35 @@ await builder.addNodeApp("api", "../api", "index.js")
 await builder.build().run();
 ```
 </TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddNodeApp("api", "../api", "index.js").
+		WithCertificateTrustScope(aspire.CertificateTrustScopeAppend)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+</TabItem>
 </Tabs>
 
 <Aside type="note">
@@ -562,7 +740,7 @@ builder.Build().Run();
 ```
 
 <Aside type="note">
-  This API is not yet available in TypeScript AppHosts.
+  This API is not yet available in TypeScript or Go AppHosts.
 </Aside>
 
 #### System mode
@@ -594,6 +772,35 @@ await builder.addPythonApp("worker", "../worker", "main.py")
 await builder.build().run();
 ```
 </TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddPythonApp("worker", "../worker", "main.py").
+		WithCertificateTrustScope(aspire.CertificateTrustScopeSystem)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+</TabItem>
 </Tabs>
 
 #### None mode
@@ -623,6 +830,35 @@ await builder.addContainer("service", { image: "myimage", tag: "latest" })
     .withCertificateTrustScope(CertificateTrustScope.None);
 
 await builder.build().run();
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddContainer("service", "myimage").
+		WithCertificateTrustScope(aspire.CertificateTrustScopeNone)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 </TabItem>
 </Tabs>
@@ -661,7 +897,18 @@ builder.Build().Run();
 </TabItem>
 <TabItem id='typescript' label='TypeScript'>
 <Aside type="note">
-  This API is not yet available in TypeScript AppHosts.
+  The `WithCertificateTrustConfiguration` callback isn't available in TypeScript
+  AppHosts. To set environment variables to the certificate bundle and
+  certificate directories paths, use `withCertificateTrustEnvironment` instead.
+  This method can't add command line arguments.
+</Aside>
+</TabItem>
+<TabItem id='go' label='Go'>
+<Aside type="note">
+  The `WithCertificateTrustConfiguration` callback isn't available in Go
+  AppHosts. To set environment variables to the certificate bundle and
+  certificate directories paths, use `WithCertificateTrustEnvironment` instead.
+  This method can't add command line arguments.
 </Aside>
 </TabItem>
 </Tabs>
@@ -680,6 +927,8 @@ Default implementations are provided for Node.js, Python, and container resource
 
 For container resources, you can customize where certificates are stored and accessed using <ApiReference name="Aspire.Hosting.ContainerResourceBuilderExtensions.WithContainerCertificatePaths" />:
 
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
 ```csharp title="AppHost.cs"
 var builder = DistributedApplication.CreateBuilder(args);
 
@@ -691,10 +940,57 @@ builder.AddContainer("api", "myimage")
 
 builder.Build().Run();
 ```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
 
-<Aside type="note">
-  This API is not yet available in TypeScript AppHosts.
-</Aside>
+const builder = await createBuilder();
+
+await builder.addContainer("api", "myimage")
+    .withContainerCertificatePaths({
+        customCertificatesDestination: "/custom/certs/path",
+        defaultCertificateBundlePaths: ["/etc/ssl/certs/ca-certificates.crt"],
+        defaultCertificateDirectoryPaths: ["/etc/ssl/certs"],
+    });
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddContainer("api", "myimage").
+		WithContainerCertificatePaths(
+			aspire.ContainerCertificatePathsCustomCertificatesDestination("/custom/certs/path"),
+			aspire.ContainerCertificatePathsDefaultCertificateBundlePaths([]string{"/etc/ssl/certs/ca-certificates.crt"}),
+			aspire.ContainerCertificatePathsDefaultCertificateDirectoryPaths([]string{"/etc/ssl/certs"}),
+		)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+</TabItem>
+</Tabs>
 
 The `WithContainerCertificatePaths` API accepts three optional parameters:
 
@@ -745,6 +1041,38 @@ const frontend = await builder.addNodeApp("frontend", "../frontend", "index.js")
 await builder.build().run();
 ```
 </TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	// Configure the service to use developer certificate for HTTPS endpoints
+	// and trust the developer certificate for outbound connections (like dashboard telemetry)
+	builder.AddJavaScriptApp("frontend", "../frontend").
+		WithHttpsDeveloperCertificate().    // Server cert for HTTPS endpoints
+		WithDeveloperCertificateTrust(true) // Client trust for dashboard
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+</TabItem>
 </Tabs>
 
 ### Enable HTTPS with custom certificates
@@ -773,7 +1101,7 @@ builder.Build().Run();
 ```
 
 <Aside type="note">
-  This API is not yet available in TypeScript AppHosts.
+  This API is not yet available in TypeScript or Go AppHosts.
 </Aside>
 
 ### Configure Redis with TLS
@@ -813,6 +1141,40 @@ const redisNoTls = await builder.addRedis("cache-notls")
 await builder.build().run();
 ```
 </TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	// Configure Redis to use the developer certificate for TLS
+	builder.AddRedis("cache").
+		WithHttpsDeveloperCertificate()
+
+	// Or disable TLS entirely
+	builder.AddRedis("cache-notls").
+		WithoutHttpsCertificate()
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+</TabItem>
 </Tabs>
 
 ### Disable certificate configuration for specific resources
@@ -844,6 +1206,37 @@ await builder.addPythonModule("api", "./api", "uvicorn")
     .withCertificateTrustScope(CertificateTrustScope.None);    // No client trust config
 
 await builder.build().run();
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	// Disable all automatic certificate configuration
+	builder.AddPythonModule("api", "./api", "uvicorn").
+		WithoutHttpsCertificate().                                  // No server cert config
+		WithCertificateTrustScope(aspire.CertificateTrustScopeNone) // No client trust config
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 </TabItem>
 </Tabs>

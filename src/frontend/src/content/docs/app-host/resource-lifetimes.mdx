@@ -89,6 +89,8 @@ Starting in Aspire 13.5, `WithExplicitStart()` also affects when execution confi
 
 For session-scoped resources (the default lifetime), Aspire defers Developer Control Plane (DCP) registration until you manually start the resource from the dashboard. This means execution configuration callbacks — such as `WithEnvironment(context => ...)` — are **not** evaluated during AppHost startup. They run only when the resource is manually started.
 
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
 ```csharp title="AppHost.cs"
 var builder = DistributedApplication.CreateBuilder(args);
 
@@ -104,15 +106,79 @@ var job = builder.AddExecutable("batch-job", "dotnet", ".", "run", "--project", 
 
 builder.Build().Run();
 ```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// The callback below is NOT evaluated during AppHost startup.
+// It runs only when the resource is manually started from the dashboard.
+await builder
+  .addExecutable('batch-job', 'dotnet', '.', ['run', '--project', 'BatchJob'])
+  .withExplicitStart()
+  .withEnvironmentCallback(async (context) => {
+    // Prompt or compute dynamic configuration at start time
+    const environment = await context.environment();
+    await environment.set('API_KEY', await getApiKey());
+  });
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	// The callback below is NOT evaluated during AppHost startup.
+	// It runs only when the resource is manually started from the dashboard.
+	builder.AddExecutable("batch-job", "dotnet", ".", []string{"run", "--project", "BatchJob"}).
+		WithExplicitStart().
+		WithEnvironmentCallback(func(ctx aspire.EnvironmentCallbackContext) {
+			// Prompt or compute dynamic configuration at start time
+			_ = ctx.Environment().Set("API_KEY", getAPIKey())
+		})
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+
+// getAPIKey is a placeholder. Replace it with code that retrieves your key.
+func getAPIKey() string {
+	return "placeholder-api-key"
+}
+```
+</TabItem>
+</Tabs>
 
 :::note[Placeholder API used for demonstration]
-`GetApiKeyAsync` is a placeholder used to demonstrate deferred, callback-based configuration. Its implementation isn't shown because the relevant behavior is retrieving a value when the callback runs and assigning that value to an environment variable on the target resource.
+`GetApiKeyAsync` (`getApiKey` in TypeScript and `getAPIKey` in Go) is a placeholder used to demonstrate deferred, callback-based configuration. The Go example includes a stub that returns a fixed value so that the program compiles. A real implementation isn't shown because the relevant behavior is retrieving a value when the callback runs and assigning that value to an environment variable on the target resource.
 :::
 
 ### Persistent explicit-start resources
 
 For persistent resources, Aspire must register the resource with the Developer Control Plane (DCP) immediately at startup so it can discover any existing running instance. However, when you manually start a persistent explicit-start resource, Aspire patches the existing DCP resource to start it rather than deleting and recreating it. This means the execution configuration callbacks run once during startup registration and are **not** re-evaluated when you manually start the resource.
 
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
 ```csharp title="AppHost.cs"
 var builder = DistributedApplication.CreateBuilder(args);
 
@@ -131,6 +197,63 @@ var cache = builder.AddContainer("long-lived-cache", "my-cache-image")
 
 builder.Build().Run();
 ```
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Persistent explicit-start resources are registered at startup to detect existing instances.
+// The callback runs during startup registration, not again when manually started.
+await builder
+  .addContainer('long-lived-cache', 'my-cache-image')
+  .withPersistentLifetime()
+  .withExplicitStart()
+  .withEnvironmentCallback(async (context) => {
+    const environment = await context.environment();
+    await environment.set('CACHE_SIZE', '512mb');
+  });
+
+await builder.build().run();
+```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	// Persistent explicit-start resources are registered at startup to detect existing instances.
+	// The callback runs during startup registration, not again when manually started.
+	builder.AddContainer("long-lived-cache", "my-cache-image").
+		WithPersistentLifetime().
+		WithExplicitStart().
+		WithEnvironmentCallback(func(ctx aspire.EnvironmentCallbackContext) {
+			_ = ctx.Environment().Set("CACHE_SIZE", "512mb")
+		})
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+</TabItem>
+</Tabs>
 
 ## Configure a persistent container
 
@@ -178,6 +301,43 @@ await builder.build().run();
 ```
 
 </TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	postgres := builder.AddPostgres("postgres").
+		WithPersistentLifetime().
+		WithDataVolume()
+
+	db := postgres.AddDatabase("inventorydb")
+
+	builder.AddDotnetProject("inventory", "../InventoryService/InventoryService.csproj").
+		WithReference(db)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
 </Tabs>
 
 In the preceding example, the PostgreSQL container persists between AppHost runs, and `WithDataVolume()` stores database data in a named volume that survives container recreation. The `inventory` project references the database as normal.
@@ -217,6 +377,38 @@ await builder.build().run();
 ```
 
 </TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddExecutable("worker", "node", "../worker", []string{"server.js"}).
+		WithHttpEndpoint(aspire.HttpEndpointPort(5050), aspire.HttpEndpointTargetPort(5050)).
+		WithPersistentLifetime()
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
 </Tabs>
 
 The preceding example configures a concrete `port` so the endpoint address is explicit. If you omit the public `port`, Aspire allocates one before the executable starts and reuses it from user secrets on later AppHost runs when user secrets are available.
@@ -249,6 +441,37 @@ const api = await builder.addDotnetProject('api', '../ApiService/ApiService.cspr
 await api.withPersistentLifetime();
 
 await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddDotnetProject("api", "../ApiService/ApiService.csproj").
+		WithPersistentLifetime()
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 
 </TabItem>
@@ -300,6 +523,41 @@ await builder.build().run();
 ```
 
 </TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	database := builder.AddPostgres("postgres").
+		WithPersistentLifetime().
+		WithDataVolume()
+
+	builder.AddExecutable("companion", "dotnet", "../Companion", []string{"Companion.dll"}).
+		WithLifetimeOf(database)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
 </Tabs>
 
 The dependent resource's lifetime is evaluated when Aspire prepares the application model, so later changes to the source resource's lifetime are reflected by the dependent resource.
@@ -344,6 +602,51 @@ await builder.build().run();
 ```
 
 </TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+	"strconv"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	value, err := builder.GetConfiguration().GetConfigValue("RESOURCE_PARENT_PROCESS_ID")
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if value == nil {
+		log.Fatal("RESOURCE_PARENT_PROCESS_ID isn't set")
+	}
+
+	parentProcessID, err := strconv.Atoi(*value)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	builder.AddExecutable("scoped-worker", "node", "../worker", []string{"server.js"}).
+		WithParentProcessLifetime(parentProcessID)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
 </Tabs>
 
 The parent process ID must be greater than zero and identify a running process.
@@ -380,6 +683,38 @@ await postgres.withLifetime(ContainerLifetime.Persistent);
 await postgres.withDataVolume();
 
 await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddPostgres("postgres").
+		WithLifetime(aspire.ContainerLifetimePersistent).
+		WithDataVolume()
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 
 </TabItem>
@@ -445,6 +780,38 @@ await builder.build().run();
 ```
 
 </TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddPostgres("postgres").
+		WithPersistentLifetime().
+		WithContainerName("my-shared-postgres")
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
 </Tabs>
 
 When you specify a custom container name, Aspire first checks if a container with that name already exists. If a container with that name exists and was previously created by Aspire, it follows the normal persistent container behavior and can be automatically recreated if the configuration changes. If a container with that name exists but wasn't created by Aspire, it won't be managed or recreated by the AppHost. If no container with the custom name exists, Aspire creates a new one.
@@ -504,6 +871,38 @@ const builder = await createBuilder();
 const postgres = await builder.addPostgres('postgres');
 await postgres.withPersistentLifetime();
 await postgres.withDataVolume();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.AddPostgres("postgres").
+		WithPersistentLifetime().
+		WithDataVolume()
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 
 </TabItem>
