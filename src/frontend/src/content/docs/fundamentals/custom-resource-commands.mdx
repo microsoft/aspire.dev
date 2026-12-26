@@ -1476,8 +1476,8 @@ For more control over progress behavior, including custom work callbacks and pro
 
 ## Process-backed resource commands
 
-:::caution[Experimental API]
-<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithProcessCommand" /> is experimental and requires opting in to the [`ASPIREPROCESSCOMMAND001`](/diagnostics/aspireprocesscommand001/) diagnostic suppression. The API shape may change before it stabilizes.
+:::note[Stable API]
+<ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithProcessCommand" /> and its related types no longer require suppressing [`ASPIREPROCESSCOMMAND001`](/diagnostics/aspireprocesscommand001/). Only the deprecated polyglot `withProcessCommandFactory` export remains experimental.
 :::
 
 The `WithProcessCommand` API provides a reusable helper for the common pattern of exposing a local-tool invocation as a resource command. Instead of managing process start, stdout/stderr capture, and cancellation yourself inside a `WithCommand` callback, `WithProcessCommand` does that for you:
@@ -1500,8 +1500,6 @@ The simplest form takes the executable and an argument array directly:
 <TabItem id="csharp" label="C#">
 
 ```csharp title="AppHost.cs"
-#pragma warning disable ASPIREPROCESSCOMMAND001
-
 var builder = DistributedApplication.CreateBuilder(args);
 
 builder.AddRedis("cache")
@@ -1548,7 +1546,6 @@ When the command arguments depend on runtime context — for example, a dataset 
 <TabItem id="csharp" label="C#">
 
 ```csharp title="AppHost.cs"
-#pragma warning disable ASPIREPROCESSCOMMAND001
 #pragma warning disable ASPIREINTERACTION001
 
 using Aspire.Hosting.ApplicationModel;
@@ -1633,7 +1630,7 @@ await builder.build().run();
 </TabItem>
 </Tabs>
 
-In C#, the callback overload receives an `ExecuteCommandContext`. In TypeScript, `withProcessCommandFactory` receives the same execution context and returns the process specification. The dashboard renders the configured arguments as a prompt dialog before starting the process, and the entered values are available through the command context.
+In C#, the callback overload receives an `ExecuteCommandContext`. In TypeScript, the deprecated `withProcessCommandFactory` export (still experimental) receives the same execution context and returns the process specification. The dashboard renders the configured arguments as a prompt dialog before starting the process, and the entered values are available through the command context.
 
 To run a seed program that needs a database's connection information, you can add it as a resource instead of a command. For an example, see [Seed a database in a dashboard REPL terminal](/fundamentals/database-patterns/#seed-a-database-in-a-dashboard-repl-terminal).
 
@@ -1645,7 +1642,7 @@ The following configuration options are available for the process to run. In C#,
 - **Arguments** — a list of arguments passed to the process. Each entry is treated as a separate argument, so no shell quoting or escaping is needed.
 - **Environment variables** — additional key/value pairs set in the child process's environment.
 - **Inherit environment variables** — whether the child process inherits the AppHost process's environment variables. Defaults to `true`.
-- **Standard input content** — optional text written to the process's stdin immediately after it starts.
+- **Standard input content** — optional text written to the process's stdin after it starts. A platform newline is appended and stdin is then closed. Input is delivered asynchronously, so cancelling a command works even when the process never reads stdin.
 - **Working directory** — the directory the process starts in. Defaults to the AppHost directory if not specified.
 - **Kill entire process tree** — whether cancellation and disposal should terminate the whole child process tree. Defaults to `true`.
 
@@ -1653,7 +1650,7 @@ The following configuration options are available for the process to run. In C#,
 
 The following options control how `WithProcessCommand` handles the process result. In C#, set them on `ProcessCommandOptions`. In TypeScript, provide them in the same options object as the process configuration for `withProcessCommand`, or in the fourth argument to `withProcessCommandFactory`.
 
-- **Max output line count** — the maximum number of combined stdout/stderr lines captured and returned as the command result. Defaults to 50. Lines beyond this limit are silently discarded (oldest lines first).
+- **Max output line count** — the maximum number of combined stdout/stderr lines captured and returned as the command result. Defaults to 50. Lines beyond this limit are silently discarded (oldest lines first). This is a line-count bound only; it doesn't limit the total bytes or the length of individual lines, and captured output can still contain secrets.
 - **Display immediately** — when `true` (the default), the captured output is automatically shown in the dashboard as soon as the command finishes.
 - **Success exit codes** — the list of process exit codes that are treated as a successful command invocation. Defaults to `[0]`.
 
