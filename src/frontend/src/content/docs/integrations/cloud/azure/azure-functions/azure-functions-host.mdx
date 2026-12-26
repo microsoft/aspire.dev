@@ -437,6 +437,40 @@ functions := builder.AddAzureFunctionsProject("functions", "../MyFunctions/MyFun
 </TabItem>
 </Tabs>
 
+## Correlate .NET isolated worker traces
+
+The Functions host and the .NET isolated worker emit telemetry from separate processes. To correlate a host invocation with worker traces and logs in the Aspire dashboard, configure OpenTelemetry in both processes. Make these changes in the Functions app, not in the AppHost.
+
+1. In the Functions app's `host.json`, add `"telemetryMode": "OpenTelemetry"` as a top-level property. Keep your existing host settings.
+
+   ```json title="host.json"
+   {
+     "version": "2.0",
+     "telemetryMode": "OpenTelemetry"
+   }
+   ```
+
+1. From the Functions project directory, add the worker OpenTelemetry package:
+
+   ```bash
+   dotnet add package Microsoft.Azure.Functions.Worker.OpenTelemetry
+   ```
+
+1. In the Functions app's `Program.cs`, keep the existing Functions startup configuration and add the worker OpenTelemetry registration before building the app:
+
+   ```csharp title="Program.cs"
+   using Microsoft.Azure.Functions.Worker.OpenTelemetry;
+   using Microsoft.Extensions.DependencyInjection;
+
+   // After configuring the Functions worker:
+   builder.AddServiceDefaults();
+   builder.Services.AddOpenTelemetry().UseFunctionsWorkerDefaults();
+   ```
+
+`AddServiceDefaults()` configures the OTLP exporter when Aspire provides the dashboard endpoint, but doesn't register Functions-specific worker instrumentation. If your app already calls `AddServiceDefaults()`, keep that call and add only the worker registration. Reuse the Service Defaults exporter for the local dashboard instead of registering a second one.
+
+Run the AppHost, invoke an HTTP-triggered function, and open the **Traces** page in the Aspire dashboard. Check that the Functions host invocation and worker spans appear under the same trace ID. For Application Insights or other destinations, see [Use OpenTelemetry with Azure Functions](https://learn.microsoft.com/azure/azure-functions/opentelemetry-howto).
+
 ## TypeScript and JavaScript Functions apps
 
 :::caution[Experimental APIs]
