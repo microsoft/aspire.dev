@@ -169,6 +169,32 @@ builder.Build().Run();
 
 The preceding code configures the project image as an OCI archive, then uses the `AddComputeEnvironment` extension method to add the `ComputeEnvironmentResource` to the application model.
 
+#### Archive output path and image name
+
+When `Destination` is `ContainerImageDestination.Archive`, the same options apply to .NET projects and to resources built from a Dockerfile (for example, with `WithDockerfile`):
+
+- **`OutputPath` as a directory:** the archive is written to the directory as `<name>-<tag>.tar`.
+- **`OutputPath` as a file:** a path with a file extension that isn't an existing directory is used as the archive file itself, such as `artifacts/images/worker.tar`. Aspire creates the parent directory if needed. Compressed extensions such as `.tar.gz` and `.tgz` log a warning because the archive is still an uncompressed tar.
+- **`LocalImageName` and `LocalImageTag`:** when `OutputPath` is set, these values determine the `--tag`, the archive file name, and the image reference inside the archive. Builds that load the image into the container runtime keep the resource's container image name instead.
+
+```csharp title="AppHost.cs"
+builder.AddContainer("worker", "worker")
+    .WithDockerfile("../Worker")
+    .WithContainerBuildOptions(options =>
+    {
+        options.Destination = ContainerImageDestination.Archive;
+        options.OutputPath = Path.Combine(
+            builder.AppHostDirectory,
+            "artifacts",
+            "images",
+            "worker.tar");
+        options.LocalImageName = "contoso/worker";
+        options.LocalImageTag = "1.0.0";
+    });
+```
+
+`ContainerImageReference` reports the path and image name and tag that the build actually wrote. When no callback sets `LocalImageName` or `LocalImageTag`, the Dockerfile image name and tag are used. A registry port, such as `localhost:5000/app`, isn't treated as a tag.
+
 ### Publish pipeline step
 
 The publish step callback can build container images and generate deployment artifacts:
