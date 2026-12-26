@@ -32,6 +32,24 @@ Search queries support free-text fragments, field qualifiers, attribute qualifie
 
 All terms are AND'd: every fragment and qualifier must independently match.
 
+## Qualifier values and comparisons
+
+The Dashboard checks every qualifier in a search. A qualifier that can't match anything is rejected with an error that names the qualifier and says why, instead of silently returning no results (or, when negated, every result). The CLI shows the Dashboard's message and exits with an invalid-command exit code. The same check applies to the `list_structured_logs`, `list_trace_structured_logs`, and `list_traces` MCP tools.
+
+| Qualifier | `field:value` | `field:>value` and other comparisons |
+|-----------|---------------|--------------------------------------|
+| `severity` (alias `level`), structured logs | Part of a level name. `severity:warn` matches Warning, and `severity:None` matches unspecified severity. | Compares levels, for example `severity:>=Warning`. Requires a full level name. Unspecified severity never matches, even when negated. |
+| `status` and `kind`, spans | Part of a status or kind name. | Rejected. |
+| `duration`, spans | Rejected. | A number of milliseconds. |
+| `timestamp` | Rejected. | A date or date and time. |
+| Other fields and `@attributes` | Any text. | Rejected. |
+
+For example, `severity:Warnng`, `duration:>abc`, `duration:100`, `timestamp:2026-01-15`, `status:Okay`, and `message:>x` are all rejected.
+
+:::note
+Validation happens in the Dashboard, so the CLI only reports these errors when connected to a Dashboard that includes this check. An older Dashboard returns an empty or unfiltered result for an invalid search, as before.
+:::
+
 ## Timestamp qualifier
 
 Use the `timestamp` field qualifier to narrow structured logs, traces, and spans to a specific date/time range. The qualifier accepts ISO 8601 date or date/time strings together with a comparison operator:
