@@ -16,7 +16,10 @@ const OFFICIAL_RELEASE_FEED_QUERIES = ['Aspire.'];
 const COMMUNITY_TOOLKIT_QUERIES = ['CommunityToolkit.Aspire'];
 // Third-party packages whose IDs don't start with `Aspire.` or `CommunityToolkit.Aspire`.
 // They are fetched by exact package ID and must still be verified and non-deprecated.
-export const THIRD_PARTY_PACKAGES = ['Particular.Aspire.Hosting.ServicePlatform'];
+export const THIRD_PARTY_PACKAGES = [
+  'AspNetDebugDashboard.Aspire',
+  'Particular.Aspire.Hosting.ServicePlatform',
+];
 // Packages whose docs target a prerelease that is newer than the latest stable release, so
 // the newest prerelease is selected instead of the older stable version.
 const PRERELEASE_PREFERRED_PACKAGES = new Set([
