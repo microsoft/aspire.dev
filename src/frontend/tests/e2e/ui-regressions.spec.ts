@@ -572,7 +572,6 @@ test('footer preferences persist theme and keyboard style selections', async ({ 
   await expect
     .poll(() => page.evaluate(() => document.documentElement.dataset.theme))
     .toBe('light');
-  await expect(page.locator('#aspire-theme-transition')).toBeAttached();
   await expectMatchingPreferenceSurfaces();
 
   await languageTrigger.click();
@@ -974,29 +973,10 @@ test('latest theme request wins when a skipped transition update runs late', asy
     .toBe('light');
 });
 
-test('enabling reduced motion removes visible Aspiry artwork', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.addInitScript(() => {
-    localStorage.setItem('starlight-theme', 'light');
-  });
-  await page.goto('/get-started/aspire-vscode-extension/');
-  await dismissCookieConsentIfVisible(page);
-
-  const themeToggle = page.locator('#footer-theme-toggle');
-  await themeToggle.getByRole('radio', { name: 'Dark' }).click();
-  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
-  await themeToggle.getByRole('radio', { name: 'Light' }).click();
-  await expect(page.locator('.aspire-theme-aspiry')).toHaveCount(1);
-
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-
-  await expect(page.locator('.aspire-theme-aspiry')).toHaveCount(0);
-});
-
-test('theme reveal masks both the root and named sidebar snapshots', async ({ page }) => {
+test('theme change sinks the page and reveals the new theme in a wave', async ({ page }) => {
   test.skip(
     page.viewportSize()?.width !== 1440,
-    'The named View Transition snapshot contract only needs one Chromium viewport.'
+    'The View Transition snapshot contract only needs one Chromium viewport.'
   );
 
   await page.addInitScript(() => {
@@ -1006,128 +986,39 @@ test('theme reveal masks both the root and named sidebar snapshots', async ({ pa
   await dismissCookieConsentIfVisible(page);
   await page.addStyleTag({
     content: `
-      html[data-aspire-theme-transition]::view-transition-new(root),
-      html[data-aspire-theme-transition]::view-transition-new(aspire-sidebar) {
+      html[data-aspire-theme-transition]::view-transition-new(root) {
         animation-duration: 5s !important;
       }
     `,
   });
 
   await page.locator('#footer-theme-toggle').getByRole('radio', { name: 'Dark' }).click();
-  await expect
-    .poll(() =>
-      page.evaluate(() => document.documentElement.hasAttribute('data-aspire-theme-transition'))
-    )
-    .toBe(true);
 
+  // The page is drawn into the sinkhole before the theme turns.
+  await expect(page.locator('canvas.aspire-theme-sink')).toHaveCount(1);
+
+  // The theme turns inside a View Transition, behind the wave.
+  await expect(page.locator('.aspire-theme-band')).toHaveCount(1);
   const snapshots = await page.evaluate(() => {
     const root = document.documentElement;
-    const readSnapshot = (pseudo: string) => {
-      const style = getComputedStyle(root, pseudo);
-      return {
-        animationName: style.animationName,
-        maskImage: style.maskImage,
-      };
-    };
-
+    const newRoot = getComputedStyle(root, '::view-transition-new(root)');
     return {
-      newRoot: readSnapshot('::view-transition-new(root)'),
-      newSidebar: readSnapshot('::view-transition-new(aspire-sidebar)'),
-      oldRoot: readSnapshot('::view-transition-old(root)'),
-      oldSidebar: readSnapshot('::view-transition-old(aspire-sidebar)'),
+      newAnimation: newRoot.animationName,
+      newMask: newRoot.maskImage,
+      sidebarName: getComputedStyle(document.getElementById('starlight__sidebar')!)
+        .viewTransitionName,
     };
   });
 
-  expect(snapshots.newRoot.animationName).toBe('aspire-theme-reveal');
-  expect(snapshots.newSidebar.animationName).toBe('aspire-theme-reveal');
-  expect(snapshots.newRoot.maskImage).toContain('data:image/svg+xml');
-  expect(snapshots.newSidebar.maskImage).toBe(snapshots.newRoot.maskImage);
-  expect(snapshots.oldRoot.animationName).toBe('none');
-  expect(snapshots.oldSidebar.animationName).toBe('none');
-});
+  expect(snapshots.newAnimation).toBe('aspire-theme-wave');
+  expect(snapshots.newMask).toContain('radial-gradient');
+  expect(snapshots.sidebarName).toBe('none');
 
-test('quick reverse theme changes vary Aspiry placement and gesture', async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem('starlight-theme', 'light');
+  // Once it settles the page is left as it was, in the new theme.
+  await expect(page.locator('canvas.aspire-theme-sink, .aspire-theme-band')).toHaveCount(0, {
+    timeout: 10_000,
   });
-  await page.goto('/get-started/aspire-vscode-extension/');
-  await dismissCookieConsentIfVisible(page);
-
-  await page.locator('#aspire-theme-transition').evaluate((host) => {
-    host.setAttribute(
-      'data-sunglasses-src',
-      'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" id="sunglasses"/%3E'
-    );
-    host.setAttribute(
-      'data-night-vision-src',
-      'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" id="night-vision"/%3E'
-    );
-  });
-
-  await page.evaluate(async () => {
-    const transitionApi = (
-      window as Window & {
-        AspireThemeTransition: {
-          setTheme: (theme: 'light' | 'dark', origin: { x: number; y: number }) => void;
-        };
-      }
-    ).AspireThemeTransition;
-    const waitForTheme = (theme: 'light' | 'dark') =>
-      new Promise<void>((resolve) => {
-        const checkTheme = () => {
-          if (document.documentElement.dataset.theme === theme) {
-            resolve();
-          } else {
-            requestAnimationFrame(checkTheme);
-          }
-        };
-        checkTheme();
-      });
-
-    transitionApi.setTheme('dark', { x: innerWidth / 2, y: innerHeight / 2 });
-    await waitForTheme('dark');
-    await new Promise((resolve) => setTimeout(resolve, 2_200));
-    transitionApi.setTheme('light', { x: innerWidth / 2, y: innerHeight / 2 });
-  });
-
-  const aspiry = page.locator('.aspire-theme-aspiry');
-  await expect(aspiry).toHaveAttribute('src', /sunglasses/);
-  await expect(aspiry).toHaveAttribute(
-    'data-placement',
-    /^(bottom-left|bottom-center|bottom-right|left|right|top-left|top-right)$/
-  );
-  await expect(aspiry).toHaveAttribute('data-gesture', /^(bob|tilt|wiggle)$/);
-  await expect(aspiry).toHaveCSS('animation-duration', '5s, 5s');
-  const firstVariation = await aspiry.evaluate((image) => ({
-    gesture: image.dataset.gesture,
-    placement: image.dataset.placement,
-  }));
-
-  await page.evaluate(() => {
-    (
-      window as Window & {
-        AspireThemeTransition: {
-          setTheme: (theme: 'dark', origin: { x: number; y: number }) => void;
-        };
-      }
-    ).AspireThemeTransition.setTheme('dark', {
-      x: innerWidth / 2,
-      y: innerHeight / 2,
-    });
-  });
-
-  await expect(aspiry).toHaveCount(0);
-  await expect(aspiry).toHaveCount(1);
-  await expect(aspiry).toHaveAttribute('src', /night-vision/);
-  const secondVariation = await aspiry.evaluate((image) => ({
-    gesture: image.dataset.gesture,
-    placement: image.dataset.placement,
-  }));
-  expect(secondVariation.gesture).not.toBe(firstVariation.gesture);
-  expect(secondVariation.placement).not.toBe(firstVariation.placement);
-
-  await aspiry.dispatchEvent('click');
-  await expect(aspiry).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
 });
 
 test('terminal tabs stay synced between pages', async ({ page }) => {
