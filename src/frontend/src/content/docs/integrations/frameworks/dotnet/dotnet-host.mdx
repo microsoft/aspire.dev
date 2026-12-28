@@ -373,6 +373,28 @@ For other publishing models:
 File-based apps retain the SDK's publishing defaults, including Native AOT. Native AOT can't cross-compile between operating systems, so publishing a Linux container from Windows or macOS can fail. To retain Native AOT, publish on the target operating system. If you intentionally choose framework-dependent publishing instead, set `#:property PublishAot=false` in the `.cs` app. See [Native AOT cross-compilation](https://learn.microsoft.com/dotnet/core/deploying/native-aot/cross-compile).
 :::
 
+### Publish to a container archive
+
+Set `Destination = ContainerImageDestination.Archive` in `WithContainerBuildOptions` to write the image to an archive instead of a registry or the local runtime:
+
+```csharp
+var server = builder.AddDotnetProject("server", "../Server/Server.csproj")
+    .WithContainerBuildOptions(options =>
+    {
+        options.Destination = ContainerImageDestination.Archive;
+        options.ImageFormat = ContainerImageFormat.Oci;
+        options.OutputPath = Path.Combine(builder.AppHostDirectory, "images");
+    });
+```
+
+- **File or directory:** An `OutputPath` with an extension is a file. A path without an extension, ending in a directory separator, or naming an existing directory is a directory. Aspire writes `<image-name>.tar` into it, and flattens registry-qualified names into a single file name (for example, `team/program` becomes `team-program.tar`).
+- **Uncompressed:** The archive is always an uncompressed tar. If you set an explicit `.gz` or `.tgz` file name, Aspire uses it as-is and logs a warning that the archive isn't compressed.
+- **OCI on Docker:** `ContainerImageFormat.Oci` is supported with Docker Engine 25 or later when you use `PublishWithContainerFiles`. Aspire verifies that the saved archive contains an OCI layout (`oci-layout` and `index.json`).
+
+:::caution[Breaking change]
+When `OutputPath` is a directory, the archive file name changed. Without `PublishWithContainerFiles`, the .NET SDK previously wrote `<image-name>.tar.gz` (an uncompressed tar despite the name). With `PublishWithContainerFiles`, Aspire previously wrote `<image-name>-<tag>.tar`. Starting with Aspire 17.1 both now write `<image-name>.tar`. Update any CI steps, scripts, or manifests that read the old name, or set `OutputPath` to an explicit file name.
+:::
+
 ## See also
 
 - [.NET documentation](https://learn.microsoft.com/dotnet/)
