@@ -1,0 +1,369 @@
+---
+title: Deploy RavenDB to RavenDB Cloud
+seoTitle: 'Deploy the Aspire RavenDB server to RavenDB Cloud'
+description: Learn how the Aspire RavenDB Cloud hosting integration creates or finds a RavenDB Cloud product during aspire deploy and gives every app its node URLs and a client certificate of its own.
+---
+
+import { Image } from 'astro:assets';
+import { Aside, Badge, Tabs, TabItem } from '@astrojs/starlight/components';
+import LearnMore from '@components/LearnMore.astro';
+import OsAwareTabs from '@components/OsAwareTabs.astro';
+import ravendbIcon from '@assets/icons/ravendb-icon.png';
+
+<Badge text="⭐ Community Toolkit" variant="tip" size="large" />
+
+<Image
+  src={ravendbIcon}
+  alt="RavenDB logo"
+  width={100}
+  height={100}
+  fit="contain"
+  class:list={'float-inline-left icon'}
+  data-zoom-off
+/>
+
+The Aspire RavenDB Cloud hosting integration publishes the RavenDB server resource from the [RavenDB hosting integration](../ravendb-host/) to [RavenDB Cloud](https://cloud.ravendb.net). `aspire run` keeps starting the local RavenDB container. `aspire deploy` creates or finds a RavenDB Cloud product and hands every app that references the server the product's node URLs and a client certificate of its own.
+
+A _product_ is RavenDB Cloud's name for one RavenDB cluster with its nodes, storage and network rules.
+
+<Aside type="note">
+  The package is a preview, so its API may still change. It supports apps
+  deployed with [Docker Compose](/deployment/docker-compose/) only, see [Known
+  limitations](#known-limitations).
+</Aside>
+
+## Prerequisites
+
+- **A RavenDB Cloud API key.** Create it in the RavenDB Cloud portal, see [Cloud: API](https://docs.ravendb.net/cloud/cloud-api). The key acts as the account owner on every product of the account, so keep it in a secret parameter and never in source control. Keys expire after at most 12 months.
+- **A Docker Compose environment.** The apps that use the server must be deployed with Docker Compose, and `aspire deploy` must run where Docker can start them.
+- **Allowed IP ranges.** RavenDB Cloud accepts connections only from a product's allowed IP ranges: the machine or CI runner that runs `aspire deploy`, and the host that runs the apps. See [Network access](#network-access).
+
+## Installation
+
+Install the [📦 CommunityToolkit.Aspire.Hosting.RavenDB.Cloud](https://nuget.org/packages/CommunityToolkit.Aspire.Hosting.RavenDB.Cloud) NuGet package in the AppHost:
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.RavenDB.Cloud
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```bash title="Terminal"
+aspire add CommunityToolkit.Aspire.Hosting.RavenDB.Cloud
+```
+
+Or add the package manually. The package ships only prerelease versions, and the `*` version that most package references use selects only stable releases, so name a prerelease version:
+
+```xml title="AppHost.csproj"
+<PackageReference Include="CommunityToolkit.Aspire.Hosting.RavenDB.Cloud" Version="<prerelease-version>" />
+```
+
+Replace `<prerelease-version>` with the latest prerelease version listed on NuGet.
+
+</TabItem>
+</Tabs>
+
+The methods are exported to every AppHost language. The toolkit tests them from C# and TypeScript, which this page shows; Go AppHosts are in preview and untested with this package.
+
+<LearnMore>
+  Learn more about [`aspire add`](/reference/cli/commands/aspire-add/) in the
+  command reference.
+</LearnMore>
+
+## Publish the RavenDB server to RavenDB Cloud
+
+Add a Docker Compose environment and a secret parameter for the API key, then publish the RavenDB server to RavenDB Cloud with a product name and a spec:
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+import {
+  createBuilder,
+  RavenDBCloudDiskLayout,
+  RavenDBCloudProvider,
+  RavenDBCloudStorageType,
+} from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+await builder.addDockerComposeEnvironment('compose');
+
+const apiKey = await builder.addParameter('ravendb-cloud-api-key', {
+  secret: true,
+});
+
+const ravendb = await builder.addRavenDB('ravendb').publishAsRavenDBCloud(
+  apiKey,
+  'shop-production',
+  async (spec) => {
+    await spec.production(
+      RavenDBCloudProvider.Azure, // provider
+      'westeurope', // region
+      'P20', // instance type
+      128, // disk size in GB
+      RavenDBCloudStorageType.SsdStandard, // storage type
+      RavenDBCloudDiskLayout.SingleDataDisk, // disk layout
+      'Stable72' // release channel
+    );
+  },
+  {
+    configure: async (cloud) => {
+      await cloud.withAllowedIps(['203.0.113.0/24']);
+    },
+  }
+);
+
+const orders = await ravendb.addDatabase('orders', { ensureCreated: true });
+
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj');
+await api.withReference(orders);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+using CommunityToolkit.Aspire.Hosting.RavenDB.Cloud;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDockerComposeEnvironment("compose");
+
+var apiKey = builder.AddParameter("ravendb-cloud-api-key", secret: true);
+
+var ravendb = builder.AddRavenDB("ravendb")
+    .PublishAsRavenDBCloud(
+        apiKey,
+        productName: "shop-production",
+        RavenDBCloudSpec.Production(
+            RavenDBCloudProvider.Azure,
+            region: "westeurope",
+            instanceType: "P20",
+            diskSizeInGb: 128,
+            RavenDBCloudStorageType.SsdStandard,
+            RavenDBCloudDiskLayout.SingleDataDisk,
+            releaseChannel: "Stable72"),
+        cloud => cloud.WithAllowedIps("203.0.113.0/24"));
+
+var orders = ravendb.AddDatabase("orders", ensureCreated: true);
+
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(orders);
+
+builder.Build().Run();
+```
+
+</TabItem>
+</Tabs>
+
+Both samples set the same things. In C# the spec is a value and the options a lambda; in TypeScript the spec is filled in a callback and the options go in `configure`.
+
+The app uses the [RavenDB client integration](../ravendb-connect/) as it does locally; its code does not change.
+
+The product name is the product's identity: every deployment, from any machine, finds the product by it. Give every environment a name of its own, for example built from the environment's name, so that a staging deployment never changes the production product.
+
+## Choose a spec
+
+Everything that decides the cost of the product and where its data lives is explicit, and nothing has a default:
+
+- **Tier**: `Development` (one node, no automatic backups) or `Production` (three nodes and automatic backups), chosen by the factory method: `RavenDBCloudSpec.Development` or `RavenDBCloudSpec.Production` (`spec.development` or `spec.production` in TypeScript). Both take the same arguments.
+- **Provider and region**: the provider's own region code, such as `eu-central-1` on AWS or `westeurope` on Azure.
+- **Instance type**: RavenDB Cloud's name, such as `Dev10` or `P20`.
+- **Disk size, storage type and disk layout**: the layout says where the data lives, `SingleDataDisk` on a data disk of its own or `RootOnly` on the instance's system disk. RavenDB Cloud decides which layouts a tier and instance type allow.
+- **Release channel**: such as `Stable72`, which follows RavenDB 7.2.
+- **IOPS and throughput**: optional, for premium disks.
+
+To see what you can choose, run the plan. It only reads: nothing is created or changed. It checks the spec against what RavenDB Cloud offers the account in that region and lists the valid values for anything that is not offered, here for an instance type `P99` that doesn't exist:
+
+```bash title="Terminal"
+aspire do ravendb-cloud-plan-ravendb
+```
+
+```text title="Output"
+instance type 'P99' is not offered for the Production tier in Azure westeurope. Offered: P10 (2 vCPU, ...), P20 (...), ...
+```
+
+## The plan and approving changes
+
+Every deployment starts with a plan, before anything is built or changed. The plan prints one line per decision:
+
+| Line                         | Meaning                                                                                                                                                                                                       |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create`                     | There is no product with the name; the deployment creates it from the spec.                                                                                                                                   |
+| `no changes`                 | The product matches the spec.                                                                                                                                                                                 |
+| `change`                     | The product differs in something RavenDB Cloud can change (instance type, disk size, storage type, IOPS, throughput). The deployment stops unless the change is approved.                                     |
+| `impossible`                 | The tier, provider, region, release channel or disk layout differ, or the disk would shrink or grow to a size RavenDB Cloud doesn't offer for it. RavenDB Cloud cannot change these, so the deployment stops. |
+| `allowed IPs`, `unreachable` | A declared IP range is not allowed on the product, or the product does not answer this machine.                                                                                                               |
+| `no target`                  | An app that references the server is not deployed with Docker Compose.                                                                                                                                        |
+
+Approve changes with the `RavenDB__Cloud__ApproveChanges` environment variable:
+
+<OsAwareTabs syncKey="terminal">
+<div slot="unix">
+
+```bash title="Approve the planned changes"
+RavenDB__Cloud__ApproveChanges=true aspire deploy
+```
+
+</div>
+<div slot="windows">
+
+```powershell title="Approve the planned changes"
+$env:RavenDB__Cloud__ApproveChanges="true"; aspire deploy
+```
+
+</div>
+</OsAwareTabs>
+
+The deployment reads the approval only from the environment of the process that runs it, never from `appsettings.json`, user secrets or the AppHost, so no committed file can approve future changes. In CI, set it only in a manually approved job.
+
+## Attach to an existing product
+
+To use a product that already exists, possibly shared with other AppHosts, attach to it instead. The deployment never creates, changes or terminates an attached product, and the client name keeps this AppHost's certificates apart from those of other clients:
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const ravendb = await builder
+  .addRavenDB('ravendb')
+  .publishAsExistingRavenDBCloud(apiKey, 'shared-production', 'shop');
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+var ravendb = builder.AddRavenDB("ravendb")
+    .PublishAsExistingRavenDBCloud(apiKey, productName: "shared-production", clientName: "shop");
+```
+
+</TabItem>
+</Tabs>
+
+Attaching is what the AppHost declares, not a permission: the API key can manage every product of the account.
+
+## Network access
+
+RavenDB Cloud accepts connections only from a product's allowed IP ranges, and the Cloud API sets them only when it creates a product. A product the deployment creates gets the ranges declared with `WithAllowedIps` (`withAllowedIps` in TypeScript). On every deployment the plan checks that each declared range is allowed on the product and that the product answers the machine that deploys. Add missing ranges in the RavenDB Cloud portal.
+
+<Aside type="caution">
+  Keep the ranges narrow. An address inside them is stopped only by the
+  certificates, so the plan warns about an IPv4 range wider than /16 or an IPv6
+  range wider than /48.
+</Aside>
+
+## What apps receive
+
+Every resource that references the server or one of its databases gets:
+
+- `ConnectionStrings__<name>`: the URLs of the product's nodes, separated by commas, so that the app reaches the cluster while one node is down. A reference to a database adds the database name.
+- `Aspire__RavenDB__Client__<name>__CertificateBase64`: its own client certificate as base64-encoded .pfx content, under the same name as the connection string. When the app uses no other RavenDB server, the certificate also goes to `Aspire__RavenDB__Client__CertificateBase64`.
+
+`CertificateBase64` was added to the [RavenDB client integration](../ravendb-connect/) together with this package, after version 17.0.0. Update the client integration in the apps to the same toolkit version as this package: earlier versions ignore the certificate.
+
+Apps in other languages get the same values as [connection properties](../ravendb-connect/#connection-properties): `<NAME>_URI` holds the node URLs, separated by commas, and a reference to a database adds `<NAME>_DATABASE`. `<NAME>_HOST` and `<NAME>_PORT` are not set for a RavenDB Cloud product. The certificate arrives in the same `CertificateBase64` variable; decode it and hand it to the app's RavenDB client.
+
+The certificate grants admin access to the databases the app references, and nothing else. Databases declared with `ensureCreated` are created by the deployment. Every deployment issues new certificates and revokes the previous ones once the apps run with the new ones.
+
+With Docker Compose the values are written to `aspire-output/.env.<environment>` in plain text on the machine that runs `aspire deploy`: protect that machine, keep `aspire-output/` out of source control, and do not upload it as a CI artifact.
+
+## Pipeline steps
+
+For a server named `ravendb`, the integration adds these steps to the [deployment pipeline](/deployment/pipelines/):
+
+| Step                                 | What it does                                                                         |
+| ------------------------------------ | ------------------------------------------------------------------------------------ |
+| `ravendb-cloud-plan-ravendb`         | Shows the plan and stops the deployment on a blocking line.                          |
+| `ravendb-cloud-provision-ravendb`    | Creates or changes the product and waits until it is active.                         |
+| `ravendb-cloud-databases-ravendb`    | Creates the databases declared with `ensureCreated`.                                 |
+| `ravendb-cloud-certificates-ravendb` | Issues every app its certificate.                                                    |
+| `ravendb-cloud-cleanup-ravendb`      | Revokes the certificates the apps no longer use, after `docker compose up`.          |
+| `ravendb-cloud-destroy-ravendb`      | In `aspire destroy`, revokes the certificates, or terminates the product when asked. |
+
+<LearnMore>
+  Learn more about [`aspire do`](/reference/cli/commands/aspire-do/) and
+  [`aspire deploy`](/reference/cli/commands/aspire-deploy/) in the command
+  reference.
+</LearnMore>
+
+## Destroy
+
+Terminating a product deletes its data, so `aspire destroy` terminates it only when the AppHost sets `TerminateOnDestroy` (`terminateOnDestroy` in TypeScript) in the options of the publish call; it is off by default. Before terminating, destroy names the product and refuses one whose tier, provider, region, release channel or instance type differ from the AppHost. A product the AppHost attaches to is never terminated.
+
+<Tabs syncKey="aspire-lang">
+<TabItem id="typescript" label="TypeScript">
+
+```typescript title="apphost.mts"
+const ravendb = await builder.addRavenDB('ravendb').publishAsRavenDBCloud(
+  apiKey,
+  'shop-production',
+  async (spec) => {
+    // The spec, as in the first sample.
+  },
+  {
+    configure: async (cloud) => {
+      await cloud.withAllowedIps(['203.0.113.0/24']);
+      await cloud.terminateOnDestroy.set(true);
+    },
+  }
+);
+```
+
+</TabItem>
+<TabItem id="csharp" label="C#">
+
+```csharp title="AppHost.cs"
+// spec: the RavenDBCloudSpec from the first sample.
+var ravendb = builder.AddRavenDB("ravendb")
+    .PublishAsRavenDBCloud(apiKey, productName: "shop-production", spec, cloud =>
+    {
+        cloud.WithAllowedIps("203.0.113.0/24");
+        cloud.TerminateOnDestroy = true;
+    });
+```
+
+</TabItem>
+</Tabs>
+
+## Continuous deployment
+
+Pass the API key as the `Parameters__ravendb-cloud-api-key` environment variable: `Parameters__` followed by the parameter's name exactly as the AppHost declares it, dashes included. See [external parameters](/fundamentals/external-parameters/) for the convention.
+
+```yaml title=".github/workflows/deploy.yml"
+jobs:
+  deploy:
+    runs-on: self-hosted
+    concurrency: deploy-production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+      - run: dotnet tool install -g Aspire.Cli
+      - run: aspire deploy --non-interactive
+        env:
+          Parameters__ravendb-cloud-api-key: ${{ secrets.RAVENDB_CLOUD_API_KEY }}
+```
+
+`aspire deploy` starts the apps with Docker Compose on the Docker that the runner uses, so the apps run where that Docker runs. A GitHub-hosted runner is discarded when the job ends, together with the apps, while the RavenDB Cloud product keeps running. Run the job on a self-hosted runner on the machine that hosts the apps, with its outbound address in the product's allowed IP ranges. `concurrency` keeps two runs from deploying at once. The workflow sets up .NET for a C# AppHost; for a TypeScript AppHost, also set up Node.js with `actions/setup-node`.
+
+Aspire saves parameter values, the API key included, in its [deployment state](/deployment/deployment-state-caching/), and a saved value wins over a new one from the environment. After replacing the key, run one deployment with `aspire deploy --non-interactive --clear-cache`: that run drops the saved state and reads the key from the environment.
+
+## Known limitations
+
+- The apps that use the server are deployed with Docker Compose for now. Elsewhere the plan stops with `no target`, because Azure Container Apps and Azure App Service would carry the certificate as a plain template parameter, visible in the deployment history.
+- RavenDB Cloud creates free products only in the portal. To use one, attach to it.
+
+## See also
+
+- [Set up RavenDB in the AppHost](../ravendb-host/)
+- [Connect to RavenDB](../ravendb-connect/)
+- [Deploy to Docker Compose](/deployment/docker-compose/)
+- [RavenDB Cloud hosting integration README](https://github.com/CommunityToolkit/Aspire/tree/main/src/CommunityToolkit.Aspire.Hosting.RavenDB.Cloud), with troubleshooting
+- [RavenDB Cloud documentation](https://docs.ravendb.net/cloud/cloud-overview)
