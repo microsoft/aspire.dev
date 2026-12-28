@@ -455,6 +455,14 @@ When a non-npm toolchain is detected, the CLI substitutes the matching commands:
 Bun has built-in TypeScript support, so it runs `apphost.mts` directly without `tsx`.
 :::
 
+### pnpm workspaces
+
+A TypeScript AppHost that belongs to a [pnpm workspace](https://pnpm.io/workspaces) uses the normal workspace install during `aspire restore` and `aspire run`, so your `pnpm-workspace.yaml` settings, such as catalogs and `allowBuilds` approvals, are preserved. The `pnpm-workspace.yaml` file can be several directories above the AppHost. If pnpm excludes the AppHost from that workspace, Aspire installs its dependencies in isolation instead.
+
+pnpm 11 requires explicit approval for dependency build scripts. Aspire doesn't approve scripts automatically. If an install reports `ERR_PNPM_IGNORED_BUILDS`, review and approve the required packages with [`pnpm approve-builds`](https://pnpm.io/11.x/cli/approve-builds).
+
+When Aspire generates a nested AppHost in an existing repository (for example, `aspire-apphost/`), it keeps that AppHost independent from your workspace. For pnpm, it creates a local `pnpm-workspace.yaml` that approves the `esbuild` build script used by `tsx`. For Yarn 4, it creates an empty local `yarn.lock` so Yarn treats the AppHost as its own project rather than an unlisted workspace member. Existing files are never overwritten.
+
 ### Use Deno as the AppHost runtime
 
 Install Deno 2 or later and select it with a Deno configuration file, lockfile, or a `packageManager` entry such as `"deno@2.0.0"`. The generated AppHost module and resource APIs stay the same. This is distinct from [hosting a Deno application](/integrations/frameworks/deno/deno-host/): <ApiReference name="Aspire.Hosting.JavaScriptHostingExtensions.AddDenoApp" /> models a guest resource and doesn't choose the AppHost runtime.
