@@ -327,6 +327,27 @@ acr.AsExisting(registryName, aspire.AsExistingResourceGroup(rgName))
 </TabItem>
 </Tabs>
 
+## Reference the registry from a resource
+
+Use `WithReference` to give a workload access to the registry's login server:
+
+```csharp title="AppHost.cs"
+var builder = DistributedApplication.CreateBuilder(args);
+
+var registry = builder.AddAzureContainerRegistry("registry");
+
+builder.AddContainer("worker", "worker-image")
+       .WithReference(registry);
+
+builder.Build().Run();
+```
+
+The consuming resource receives the login server as the `ConnectionStrings__registry` environment variable, plus `REGISTRY_HOST` and `REGISTRY_URI`.
+
+A referenced registry is also added to the run-mode model, so Aspire provisions it in Azure when you run the AppHost locally. In run mode, the local development principal is granted the `AcrPull` role. When deployed, the consuming resource's identity is granted `AcrPull` by default. Use `WithRoleAssignments` on the consumer to override the role.
+
+A registry that's only used as deployment infrastructure (not referenced by any resource) isn't added to the run-mode model, and its manifest is unchanged.
+
 ## Assign roles for access control
 
 Use `WithRoleAssignments` (or `withRoleAssignments`) to grant an Azure resource fine-grained access to the registry. The `ContainerRegistryBuiltInRole` enum (TypeScript: `AzureContainerRegistryRole`) covers the standard ACR roles:
