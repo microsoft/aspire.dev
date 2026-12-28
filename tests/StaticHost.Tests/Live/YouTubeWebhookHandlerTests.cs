@@ -3,31 +3,69 @@ namespace StaticHost.Tests.Live;
 public sealed class YouTubeWebhookHandlerTests
 {
     private const string Secret = "yt-secret-xyz";
+    private const string Payload = "hello youtube";
+
+    // Known-answer HMAC-SHA1 of Payload keyed with Secret, as Google's hub sends it.
+    // Produced offline with:
+    // python -c "import hmac,hashlib;print(hmac.new(b'yt-secret-xyz', b'hello youtube', hashlib.sha1).hexdigest())"
+    private const string PayloadSha1Signature = "d12dc82055137e0f741143094f5514d48ee01c2d";
 
     [Fact]
-    public void IsValidSignature_RoundTrips()
+    public void IsValidSignature_AcceptsKnownSha1Signature()
     {
-        var body = Encoding.UTF8.GetBytes("hello youtube");
-        var sig = ComputeSha1(Secret, body);
-        Assert.True(YouTubeWebhookHandler.IsValidSignature(Secret, body, $"sha1={sig}"));
+        var body = Encoding.UTF8.GetBytes(Payload);
+        Assert.True(YouTubeWebhookHandler.IsValidSignature(Secret, body, $"sha1={PayloadSha1Signature}"));
     }
 
     [Fact]
-    public void IsValidSignature_RejectsModifiedBody()
+    public void IsValidSignature_RejectsSha1SignatureForModifiedBody()
     {
-        var body = Encoding.UTF8.GetBytes("hello youtube");
-        var sig = ComputeSha1(Secret, body);
         var tampered = Encoding.UTF8.GetBytes("hello YouTube");
-        Assert.False(YouTubeWebhookHandler.IsValidSignature(Secret, tampered, $"sha1={sig}"));
+        Assert.False(YouTubeWebhookHandler.IsValidSignature(Secret, tampered, $"sha1={PayloadSha1Signature}"));
+    }
+
+    [Theory]
+    [InlineData("sha256")]
+    [InlineData("sha384")]
+    [InlineData("sha512")]
+    public void IsValidSignature_RoundTripsSha2Methods(string method)
+    {
+        var body = Encoding.UTF8.GetBytes(Payload);
+        var sig = ComputeSignature(method, Secret, body);
+        Assert.True(YouTubeWebhookHandler.IsValidSignature(Secret, body, $"{method}={sig}"));
+    }
+
+    [Theory]
+    [InlineData("sha256")]
+    [InlineData("sha384")]
+    [InlineData("sha512")]
+    public void IsValidSignature_RejectsSha2SignatureForModifiedBody(string method)
+    {
+        var sig = ComputeSignature(method, Secret, Encoding.UTF8.GetBytes(Payload));
+        var tampered = Encoding.UTF8.GetBytes("hello YouTube");
+        Assert.False(YouTubeWebhookHandler.IsValidSignature(Secret, tampered, $"{method}={sig}"));
+    }
+
+    [Fact]
+    public void IsValidSignature_RejectsSignatureLabelledWithDifferentMethod()
+    {
+        var body = Encoding.UTF8.GetBytes(Payload);
+        var sha256 = ComputeSignature("sha256", Secret, body);
+        Assert.False(YouTubeWebhookHandler.IsValidSignature(Secret, body, $"sha512={sha256}"));
+        Assert.False(YouTubeWebhookHandler.IsValidSignature(Secret, body, $"sha256={PayloadSha1Signature}"));
     }
 
     [Theory]
     [InlineData("")]
     [InlineData("sha256=abc")]
+    [InlineData("md5=abc")]
+    [InlineData("SHA1=d12dc82055137e0f741143094f5514d48ee01c2d")]
+    [InlineData("=d12dc82055137e0f741143094f5514d48ee01c2d")]
+    [InlineData("d12dc82055137e0f741143094f5514d48ee01c2d")]
     [InlineData("garbage")]
     public void IsValidSignature_RejectsUnsupportedOrEmptyHeaders(string header)
     {
-        Assert.False(YouTubeWebhookHandler.IsValidSignature(Secret, [1, 2, 3], header));
+        Assert.False(YouTubeWebhookHandler.IsValidSignature(Secret, Encoding.UTF8.GetBytes(Payload), header));
     }
 
     [Fact]
@@ -57,9 +95,16 @@ public sealed class YouTubeWebhookHandlerTests
         Assert.Null(YouTubeWebhookHandler.ExtractVideoId(body));
     }
 
-    private static string ComputeSha1(string secret, byte[] body)
+    private static string ComputeSignature(string method, string secret, byte[] body)
     {
-        using var h = new HMACSHA1(Encoding.UTF8.GetBytes(secret));
-        return Convert.ToHexStringLower(h.ComputeHash(body));
+        var key = Encoding.UTF8.GetBytes(secret);
+        var hash = method switch
+        {
+            "sha256" => HMACSHA256.HashData(key, body),
+            "sha384" => HMACSHA384.HashData(key, body),
+            "sha512" => HMACSHA512.HashData(key, body),
+            _ => throw new ArgumentOutOfRangeException(nameof(method), method, null),
+        };
+        return Convert.ToHexStringLower(hash);
     }
 }
