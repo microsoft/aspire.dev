@@ -124,7 +124,41 @@ There are two ways to add an Azure Functions project in C#, depending on whether
   For TypeScript or JavaScript Azure Functions apps that don't have a .NET project file, use `AddAzureFunctionsApp` (or `addAzureFunctionsApp`) instead — see [TypeScript and JavaScript Functions apps](#typescript-and-javascript-functions-apps).
 </Aside>
 
+### Add a Functions project with `AddDotnetAzureFunction`
+
+<Aside type="caution">
+  `AddAzureFunctionsProject` and `AzureFunctionsProjectResource` are obsolete. Use `AddDotnetAzureFunction` instead. The replacement returns an `AzureFunctionsResource` (derived from `DotnetProjectResource`) that uses coordinated .NET project builds. The API is experimental and requires suppressing diagnostic `ASPIREPROJECTS001`.
+</Aside>
+
+Call `AddDotnetAzureFunction(name, projectPath)` to add an isolated-worker .NET Functions project. The resource keeps the Functions-specific APIs, such as host storage, binding references, role assignments, and publishing behavior.
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREPROJECTS001
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var functions = builder.AddDotnetAzureFunction("functions", "../MyFunctions/MyFunctions.csproj")
+    .WithExternalHttpEndpoints();
+
+// After adding all resources, run the app...
+builder.Build().Run();
+```
+
+Pass an optional `DotnetAzureFunctionOptions` to select a launch profile with `LaunchProfileName` or skip it with `ExcludeLaunchProfile`. Polyglot AppHosts use `addDotnetAzureFunction(name, projectPath, options?)`. The selected launch profile configures the Functions endpoint, the Core Tools `--port` and `--useHttps` options, and the profile's environment variables.
+
+Behavior to be aware of:
+
+- `WithWorkingDirectory` isn't supported on these resources and fails when the AppHost starts. Core Tools uses the build output as the function app root.
+- With multiple replicas and a fixed launch-profile port, the profile port becomes the public proxy port and each Core Tools host listens on a different allocated port.
+- Endpoint options in SDK `RunArguments` (`--port`/`-p`, `--useHttps`) must match the values Aspire passes to Core Tools, or startup fails with an endpoint-conflict error.
+- Changing the profile's `--port` or `--useHttps` after the resource is added requires restarting the AppHost.
+- In VS Code, concurrent launches can't share the same `--json-output-file`.
+
 ### Add a referenced Functions project (C# only)
+
+<Aside type="caution">
+  This legacy API is obsolete. Prefer [`AddDotnetAzureFunction`](#add-a-functions-project-with-adddotnetazurefunction).
+</Aside>
 
 If the Azure Functions project is referenced in your C# AppHost project, use the generic overload of `AddAzureFunctionsProject`:
 
