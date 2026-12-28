@@ -21,10 +21,61 @@ import ApiReference from '@components/ApiReference.astro';
 This article is the reference for the .NET tool resources AppHost integration. It enumerates the AppHost APIs — with examples for both `AppHost.cs` and `apphost.mts` — that you use to model .NET CLI tool resources in your [`AppHost`](/get-started/app-host/) project.
 
 :::caution[Experimental feature]
-The `DotnetToolResource` and related APIs are experimental and may change in future versions. The C# AppHost requires the .NET 10 SDK, and you must suppress the `ASPIREDOTNETTOOL` diagnostic to use these APIs in C#.
+The `DotnetCliToolResource` and related APIs are experimental and may change in future versions. The C# AppHost requires the .NET 10 SDK, and you must suppress the `ASPIREDOTNETCLITOOL001` diagnostic to use these APIs in C#.
 
-For more information, see the [ASPIREDOTNETTOOL diagnostic](/diagnostics/aspiredotnettool001/).
+For more information, see the [ASPIREDOTNETCLITOOL001 diagnostic](/diagnostics/aspiredotnetclitool001/).
 :::
+
+## Canonical APIs in `Aspire.Hosting.Dotnet`
+
+The canonical .NET CLI tool APIs now live in the `Aspire.Hosting.Dotnet` package. Add the package to your AppHost, and use `AddDotnetCliTool` (C#) or `addDotnetCliTool` (TypeScript) instead of `AddDotnetTool`. The package provides `DotnetCliToolResource`, `DotnetCliToolAnnotation`, and the same six `WithTool*` methods described in this article.
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
+```csharp title="AppHost.cs"
+#pragma warning disable ASPIREDOTNETCLITOOL001
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+builder.AddDotnetCliTool("ef", "dotnet-ef")
+    .WithToolVersion("10.0.*")
+    .WithArgs("--help");
+
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const efTool = await builder.addDotnetCliTool("ef", "dotnet-ef");
+await efTool.withToolVersion("10.0.*");
+await efTool.withArgs(["--help"]);
+
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+The .NET 10 SDK prerequisite, package and feed settings, executable arguments, dashboard metadata, and `executable.v0` manifest behavior are the same as for the legacy APIs.
+
+### Migrate from `AddDotnetTool`
+
+The `AddDotnetTool` method, the `WithTool*` methods in the core `Aspire.Hosting` package, and the `DotnetToolResource` and `DotnetToolAnnotation` types are now obsolete. Existing AppHosts continue to work, but you see deprecation warnings (`CS0618`). To migrate:
+
+- Add the `Aspire.Hosting.Dotnet` package.
+- Replace `AddDotnetTool` with `AddDotnetCliTool` and suppress `ASPIREDOTNETCLITOOL001` instead of `ASPIREDOTNETTOOL`.
+- Regenerate your SDK if you use a TypeScript or other polyglot AppHost.
+
+`DotnetCliToolResource` and `DotnetCliToolAnnotation` are independent types, not subclasses of the legacy types. If your code uses explicitly typed builders, subclasses, or annotation and model queries for `DotnetToolResource`, update them together. If you treat warnings as errors, you might need to suppress `CS0618` while you migrate.
+
+The remaining examples in this article use the legacy `AddDotnetTool` API; the canonical API accepts the same arguments.
 
 ## When to use .NET tool resources
 
