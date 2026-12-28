@@ -73,6 +73,42 @@ await builder.build().run();
 ```
 
 </TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.SubscribeBeforeStart(func(aspire.BeforeStartEvent) {
+		log.Println("BeforeStartEvent")
+	})
+
+	builder.SubscribeAfterResourcesCreated(func(aspire.AfterResourcesCreatedEvent) {
+		log.Println("AfterResourcesCreatedEvent")
+	})
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
 </Tabs>
 
 The following C# builder-level helper methods are available for AppHost events:
@@ -84,7 +120,8 @@ The following C# builder-level helper methods are available for AppHost events:
 | `OnAfterPublish`  | `AfterPublishEvent` — raised after manifest publishing completes |
 
 For the full API surface, see the [C# `DistributedApplicationEventingExtensions` API reference](/reference/api/csharp/aspire.hosting/distributedapplicationeventingextensions/)
-and the [TypeScript `Aspire.Hosting` API reference](/reference/api/typescript/aspire.hosting/).
+the [TypeScript `Aspire.Hosting` API reference](/reference/api/typescript/aspire.hosting/),
+and the [Go `Aspire.Hosting` API reference](/reference/api/go/aspire.hosting/).
 
 If you need to subscribe via `IDistributedApplicationEventing` directly (for example, inside an `IDistributedApplicationEventingSubscriber`), you can use the lower-level `Eventing.Subscribe<T>()` API:
 
@@ -112,6 +149,10 @@ builder.Eventing.Subscribe<AfterResourcesCreatedEvent>(
   generated for each supported event, such as `subscribeBeforeStart`,
   `subscribeAfterResourcesCreated`, `addEventingSubscriber`, and resource
   callbacks like <ApiReference name="Aspire.Hosting.DistributedApplicationEventingExtensions.OnResourceReady" />.
+
+  Go AppHosts don't expose it either. Use the equivalent Go methods, such as
+  `SubscribeBeforeStart`, `SubscribeAfterResourcesCreated`,
+  `AddEventingSubscriber`, and `OnResourceReady`.
 </Aside>
 
 <Aside type="caution">
@@ -270,6 +311,56 @@ await builder.build().run();
 ```
 
 </TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	cache := builder.AddRedis("cache")
+
+	cache.OnInitializeResource(func(aspire.InitializeResourceEvent) {
+		log.Println("1. OnInitializeResource")
+	})
+
+	cache.OnResourceEndpointsAllocated(func(aspire.ResourceEndpointsAllocatedEvent) {
+		log.Println("2. OnResourceEndpointsAllocated")
+	})
+
+	cache.OnConnectionStringAvailable(func(aspire.ConnectionStringAvailableEvent) {
+		log.Println("3. OnConnectionStringAvailable")
+	})
+
+	cache.OnBeforeResourceStarted(func(aspire.BeforeResourceStartedEvent) {
+		log.Println("4. OnBeforeResourceStarted")
+	})
+
+	cache.OnResourceReady(func(aspire.ResourceReadyEvent) {
+		log.Println("5. OnResourceReady")
+	})
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
 </Tabs>
 
 The preceding code subscribes to the `InitializeResourceEvent`, `ResourceReadyEvent`, `ResourceEndpointsAllocatedEvent`, `ConnectionStringAvailableEvent`, and `BeforeResourceStartedEvent` events on the `cache` resource. Chain calls to the event methods to subscribe to multiple events on the same resource.
@@ -345,6 +436,8 @@ The default behavior is `EventDispatchBehavior.BlockingSequential`. To override 
 
 In some cases, such as extension libraries, you may need to access lifecycle events from a service rather than directly from the Aspire application model. You can implement `IDistributedApplicationEventingSubscriber` and register the service with `AddEventingSubscriber` (or `TryAddEventingSubscriber` if you want to avoid duplicate registrations).
 
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
 ```csharp title="AppHost.cs"
 using Aspire.Hosting.Eventing;
 using Aspire.Hosting.Lifecycle;
@@ -387,13 +480,8 @@ internal sealed class LifecycleLoggerSubscriber(ILogger<LifecycleLoggerSubscribe
     }
 }
 ```
-
-<Aside type="note">
-  C# eventing subscriber service classes are specific to the C# AppHost hosting
-  model. TypeScript AppHosts can register callback-based subscribers with
-  `addEventingSubscriber` or `tryAddEventingSubscriber`.
-</Aside>
-
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
 ```typescript title="apphost.mts" twoslash
 import { createBuilder } from './.aspire/modules/aspire.mjs';
 
@@ -411,6 +499,54 @@ builder.addEventingSubscriber(async (events) => {
 
 await builder.build().run();
 ```
+</TabItem>
+<TabItem id='go' label='Go'>
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	err = builder.AddEventingSubscriber(func(events aspire.EventingSubscriberRegistrationContext) {
+		events.OnBeforeStart(func(aspire.BeforeStartEvent) {
+			log.Println("1. BeforeStartEvent")
+		})
+
+		events.OnAfterResourcesCreated(func(aspire.AfterResourcesCreatedEvent) {
+			log.Println("3. AfterResourcesCreatedEvent")
+		})
+	})
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+  C# eventing subscriber service classes are specific to the C# AppHost hosting
+  model. TypeScript and Go AppHosts can register callback-based subscribers with
+  `addEventingSubscriber` or `tryAddEventingSubscriber`
+  (`AddEventingSubscriber` or `TryAddEventingSubscriber` in Go).
+</Aside>
 
 The subscriber approach keeps builder code minimal while still letting you respond to the same lifecycle moments as inline subscriptions:
 
@@ -421,6 +557,8 @@ The subscriber approach keeps builder code minimal while still letting you respo
 Use this pattern whenever you previously relied on `IDistributedApplicationLifecycleHook`. The lifecycle hook APIs remain only for backward compatibility and will be removed in a future release.
 
 ### Migrating from lifecycle hooks
+
+This section applies only to C# AppHosts. `IDistributedApplicationLifecycleHook` isn't available in TypeScript or Go.
 
 If you're migrating from the deprecated `IDistributedApplicationLifecycleHook` interface, use the following mapping:
 
@@ -529,6 +667,47 @@ await builder.subscribeAfterPublish(async (event) => {
 ```
 
 </TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	builder.SubscribeBeforePublish(func(event aspire.BeforePublishEvent) {
+		resources, err := event.Model().GetResources()
+		if err != nil {
+			log.Println(aspire.FormatError(err))
+			return
+		}
+		log.Printf("Publishing %d resources", len(resources))
+	})
+
+	builder.SubscribeAfterPublish(func(aspire.AfterPublishEvent) {
+		log.Println("Publish completed")
+	})
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
 </Tabs>
 
 <LearnMore>
@@ -579,6 +758,45 @@ await cache.onResourceStopped(async (event) => {
   const resource = await event.resource();
   console.log(`Resource ${resource.getResourceName()} stopped`);
 });
+```
+
+</TabItem>
+<TabItem id="go" label="Go">
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	cache := builder.AddRedis("cache")
+
+	cacheName, err := cache.GetResourceName()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	cache.OnResourceStopped(func(aspire.ResourceStoppedEvent) {
+		log.Printf("Resource %s stopped", cacheName)
+	})
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 
 </TabItem>

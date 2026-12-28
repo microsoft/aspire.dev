@@ -278,6 +278,41 @@ await builder.build().run();
 ```
 
 </TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	frontend := builder.AddJavaScriptApp("frontend", "../frontend", aspire.AddJavaScriptAppRunScriptName("dev")).
+		WithHttpEndpoint(aspire.HttpEndpointPort(3000), aspire.HttpEndpointEnv("PORT"))
+
+	builder.AddDotnetProject("api", "../Api/Api.csproj").
+		WithReference(frontend). // Injects services__frontend__http__0 into the API
+		WithExternalHttpEndpoints()
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
 </Tabs>
 
 In the API project, read the injected frontend endpoint for CORS configuration:
@@ -365,6 +400,42 @@ await api.withReference(frontend); // Injects FRONTEND_HTTP into the API
 await api.withExternalHttpEndpoints();
 
 await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	frontend := builder.AddJavaScriptApp("frontend", "../frontend", aspire.AddJavaScriptAppRunScriptName("dev")).
+		WithHttpEndpoint(aspire.HttpEndpointPort(3000), aspire.HttpEndpointEnv("PORT"))
+
+	builder.AddNodeApp("api", "../api", "server.js").
+		WithHttpEndpoint(aspire.HttpEndpointEnv("PORT")).
+		WithReference(frontend). // Injects FRONTEND_HTTP into the API
+		WithExternalHttpEndpoints()
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
 ```
 
 </TabItem>
