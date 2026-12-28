@@ -228,6 +228,78 @@ var appHost = await DistributedApplicationTestingBuilder
 For information about disabling port randomization, see [Testing overview: Disable port randomization](/testing/overview/#disable-port-randomization).
 </LearnMore>
 
+## Collect code coverage for services
+
+A test built on `Aspire.Hosting.Testing` runs the AppHost inside the test host process, but the AppHost starts each service, such as a project added with `AddDotnetProject`, as a separate process. A collector that only instruments the test host, such as `coverlet.collector` with `dotnet test --collect "XPlat Code Coverage"`, reports the AppHost and leaves out the service code that your tests exercise over HTTP.
+
+The [`dotnet-coverage`](https://learn.microsoft.com/dotnet/core/additional-tools/dotnet-coverage) tool collects from a command and the processes that command starts, which includes the services. Install it once:
+
+```bash title="Install dotnet-coverage"
+dotnet tool install --global dotnet-coverage
+```
+
+Without a settings file, the report contains every assembly that any of the processes load, including the Aspire hosting libraries. Limit it to your own service assemblies:
+
+```xml title="coverage.settings.xml"
+<?xml version="1.0" encoding="utf-8"?>
+<Configuration>
+  <CodeCoverage>
+    <ModulePaths>
+      <Include>
+        <ModulePath>.*AspireApp\.ApiService\.dll$</ModulePath>
+      </Include>
+    </ModulePaths>
+  </CodeCoverage>
+</Configuration>
+```
+
+### Collect on x64
+
+On x64, wrap the test run in `dotnet-coverage collect`. Run the commands from the directory that contains the solution:
+
+```bash title="Collect coverage for the test run and the services it starts"
+dotnet build
+dotnet-coverage collect \
+  --settings coverage.settings.xml \
+  --output TestResults/coverage.cobertura.xml \
+  --output-format cobertura \
+  "dotnet test --no-build"
+```
+
+The Cobertura report then has a package for the service, with hit counts for the lines that the tests reached through the running application.
+
+### Collect on Arm64
+
+On Arm64, including Apple silicon and Linux Arm64, the same command finishes with `No code coverage data available. Profiler was not initialized.` and writes an empty report. Instrument the service assembly on disk instead, and run the collector in server mode for the duration of the test run:
+
+```bash title="Instrument the service assembly and collect in server mode"
+SESSION_ID=$(uuidgen)
+
+dotnet build
+dotnet-coverage instrument --session-id "$SESSION_ID" \
+  AspireApp.ApiService/obj/Debug/net10.0/AspireApp.ApiService.dll
+dotnet-coverage collect --session-id "$SESSION_ID" \
+  --server-mode --background \
+  --output TestResults/coverage.cobertura.xml \
+  --output-format cobertura > collector.log 2>&1 < /dev/null
+
+dotnet test --no-build
+dotnet-coverage shutdown "$SESSION_ID"
+```
+
+Instrument the copy under `obj`, not the one under `bin`. The AppHost builds a project added with `AddDotnetProject` again before it starts it, and that build copies the assembly from `obj` over the one in `bin`, which would replace an instrumented file there. The collector writes the report when `dotnet-coverage shutdown` runs, so call it even when the tests fail.
+
+<Aside type="caution">
+The instrumented assembly stays in `obj` and `bin` after the test run. Run `dotnet build --no-incremental` before you publish or package the service.
+</Aside>
+
+### Limitations
+
+- Only .NET service processes are measured. Containers and executables in other languages don't appear in the report.
+- These steps were checked with Aspire 17.0.2 and `dotnet-coverage` 18.12.0 on the .NET 10 SDK, with `collect` on Linux x64 and static instrumentation on macOS and Linux Arm64. They weren't checked on Windows.
+- With static instrumentation, the report had line coverage but no branch counts.
+- Coverage that works without these extra steps is tracked in [microsoft/aspire#8499](https://github.com/microsoft/aspire/issues/8499).
+
 ## Example CI workflow
 
 The following is a complete GitHub Actions workflow for running Aspire integration tests:
