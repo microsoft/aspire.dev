@@ -238,7 +238,11 @@ The [`dotnet-coverage`](https://learn.microsoft.com/dotnet/core/additional-tools
 dotnet tool install --global dotnet-coverage
 ```
 
-Without a settings file, the report contains every assembly that any of the processes load, including the Aspire hosting libraries. Limit it to your own service assemblies:
+### Collect with dynamic instrumentation
+
+With dynamic instrumentation, `dotnet-coverage` instruments assemblies as each process loads them. It's available on Windows (x86, x64, and Arm64), Linux x64, and macOS x64.
+
+Without a settings file, the report also covers the test project, the AppHost, and the Aspire hosting libraries. Limit it to your own service assemblies:
 
 ```xml title="coverage.settings.xml"
 <?xml version="1.0" encoding="utf-8"?>
@@ -253,9 +257,7 @@ Without a settings file, the report contains every assembly that any of the proc
 </Configuration>
 ```
 
-### Collect on x64
-
-On x64, wrap the test run in `dotnet-coverage collect`. Run the commands from the directory that contains the solution:
+Wrap the test run in `dotnet-coverage collect`. Run the commands from the directory that contains the solution:
 
 ```bash title="Collect coverage for the test run and the services it starts"
 dotnet build
@@ -268,36 +270,27 @@ dotnet-coverage collect \
 
 The Cobertura report then has a package for the service, with hit counts for the lines that the tests reached through the running application.
 
-### Collect on Arm64
+### Collect with static instrumentation
 
-On Arm64, including Apple silicon and Linux Arm64, the same command finishes with `No code coverage data available. Profiler was not initialized.` and writes an empty report. Instrument the service assembly on disk instead, and run the collector in server mode for the duration of the test run:
+On other platforms, such as Linux Arm64 and Apple silicon, the same command finishes with `No code coverage data available. Profiler was not initialized.` and writes an empty report. Pass the service assembly with `--include-files` instead, so that `dotnet-coverage` instruments it on disk for the test run:
 
-```bash title="Instrument the service assembly and collect in server mode"
-SESSION_ID=$(uuidgen)
-
+```bash title="Collect coverage with the service assembly instrumented on disk"
 dotnet build
-dotnet-coverage instrument --session-id "$SESSION_ID" \
-  AspireApp.ApiService/obj/Debug/net10.0/AspireApp.ApiService.dll
-dotnet-coverage collect --session-id "$SESSION_ID" \
-  --server-mode --background \
+dotnet-coverage collect \
+  --include-files AspireApp.ApiService/obj/Debug/net10.0/AspireApp.ApiService.dll \
   --output TestResults/coverage.cobertura.xml \
-  --output-format cobertura > collector.log 2>&1 < /dev/null
-
-dotnet test --no-build
-dotnet-coverage shutdown "$SESSION_ID"
+  --output-format cobertura \
+  "dotnet test --no-build"
 ```
 
-Instrument the copy under `obj`, not the one under `bin`. The AppHost builds a project added with `AddDotnetProject` again before it starts it, and that build copies the assembly from `obj` over the one in `bin`, which would replace an instrumented file there. The collector writes the report when `dotnet-coverage shutdown` runs, so call it even when the tests fail.
+Pass the copy under `obj`, not the one under `bin`. The AppHost builds a project added with `AddDotnetProject` again before it starts it, and that build copies the assembly from `obj` over the one in `bin`, which would replace an instrumented file there. The report contains only the assemblies that you pass, so this command doesn't need the settings file.
 
-<Aside type="caution">
-The instrumented assembly stays in `obj` and `bin` after the test run. Run `dotnet build --no-incremental` before you publish or package the service.
-</Aside>
+After the run, `bin` still holds an instrumented copy of the assembly until the next build.
 
 ### Limitations
 
-- Only .NET service processes are measured. Containers and executables in other languages don't appear in the report.
-- These steps were checked with Aspire 17.0.2 and `dotnet-coverage` 18.12.0 on the .NET 10 SDK, with `collect` on Linux x64 and static instrumentation on macOS and Linux Arm64. They weren't checked on Windows.
-- With static instrumentation, the report had line coverage but no branch counts.
+- `dotnet-coverage` measures .NET assemblies only. JavaScript, Python, and Go services don't appear in the report, and neither do services that run in containers.
+- These steps were checked with Aspire 17.0.2 and `dotnet-coverage` 18.12.0 on the .NET 10 SDK, with dynamic instrumentation on Linux x64 and static instrumentation on macOS and Linux Arm64. They weren't checked on Windows.
 - Coverage that works without these extra steps is tracked in [microsoft/aspire#8499](https://github.com/microsoft/aspire/issues/8499).
 
 ## Example CI workflow
