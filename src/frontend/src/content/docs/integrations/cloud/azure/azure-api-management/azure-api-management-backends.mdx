@@ -63,8 +63,8 @@ const backend = await apim.addBackend(
             circuitBreaker: {
                 name: "serverErrors",
                 failureCount: 3,
-                failureIntervalSeconds: 30,
-                tripDurationSeconds: 60,
+                failureInterval: 30_000,
+                tripDuration: 60_000,
                 statusCodeRanges: [{ minimum: 500, maximum: 599 }],
             },
         },
@@ -89,8 +89,8 @@ var backend = apim.AddBackend(
         {
             Name = "serverErrors",
             FailureCount = 3,
-            FailureIntervalSeconds = 30,
-            TripDurationSeconds = 60,
+            FailureInterval = TimeSpan.FromSeconds(30),
+            TripDuration = TimeSpan.FromMinutes(1),
             StatusCodeRanges = [new(500, 599)],
         },
     });
@@ -128,9 +128,9 @@ A circuit breaker stops APIM from sending requests to a backend that's failing. 
 | ------ | ------- | ----------- |
 | `Name` | `default` | The rule name. |
 | `FailureCount` | `1` | The number of failures within the interval that opens the circuit. Minimum 1. |
-| `FailureIntervalSeconds` | `10` | The interval, in seconds, during which failures are counted. Minimum 1. |
+| `FailureInterval` | 10 seconds | The `TimeSpan` interval during which failures are counted. Minimum one second, in whole seconds. In TypeScript, `failureInterval` is in milliseconds. |
 | `StatusCodeRanges` | None | The inclusive HTTP status-code ranges that count as failures. Each minimum is 200 to 599, each maximum is at least its minimum and at most 599, and a rule has at most 10 ranges. |
-| `TripDurationSeconds` | `10` | How long, in seconds, the circuit stays open. Minimum 1. |
+| `TripDuration` | 10 seconds | The `TimeSpan` duration that the circuit stays open. Minimum one second, in whole seconds. In TypeScript, `tripDuration` is in milliseconds. |
 | `AcceptRetryAfter` | `false` | Whether APIM honors the backend's `Retry-After` response header. |
 
 ## Add a backend for an Azure service
@@ -266,7 +266,7 @@ await pool.addBackendPoolMember(primaryBackend, { priority: 1, weight: 3 });
 await pool.addBackendPoolMember(secondaryBackend, { priority: 1, weight: 1 });
 
 const openAIApi = await apim.addOpenAIApi("openai-api", "openai", {
-    subscriptionRequired: false,
+    options: { subscriptionRequired: false },
 });
 await openAIApi.withApiBackendPool(pool);
 ```
@@ -297,7 +297,10 @@ var pool = apim.AddBackendPool("openai-pool")
 apim.AddOpenAIApi(
         "openai-api",
         path: "openai",
-        subscriptionRequired: false)
+        options: new AzureApiManagementApiOptions
+        {
+            SubscriptionRequired = false,
+        })
     .WithBackend(pool);
 ```
 
