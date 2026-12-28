@@ -69,6 +69,11 @@ In Aspire, configuration, connectivity details, and dependencies between distrib
 
 Aspire represents these relationships through a **heterogeneous Directed Acyclic Graph (<abbr title="Directed Acyclic Graph" data-tooltip-placement="top">DAG</abbr>)**. This graph tracks not only dependency ordering but also how **structured values** are passed between resources at multiple abstraction levels: configuration, connection, and runtime behavior.
 
+To run this example, add any missing hosting integrations from the AppHost directory: `aspire add postgres`, `aspire add Aspire.Hosting.Dotnet`, and `aspire add javascript`. Replace `../Api/Api.csproj` and `../web` with paths to your API project and JavaScript app.
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
 ```csharp title="AppHost.cs"
 var builder = DistributedApplication.CreateBuilder(args);
 
@@ -78,6 +83,58 @@ var web = builder.AddJavaScriptApp("web", "../web").WithReference(api);
 
 builder.Build().Run();
 ```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const db = await builder.addPostgres('pg');
+const api = await builder
+  .addDotnetProject('api', '../Api/Api.csproj')
+  .withReference(db);
+await builder.addJavaScriptApp('web', '../web').withReference(api);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	db := builder.AddPostgres("pg")
+	api := builder.AddDotnetProject("api", "../Api/Api.csproj").WithReference(db)
+	builder.AddJavaScriptApp("web", "../web").WithReference(api)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
 
 ```mermaid
 architecture-beta
@@ -192,53 +249,208 @@ Aspire evaluates the model in **two distinct modes**:
 
 **Example — Using `ReferenceExpression`:**
 
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
 ```csharp title="AppHost.cs"
 var ep = api.GetEndpoint("http");
 
 builder.WithEnvironment("HEALTH_URL",
     ReferenceExpression.Create(
-        $"https://{ep.Property(EndpointProperty.Host)}:{ep.Property(EndpointProperty.Port)}/health"
+        $"{ep.Property(EndpointProperty.Scheme)}://{ep.Property(EndpointProperty.Host)}:{ep.Property(EndpointProperty.Port)}/health"
     )
 );
 ```
 
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { EndpointProperty, refExpr } from './.aspire/modules/aspire.mjs';
+
+const ep = await api.getEndpoint('http');
+const scheme = await ep.property(EndpointProperty.Scheme);
+const host = await ep.property(EndpointProperty.Host);
+const port = await ep.property(EndpointProperty.Port);
+
+await web.withEnvironment(
+  'HEALTH_URL',
+  refExpr`${scheme}://${host}:${port}/health`
+);
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+	web := builder.AddJavaScriptApp("web", "../web")
+
+	ep := api.GetEndpoint("http")
+
+	web.WithEnvironment("HEALTH_URL", aspire.RefExpr(
+		"%v://%v:%v/health",
+		ep.Property(aspire.EndpointPropertyScheme),
+		ep.Property(aspire.EndpointPropertyHost),
+		ep.Property(aspire.EndpointPropertyPort),
+	))
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
 _Publish manifest excerpt:_
 
 ```ini
-HEALTH_URL=https://{api.bindings.http.host}:{api.bindings.http.port}/health
+HEALTH_URL={api.bindings.http.scheme}://{api.bindings.http.host}:{api.bindings.http.port}/health
 ```
 
 _Run-time value:_
 
 ```ini
-HEALTH_URL=https://localhost:5000/health
+HEALTH_URL=http://localhost:5000/health
 ```
 
 <Aside type="tip">
   **Avoid resolving values directly** — build the string inside
-  `ReferenceExpression.Create()` to preserve structure.
+  `ReferenceExpression.Create()` to preserve structure. In TypeScript, use the
+  `refExpr` template tag. In Go, use `aspire.RefExpr()`, which takes a format
+  string with one `%v` verb for each value.
 </Aside>
 
 ### Alternate pattern using `ExecutionContext`
 
+ To try the publish branch, use a `web` resource that is included in your deployment, such as a container. If you reuse the JavaScript app from the earlier example, [configure it for deployment](/deployment/javascript-apps/) first.
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
 ```csharp title="AppHost.cs"
 var ep = api.GetEndpoint("http");
 
-if (builder.ExecutionContext.IsRunMode)
+web.WithEnvironment(context =>
 {
-    builder.WithEnvironment("HEALTH_URL",
-        $"{ep.Url}/health"); // concrete
-}
-else
-{
-    builder.WithEnvironment("HEALTH_URL",
-        ReferenceExpression.Create($"{ep}/health")); // structured
+    if (context.ExecutionContext.IsRunMode)
+    {
+        context.EnvironmentVariables["HEALTH_URL"] =
+            $"{ep.Url}/health"; // concrete
+    }
+    else
+    {
+        context.EnvironmentVariables["HEALTH_URL"] =
+            ReferenceExpression.Create($"{ep}/health"); // structured
+    }
+});
+```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { refExpr } from './.aspire/modules/aspire.mjs';
+
+const ep = await api.getEndpoint('http');
+
+await web.withEnvironmentCallback(async (context) => {
+  const env = await context.environment();
+  const executionContext = await context.executionContext();
+
+  if (await executionContext.isRunMode()) {
+    await env.set('HEALTH_URL', `${await ep.url()}/health`); // concrete
+  } else {
+    await env.set('HEALTH_URL', refExpr`${ep}/health`); // structured
+  }
+});
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	api := builder.AddDotnetProject("api", "../Api/Api.csproj")
+	web := builder.AddJavaScriptApp("web", "../web")
+
+	ep := api.GetEndpoint("http")
+
+	web.WithEnvironmentCallback(func(context aspire.EnvironmentCallbackContext) {
+		env := context.Environment()
+
+		isRunMode, err := context.ExecutionContext().IsRunMode()
+		if err != nil {
+			log.Println(aspire.FormatError(err))
+			return
+		}
+
+		if isRunMode {
+			url, err := ep.Url()
+			if err != nil {
+				log.Println(aspire.FormatError(err))
+				return
+			}
+			env.Set("HEALTH_URL", url+"/health") // concrete
+		} else {
+			env.Set("HEALTH_URL", aspire.RefExpr("%v/health", ep)) // structured
+		}
+	})
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
 }
 ```
+
+</TabItem>
+</Tabs>
+
+All three examples read the URL inside an environment callback because the endpoint isn't allocated until the AppHost starts. In any of these languages, reading the URL before then fails.
 
 ### Pattern used by `IResourceWithConnectionString`
 
 A common implementation builds the connection string with `ReferenceExpression`, mixing any value objects (endpoint properties, parameters, other references):
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
 
 ```csharp
 private static ReferenceExpression BuildConnectionString(
@@ -254,13 +466,92 @@ private static ReferenceExpression BuildConnectionString(
 }
 ```
 
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import {
+  EndpointProperty,
+  refExpr,
+  type EndpointReference,
+  type ParameterResource,
+} from './.aspire/modules/aspire.mjs';
+
+async function buildConnectionString(
+  endpoint: EndpointReference,
+  passwordParameter: ParameterResource
+) {
+  const host = await endpoint.property(EndpointProperty.IPV4Host);
+  const port = await endpoint.property(EndpointProperty.Port);
+
+  return refExpr`Server=${host},${port};User ID=sa;Password=${passwordParameter};TrustServerCertificate=true`;
+}
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func buildConnectionString(
+	endpoint aspire.EndpointReference,
+	passwordParameter aspire.ParameterResource,
+) *aspire.ReferenceExpression {
+	host := endpoint.Property(aspire.EndpointPropertyIPV4Host)
+	port := endpoint.Property(aspire.EndpointPropertyPort)
+
+	return aspire.RefExpr(
+		"Server=%v,%v;User ID=sa;Password=%v;TrustServerCertificate=true",
+		host, port, passwordParameter,
+	)
+}
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	password := builder.AddParameter("sql-password", aspire.AddParameterSecret(true))
+
+	sql := builder.AddContainer("sql", "mcr.microsoft.com/mssql/server:2022-latest").
+		WithEnvironment("ACCEPT_EULA", "Y").
+		WithEnvironment("MSSQL_SA_PASSWORD", password).
+		WithEndpoint(aspire.EndpointName("tcp"), aspire.EndpointTargetPort(1433))
+
+	builder.AddDotnetProject("api", "../Api/Api.csproj").
+		WithEnvironment("ConnectionStrings__sql",
+			buildConnectionString(sql.GetEndpoint("tcp"), password))
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+Only C# can define resource types that implement `IResourceWithConnectionString`. In a TypeScript or Go AppHost, pass the expression to a method that accepts one, such as <ApiReference name="Aspire.Hosting.ResourceBuilderExtensions.WithEnvironment" />.
+
 ### Common errors
 
 The following patterns are common mistakes when using `ReferenceExpression`:
 
 | Error                                  | Correct approach                                        |
 | -------------------------------------- | ------------------------------------------------------- |
-| Build the string first, wrap later.    | Build **inside** `ReferenceExpression.Create(...)`.     |
+| Build the string first, wrap later.    | Build **inside** `ReferenceExpression.Create(...)`, `refExpr` (TypeScript), or `RefExpr(...)` (Go). |
 | Access `Endpoint.Url` during publish.  | Use `Endpoint.Property(...)` in the expression.         |
 | Mix resolved strings and placeholders. | Keep the entire value inside one `ReferenceExpression`. |
 
@@ -278,6 +569,9 @@ These properties are dynamically resolved during the application's startup seque
 
 Resources supporting endpoints should implement `IResourceWithEndpoints`, enabling the use of `GetEndpoint(name)` to retrieve an `EndpointReference`. This is implemented on the built-in `ContainerResource` and `ExecutableResource` types, including `DotnetProjectResource`. It allows endpoints to be programmatically accessed and passed between resources.
 
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
 ```csharp title="Example — Endpoint Access and Resolution"
 var builder = DistributedApplication.CreateBuilder(args);
 
@@ -289,6 +583,64 @@ var endpoint = redis.GetEndpoint("tcp");
 
 builder.Build().Run();
 ```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const redis = await builder
+  .addContainer('redis', 'redis')
+  .withEndpoint({ name: 'tcp', targetPort: 6379 });
+
+// Get a reference to the "tcp" endpoint by name
+const endpoint = await redis.getEndpoint('tcp');
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	redis := builder.AddContainer("redis", "redis").
+		WithEndpoint(aspire.EndpointName("tcp"), aspire.EndpointTargetPort(6379))
+
+	// Get a reference to the "tcp" endpoint by name
+	endpoint := redis.GetEndpoint("tcp")
+	if err := endpoint.Err(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
 
 ### What does "allocated" mean?
 
@@ -309,6 +661,9 @@ Use the `IsAllocated` property on an `EndpointReference` to check whether an end
 ### Accessing Allocated Endpoints Safely
 
 Endpoint resolution happens during the startup sequence of the `DistributedApplication`. To safely access endpoint values (e.g., `Url`, `Host`, `Port`), you must wait until endpoints are allocated. Aspire provides eventing APIs, such as `ResourceEndpointsAllocatedEvent`, to access a resource's endpoints after allocation. These APIs ensure code executes only when endpoints are ready.
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
 
 ```csharp title="Example — Checking Allocation and Using Eventing"
 var builder = DistributedApplication.CreateBuilder(args);
@@ -345,6 +700,117 @@ redis.OnResourceEndpointsAllocated(
 builder.Build().Run();
 ```
 
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+// Add a Redis container with a TCP endpoint
+const redis = await builder
+  .addContainer('redis', 'redis')
+  .withEndpoint({ name: 'tcp', targetPort: 6379 });
+
+// Retrieve the EndpointReference
+const endpoint = await redis.getEndpoint('tcp');
+
+// Check allocation status and access the URL
+console.log(`IsAllocated: ${await endpoint.isAllocated()}`);
+
+try {
+  console.log(`Url: ${await endpoint.url()}`);
+} catch (error) {
+  console.log(`Error accessing Url: ${error}`);
+}
+
+// Subscribe to the ResourceEndpointsAllocated event for resolved properties
+await redis.onResourceEndpointsAllocated(async () => {
+  // Get a new reference, because the first one keeps its earlier status
+  const allocated = await redis.getEndpoint('tcp');
+  console.log(`Endpoint allocated: ${await allocated.isAllocated()}`);
+  console.log(`Resolved Url: ${await allocated.url()}`);
+});
+
+// Start the application
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	// Add a Redis container with a TCP endpoint
+	redis := builder.AddContainer("redis", "redis").
+		WithEndpoint(aspire.EndpointName("tcp"), aspire.EndpointTargetPort(6379))
+
+	// Retrieve the EndpointReference
+	endpoint := redis.GetEndpoint("tcp")
+
+	// Check allocation status and access the URL
+	isAllocated, err := endpoint.IsAllocated()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	log.Printf("IsAllocated: %t", isAllocated)
+
+	if url, err := endpoint.Url(); err != nil {
+		log.Printf("Error accessing Url: %s", aspire.FormatError(err))
+	} else {
+		log.Printf("Url: %s", url)
+	}
+
+	// Subscribe to the ResourceEndpointsAllocated event for resolved properties
+	redis.OnResourceEndpointsAllocated(func(event aspire.ResourceEndpointsAllocatedEvent) {
+		// Get a new reference, because the first one keeps its earlier status
+		allocated := redis.GetEndpoint("tcp")
+
+		isAllocated, err := allocated.IsAllocated()
+		if err != nil {
+			log.Println(aspire.FormatError(err))
+			return
+		}
+		log.Printf("Endpoint allocated: %t", isAllocated)
+
+		url, err := allocated.Url()
+		if err != nil {
+			log.Println(aspire.FormatError(err))
+			return
+		}
+		log.Printf("Resolved Url: %s", url)
+	})
+
+	// Start the application
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
 The preceding code will output different results depending on whether the application is running in **run mode** or **publish mode**:
 
 **Run Mode**:
@@ -374,6 +840,9 @@ This section covers how to reference endpoints from other resources in Aspire, a
 
 The `WithReference` API allows you to pass an endpoint reference directly to a target resource.
 
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
+
 ```csharp title="AppHost.cs"
 var builder = DistributedApplication.CreateBuilder(args);
 
@@ -386,11 +855,70 @@ builder.AddDotnetProject("worker", "../Worker/Worker.csproj")
 builder.Build().Run();
 ```
 
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const redis = await builder
+  .addContainer('redis', 'redis')
+  .withEndpoint({ name: 'tcp', targetPort: 6379 });
+
+await builder
+  .addDotnetProject('worker', '../Worker/Worker.csproj')
+  .withReference(await redis.getEndpoint('tcp'));
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	redis := builder.AddContainer("redis", "redis").
+		WithEndpoint(aspire.EndpointName("tcp"), aspire.EndpointTargetPort(6379))
+
+	builder.AddDotnetProject("worker", "../Worker/Worker.csproj").
+		WithReference(redis.GetEndpoint("tcp"))
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
 `WithReference` is optimized for applications that use service discovery.
 
 ### Using `WithEnvironment`
 
 The `WithEnvironment` API exposes endpoint details as environment variables, enabling runtime configuration.
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
 
 ```csharp title="Example — Passing Redis Endpoint as Environment Variable"
 var builder = DistributedApplication.CreateBuilder(args);
@@ -404,16 +932,72 @@ builder.AddDotnetProject("worker", "../Worker/Worker.csproj")
 builder.Build().Run();
 ```
 
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const redis = await builder
+  .addContainer('redis', 'redis')
+  .withEndpoint({ name: 'tcp', targetPort: 6379 });
+
+await builder
+  .addDotnetProject('worker', '../Worker/Worker.csproj')
+  .withEnvironment('RedisUrl', await redis.getEndpoint('tcp'));
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	redis := builder.AddContainer("redis", "redis").
+		WithEndpoint(aspire.EndpointName("tcp"), aspire.EndpointTargetPort(6379))
+
+	builder.AddDotnetProject("worker", "../Worker/Worker.csproj").
+		WithEnvironment("RedisUrl", redis.GetEndpoint("tcp"))
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
 `WithEnvironment` gives full control over the configuration names injected into the target resource.
 
 ## `EndpointReferenceExpression` — Accessing Endpoint Parts
 
 `EndpointReferenceExpression` represents **one field** of an endpoint (`Host`, `Port`, `Scheme`, etc.).
-In C#, call `endpoint.Property(...)` to get that field. In TypeScript AppHosts, call `await endpoint.property(...)`. The result is still a structured value and stays deferred until publish/run time.
+In C#, call `endpoint.Property(...)` to get that field. In TypeScript AppHosts, call `await endpoint.property(...)`. In Go AppHosts, call `endpoint.Property(...)` with a constant such as `aspire.EndpointPropertyHost`. The result is still a structured value and stays deferred until publish/run time.
 
 | Need                                    | Pattern                                                                                                          |
 | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Only one part (e.g., host)              | C#: `endpoint.Property(EndpointProperty.Host)`<br />TypeScript: `await endpoint.property(EndpointProperty.Host)` |
+| Only one part (e.g., host)              | C#: `endpoint.Property(EndpointProperty.Host)`<br />TypeScript: `await endpoint.property(EndpointProperty.Host)`<br />Go: `endpoint.Property(aspire.EndpointPropertyHost)` |
 | Compose multiple parts into one setting | Build a `ReferenceExpression` (see dedicated section).                                                           |
 
 <Tabs syncKey='aspire-lang'>
@@ -456,9 +1040,49 @@ await builder.build().run();
 ```
 
 </TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	redis := builder.AddContainer("redis", "redis").
+		WithEndpoint(aspire.EndpointName("tcp"), aspire.EndpointTargetPort(6379))
+
+	ep := redis.GetEndpoint("tcp")
+
+	builder.AddDotnetProject("worker", "../Worker/Worker.csproj").
+		WithEnvironment("REDIS_HOST", ep.Property(aspire.EndpointPropertyHost)).
+		WithEnvironment("REDIS_PORT", ep.Property(aspire.EndpointPropertyPort))
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
 </Tabs>
 
 In this pattern, the endpoint property call returns an `EndpointReferenceExpression`, which is a structured value that will be resolved at runtime.
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
 
 ```csharp title="Example — Build a Full Redis URL"
 var ep = redis.GetEndpoint("tcp");
@@ -469,6 +1093,58 @@ builder.WithEnvironment("REDIS_URL",
     )
 );
 ```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts"
+import { EndpointProperty, refExpr } from './.aspire/modules/aspire.mjs';
+
+const ep = await redis.getEndpoint('tcp');
+const hostAndPort = await ep.property(EndpointProperty.HostAndPort);
+
+await worker.withEnvironment('REDIS_URL', refExpr`redis://${hostAndPort}`);
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	redis := builder.AddContainer("redis", "redis").
+		WithEndpoint(aspire.EndpointName("tcp"), aspire.EndpointTargetPort(6379))
+	worker := builder.AddDotnetProject("worker", "../Worker/Worker.csproj")
+
+	ep := redis.GetEndpoint("tcp")
+
+	worker.WithEnvironment("REDIS_URL",
+		aspire.RefExpr("redis://%v", ep.Property(aspire.EndpointPropertyHostAndPort)))
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
 
 This pattern avoids resolving endpoint values prematurely and works in both publish and run modes.
 
@@ -515,15 +1191,18 @@ For details about how Aspire projects host-process endpoints into the container 
 
 Aspire resolves endpoints differently based on the execution context (e.g., run mode vs. publish mode, container vs. executable). Sometimes you need to override that resolution behavior to get an endpoint from a different perspective than the default.
 
-Consider a scenario where a project resource needs to configure Grafana and Keycloak containers. The project must provide container-to-container URLs for these services to communicate with each other, even though the project itself would normally receive host-based URLs.
+Consider a scenario where a project resource needs to configure Grafana and Keycloak containers. The project must provide container-to-container URLs for these services to communicate with each other, even though the project itself would normally receive host-based URLs. The project only passes those URLs on to the containers. Because it runs on the host, it can't use them for its own requests.
 
 ### Explicit context resolution with ValueProviderContext
 
-Starting with Aspire 13.2, you can explicitly control endpoint resolution context using `ValueProviderContext`. This provides a cleaner alternative to manually constructing URLs when you need endpoints resolved from a specific resource's perspective or network context.
+Use `ValueProviderContext` to control the context in which Aspire resolves an endpoint. Its `Caller` and `Network` properties have been public since Aspire 13.0, but container-network resolution became reliable in Aspire 13.2. That release made endpoint resolution context aware: the orchestrator now allocates a `DefaultAspireContainerNetwork` endpoint for every container alongside its localhost endpoint, so `GetValueAsync` can return the address for the requested context. For details, see [microsoft/aspire#14278](https://github.com/microsoft/aspire/pull/14278).
 
 #### Resolve from a specific resource (Caller)
 
 Use the `Caller` property to resolve an endpoint from the perspective of a specific calling resource:
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
 
 ```csharp title="Resolve endpoint from a resource's perspective"
 var builder = DistributedApplication.CreateBuilder(args);
@@ -542,6 +1221,69 @@ var url = await endpoint.GetValueAsync(new ValueProviderContext {
 // The URL will be appropriate for container-to-container communication
 // e.g., "cache:6379" using the resource name as the hostname
 ```
+
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
+
+```typescript title="apphost.mts" twoslash
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const redis = await builder.addRedis('cache');
+
+// Get the endpoint reference
+const endpoint = await redis.getEndpoint('tcp');
+
+// Aspire resolves the URL from the container's perspective
+await builder
+  .addContainer('worker', 'myimage')
+  .withEnvironment('CACHE_URL', endpoint);
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	redis := builder.AddRedis("cache")
+
+	// Get the endpoint reference
+	endpoint := redis.GetEndpoint("tcp")
+
+	// Aspire resolves the URL from the container's perspective
+	builder.AddContainer("worker", "myimage").
+		WithEnvironment("CACHE_URL", endpoint)
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+The TypeScript and Go SDKs don't include `ValueProviderContext`. In those languages, pass the endpoint reference to the calling resource, as shown in the preceding examples. Aspire then resolves the URL from that resource's perspective when the resource starts.
 
 This is particularly useful when you need to pass connection information between resources that may be running in different contexts (containers vs. host processes).
 
@@ -566,6 +1308,16 @@ var url = await endpoint.GetValueAsync(new ValueProviderContext {
 // e.g., "cache:6379"
 ```
 
+<Aside type="note">
+  You can't choose a network explicitly in a TypeScript or Go AppHost. To give
+  a project or executable a container network URL, build the URL from the target
+  container's resource name and target port, as shown in [Cross-Context
+  Communication Example](#cross-context-communication-example). The project or
+  executable can only pass that URL to a container. It runs on the host, so it
+  can't use the URL to call the target itself. For its own calls, give it a
+  separate URL from the endpoint reference.
+</Aside>
+
 The `KnownNetworkIdentifiers` class provides predefined network identifiers:
 
 - `LocalhostNetwork` resolves to localhost-based URLs.
@@ -582,17 +1334,29 @@ The `KnownNetworkIdentifiers` class provides predefined network identifiers:
 </Aside>
 
 <Aside type="note">
-  These APIs existed in Aspire 13.1 but did not behave as expected. In Aspire
-  13.2, they now correctly resolve endpoints based on the specified context. For
-  more details, see [What's new in Aspire
+  These APIs existed in Aspire 13.0 and 13.1 but did not behave as expected. In
+  Aspire 13.2, they now correctly resolve endpoints based on the specified
+  context. For more details, see [What's new in Aspire
   13.2](/whats-new/aspire-13-2/#contextual-endpoint-resolution).
 </Aside>
 
 ### Cross-Context Communication Example
 
-The following code demonstrates how to set environment variables for a project that needs to communicate with other resources like Grafana and Keycloak. It ensures that the URLs are correctly resolved based on the execution context (run mode vs. publish mode).
+The following code demonstrates how to set environment variables for an `api` project that configures Grafana to use Keycloak. It ensures that the URLs are correctly resolved based on the execution context (run mode vs. publish mode).
 
-With Aspire 13.2, you can simplify this using `ValueProviderContext`:
+In run mode, the two URLs are for different callers:
+
+- `Grafana__Url` is a host URL that `api` uses to call Grafana.
+- `Keycloak__AuthServerUrl` is a container network URL, such as `https://keycloak:8443`, for Grafana to use. Your `api` code must pass this value to Grafana. Because `api` runs on the host, it can't resolve the `keycloak` host name or use this URL to call Keycloak itself.
+
+For `api`'s own calls to Keycloak, each example also sets `Keycloak__Url` to the Keycloak endpoint reference. Aspire resolves that value for `api` as the caller, so it gets a host URL that `api` can reach. Keep the two variables separate: `Keycloak__Url` is for `api`, and `Keycloak__AuthServerUrl` is only for Grafana.
+
+With Aspire 13.2, you can simplify this in C# using `ValueProviderContext`. The TypeScript and Go examples build the URL from the resource name and the target port instead.
+
+To run these examples, [add the Keycloak hosting integration](/integrations/security/keycloak/#hosting-integration) and `Aspire.Hosting.Dotnet` to your AppHost if they aren't already installed. Replace `../Api/Api.csproj` with the path to your API project.
+
+<Tabs syncKey='aspire-lang'>
+<TabItem id='csharp' label='C#'>
 
 ```csharp title="Simplified with ValueProviderContext (Aspire 13.2+)"
 var builder = DistributedApplication.CreateBuilder(args);
@@ -608,9 +1372,13 @@ var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
 
         ctx.EnvironmentVariables["Grafana__Url"] = grafanaEndpoint;
 
+        // For api's own calls: Aspire resolves this to a host URL
+        ctx.EnvironmentVariables["Keycloak__Url"] = keyCloakEndpoint;
+
         if (ctx.ExecutionContext.IsRunMode)
         {
-            // Resolve from container network perspective
+            // For Grafana only: api passes this container network URL on
+            // to Grafana and can't use it to reach Keycloak itself
             var keycloakUrl = await keyCloakEndpoint.GetValueAsync(new ValueProviderContext
             {
                 Network = KnownNetworkIdentifiers.DefaultAspireContainerNetwork
@@ -628,9 +1396,119 @@ var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
 builder.Build().Run();
 ```
 
-**Before Aspire 13.2**, you would need to manually construct the URL:
+</TabItem>
+<TabItem id='typescript' label='TypeScript'>
 
-```csharp title="Manual URL construction (pre-13.2)"
+```typescript title="apphost.mts" twoslash
+import { createBuilder, EndpointProperty, refExpr } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+
+const keycloak = await builder.addKeycloak('keycloak', { port: 8080 });
+const grafana = await builder
+  .addContainer('grafana', 'grafana/grafana')
+  .withHttpEndpoint({ targetPort: 3000 });
+
+const keycloakEndpoint = await keycloak.getEndpoint('http');
+const grafanaEndpoint = await grafana.getEndpoint('http');
+const scheme = await keycloakEndpoint.property(EndpointProperty.Scheme);
+const targetPort = await keycloakEndpoint.property(EndpointProperty.TargetPort);
+
+await builder
+  .addDotnetProject('api', '../Api/Api.csproj')
+  .withEnvironmentCallback(async (context) => {
+    const env = await context.environment();
+    const executionContext = await context.executionContext();
+    await env.set('Grafana__Url', grafanaEndpoint);
+
+    // For api's own calls: Aspire resolves this to a host URL
+    await env.set('Keycloak__Url', keycloakEndpoint);
+
+    if (await executionContext.isRunMode()) {
+      // For Grafana only: api passes this container network URL on
+      // to Grafana and can't use it to reach Keycloak itself
+      await env.set(
+        'Keycloak__AuthServerUrl',
+        refExpr`${scheme}://keycloak:${targetPort}`
+      );
+    } else {
+      // In publish mode let the endpoint resolver handle the URL
+      await env.set('Keycloak__AuthServerUrl', keycloakEndpoint);
+    }
+  });
+
+await builder.build().run();
+```
+
+</TabItem>
+<TabItem id='go' label='Go'>
+
+```go title="apphost.go"
+package main
+
+import (
+	"log"
+
+	"apphost/modules/aspire"
+)
+
+func main() {
+	builder, err := aspire.CreateBuilder()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+
+	keycloak := builder.AddKeycloak("keycloak", aspire.AddKeycloakPort(8080))
+	grafana := builder.AddContainer("grafana", "grafana/grafana").
+		WithHttpEndpoint(aspire.HttpEndpointTargetPort(3000))
+
+	keycloakEndpoint := keycloak.GetEndpoint("http")
+	grafanaEndpoint := grafana.GetEndpoint("http")
+
+	builder.AddDotnetProject("api", "../Api/Api.csproj").
+		WithEnvironmentCallback(func(context aspire.EnvironmentCallbackContext) {
+			env := context.Environment()
+			env.Set("Grafana__Url", grafanaEndpoint)
+
+			// For api's own calls: Aspire resolves this to a host URL
+			env.Set("Keycloak__Url", keycloakEndpoint)
+
+			isRunMode, err := context.ExecutionContext().IsRunMode()
+			if err != nil {
+				log.Println(aspire.FormatError(err))
+				return
+			}
+
+			if isRunMode {
+				// For Grafana only: api passes this container network URL on
+				// to Grafana and can't use it to reach Keycloak itself
+				env.Set("Keycloak__AuthServerUrl", aspire.RefExpr(
+					"%v://keycloak:%v",
+					keycloakEndpoint.Property(aspire.EndpointPropertyScheme),
+					keycloakEndpoint.Property(aspire.EndpointPropertyTargetPort),
+				))
+			} else {
+				// In publish mode let the endpoint resolver handle the URL
+				env.Set("Keycloak__AuthServerUrl", keycloakEndpoint)
+			}
+		})
+
+	app, err := builder.Build()
+	if err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+	if err := app.Run(); err != nil {
+		log.Fatal(aspire.FormatError(err))
+	}
+}
+```
+
+</TabItem>
+</Tabs>
+
+Before Aspire 13.2, a C# AppHost couldn't count on `ValueProviderContext` to return a container-network address. So when a host-side project needed to pass a container-to-container URL to another container, as in this Keycloak example, the AppHost built that URL itself from the resource name and target port:
+
+```csharp title="Manual container-network URL (pre-13.2 workaround)"
 var builder = DistributedApplication.CreateBuilder(args);
 
 var keycloak = builder.AddKeycloak("keycloak", 8080);
@@ -644,9 +1522,13 @@ var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
 
         ctx.EnvironmentVariables["Grafana__Url"] = grafanaEndpoint;
 
+        // For api's own calls: Aspire resolves this to a host URL
+        ctx.EnvironmentVariables["Keycloak__Url"] = keyCloakEndpoint;
+
         if (ctx.ExecutionContext.IsRunMode)
         {
-            // Manual URL construction required in pre-13.2
+            // For Grafana only: build the container network URL from the
+            // resource name and target port. api can't use it itself.
             var keycloakUrl = new UriBuilder(keyCloakEndpoint.Url)
             {
                 Host = keycloak.Resource.Name,
