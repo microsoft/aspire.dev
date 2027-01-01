@@ -12898,14 +12898,15 @@ export declare const MongoDBTlsMode: {
 };
 
 /**
- * Enum Aspire.Hosting.Python.EntrypointType
+ * Enum Aspire.Hosting.Python.EntrypointType | CommunityToolkit.Aspire.Hosting.Perl.EntrypointType
  */
 
-export type EntrypointType = "Executable" | "Script" | "Module";
+export type EntrypointType = "Executable" | "Script" | "Module" | "API";
 export declare const EntrypointType: {
   readonly Executable: "Executable";
   readonly Script: "Script";
   readonly Module: "Module";
+  readonly API: "API";
 };
 
 /**
@@ -12994,6 +12995,47 @@ export declare const OllamaGpuVendor: {
 };
 
 /**
+ * Enum CommunityToolkit.Aspire.Hosting.RavenDB.Cloud.RavenDBCloudDiskLayout
+ */
+
+export type RavenDBCloudDiskLayout = "RootOnly" | "SingleDataDisk";
+export declare const RavenDBCloudDiskLayout: {
+  readonly RootOnly: "RootOnly";
+  readonly SingleDataDisk: "SingleDataDisk";
+};
+
+/**
+ * Enum CommunityToolkit.Aspire.Hosting.RavenDB.Cloud.RavenDBCloudProvider
+ */
+
+export type RavenDBCloudProvider = "Aws" | "Azure" | "Gcp";
+export declare const RavenDBCloudProvider: {
+  readonly Aws: "Aws";
+  readonly Azure: "Azure";
+  readonly Gcp: "Gcp";
+};
+
+/**
+ * Enum CommunityToolkit.Aspire.Hosting.RavenDB.Cloud.RavenDBCloudStorageType
+ */
+
+export type RavenDBCloudStorageType = "SsdStandard" | "SsdPremium";
+export declare const RavenDBCloudStorageType: {
+  readonly SsdStandard: "SsdStandard";
+  readonly SsdPremium: "SsdPremium";
+};
+
+/**
+ * Enum CommunityToolkit.Aspire.Hosting.RavenDB.Cloud.RavenDBCloudTier
+ */
+
+export type RavenDBCloudTier = "Development" | "Production";
+export declare const RavenDBCloudTier: {
+  readonly Development: "Development";
+  readonly Production: "Production";
+};
+
+/**
  * Enum Aspire.Hosting.KeyType
  */
 
@@ -13001,6 +13043,17 @@ export type KeyType = "Ed25519" | "Rsa";
 export declare const KeyType: {
   readonly Ed25519: "Ed25519";
   readonly Rsa: "Rsa";
+};
+
+/**
+ * Enum Aspire.Hosting.DacpacSource
+ */
+
+export type DacpacSource = "Build" | "File" | "Existing";
+export declare const DacpacSource: {
+  readonly Build: "Build";
+  readonly File: "File";
+  readonly Existing: "Existing";
 };
 
 /**
@@ -13014,6 +13067,52 @@ export declare const StableDiffusionCppImageVariant: {
   readonly Vulkan: "Vulkan";
   readonly Sycl: "Sycl";
   readonly Musa: "Musa";
+};
+
+/**
+ * Enum CommunityToolkit.Aspire.Hosting.Traefik.TraefikAccessLogFormat
+ */
+
+export type TraefikAccessLogFormat = "Common" | "Json";
+export declare const TraefikAccessLogFormat: {
+  readonly Common: "Common";
+  readonly Json: "Json";
+};
+
+/**
+ * Enum CommunityToolkit.Aspire.Hosting.Traefik.TraefikAcmeChallenge
+ */
+
+export type TraefikAcmeChallenge = "TlsAlpn" | "Http";
+export declare const TraefikAcmeChallenge: {
+  readonly TlsAlpn: "TlsAlpn";
+  readonly Http: "Http";
+};
+
+/**
+ * Enum CommunityToolkit.Aspire.Hosting.Traefik.TraefikLogLevel
+ */
+
+export type TraefikLogLevel = "Trace" | "Debug" | "Info" | "Warn" | "Error" | "Fatal" | "Panic";
+export declare const TraefikLogLevel: {
+  readonly Trace: "Trace";
+  readonly Debug: "Debug";
+  readonly Info: "Info";
+  readonly Warn: "Warn";
+  readonly Error: "Error";
+  readonly Fatal: "Fatal";
+  readonly Panic: "Panic";
+};
+
+/**
+ * Enum CommunityToolkit.Aspire.Hosting.Traefik.TraefikSameSiteMode
+ */
+
+export type TraefikSameSiteMode = "None" | "Lax" | "Strict";
+export declare const TraefikSameSiteMode: {
+  readonly None: "None";
+  readonly Lax: "Lax";
+  readonly Strict: "Strict";
 };
 
 /**
@@ -14061,6 +14160,110 @@ export interface YarpWebProxyConfig {
   address?: uri;
   bypassOnLocal?: boolean;
   useDefaultCredentials?: boolean;
+}
+
+/**
+ * DTO CommunityToolkit.Aspire.Hosting.Dapr.DaprComponentExportOptions
+ */
+
+export interface DaprComponentExportOptions {
+  localPath?: string;
+}
+
+/**
+ * DTO CommunityToolkit.Aspire.Hosting.Dapr.DaprComponentOptions
+ */
+
+export interface DaprComponentOptions {
+  localPath?: string;
+}
+
+/**
+ * DTO CommunityToolkit.Aspire.Hosting.Dapr.DaprSidecarExportOptions
+ */
+
+export interface DaprSidecarExportOptions {
+  appChannelAddress?: string;
+  appHealthCheckPath?: string;
+  appHealthProbeInterval?: number;
+  appHealthProbeTimeout?: number;
+  appHealthThreshold?: number;
+  appId?: string;
+  appMaxConcurrency?: number;
+  appPort?: number;
+  appProtocol?: string;
+  appEndpoint?: string;
+  command?: string[];
+  config?: string;
+  daprGrpcPort?: number;
+  daprHttpMaxRequestSize?: number;
+  daprMaxBodySize?: string;
+  daprHttpPort?: number;
+  daprHttpReadBufferSize?: number;
+  daprReadBufferSize?: string;
+  daprInternalGrpcPort?: number;
+  daprListenAddresses?: string;
+  enableApiLogging?: boolean;
+  enableAppHealthCheck?: boolean;
+  enableProfiling?: boolean;
+  logLevel?: string;
+  metricsPort?: number;
+  placementHostAddress?: string;
+  profilePort?: number;
+  resourcesPaths?: string[];
+  runFile?: string;
+  runtimePath?: string;
+  schedulerHostAddress?: string;
+  unixDomainSocket?: string;
+}
+
+/**
+ * DTO Aspire.Hosting.DacpacPipelineOptions
+ */
+
+export interface DacpacPipelineOptions {
+  includeInPublish?: boolean;
+  includeInDeploy?: boolean;
+  source?: DacpacSource;
+  buildConfiguration?: string;
+  outputDirectory?: string;
+  sqlPackageVersion?: string;
+  targetConnectionStringParameterName?: string;
+}
+
+/**
+ * DTO CommunityToolkit.Aspire.Hosting.Traefik.TraefikBackendTlsOptions
+ */
+
+export interface TraefikBackendTlsOptions {
+  serverName?: string;
+  insecureSkipVerify?: boolean;
+  rootCertificateAuthorities?: List<string>;
+}
+
+/**
+ * DTO CommunityToolkit.Aspire.Hosting.Traefik.TraefikHealthCheckOptions
+ */
+
+export interface TraefikHealthCheckOptions {
+  path?: string;
+  intervalSeconds?: number;
+  timeoutSeconds?: number;
+  status?: number;
+  method?: string;
+  hostname?: string;
+}
+
+/**
+ * DTO CommunityToolkit.Aspire.Hosting.Traefik.TraefikStickySessionOptions
+ */
+
+export interface TraefikStickySessionOptions {
+  cookieName?: string;
+  secure?: boolean;
+  httpOnly?: boolean;
+  sameSite?: TraefikSameSiteMode;
+  maxAgeSeconds?: number;
 }
 
 // ---- handle types ----
@@ -199950,6 +200153,78 @@ export interface ChromaResource extends ContainerResource, IComputeResource, IEx
 }
 
 /**
+ * Handle CommunityToolkit.Aspire.Hosting.Dapr.DaprOptions
+ */
+
+export interface DaprOptions {
+  /**
+   * Gets or sets the path to the Dapr CLI.
+   */
+
+  daprPath: PropertyAccessor<string>;
+  /**
+   * Gets or sets whether Dapr sidecars export telemetry to the Aspire dashboard.
+   */
+
+  enableTelemetry: PropertyAccessor<boolean>;
+  /**
+   * Gets or sets the path to the Dapr CLI.
+   */
+
+  setDaprPath(value: string): DaprOptions;
+  /**
+   * Gets or sets whether Dapr sidecars export telemetry to the Aspire dashboard.
+   */
+
+  setEnableTelemetry(value: boolean): DaprOptions;
+}
+
+/**
+ * Handle CommunityToolkit.Aspire.Hosting.Dapr.IDaprComponentResource
+ */
+
+export interface IDaprComponentResource {
+  /**
+   * Gets options used to configure the component, if any.
+   */
+
+  options: PropertyAccessor<DaprComponentOptions>;
+  /**
+   * Gets the type of the Dapr component.
+   */
+
+  type: PropertyAccessor<string>;
+  /**
+   * Adds static metadata to the Dapr component.
+   */
+
+  withMetadata(name: string, value: string): this;
+
+  withMetadataEndpoint(name: string, endpointReference: EndpointReference): this;
+  /**
+   * Adds a parameter resource as metadata to the Dapr component.
+   */
+
+  withMetadataParameter(name: string, parameterResource: string | ParameterResource): this;
+
+  withMetadataReferenceExpression(name: string, referenceExpression: ReferenceExpression): this;
+}
+
+/**
+ * Handle CommunityToolkit.Aspire.Hosting.Dapr.IDaprSidecarResource
+ */
+
+export interface IDaprSidecarResource {
+
+  withOptions(sidecarOptions: DaprSidecarExportOptions): this;
+  /**
+   * Associates a Dapr component with the Dapr sidecar started for the resource.
+   */
+
+  withReference(component: IDaprComponentResource): this;
+}
+
+/**
  * Handle Aspire.Hosting.ApplicationModel.DbGateContainerResource
  */
 
@@ -200234,6 +200509,28 @@ export interface FlociAwsContainerResource extends ContainerResource, IComputeRe
 }
 
 /**
+ * Handle Aspire.Hosting.ApplicationModel.FlociAzureBlobSeedResource
+ */
+
+export interface FlociAzureBlobSeedResource extends IResource {
+  /**
+   * Gets the physical blob container name.
+   */
+
+  containerName: PropertyAccessor<string>;
+  /**
+   * Gets the parent Floci Azure Storage resource.
+   */
+
+  parent: PropertyAccessor<FlociAzureStorageResource>;
+  /**
+   * Gets the resolved source directory.
+   */
+
+  source: PropertyAccessor<string>;
+}
+
+/**
  * Handle Aspire.Hosting.ApplicationModel.FlociAzureContainerResource
  */
 
@@ -200399,6 +200696,16 @@ export interface FlociAzureServiceBusResource extends IExpressionValue, IManifes
  */
 
 export interface FlociAzureStorageResource extends IExpressionValue, IManifestExpressionProvider, IResource, IResourceWithConnectionString, IResourceWithParent, IValueProvider, IValueWithReferences {
+  /**
+   * Adds a blob seed child resource to Floci Azure Storage
+   */
+
+  addBlobSeed(name: string, source: string, options?: { containerName?: string }): FlociAzureBlobSeedResource;
+  /**
+   * Adds a blob seed child resource to Floci Azure Storage
+   */
+
+  addBlobSeed(name: string, source: string, containerName?: string): FlociAzureBlobSeedResource;
   /**
    * Gets the storage account name.
    */
@@ -201741,12 +202048,12 @@ export interface IOllamaResource {
 
   addNamedModel(name: string, modelName: string): OllamaModelResource;
   /**
-   * Adds an Open WebUI container to the application model for administering Ollama. This version of the package defaults to the main tag of the Open WebUI container image.
+   * Adds an Open WebUI container to the application model for administering Ollama. The image tag defaults to the version pinned by this package.
    */
 
   withOpenWebUI(options?: { configureContainer?: (obj: OpenWebUIResource) => Promise<void>; containerName?: string }): this;
   /**
-   * Adds an Open WebUI container to the application model for administering Ollama. This version of the package defaults to the main tag of the Open WebUI container image.
+   * Adds an Open WebUI container to the application model for administering Ollama. The image tag defaults to the version pinned by this package.
    */
 
   withOpenWebUI(configureContainer?: (obj: OpenWebUIResource) => Promise<void>, containerName?: string): this;
@@ -201938,6 +202245,58 @@ export interface OllamaGpuVendor extends IComparable, IConvertible, IFormattable
 }
 
 /**
+ * Handle Aspire.Hosting.ApplicationModel.OpenSearchResource
+ */
+
+export interface OpenSearchResource extends ContainerResource, IComputeResource, IExpressionValue, IManifestExpressionProvider, IResource, IResourceWithArgs, IResourceWithConnectionString, IResourceWithEndpoints, IResourceWithEnvironment, IResourceWithProbes, IResourceWithWaitSupport, IValueProvider, IValueWithReferences {
+  /**
+   * Gets the connection string expression for the OpenSearch cluster.
+   */
+
+  connectionStringExpression: PropertyAccessor<ReferenceExpression>;
+  /**
+   * Gets the host endpoint reference for this resource.
+   */
+
+  host: PropertyAccessor<EndpointReferenceExpression>;
+  /**
+   * Gets the port endpoint reference for this resource.
+   */
+
+  port: PropertyAccessor<EndpointReferenceExpression>;
+  /**
+   * Gets the primary endpoint for the OpenSearch REST API.
+   */
+
+  primaryEndpoint: PropertyAccessor<EndpointReference>;
+  /**
+   * Gets the connection URI expression for the OpenSearch cluster.
+   */
+
+  uriExpression: PropertyAccessor<ReferenceExpression>;
+  /**
+   * Adds a bind mount for the data folder to an OpenSearch container resource.
+   */
+
+  withDataBindMount(source: string): this;
+  /**
+   * Adds a named volume for the data folder to an OpenSearch container resource.
+   */
+
+  withDataVolume(options?: { name?: string }): this;
+  /**
+   * Adds a named volume for the data folder to an OpenSearch container resource.
+   */
+
+  withDataVolume(name?: string): this;
+  /**
+   * Configures the host port that the OpenSearch resource is exposed on instead of using randomly assigned port.
+   */
+
+  withHostPort(port: number | null): this;
+}
+
+/**
  * Handle Aspire.Hosting.OpenTelemetryCollectorResource
  */
 
@@ -202098,6 +202457,11 @@ export interface PerlAppResource extends ExecutableResource, IComputeResource, I
    */
 
   withCpanMinus(): this;
+  /**
+   * Replaces the entrypoint used to start an existing Perl application resource.
+   */
+
+  withEntrypoint(entrypointType: EntrypointType, entrypoint: string): this;
   /**
    * Configures the Perl application to use a local::lib directory for module isolation. Sets `PERL5LIB`, `PERL_LOCAL_LIB_ROOT`, `PERL_MM_OPT`, and `PERL_MB_OPT` environment variables so that modules are resolved from and installed into the local directory.
    */
@@ -202400,6 +202764,127 @@ export interface RavenDBServerResource extends ContainerResource, IComputeResour
    */
 
   withTcpHostPort(port: number | null): this;
+}
+
+/**
+ * Handle CommunityToolkit.Aspire.Hosting.RavenDB.Cloud.RavenDBCloudOptions
+ */
+
+export interface RavenDBCloudOptions {
+  /**
+   * IP ranges, in CIDR notation, that reach the product: the machine that runs `aspire deploy` (or the CI runner), and the outbound addresses of the environment the applications run in. RavenDB Cloud rejects everything else.
+   */
+
+  allowedIps: PropertyAccessor<List<string>>;
+  /**
+   * Subdomain of the node URLs of a product the deployment creates: up to 13 letters, digits and dashes, unique in the account. When unset, it is derived from the product name.
+   */
+
+  setSubdomain(value: string): RavenDBCloudOptions;
+  /**
+   * Terminates the product, found by its name, in `aspire destroy`. Off by default: terminating a product deletes its data. Only for `PublishAsRavenDBCloud`: a product the AppHost attaches to is never terminated.
+   */
+
+  setTerminateOnDestroy(value: boolean): RavenDBCloudOptions;
+  /**
+   * Subdomain of the node URLs of a product the deployment creates: up to 13 letters, digits and dashes, unique in the account. When unset, it is derived from the product name.
+   */
+
+  subdomain: PropertyAccessor<string>;
+  /**
+   * Terminates the product, found by its name, in `aspire destroy`. Off by default: terminating a product deletes its data. Only for `PublishAsRavenDBCloud`: a product the AppHost attaches to is never terminated.
+   */
+
+  terminateOnDestroy: PropertyAccessor<boolean>;
+  /**
+   * Allows the given IP ranges to reach the product. See `AllowedIps`.
+   */
+
+  withAllowedIps(allowedIps: string[]): RavenDBCloudOptions;
+}
+
+/**
+ * Handle CommunityToolkit.Aspire.Hosting.RavenDB.Cloud.RavenDBCloudSpec
+ */
+
+export interface RavenDBCloudSpec {
+  /**
+   * Where the data lives: on the system disk or on a data disk of its own.
+   */
+
+  diskLayout: PropertyAccessor<RavenDBCloudDiskLayout>;
+  /**
+   * The data disk size in GB.
+   */
+
+  diskSizeInGb: PropertyAccessor<number>;
+  /**
+   * The instance type, such as `Dev10` or `P20`.
+   */
+
+  instanceType: PropertyAccessor<string>;
+  /**
+   * Provisioned IOPS of a premium disk; `null` uses the provider's default.
+   */
+
+  iops: PropertyAccessor<number>;
+  /**
+   * The cloud provider.
+   */
+
+  provider: PropertyAccessor<RavenDBCloudProvider>;
+  /**
+   * The provider region, such as `eu-central-1` on AWS or `westeurope` on Azure.
+   */
+
+  region: PropertyAccessor<string>;
+  /**
+   * The release channel, which decides the RavenDB version line, such as `Stable72`.
+   */
+
+  releaseChannel: PropertyAccessor<string>;
+  /**
+   * The data disk type.
+   */
+
+  storageType: PropertyAccessor<RavenDBCloudStorageType>;
+  /**
+   * Provisioned throughput of a premium disk, in MB/s; `null` uses the provider's default.
+   */
+
+  throughput: PropertyAccessor<number>;
+  /**
+   * The product tier.
+   */
+
+  tier: PropertyAccessor<RavenDBCloudTier>;
+}
+
+/**
+ * Handle CommunityToolkit.Aspire.Hosting.RavenDB.Cloud.RavenDBCloudSpecBuilder
+ */
+
+export interface RavenDBCloudSpecBuilder {
+  /**
+   * Chooses `Development`: one node, no automatic backups.
+   */
+
+  development(provider: RavenDBCloudProvider, region: string, instanceType: string, diskSizeInGb: number, storageType: RavenDBCloudStorageType, diskLayout: RavenDBCloudDiskLayout, releaseChannel: string, options?: { iops?: number; throughput?: number }): void;
+  /**
+   * Chooses `Development`: one node, no automatic backups.
+   */
+
+  development(provider: RavenDBCloudProvider, region: string, instanceType: string, diskSizeInGb: number, storageType: RavenDBCloudStorageType, diskLayout: RavenDBCloudDiskLayout, releaseChannel: string, iops?: number, throughput?: number): void;
+  /**
+   * Chooses `Production`: three nodes and automatic backups.
+   */
+
+  production(provider: RavenDBCloudProvider, region: string, instanceType: string, diskSizeInGb: number, storageType: RavenDBCloudStorageType, diskLayout: RavenDBCloudDiskLayout, releaseChannel: string, options?: { iops?: number; throughput?: number }): void;
+  /**
+   * Chooses `Production`: three nodes and automatic backups.
+   */
+
+  production(provider: RavenDBCloudProvider, region: string, instanceType: string, diskSizeInGb: number, storageType: RavenDBCloudStorageType, diskLayout: RavenDBCloudDiskLayout, releaseChannel: string, iops?: number, throughput?: number): void;
 }
 
 /**
@@ -202798,6 +203283,11 @@ export interface SqlProjectResource extends IResource, IResourceWithDacpac, IRes
 
   withDacpac(dacpacPath: string): this;
   /**
+   * Enables composable DACPAC pipeline steps for a SQL Server Database Project resource.
+   */
+
+  withPipelineOptions(options?: DacpacPipelineOptions): this;
+  /**
    * Publishes the SQL Server database project to a SQL Server database resource.
    */
 
@@ -202807,6 +203297,13 @@ export interface SqlProjectResource extends IResource, IResourceWithDacpac, IRes
    */
 
   withSkipWhenDeployed(): this;
+}
+
+/**
+ * Handle Aspire.Hosting.DacpacSource
+ */
+
+export interface DacpacSource extends IComparable, IConvertible, IFormattable, ISpanFormattable {
 }
 
 /**
@@ -203242,6 +203739,942 @@ export interface TempoResource extends ContainerResource, IComputeResource, IRes
    */
 
   withOtlpHttpHostPort(port: number | null): this;
+}
+
+/**
+ * Handle Aspire.Hosting.ApplicationModel.TraefikMiddlewareResource
+ */
+
+export interface TraefikMiddlewareResource extends IResource, IResourceWithParent {
+  /**
+   * Sets an option of a Traefik middleware.
+   */
+
+  withOption(path: string, value: string | ReferenceExpression | ParameterResource | boolean | number | string[]): this;
+}
+
+/**
+ * Handle Aspire.Hosting.ApplicationModel.TraefikResource
+ */
+
+export interface TraefikResource extends ContainerResource, IComputeResource, IResource, IResourceWithArgs, IResourceWithEndpoints, IResourceWithEnvironment, IResourceWithProbes, IResourceWithWaitSupport, IResourceWithServiceDiscovery {
+  /**
+   * Adds an `addPrefix` middleware, which adds a prefix to the path before the request is forwarded.
+   */
+
+  addAddPrefix(name: string, prefix: string): TraefikMiddlewareResource;
+  /**
+   * Adds a `basicAuth` middleware that accepts the users of `htpasswd` entries.
+   */
+
+  addBasicAuth(name: string, users: ParameterResource[]): TraefikMiddlewareResource;
+  /**
+   * Adds a `basicAuth` middleware for one user with a plain password, for local development.
+   */
+
+  addBasicAuthWithPassword(name: string, user: string, password: string | ParameterResource): TraefikMiddlewareResource;
+  /**
+   * Adds a `buffering` middleware, which reads whole requests and responses into memory, for example to limit upload sizes.
+   */
+
+  addBuffering(name: string, options?: { maxRequestBodyBytes?: number; maxResponseBodyBytes?: number }): TraefikMiddlewareResource;
+  /**
+   * Adds a `buffering` middleware, which reads whole requests and responses into memory, for example to limit upload sizes.
+   */
+
+  addBuffering(name: string, maxRequestBodyBytes?: number, maxResponseBodyBytes?: number): TraefikMiddlewareResource;
+  /**
+   * Adds a `chain` middleware, which combines other middlewares into one that can be applied as a unit.
+   */
+
+  addChain(name: string, middlewares: TraefikMiddlewareResource[]): TraefikMiddlewareResource;
+  /**
+   * Adds a `circuitBreaker` middleware, which stops forwarding requests to a failing backend for a while and answers `503` instead.
+   */
+
+  addCircuitBreaker(name: string, expression: string): TraefikMiddlewareResource;
+  /**
+   * Adds a `compress` middleware, which compresses responses with gzip, Brotli, or zstd, as the client accepts.
+   */
+
+  addCompress(name: string): TraefikMiddlewareResource;
+  /**
+   * Adds an `errors` middleware, which replaces error responses of the backend with pages served by another resource.
+   */
+
+  addErrorPages(name: string, status: string[], errorPages: IResourceWithEndpoints, options?: { query?: string }): TraefikMiddlewareResource;
+  /**
+   * Adds an `errors` middleware, which replaces error responses of the backend with pages served by another resource.
+   */
+
+  addErrorPages(name: string, status: string[], errorPages: IResourceWithEndpoints, query?: string): TraefikMiddlewareResource;
+  /**
+   * Adds a `forwardAuth` middleware that asks an authentication server whether a request may pass.
+   */
+
+  addForwardAuth(name: string, address: EndpointReference | string | ReferenceExpression, path?: string, configure?: (obj: TraefikForwardAuthOptions) => Promise<void>): TraefikMiddlewareResource;
+  /**
+   * Adds a `grpcWeb` middleware, which converts gRPC-Web requests from browsers into gRPC requests, so a browser can call a gRPC service without a gRPC-Web aware backend.
+   */
+
+  addGrpcWeb(name: string, allowOrigins: string[]): TraefikMiddlewareResource;
+  /**
+   * Adds a `headers` middleware, which adds or removes request and response headers, answers CORS requests, and sets security headers.
+   */
+
+  addHeaders(name: string, configure: (obj: TraefikHeadersOptions) => Promise<void>): TraefikMiddlewareResource;
+  /**
+   * Adds an `inFlightReq` middleware, which limits the number of requests handled at the same time per client IP; requests over the limit get `429`.
+   */
+
+  addInFlightRequestLimit(name: string, amount: number): TraefikMiddlewareResource;
+  /**
+   * Adds an `ipAllowList` middleware, which only lets requests from the given IP ranges through; others get `403`.
+   */
+
+  addIpAllowList(name: string, sourceRange: string[]): TraefikMiddlewareResource;
+  /**
+   * Adds a Traefik middleware of any type, configured with `WithOption`.
+   */
+
+  addMiddleware(name: string, type: string): TraefikMiddlewareResource;
+  /**
+   * Adds an oauth2-proxy container and a `forwardAuth` middleware that signs users in with an OpenID Connect provider before their requests reach the routes that use it.
+   */
+
+  addOAuth2ProxyForwardAuth(name: string, issuerUrl: ReferenceExpression, clientId: string, clientSecret: string | ParameterResource, configure?: (obj: TraefikOAuth2ProxyOptions) => Promise<void>): TraefikMiddlewareResource;
+  /**
+   * Adds a `rateLimit` middleware, which limits requests per client IP; requests over the limit get `429`.
+   */
+
+  addRateLimit(name: string, average: number, options?: { burst?: number; period?: timespan }): TraefikMiddlewareResource;
+  /**
+   * Adds a `rateLimit` middleware, which limits requests per client IP; requests over the limit get `429`.
+   */
+
+  addRateLimit(name: string, average: number, burst?: number, period?: timespan): TraefikMiddlewareResource;
+  /**
+   * Adds a `redirectRegex` middleware, which redirects requests whose URL matches a regular expression.
+   */
+
+  addRedirectRegex(name: string, regex: string, replacement: string, options?: { permanent?: boolean }): TraefikMiddlewareResource;
+  /**
+   * Adds a `redirectRegex` middleware, which redirects requests whose URL matches a regular expression.
+   */
+
+  addRedirectRegex(name: string, regex: string, replacement: string, permanent?: boolean): TraefikMiddlewareResource;
+  /**
+   * Adds a `redirectScheme` middleware, which redirects requests to another scheme, usually HTTPS.
+   */
+
+  addRedirectScheme(name: string, options?: { scheme?: string; permanent?: boolean; port?: number }): TraefikMiddlewareResource;
+  /**
+   * Adds a `redirectScheme` middleware, which redirects requests to another scheme, usually HTTPS.
+   */
+
+  addRedirectScheme(name: string, scheme?: string, permanent?: boolean, port?: number): TraefikMiddlewareResource;
+  /**
+   * Adds a `replacePath` middleware, which replaces the whole path. The original path is kept in the `X-Replaced-Path` header.
+   */
+
+  addReplacePath(name: string, path: string): TraefikMiddlewareResource;
+  /**
+   * Adds a `replacePathRegex` middleware, which rewrites the path with a regular expression.
+   */
+
+  addReplacePathRegex(name: string, regex: string, replacement: string): TraefikMiddlewareResource;
+  /**
+   * Adds a `retry` middleware, which resends a request to the backend when the connection fails.
+   */
+
+  addRetry(name: string, attempts: number, options?: { initialInterval?: timespan }): TraefikMiddlewareResource;
+  /**
+   * Adds a `retry` middleware, which resends a request to the backend when the connection fails.
+   */
+
+  addRetry(name: string, attempts: number, initialInterval?: timespan): TraefikMiddlewareResource;
+  /**
+   * Adds a `headers` middleware with common security headers.
+   */
+
+  addSecurityHeaders(name: string, configure?: (obj: TraefikHeadersOptions) => Promise<void>): TraefikMiddlewareResource;
+  /**
+   * Adds a `stripPrefix` middleware, which removes a path prefix before the request is forwarded.
+   */
+
+  addStripPrefix(name: string, prefixes: string[]): TraefikMiddlewareResource;
+  /**
+   * Adds a `stripPrefixRegex` middleware, which removes the part of the path that matches a regular expression.
+   */
+
+  addStripPrefixRegex(name: string, regex: string[]): TraefikMiddlewareResource;
+  /**
+   * Uses a Traefik that already runs on the deployment target instead of deploying this container at publish time.
+   */
+
+  publishAsExternal(network: string, options?: { entryPoint?: string | ReferenceExpression; certResolver?: string | ReferenceExpression; namePrefix?: string }): this;
+  /**
+   * Uses a Traefik that already runs on the deployment target instead of deploying this container at publish time.
+   */
+
+  publishAsExternal(network: string, entryPoint?: string | ReferenceExpression, certResolver?: string | ReferenceExpression, namePrefix?: string): this;
+  /**
+   * Enables Traefik's access logs, one line per request, which show up as the resource's console logs.
+   */
+
+  withAccessLogs(options?: { configure?: (obj: TraefikAccessLogOptions) => Promise<void> }): this;
+  /**
+   * Enables Traefik's access logs, one line per request, which show up as the resource's console logs.
+   */
+
+  withAccessLogs(configure?: (obj: TraefikAccessLogOptions) => Promise<void>): this;
+  /**
+   * Sets the ACME directory URL that the certificate resolver configured with `withLetsEncrypt` requests certificates from.
+   */
+
+  withAcmeCaServer(caServer: string | ParameterResource): this;
+  /**
+   * Enables the Traefik dashboard.
+   */
+
+  withDashboard(): this;
+  /**
+   * Enables the Traefik dashboard and routes it on a host, behind middlewares such as authentication.
+   */
+
+  withDashboardRoute(host: string | ReferenceExpression, middlewares: TraefikMiddlewareResource[]): this;
+  /**
+   * Sets the path of the Docker socket on the deployment host, which Traefik's Docker provider (or the Docker socket proxy) mounts at publish time.
+   */
+
+  withDockerSocketPath(hostPath: string): this;
+  /**
+   * Customizes the socket proxy that Traefik reads the Docker API through at publish time, or brings it back after `WithoutDockerSocketProxy`.
+   */
+
+  withDockerSocketProxy(options?: { configure?: (obj: ContainerResource) => Promise<void> }): this;
+  /**
+   * Customizes the socket proxy that Traefik reads the Docker API through at publish time, or brings it back after `WithoutDockerSocketProxy`.
+   */
+
+  withDockerSocketProxy(configure?: (obj: ContainerResource) => Promise<void>): this;
+  /**
+   * Adds a custom entry point (a port Traefik listens on), for example for TCP or UDP routes.
+   */
+
+  withEntryPoint(name: string, targetPort: number, options?: { port?: number; scheme?: string }): this;
+  /**
+   * Adds a custom entry point (a port Traefik listens on), for example for TCP or UDP routes.
+   */
+
+  withEntryPoint(name: string, targetPort: number, port?: number, scheme?: string): this;
+  /**
+   * Applies middlewares to every router on an entry point, including routers that don't come from Aspire routes.
+   */
+
+  withEntryPointMiddleware(entryPoint: string, middlewares: TraefikMiddlewareResource[]): this;
+  /**
+   * Describes an entry point of the external Traefik used with `PublishAsExternal`, so that the public URLs and the oauth2-proxy cookie of routes on it use the right scheme and port.
+   */
+
+  withExternalEntryPoint(name: string, isTls: boolean, options?: { port?: number }): this;
+  /**
+   * Describes an entry point of the external Traefik used with `PublishAsExternal`, so that the public URLs and the oauth2-proxy cookie of routes on it use the right scheme and port.
+   */
+
+  withExternalEntryPoint(name: string, isTls: boolean, port?: number): this;
+  /**
+   * Sets the host port of the `websecure` entry point instead of using a randomly assigned port in run mode or port 443 at publish time.
+   */
+
+  withHostHttpsPort(port: number | null): this;
+  /**
+   * Sets the host port of the `web` entry point instead of using a randomly assigned port in run mode or port 80 at publish time.
+   */
+
+  withHostPort(port: number | null): this;
+  /**
+   * Redirects HTTP requests on the `web` entry point to HTTPS on the `websecure` entry point.
+   */
+
+  withHttpsRedirect(): this;
+  /**
+   * Enables HTTPS with certificates issued by Let's Encrypt.
+   */
+
+  withLetsEncrypt(email: string | ParameterResource | ReferenceExpression, options?: { resolverName?: string; challenge?: TraefikAcmeChallenge; staging?: boolean }): this;
+  /**
+   * Enables HTTPS with certificates issued by Let's Encrypt.
+   */
+
+  withLetsEncrypt(email: string | ParameterResource | ReferenceExpression, resolverName?: string, challenge?: TraefikAcmeChallenge, staging?: boolean): this;
+  /**
+   * Sets the level of Traefik's own logs, which show up as the resource's console logs.
+   */
+
+  withLogLevel(level: TraefikLogLevel): this;
+  /**
+   * Mounts the Docker socket into Traefik at publish time, instead of reading the Docker API through the socket proxy that `AddTraefik` adds.
+   */
+
+  withoutDockerSocketProxy(): TraefikResource;
+  /**
+   * Requests a certificate for a domain and its alternative names on the `websecure` entry point, for example a wildcard certificate.
+   */
+
+  withTlsDomain(main: string | ReferenceExpression, options?: { sans?: ReferenceExpression[] }): this;
+  /**
+   * Requests a certificate for a domain and its alternative names on the `websecure` entry point, for example a wildcard certificate.
+   */
+
+  withTlsDomain(main: string | ReferenceExpression, sans?: ReferenceExpression[]): this;
+}
+
+/**
+ * Handle CommunityToolkit.Aspire.Hosting.Traefik.TraefikAccessLogOptions
+ */
+
+export interface TraefikAccessLogOptions {
+  /**
+   * Gets or sets the format of the access logs.
+   */
+
+  format: PropertyAccessor<TraefikAccessLogFormat>;
+  /**
+   * Gets the request headers that are logged. Traefik drops every header by default, because they can carry credentials or personal data. Headers only show up in the JSON format.
+   */
+
+  keepHeaders: PropertyAccessor<List<string>>;
+  /**
+   * Gets or sets the minimum duration of a logged request. Faster requests are only logged when another filter matches.
+   */
+
+  minDuration: PropertyAccessor<timespan>;
+  /**
+   * Gets or sets a value indicating whether requests that were retried are logged even when the other filters don't match.
+   */
+
+  retryAttempts: PropertyAccessor<boolean>;
+  /**
+   * Gets or sets the format of the access logs.
+   */
+
+  setFormat(value: TraefikAccessLogFormat): TraefikAccessLogOptions;
+  /**
+   * Gets or sets the minimum duration of a logged request. Faster requests are only logged when another filter matches.
+   */
+
+  setMinDuration(value: timespan): TraefikAccessLogOptions;
+  /**
+   * Gets or sets a value indicating whether requests that were retried are logged even when the other filters don't match.
+   */
+
+  setRetryAttempts(value: boolean): TraefikAccessLogOptions;
+  /**
+   * Gets the status codes or ranges to log, for example `400-599`. When empty, every request is logged.
+   */
+
+  statusCodes: PropertyAccessor<List<string>>;
+}
+
+/**
+ * Handle CommunityToolkit.Aspire.Hosting.Traefik.TraefikForwardAuthOptions
+ */
+
+export interface TraefikForwardAuthOptions {
+  /**
+   * Gets the cookies from the authentication server's response that are added to the response to the client.
+   */
+
+  addAuthCookiesToResponse: PropertyAccessor<List<string>>;
+  /**
+   * Gets the request headers sent to the authentication server. When empty, all headers are sent.
+   */
+
+  authRequestHeaders: PropertyAccessor<List<string>>;
+  /**
+   * Gets the headers copied from the authentication server's response to the forwarded request, for example `X-Auth-Request-User`.
+   */
+
+  authResponseHeaders: PropertyAccessor<List<string>>;
+  /**
+   * Gets or sets a regular expression for more response headers to copy to the forwarded request.
+   */
+
+  authResponseHeadersRegex: PropertyAccessor<string>;
+  /**
+   * Gets or sets a value indicating whether the request body is sent to the authentication server.
+   */
+
+  forwardBody: PropertyAccessor<boolean>;
+  /**
+   * Gets or sets the largest request body sent to the authentication server when `ForwardBody` is set.
+   */
+
+  maxBodySize: PropertyAccessor<number>;
+  /**
+   * Gets or sets a value indicating whether a relative `Location` header from the authentication server is kept as is instead of being made absolute.
+   */
+
+  preserveLocationHeader: PropertyAccessor<boolean>;
+  /**
+   * Gets or sets a value indicating whether the authentication request uses the method of the original request instead of `GET`.
+   */
+
+  preserveRequestMethod: PropertyAccessor<boolean>;
+  /**
+   * Gets or sets a regular expression for more response headers to copy to the forwarded request.
+   */
+
+  setAuthResponseHeadersRegex(value: string): TraefikForwardAuthOptions;
+  /**
+   * Gets or sets a value indicating whether the request body is sent to the authentication server.
+   */
+
+  setForwardBody(value: boolean): TraefikForwardAuthOptions;
+  /**
+   * Gets or sets the largest request body sent to the authentication server when `ForwardBody` is set.
+   */
+
+  setMaxBodySize(value: number): TraefikForwardAuthOptions;
+  /**
+   * Gets or sets a value indicating whether a relative `Location` header from the authentication server is kept as is instead of being made absolute.
+   */
+
+  setPreserveLocationHeader(value: boolean): TraefikForwardAuthOptions;
+  /**
+   * Gets or sets a value indicating whether the authentication request uses the method of the original request instead of `GET`.
+   */
+
+  setPreserveRequestMethod(value: boolean): TraefikForwardAuthOptions;
+}
+
+/**
+ * Handle CommunityToolkit.Aspire.Hosting.Traefik.TraefikHeadersOptions
+ */
+
+export interface TraefikHeadersOptions {
+  /**
+   * Gets or sets a value indicating whether CORS requests may include credentials (`Access-Control-Allow-Credentials`).
+   */
+
+  accessControlAllowCredentials: PropertyAccessor<boolean>;
+  /**
+   * Gets the request headers allowed by CORS (`Access-Control-Allow-Headers`).
+   */
+
+  accessControlAllowHeaders: PropertyAccessor<List<string>>;
+  /**
+   * Gets the methods allowed by CORS (`Access-Control-Allow-Methods`).
+   */
+
+  accessControlAllowMethods: PropertyAccessor<List<string>>;
+  /**
+   * Gets the origins allowed by CORS (`Access-Control-Allow-Origin`), for example `https://app.example.com`.
+   */
+
+  accessControlAllowOriginList: PropertyAccessor<List<string>>;
+  /**
+   * Gets the response headers exposed by CORS (`Access-Control-Expose-Headers`).
+   */
+
+  accessControlExposeHeaders: PropertyAccessor<List<string>>;
+  /**
+   * Gets or sets how long, in seconds, the result of a CORS preflight request can be cached (`Access-Control-Max-Age`).
+   */
+
+  accessControlMaxAge: PropertyAccessor<number>;
+  /**
+   * Gets or sets the `Content-Security-Policy` value.
+   */
+
+  contentSecurityPolicy: PropertyAccessor<string>;
+  /**
+   * Gets or sets a value indicating whether `X-Content-Type-Options: nosniff` is added.
+   */
+
+  contentTypeNosniff: PropertyAccessor<boolean>;
+  /**
+   * Gets or sets the `X-Frame-Options` value, for example `SAMEORIGIN`. Overrides `FrameDeny`.
+   */
+
+  customFrameOptionsValue: PropertyAccessor<string>;
+  /**
+   * Gets the headers added to the request before it is forwarded. An empty value removes the header.
+   */
+
+  customRequestHeaders: PropertyAccessor<Dict<string,string>>;
+  /**
+   * Gets the headers added to the response. An empty value removes the header.
+   */
+
+  customResponseHeaders: PropertyAccessor<Dict<string,string>>;
+  /**
+   * Gets or sets a value indicating whether `X-Frame-Options: DENY` is added.
+   */
+
+  frameDeny: PropertyAccessor<boolean>;
+  /**
+   * Gets or sets the `Permissions-Policy` value.
+   */
+
+  permissionsPolicy: PropertyAccessor<string>;
+  /**
+   * Gets or sets the `Referrer-Policy` value, for example `strict-origin-when-cross-origin`.
+   */
+
+  referrerPolicy: PropertyAccessor<string>;
+  /**
+   * Gets or sets a value indicating whether CORS requests may include credentials (`Access-Control-Allow-Credentials`).
+   */
+
+  setAccessControlAllowCredentials(value: boolean): TraefikHeadersOptions;
+  /**
+   * Gets or sets how long, in seconds, the result of a CORS preflight request can be cached (`Access-Control-Max-Age`).
+   */
+
+  setAccessControlMaxAge(value: number): TraefikHeadersOptions;
+  /**
+   * Gets or sets the `Content-Security-Policy` value.
+   */
+
+  setContentSecurityPolicy(value: string): TraefikHeadersOptions;
+  /**
+   * Gets or sets a value indicating whether `X-Content-Type-Options: nosniff` is added.
+   */
+
+  setContentTypeNosniff(value: boolean): TraefikHeadersOptions;
+  /**
+   * Gets or sets the `X-Frame-Options` value, for example `SAMEORIGIN`. Overrides `FrameDeny`.
+   */
+
+  setCustomFrameOptionsValue(value: string): TraefikHeadersOptions;
+  /**
+   * Gets or sets a value indicating whether `X-Frame-Options: DENY` is added.
+   */
+
+  setFrameDeny(value: boolean): TraefikHeadersOptions;
+  /**
+   * Gets or sets the `Permissions-Policy` value.
+   */
+
+  setPermissionsPolicy(value: string): TraefikHeadersOptions;
+  /**
+   * Gets or sets the `Referrer-Policy` value, for example `strict-origin-when-cross-origin`.
+   */
+
+  setReferrerPolicy(value: string): TraefikHeadersOptions;
+  /**
+   * Gets or sets a value indicating whether the `Strict-Transport-Security` header includes `includeSubDomains`.
+   */
+
+  setStsIncludeSubdomains(value: boolean): TraefikHeadersOptions;
+  /**
+   * Gets or sets a value indicating whether the `Strict-Transport-Security` header includes `preload`.
+   */
+
+  setStsPreload(value: boolean): TraefikHeadersOptions;
+  /**
+   * Gets or sets the `max-age` of the `Strict-Transport-Security` header, in seconds. Traefik only sends the header on HTTPS responses.
+   */
+
+  setStsSeconds(value: number): TraefikHeadersOptions;
+  /**
+   * Gets or sets a value indicating whether the `Strict-Transport-Security` header includes `includeSubDomains`.
+   */
+
+  stsIncludeSubdomains: PropertyAccessor<boolean>;
+  /**
+   * Gets or sets a value indicating whether the `Strict-Transport-Security` header includes `preload`.
+   */
+
+  stsPreload: PropertyAccessor<boolean>;
+  /**
+   * Gets or sets the `max-age` of the `Strict-Transport-Security` header, in seconds. Traefik only sends the header on HTTPS responses.
+   */
+
+  stsSeconds: PropertyAccessor<number>;
+}
+
+/**
+ * Handle CommunityToolkit.Aspire.Hosting.Traefik.TraefikOAuth2ProxyOptions
+ */
+
+export interface TraefikOAuth2ProxyOptions {
+  /**
+   * Gets more command-line arguments passed to oauth2-proxy, for example `--session-store-type=redis`. They are added after the arguments the integration sets.
+   */
+
+  additionalArguments: PropertyAccessor<List<string>>;
+  /**
+   * Gets the email domains of users who may sign in, for example `example.com`. When empty, any email is accepted.
+   */
+
+  allowedEmailDomains: PropertyAccessor<List<string>>;
+  /**
+   * Gets the groups a user must belong to (any of them) to sign in. When empty, group membership isn't checked.
+   */
+
+  allowedGroups: PropertyAccessor<List<string>>;
+  /**
+   * Gets or sets a value indicating whether users whose email address isn't verified by the provider may sign in.
+   */
+
+  allowUnverifiedEmail: PropertyAccessor<boolean>;
+  /**
+   * Gets the domains the session cookie is set for, for example `.example.com` to sign in once for every subdomain. When empty, the cookie belongs to the host that set it.
+   */
+
+  cookieDomains: PropertyAccessor<List<string>>;
+  /**
+   * Gets or sets the name of the session cookie. When unset, oauth2-proxy uses `_oauth2_proxy`.
+   */
+
+  cookieName: PropertyAccessor<string>;
+  /**
+   * Gets or sets a value indicating whether the session cookie is `Secure`, which browsers only send over HTTPS. When unset, it is `Secure` unless a protected route is served over plain HTTP.
+   */
+
+  cookieSecure: PropertyAccessor<boolean>;
+  /**
+   * Gets or sets the URL of the provider's token signing keys.
+   */
+
+  jwksUrl: PropertyAccessor<ReferenceExpression>;
+  /**
+   * Gets or sets the URL the browser is sent to for signing in. Set it together with `RedeemUrl` and `JwksUrl` to skip OpenID Connect discovery, for example when oauth2-proxy reaches the provider on a different address than the browser.
+   */
+
+  loginUrl: PropertyAccessor<ReferenceExpression>;
+  /**
+   * Gets or sets the oauth2-proxy provider, for example `oidc` (any OpenID Connect provider), `keycloak-oidc`, or `entra-id`. Defaults to `oidc`.
+   */
+
+  provider: PropertyAccessor<string>;
+  /**
+   * Gets or sets the path oauth2-proxy serves its sign-in, callback, and sign-out pages under on every protected host. Defaults to `/oauth2`.
+   */
+
+  proxyPrefix: PropertyAccessor<string>;
+  /**
+   * Gets or sets the token endpoint oauth2-proxy calls to redeem the authorization code.
+   */
+
+  redeemUrl: PropertyAccessor<ReferenceExpression>;
+  /**
+   * Gets or sets the requested OAuth scopes. When unset, oauth2-proxy uses `openid email profile`.
+   */
+
+  scope: PropertyAccessor<string>;
+  /**
+   * Gets or sets a value indicating whether users whose email address isn't verified by the provider may sign in.
+   */
+
+  setAllowUnverifiedEmail(value: boolean): TraefikOAuth2ProxyOptions;
+  /**
+   * Gets or sets the name of the session cookie. When unset, oauth2-proxy uses `_oauth2_proxy`.
+   */
+
+  setCookieName(value: string): TraefikOAuth2ProxyOptions;
+  /**
+   * Gets or sets a value indicating whether the session cookie is `Secure`, which browsers only send over HTTPS. When unset, it is `Secure` unless a protected route is served over plain HTTP.
+   */
+
+  setCookieSecure(value: boolean): TraefikOAuth2ProxyOptions;
+  /**
+   * Gets or sets the URL of the provider's token signing keys.
+   */
+
+  setJwksUrl(value: ReferenceExpression): TraefikOAuth2ProxyOptions;
+  /**
+   * Gets or sets the URL the browser is sent to for signing in. Set it together with `RedeemUrl` and `JwksUrl` to skip OpenID Connect discovery, for example when oauth2-proxy reaches the provider on a different address than the browser.
+   */
+
+  setLoginUrl(value: ReferenceExpression): TraefikOAuth2ProxyOptions;
+  /**
+   * Gets or sets the oauth2-proxy provider, for example `oidc` (any OpenID Connect provider), `keycloak-oidc`, or `entra-id`. Defaults to `oidc`.
+   */
+
+  setProvider(value: string): TraefikOAuth2ProxyOptions;
+  /**
+   * Gets or sets the path oauth2-proxy serves its sign-in, callback, and sign-out pages under on every protected host. Defaults to `/oauth2`.
+   */
+
+  setProxyPrefix(value: string): TraefikOAuth2ProxyOptions;
+  /**
+   * Gets or sets the token endpoint oauth2-proxy calls to redeem the authorization code.
+   */
+
+  setRedeemUrl(value: ReferenceExpression): TraefikOAuth2ProxyOptions;
+  /**
+   * Gets or sets the requested OAuth scopes. When unset, oauth2-proxy uses `openid email profile`.
+   */
+
+  setScope(value: string): TraefikOAuth2ProxyOptions;
+}
+
+/**
+ * Handle CommunityToolkit.Aspire.Hosting.Traefik.TraefikRouteOptions
+ */
+
+export interface TraefikRouteOptions {
+  /**
+   * Gets or sets how Traefik verifies the certificate of an HTTPS backend. When `null`, the backend needs a certificate from a public authority for its address. Only applies to routes to an `https` endpoint.
+   */
+
+  backendTls: PropertyAccessor<TraefikBackendTlsOptions>;
+  /**
+   * Gets or sets the certificate resolver of the route when published, instead of the default one: the first resolver added with `WithLetsEncrypt`, or the one given to `PublishAsExternal`.
+   */
+
+  certResolver: PropertyAccessor<string>;
+  /**
+   * Gets the client addresses or CIDR ranges the route matches, for example `10.0.0.0/8`. When several are set, any of them matches. `X-Forwarded-For` is ignored.
+   */
+
+  clientIps: PropertyAccessor<List<string>>;
+  /**
+   * Gets or sets the name of the endpoint on the routed resource that receives the traffic. Defaults to `http`, or to the resource's only HTTP endpoint when it has no endpoint named `http`.
+   */
+
+  endpointName: PropertyAccessor<string>;
+  /**
+   * Gets or sets the entry point the router listens on. Defaults to `websecure` when TLS is configured on Traefik and to `web` otherwise.
+   */
+
+  entryPoint: PropertyAccessor<string>;
+  /**
+   * Gets the request headers the route requires, by name and exact value.
+   */
+
+  headers: PropertyAccessor<Dict<string,string>>;
+  /**
+   * Gets or sets the active health check Traefik runs against the backend.
+   */
+
+  healthCheck: PropertyAccessor<TraefikHealthCheckOptions>;
+  /**
+   * Gets or sets the host name the route matches, for example `api.example.com`.
+   */
+
+  host: PropertyAccessor<ReferenceExpression>;
+  /**
+   * Gets the HTTP methods the route matches. When several are set, any of them matches.
+   */
+
+  methods: PropertyAccessor<List<string>>;
+  /**
+   * Gets or sets a value indicating whether the backend receives the `Host` header the client sent. When `null`, Traefik's default (`true`) applies; `false` sends the backend's own address instead, for a backend that only answers on its own name.
+   */
+
+  passHostHeader: PropertyAccessor<boolean>;
+  /**
+   * Gets or sets the exact path the route matches, for example `/health`.
+   */
+
+  path: PropertyAccessor<string>;
+  /**
+   * Gets or sets the path prefix the route matches, for example `/api`. The prefix is forwarded to the backend unchanged unless `StripPathPrefix` is set.
+   */
+
+  pathPrefix: PropertyAccessor<string>;
+  /**
+   * Gets or sets the router priority. When unset, Traefik uses the length of the rule, so more specific rules win.
+   */
+
+  priority: PropertyAccessor<number>;
+  /**
+   * Gets the query parameters the route requires, by name and exact value.
+   */
+
+  query: PropertyAccessor<Dict<string,string>>;
+  /**
+   * Gets or sets the whole router rule in Traefik's syntax, for example `Host(`a.example.com`) || Host(`b.example.com`)`. It can't be combined with the other matcher options, except `Host`.
+   */
+
+  rawRule: PropertyAccessor<string>;
+  /**
+   * Gets or sets the name of the Traefik router and service. Defaults to the resource name, with a numeric suffix for the second and later routes of the same resource.
+   */
+
+  routerName: PropertyAccessor<string>;
+  /**
+   * Gets or sets how Traefik verifies the certificate of an HTTPS backend. When `null`, the backend needs a certificate from a public authority for its address. Only applies to routes to an `https` endpoint.
+   */
+
+  setBackendTls(value: TraefikBackendTlsOptions): TraefikRouteOptions;
+  /**
+   * Gets or sets the certificate resolver of the route when published, instead of the default one: the first resolver added with `WithLetsEncrypt`, or the one given to `PublishAsExternal`.
+   */
+
+  setCertResolver(value: string): TraefikRouteOptions;
+  /**
+   * Gets or sets the name of the endpoint on the routed resource that receives the traffic. Defaults to `http`, or to the resource's only HTTP endpoint when it has no endpoint named `http`.
+   */
+
+  setEndpointName(value: string): TraefikRouteOptions;
+  /**
+   * Gets or sets the entry point the router listens on. Defaults to `websecure` when TLS is configured on Traefik and to `web` otherwise.
+   */
+
+  setEntryPoint(value: string): TraefikRouteOptions;
+  /**
+   * Gets or sets the active health check Traefik runs against the backend.
+   */
+
+  setHealthCheck(value: TraefikHealthCheckOptions): TraefikRouteOptions;
+  /**
+   * Gets or sets the host name the route matches, for example `api.example.com`.
+   */
+
+  setHost(value: ReferenceExpression): TraefikRouteOptions;
+  /**
+   * Gets or sets a value indicating whether the backend receives the `Host` header the client sent. When `null`, Traefik's default (`true`) applies; `false` sends the backend's own address instead, for a backend that only answers on its own name.
+   */
+
+  setPassHostHeader(value: boolean): TraefikRouteOptions;
+  /**
+   * Gets or sets the exact path the route matches, for example `/health`.
+   */
+
+  setPath(value: string): TraefikRouteOptions;
+  /**
+   * Gets or sets the path prefix the route matches, for example `/api`. The prefix is forwarded to the backend unchanged unless `StripPathPrefix` is set.
+   */
+
+  setPathPrefix(value: string): TraefikRouteOptions;
+  /**
+   * Gets or sets the router priority. When unset, Traefik uses the length of the rule, so more specific rules win.
+   */
+
+  setPriority(value: number): TraefikRouteOptions;
+  /**
+   * Gets or sets the whole router rule in Traefik's syntax, for example `Host(`a.example.com`) || Host(`b.example.com`)`. It can't be combined with the other matcher options, except `Host`.
+   */
+
+  setRawRule(value: string): TraefikRouteOptions;
+  /**
+   * Gets or sets the name of the Traefik router and service. Defaults to the resource name, with a numeric suffix for the second and later routes of the same resource.
+   */
+
+  setRouterName(value: string): TraefikRouteOptions;
+  /**
+   * Gets or sets the sticky session options, which keep a client on the same replica. When `null`, requests are spread across replicas.
+   */
+
+  setStickySession(value: TraefikStickySessionOptions): TraefikRouteOptions;
+  /**
+   * Gets or sets a value indicating whether `PathPrefix` is removed from the path before the request is forwarded, so a backend that serves `/orders` can be published as `/api/orders`.
+   */
+
+  setStripPathPrefix(value: boolean): TraefikRouteOptions;
+  /**
+   * Gets or sets a value indicating whether an HTTP probe of the routed endpoint (`WithHttpProbe`) becomes Traefik's health check when `HealthCheck` isn't set. Defaults to `true`.
+   */
+
+  setUseResourceProbe(value: boolean): TraefikRouteOptions;
+  /**
+   * Gets or sets the sticky session options, which keep a client on the same replica. When `null`, requests are spread across replicas.
+   */
+
+  stickySession: PropertyAccessor<TraefikStickySessionOptions>;
+  /**
+   * Gets or sets a value indicating whether `PathPrefix` is removed from the path before the request is forwarded, so a backend that serves `/orders` can be published as `/api/orders`.
+   */
+
+  stripPathPrefix: PropertyAccessor<boolean>;
+  /**
+   * Gets or sets a value indicating whether an HTTP probe of the routed endpoint (`WithHttpProbe`) becomes Traefik's health check when `HealthCheck` isn't set. Defaults to `true`.
+   */
+
+  useResourceProbe: PropertyAccessor<boolean>;
+}
+
+/**
+ * Handle CommunityToolkit.Aspire.Hosting.Traefik.TraefikTcpRouteOptions
+ */
+
+export interface TraefikTcpRouteOptions {
+  /**
+   * Gets or sets the certificate resolver of the route when published, instead of the default one. It needs `Tls`.
+   */
+
+  certResolver: PropertyAccessor<string>;
+  /**
+   * Gets or sets the name of the endpoint on the routed resource that receives the connections. Defaults to `tcp`, or to the resource's only endpoint.
+   */
+
+  endpointName: PropertyAccessor<string>;
+  /**
+   * Gets or sets the entry point the router listens on, for example one added with `WithEntryPoint`. Required.
+   */
+
+  entryPoint: PropertyAccessor<string>;
+  /**
+   * Gets or sets the server name (SNI) the route matches, for example `amqp.example.com`. It needs `Tls` or `TlsPassthrough`, because a client only sends a server name during the TLS handshake. When `null`, the route takes every connection.
+   */
+
+  hostSni: PropertyAccessor<ReferenceExpression>;
+  /**
+   * Gets or sets the router priority. When unset, Traefik uses the length of the rule.
+   */
+
+  priority: PropertyAccessor<number>;
+  /**
+   * Gets or sets the name of the Traefik router and service. Defaults to the resource name, with a numeric suffix for the second and later TCP routes of the same resource.
+   */
+
+  routerName: PropertyAccessor<string>;
+  /**
+   * Gets or sets the certificate resolver of the route when published, instead of the default one. It needs `Tls`.
+   */
+
+  setCertResolver(value: string): TraefikTcpRouteOptions;
+  /**
+   * Gets or sets the name of the endpoint on the routed resource that receives the connections. Defaults to `tcp`, or to the resource's only endpoint.
+   */
+
+  setEndpointName(value: string): TraefikTcpRouteOptions;
+  /**
+   * Gets or sets the entry point the router listens on, for example one added with `WithEntryPoint`. Required.
+   */
+
+  setEntryPoint(value: string): TraefikTcpRouteOptions;
+  /**
+   * Gets or sets the server name (SNI) the route matches, for example `amqp.example.com`. It needs `Tls` or `TlsPassthrough`, because a client only sends a server name during the TLS handshake. When `null`, the route takes every connection.
+   */
+
+  setHostSni(value: ReferenceExpression): TraefikTcpRouteOptions;
+  /**
+   * Gets or sets the router priority. When unset, Traefik uses the length of the rule.
+   */
+
+  setPriority(value: number): TraefikTcpRouteOptions;
+  /**
+   * Gets or sets the name of the Traefik router and service. Defaults to the resource name, with a numeric suffix for the second and later TCP routes of the same resource.
+   */
+
+  setRouterName(value: string): TraefikTcpRouteOptions;
+  /**
+   * Gets or sets a value indicating whether Traefik terminates TLS and forwards plain TCP to the resource.
+   */
+
+  setTls(value: boolean): TraefikTcpRouteOptions;
+  /**
+   * Gets or sets a value indicating whether Traefik forwards the TLS connection without decrypting it, so the resource terminates TLS with its own certificate.
+   */
+
+  setTlsPassthrough(value: boolean): TraefikTcpRouteOptions;
+  /**
+   * Gets or sets a value indicating whether Traefik terminates TLS and forwards plain TCP to the resource.
+   */
+
+  tls: PropertyAccessor<boolean>;
+  /**
+   * Gets or sets a value indicating whether Traefik forwards the TLS connection without decrypting it, so the resource terminates TLS with its own certificate.
+   */
+
+  tlsPassthrough: PropertyAccessor<boolean>;
 }
 
 /**
@@ -204035,6 +205468,26 @@ export interface IDistributedApplicationBuilder {
 
   addAdminer(name: string, port?: number): AdminerContainerResource;
   /**
+   * Adds an Azure Managed Redis resource for Dapr integration scenarios.
+   */
+
+  addAzureManagedRedisForDapr(name: string, options?: { useAccessKeyAuthentication?: boolean; runAsContainer?: boolean }): AzureManagedRedisResource;
+  /**
+   * Adds an Azure Managed Redis resource for Dapr integration scenarios.
+   */
+
+  addAzureManagedRedisForDapr(name: string, useAccessKeyAuthentication?: boolean, runAsContainer?: boolean): AzureManagedRedisResource;
+  /**
+   * Adds a Dapr pub/sub component for Azure Managed Redis integration.
+   */
+
+  addDaprPubSubForAzureManagedRedis(name: string): IDaprComponentResource;
+  /**
+   * Adds a Dapr state store component for Azure Managed Redis integration.
+   */
+
+  addDaprStateStoreForAzureManagedRedis(name: string): IDaprComponentResource;
+  /**
    * Adds a DataAPIBuilder application to the application model. Executes the pre-built containerized DataAPIBuilder engine.
    */
 
@@ -204059,6 +205512,23 @@ export interface IDistributedApplicationBuilder {
    */
 
   addChroma(name: string, port?: number): ChromaResource;
+  /**
+   * Adds Dapr support to Aspire, including the ability to add Dapr sidecar to application resource.
+   */
+
+  addDapr(configure?: (obj: DaprOptions) => Promise<void>): IDistributedApplicationBuilder;
+
+  addDaprComponent(name: string, type: string, options?: { componentOptions?: DaprComponentExportOptions }): IDaprComponentResource;
+
+  addDaprComponent(name: string, type: string, componentOptions?: DaprComponentExportOptions): IDaprComponentResource;
+
+  addDaprPubSub(name: string, options?: { componentOptions?: DaprComponentExportOptions }): IDaprComponentResource;
+
+  addDaprPubSub(name: string, componentOptions?: DaprComponentExportOptions): IDaprComponentResource;
+
+  addDaprStateStore(name: string, options?: { componentOptions?: DaprComponentExportOptions }): IDaprComponentResource;
+
+  addDaprStateStore(name: string, componentOptions?: DaprComponentExportOptions): IDaprComponentResource;
   /**
    * Adds a DbGate container resource to the application.
    */
@@ -204332,6 +205802,16 @@ export interface IDistributedApplicationBuilder {
 
   addOllamaLocal(name: string, port?: number, targetPort?: number): OllamaExecutableResource;
   /**
+   * Adds a single-node OpenSearch container resource to the application model. The default image is and the tag is .
+   */
+
+  addOpenSearch(name: string, options?: { port?: number }): OpenSearchResource;
+  /**
+   * Adds a single-node OpenSearch container resource to the application model. The default image is and the tag is .
+   */
+
+  addOpenSearch(name: string, port?: number): OpenSearchResource;
+  /**
    * Adds an OpenTelemetry Collector container resource to the application model.
    */
 
@@ -204346,6 +205826,11 @@ export interface IDistributedApplicationBuilder {
    */
 
   addPapercutSmtp(name: string, httpPort?: number, smtpPort?: number): PapercutSmtpContainerResource;
+  /**
+   * Adds a Mojolicious application to the application model.
+   */
+
+  addMojoliciousApp(resourceName: string, appDirectory: string, scriptName: string): PerlAppResource;
   /**
    * Adds a Perl API server resource (e.g., Mojolicious, Dancer2) to the application model. Passes the `daemon` subcommand so HTTP frameworks start a listener.
    */
@@ -204510,6 +205995,11 @@ export interface IDistributedApplicationBuilder {
    */
 
   addTempo(name: string): TempoResource;
+  /**
+   * Adds a Traefik Proxy container to the application model.
+   */
+
+  addTraefik(name: string): TraefikResource;
   /**
    * Adds a Umami resource to the application model. A container is used for local development. The default image is and the tag is .
    */
@@ -205482,6 +206972,15 @@ export interface AzureCognitiveServicesProjectResource {
    */
 
   withFoundryRoleAssignments(target: FoundryResource, roles: FoundryRole[]): this;
+}
+
+// augments handle type AzureContainerAppEnvironmentResource with extension methods
+export interface AzureContainerAppEnvironmentResource {
+  /**
+   * Configures the Azure Container App Environment resource to use Dapr.
+   */
+
+  withDaprComponents(): this;
 }
 
 // augments handle type AzureContainerRegistryResource with extension methods
@@ -226545,6 +228044,15 @@ export interface ContainerRegistryResource {
    */
 
   withNodePool(nodePool: KubernetesNodePoolResource): this;
+  /**
+   * Ensures that a Dapr sidecar is started for the resource.
+   */
+
+  configureDaprSidecar(configureSidecar: (obj: IDaprSidecarResource) => Promise<void>): IResource;
+
+  withDaprSidecar(options?: { sidecarOptions?: DaprSidecarExportOptions }): this;
+
+  withDaprSidecar(sidecarOptions?: DaprSidecarExportOptions): this;
 }
 
 // augments handle type ContainerRegistryTaskRunContentProxy with extension methods
@@ -227343,6 +228851,15 @@ export interface ContainerResource {
 
   withBitwardenSecretManagerReference(source: BitwardenSecretManagerResource, connectionName?: string): this;
   /**
+   * Ensures that a Dapr sidecar is started for the resource.
+   */
+
+  configureDaprSidecar(configureSidecar: (obj: IDaprSidecarResource) => Promise<void>): IResource;
+
+  withDaprSidecar(options?: { sidecarOptions?: DaprSidecarExportOptions }): this;
+
+  withDaprSidecar(sidecarOptions?: DaprSidecarExportOptions): this;
+  /**
    * Points a resource's OpenTelemetry exporter at a Flare ingest service by setting `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_PROTOCOL`.
    */
 
@@ -227407,6 +228924,61 @@ export interface ContainerResource {
    */
 
   withStripeReference(source: StripeResource, webhookSigningSecretEnvVarName?: string): this;
+  /**
+   * Gets the public URL of this resource through Traefik, from its first Traefik route.
+   */
+
+  getTraefikUrl(): ReferenceExpression;
+  /**
+   * Gets the public URL of this resource through Traefik, from the route with the given router name.
+   */
+
+  getTraefikUrlForRouter(routerName: string): ReferenceExpression;
+  /**
+   * Applies Traefik middlewares to every route of this resource that goes through the middlewares' Traefik.
+   */
+
+  withTraefikMiddleware(middlewares: TraefikMiddlewareResource[]): this;
+  /**
+   * Routes HTTP requests for `host` through `traefik` to this resource.
+   */
+
+  withTraefikRoute(traefik: TraefikResource, host: string | ReferenceExpression, options?: { middlewares?: TraefikMiddlewareResource[] }): this;
+  /**
+   * Routes HTTP requests for `host` through `traefik` to this resource.
+   */
+
+  withTraefikRoute(traefik: TraefikResource, host: string | ReferenceExpression, middlewares?: TraefikMiddlewareResource[]): this;
+  /**
+   * Routes HTTP requests through `traefik` to this resource, with the route described by `configure`.
+   */
+
+  withTraefikRouteOptions(traefik: TraefikResource, configure: (obj: TraefikRouteOptions) => Promise<void>): this;
+  /**
+   * Routes every TCP connection on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikTcpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, options?: { endpointName?: string }): this;
+  /**
+   * Routes every TCP connection on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikTcpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, endpointName?: string): this;
+  /**
+   * Routes TCP connections through `traefik` to this resource, with the route described by `configure`.
+   */
+
+  withTraefikTcpRouteOptions(traefik: TraefikResource, configure: (obj: TraefikTcpRouteOptions) => Promise<void>): this;
+  /**
+   * Routes every UDP datagram on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikUdpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, options?: { endpointName?: string }): this;
+  /**
+   * Routes every UDP datagram on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikUdpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, endpointName?: string): this;
 }
 
 // augments handle type ContinuousModeBackupPolicyProxy with extension methods
@@ -228385,6 +229957,15 @@ export interface CSharpAppResource {
 
   withBitwardenSecretManagerReference(source: BitwardenSecretManagerResource, connectionName?: string): this;
   /**
+   * Ensures that a Dapr sidecar is started for the resource.
+   */
+
+  configureDaprSidecar(configureSidecar: (obj: IDaprSidecarResource) => Promise<void>): IResource;
+
+  withDaprSidecar(options?: { sidecarOptions?: DaprSidecarExportOptions }): this;
+
+  withDaprSidecar(sidecarOptions?: DaprSidecarExportOptions): this;
+  /**
    * Points a resource's OpenTelemetry exporter at a Flare ingest service by setting `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_PROTOCOL`.
    */
 
@@ -228439,6 +230020,61 @@ export interface CSharpAppResource {
    */
 
   withStripeReference(source: StripeResource, webhookSigningSecretEnvVarName?: string): this;
+  /**
+   * Gets the public URL of this resource through Traefik, from its first Traefik route.
+   */
+
+  getTraefikUrl(): ReferenceExpression;
+  /**
+   * Gets the public URL of this resource through Traefik, from the route with the given router name.
+   */
+
+  getTraefikUrlForRouter(routerName: string): ReferenceExpression;
+  /**
+   * Applies Traefik middlewares to every route of this resource that goes through the middlewares' Traefik.
+   */
+
+  withTraefikMiddleware(middlewares: TraefikMiddlewareResource[]): this;
+  /**
+   * Routes HTTP requests for `host` through `traefik` to this resource.
+   */
+
+  withTraefikRoute(traefik: TraefikResource, host: string | ReferenceExpression, options?: { middlewares?: TraefikMiddlewareResource[] }): this;
+  /**
+   * Routes HTTP requests for `host` through `traefik` to this resource.
+   */
+
+  withTraefikRoute(traefik: TraefikResource, host: string | ReferenceExpression, middlewares?: TraefikMiddlewareResource[]): this;
+  /**
+   * Routes HTTP requests through `traefik` to this resource, with the route described by `configure`.
+   */
+
+  withTraefikRouteOptions(traefik: TraefikResource, configure: (obj: TraefikRouteOptions) => Promise<void>): this;
+  /**
+   * Routes every TCP connection on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikTcpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, options?: { endpointName?: string }): this;
+  /**
+   * Routes every TCP connection on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikTcpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, endpointName?: string): this;
+  /**
+   * Routes TCP connections through `traefik` to this resource, with the route described by `configure`.
+   */
+
+  withTraefikTcpRouteOptions(traefik: TraefikResource, configure: (obj: TraefikTcpRouteOptions) => Promise<void>): this;
+  /**
+   * Routes every UDP datagram on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikUdpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, options?: { endpointName?: string }): this;
+  /**
+   * Routes every UDP datagram on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikUdpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, endpointName?: string): this;
 }
 
 // augments handle type CustomKeysConnectionPropertiesProxy with extension methods
@@ -228735,6 +230371,61 @@ export interface DockerComposeAspireDashboardResource {
    */
 
   publishAsDockerComposeService(configure: (arg1: DockerComposeServiceResource, arg2: Service) => Promise<void>): this;
+  /**
+   * Gets the public URL of this resource through Traefik, from its first Traefik route.
+   */
+
+  getTraefikUrl(): ReferenceExpression;
+  /**
+   * Gets the public URL of this resource through Traefik, from the route with the given router name.
+   */
+
+  getTraefikUrlForRouter(routerName: string): ReferenceExpression;
+  /**
+   * Applies Traefik middlewares to every route of this resource that goes through the middlewares' Traefik.
+   */
+
+  withTraefikMiddleware(middlewares: TraefikMiddlewareResource[]): this;
+  /**
+   * Routes HTTP requests for `host` through `traefik` to this resource.
+   */
+
+  withTraefikRoute(traefik: TraefikResource, host: string | ReferenceExpression, options?: { middlewares?: TraefikMiddlewareResource[] }): this;
+  /**
+   * Routes HTTP requests for `host` through `traefik` to this resource.
+   */
+
+  withTraefikRoute(traefik: TraefikResource, host: string | ReferenceExpression, middlewares?: TraefikMiddlewareResource[]): this;
+  /**
+   * Routes HTTP requests through `traefik` to this resource, with the route described by `configure`.
+   */
+
+  withTraefikRouteOptions(traefik: TraefikResource, configure: (obj: TraefikRouteOptions) => Promise<void>): this;
+  /**
+   * Routes every TCP connection on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikTcpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, options?: { endpointName?: string }): this;
+  /**
+   * Routes every TCP connection on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikTcpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, endpointName?: string): this;
+  /**
+   * Routes TCP connections through `traefik` to this resource, with the route described by `configure`.
+   */
+
+  withTraefikTcpRouteOptions(traefik: TraefikResource, configure: (obj: TraefikTcpRouteOptions) => Promise<void>): this;
+  /**
+   * Routes every UDP datagram on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikUdpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, options?: { endpointName?: string }): this;
+  /**
+   * Routes every UDP datagram on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikUdpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, endpointName?: string): this;
 }
 
 // augments handle type DotnetProjectResource with extension methods
@@ -229552,6 +231243,15 @@ export interface DotnetToolResource {
 
   withBitwardenSecretManagerReference(source: BitwardenSecretManagerResource, connectionName?: string): this;
   /**
+   * Ensures that a Dapr sidecar is started for the resource.
+   */
+
+  configureDaprSidecar(configureSidecar: (obj: IDaprSidecarResource) => Promise<void>): IResource;
+
+  withDaprSidecar(options?: { sidecarOptions?: DaprSidecarExportOptions }): this;
+
+  withDaprSidecar(sidecarOptions?: DaprSidecarExportOptions): this;
+  /**
    * Points a resource's OpenTelemetry exporter at a Flare ingest service by setting `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_PROTOCOL`.
    */
 
@@ -229606,6 +231306,61 @@ export interface DotnetToolResource {
    */
 
   withStripeReference(source: StripeResource, webhookSigningSecretEnvVarName?: string): this;
+  /**
+   * Gets the public URL of this resource through Traefik, from its first Traefik route.
+   */
+
+  getTraefikUrl(): ReferenceExpression;
+  /**
+   * Gets the public URL of this resource through Traefik, from the route with the given router name.
+   */
+
+  getTraefikUrlForRouter(routerName: string): ReferenceExpression;
+  /**
+   * Applies Traefik middlewares to every route of this resource that goes through the middlewares' Traefik.
+   */
+
+  withTraefikMiddleware(middlewares: TraefikMiddlewareResource[]): this;
+  /**
+   * Routes HTTP requests for `host` through `traefik` to this resource.
+   */
+
+  withTraefikRoute(traefik: TraefikResource, host: string | ReferenceExpression, options?: { middlewares?: TraefikMiddlewareResource[] }): this;
+  /**
+   * Routes HTTP requests for `host` through `traefik` to this resource.
+   */
+
+  withTraefikRoute(traefik: TraefikResource, host: string | ReferenceExpression, middlewares?: TraefikMiddlewareResource[]): this;
+  /**
+   * Routes HTTP requests through `traefik` to this resource, with the route described by `configure`.
+   */
+
+  withTraefikRouteOptions(traefik: TraefikResource, configure: (obj: TraefikRouteOptions) => Promise<void>): this;
+  /**
+   * Routes every TCP connection on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikTcpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, options?: { endpointName?: string }): this;
+  /**
+   * Routes every TCP connection on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikTcpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, endpointName?: string): this;
+  /**
+   * Routes TCP connections through `traefik` to this resource, with the route described by `configure`.
+   */
+
+  withTraefikTcpRouteOptions(traefik: TraefikResource, configure: (obj: TraefikTcpRouteOptions) => Promise<void>): this;
+  /**
+   * Routes every UDP datagram on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikUdpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, options?: { endpointName?: string }): this;
+  /**
+   * Routes every UDP datagram on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikUdpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, endpointName?: string): this;
 }
 
 // augments handle type DynamoDBLocalResource with extension methods
@@ -230410,6 +232165,15 @@ export interface ExecutableResource {
 
   withBitwardenSecretManagerReference(source: BitwardenSecretManagerResource, connectionName?: string): this;
   /**
+   * Ensures that a Dapr sidecar is started for the resource.
+   */
+
+  configureDaprSidecar(configureSidecar: (obj: IDaprSidecarResource) => Promise<void>): IResource;
+
+  withDaprSidecar(options?: { sidecarOptions?: DaprSidecarExportOptions }): this;
+
+  withDaprSidecar(sidecarOptions?: DaprSidecarExportOptions): this;
+  /**
    * Points a resource's OpenTelemetry exporter at a Flare ingest service by setting `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_PROTOCOL`.
    */
 
@@ -230464,6 +232228,61 @@ export interface ExecutableResource {
    */
 
   withStripeReference(source: StripeResource, webhookSigningSecretEnvVarName?: string): this;
+  /**
+   * Gets the public URL of this resource through Traefik, from its first Traefik route.
+   */
+
+  getTraefikUrl(): ReferenceExpression;
+  /**
+   * Gets the public URL of this resource through Traefik, from the route with the given router name.
+   */
+
+  getTraefikUrlForRouter(routerName: string): ReferenceExpression;
+  /**
+   * Applies Traefik middlewares to every route of this resource that goes through the middlewares' Traefik.
+   */
+
+  withTraefikMiddleware(middlewares: TraefikMiddlewareResource[]): this;
+  /**
+   * Routes HTTP requests for `host` through `traefik` to this resource.
+   */
+
+  withTraefikRoute(traefik: TraefikResource, host: string | ReferenceExpression, options?: { middlewares?: TraefikMiddlewareResource[] }): this;
+  /**
+   * Routes HTTP requests for `host` through `traefik` to this resource.
+   */
+
+  withTraefikRoute(traefik: TraefikResource, host: string | ReferenceExpression, middlewares?: TraefikMiddlewareResource[]): this;
+  /**
+   * Routes HTTP requests through `traefik` to this resource, with the route described by `configure`.
+   */
+
+  withTraefikRouteOptions(traefik: TraefikResource, configure: (obj: TraefikRouteOptions) => Promise<void>): this;
+  /**
+   * Routes every TCP connection on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikTcpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, options?: { endpointName?: string }): this;
+  /**
+   * Routes every TCP connection on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikTcpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, endpointName?: string): this;
+  /**
+   * Routes TCP connections through `traefik` to this resource, with the route described by `configure`.
+   */
+
+  withTraefikTcpRouteOptions(traefik: TraefikResource, configure: (obj: TraefikTcpRouteOptions) => Promise<void>): this;
+  /**
+   * Routes every UDP datagram on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikUdpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, options?: { endpointName?: string }): this;
+  /**
+   * Routes every UDP datagram on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikUdpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, endpointName?: string): this;
 }
 
 // augments handle type ExtendedCassandraTableResourceInfoProxy with extension methods
@@ -231452,6 +233271,15 @@ export interface ExternalServiceResource {
    */
 
   withNodePool(nodePool: KubernetesNodePoolResource): this;
+  /**
+   * Ensures that a Dapr sidecar is started for the resource.
+   */
+
+  configureDaprSidecar(configureSidecar: (obj: IDaprSidecarResource) => Promise<void>): IResource;
+
+  withDaprSidecar(options?: { sidecarOptions?: DaprSidecarExportOptions }): this;
+
+  withDaprSidecar(sidecarOptions?: DaprSidecarExportOptions): this;
 }
 
 // augments handle type FabricToolResource with extension methods
@@ -231902,6 +233730,15 @@ export interface IContainerFilesDestinationResource {
   publishWithContainerFiles(source: IResourceWithContainerFiles, destinationPath: string): this;
 }
 
+// augments handle type IDaprComponentResource with extension methods
+export interface IDaprComponentResource {
+  /**
+   * Configures a Dapr component resource to use an Azure Managed Redis resource.
+   */
+
+  withReference(source: AzureManagedRedisResource): this;
+}
+
 // augments handle type IDotnetProgramResource with extension methods
 export interface IDotnetProgramResource {
   /**
@@ -232089,6 +233926,61 @@ export interface IResourceWithEndpoints {
    */
 
   withMcpToolCommands(): this;
+  /**
+   * Gets the public URL of this resource through Traefik, from its first Traefik route.
+   */
+
+  getTraefikUrl(): ReferenceExpression;
+  /**
+   * Gets the public URL of this resource through Traefik, from the route with the given router name.
+   */
+
+  getTraefikUrlForRouter(routerName: string): ReferenceExpression;
+  /**
+   * Applies Traefik middlewares to every route of this resource that goes through the middlewares' Traefik.
+   */
+
+  withTraefikMiddleware(middlewares: TraefikMiddlewareResource[]): this;
+  /**
+   * Routes HTTP requests for `host` through `traefik` to this resource.
+   */
+
+  withTraefikRoute(traefik: TraefikResource, host: string | ReferenceExpression, options?: { middlewares?: TraefikMiddlewareResource[] }): this;
+  /**
+   * Routes HTTP requests for `host` through `traefik` to this resource.
+   */
+
+  withTraefikRoute(traefik: TraefikResource, host: string | ReferenceExpression, middlewares?: TraefikMiddlewareResource[]): this;
+  /**
+   * Routes HTTP requests through `traefik` to this resource, with the route described by `configure`.
+   */
+
+  withTraefikRouteOptions(traefik: TraefikResource, configure: (obj: TraefikRouteOptions) => Promise<void>): this;
+  /**
+   * Routes every TCP connection on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikTcpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, options?: { endpointName?: string }): this;
+  /**
+   * Routes every TCP connection on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikTcpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, endpointName?: string): this;
+  /**
+   * Routes TCP connections through `traefik` to this resource, with the route described by `configure`.
+   */
+
+  withTraefikTcpRouteOptions(traefik: TraefikResource, configure: (obj: TraefikTcpRouteOptions) => Promise<void>): this;
+  /**
+   * Routes every UDP datagram on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikUdpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, options?: { endpointName?: string }): this;
+  /**
+   * Routes every UDP datagram on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikUdpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, endpointName?: string): this;
 }
 
 // augments handle type IResourceWithEnvironment with extension methods
@@ -234509,12 +236401,12 @@ export interface OllamaExecutableResource {
 
   addNamedModel(name: string, modelName: string): OllamaModelResource;
   /**
-   * Adds an Open WebUI container to the application model for administering Ollama. This version of the package defaults to the main tag of the Open WebUI container image.
+   * Adds an Open WebUI container to the application model for administering Ollama. The image tag defaults to the version pinned by this package.
    */
 
   withOpenWebUI(options?: { configureContainer?: (obj: OpenWebUIResource) => Promise<void>; containerName?: string }): this;
   /**
-   * Adds an Open WebUI container to the application model for administering Ollama. This version of the package defaults to the main tag of the Open WebUI container image.
+   * Adds an Open WebUI container to the application model for administering Ollama. The image tag defaults to the version pinned by this package.
    */
 
   withOpenWebUI(configureContainer?: (obj: OpenWebUIResource) => Promise<void>, containerName?: string): this;
@@ -234538,12 +236430,12 @@ export interface OllamaResource {
 
   addNamedModel(name: string, modelName: string): OllamaModelResource;
   /**
-   * Adds an Open WebUI container to the application model for administering Ollama. This version of the package defaults to the main tag of the Open WebUI container image.
+   * Adds an Open WebUI container to the application model for administering Ollama. The image tag defaults to the version pinned by this package.
    */
 
   withOpenWebUI(options?: { configureContainer?: (obj: OpenWebUIResource) => Promise<void>; containerName?: string }): this;
   /**
-   * Adds an Open WebUI container to the application model for administering Ollama. This version of the package defaults to the main tag of the Open WebUI container image.
+   * Adds an Open WebUI container to the application model for administering Ollama. The image tag defaults to the version pinned by this package.
    */
 
   withOpenWebUI(configureContainer?: (obj: OpenWebUIResource) => Promise<void>, containerName?: string): this;
@@ -234900,6 +236792,15 @@ export interface ParameterResource {
    */
 
   withNodePool(nodePool: KubernetesNodePoolResource): this;
+  /**
+   * Ensures that a Dapr sidecar is started for the resource.
+   */
+
+  configureDaprSidecar(configureSidecar: (obj: IDaprSidecarResource) => Promise<void>): IResource;
+
+  withDaprSidecar(options?: { sidecarOptions?: DaprSidecarExportOptions }): this;
+
+  withDaprSidecar(sidecarOptions?: DaprSidecarExportOptions): this;
 }
 
 // augments handle type PatAuthTypeConnectionPropertiesProxy with extension methods
@@ -236232,6 +238133,15 @@ export interface ProjectResource {
 
   withBitwardenSecretManagerReference(source: BitwardenSecretManagerResource, connectionName?: string): this;
   /**
+   * Ensures that a Dapr sidecar is started for the resource.
+   */
+
+  configureDaprSidecar(configureSidecar: (obj: IDaprSidecarResource) => Promise<void>): IResource;
+
+  withDaprSidecar(options?: { sidecarOptions?: DaprSidecarExportOptions }): this;
+
+  withDaprSidecar(sidecarOptions?: DaprSidecarExportOptions): this;
+  /**
    * Points a resource's OpenTelemetry exporter at a Flare ingest service by setting `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_PROTOCOL`.
    */
 
@@ -236286,6 +238196,61 @@ export interface ProjectResource {
    */
 
   withStripeReference(source: StripeResource, webhookSigningSecretEnvVarName?: string): this;
+  /**
+   * Gets the public URL of this resource through Traefik, from its first Traefik route.
+   */
+
+  getTraefikUrl(): ReferenceExpression;
+  /**
+   * Gets the public URL of this resource through Traefik, from the route with the given router name.
+   */
+
+  getTraefikUrlForRouter(routerName: string): ReferenceExpression;
+  /**
+   * Applies Traefik middlewares to every route of this resource that goes through the middlewares' Traefik.
+   */
+
+  withTraefikMiddleware(middlewares: TraefikMiddlewareResource[]): this;
+  /**
+   * Routes HTTP requests for `host` through `traefik` to this resource.
+   */
+
+  withTraefikRoute(traefik: TraefikResource, host: string | ReferenceExpression, options?: { middlewares?: TraefikMiddlewareResource[] }): this;
+  /**
+   * Routes HTTP requests for `host` through `traefik` to this resource.
+   */
+
+  withTraefikRoute(traefik: TraefikResource, host: string | ReferenceExpression, middlewares?: TraefikMiddlewareResource[]): this;
+  /**
+   * Routes HTTP requests through `traefik` to this resource, with the route described by `configure`.
+   */
+
+  withTraefikRouteOptions(traefik: TraefikResource, configure: (obj: TraefikRouteOptions) => Promise<void>): this;
+  /**
+   * Routes every TCP connection on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikTcpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, options?: { endpointName?: string }): this;
+  /**
+   * Routes every TCP connection on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikTcpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, endpointName?: string): this;
+  /**
+   * Routes TCP connections through `traefik` to this resource, with the route described by `configure`.
+   */
+
+  withTraefikTcpRouteOptions(traefik: TraefikResource, configure: (obj: TraefikTcpRouteOptions) => Promise<void>): this;
+  /**
+   * Routes every UDP datagram on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikUdpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, options?: { endpointName?: string }): this;
+  /**
+   * Routes every UDP datagram on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikUdpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, endpointName?: string): this;
 }
 
 // augments handle type RateLimitRuleProxy with extension methods
@@ -236360,6 +238325,30 @@ export interface RateLimitRuleProxy {
    */
 
   setPriority(value: BicepValueProxy | number): CustomRuleProxy;
+}
+
+// augments handle type RavenDBServerResource with extension methods
+export interface RavenDBServerResource {
+  /**
+   * Publishes the server to an existing RavenDB Cloud product, which other AppHosts may use too: `aspire deploy` never creates, changes or terminates it. It creates the databases declared with `ensureCreated` and gives every application that references the server the product URL and a client certificate of its own, named after `clientName`. `aspire run` still starts the local container.
+   */
+
+  publishAsExistingRavenDBCloud(apiKey: string | ParameterResource, productName: string, clientName: string, options?: { configure?: (obj: RavenDBCloudOptions) => Promise<void> }): this;
+  /**
+   * Publishes the server to an existing RavenDB Cloud product, which other AppHosts may use too: `aspire deploy` never creates, changes or terminates it. It creates the databases declared with `ensureCreated` and gives every application that references the server the product URL and a client certificate of its own, named after `clientName`. `aspire run` still starts the local container.
+   */
+
+  publishAsExistingRavenDBCloud(apiKey: string | ParameterResource, productName: string, clientName: string, configure?: (obj: RavenDBCloudOptions) => Promise<void>): this;
+  /**
+   * Publishes the server to a RavenDB Cloud product this AppHost owns, with the product's spec chosen by `spec`; for polyglot AppHosts, which cannot call the `RavenDBCloudSpec` factories. See `PublishAsRavenDBCloud`.
+   */
+
+  publishAsRavenDBCloud(apiKey: string | ParameterResource, productName: string, spec: (obj: RavenDBCloudSpecBuilder) => Promise<void>, options?: { configure?: (obj: RavenDBCloudOptions) => Promise<void> }): this;
+  /**
+   * Publishes the server to a RavenDB Cloud product this AppHost owns, with the product's spec chosen by `spec`; for polyglot AppHosts, which cannot call the `RavenDBCloudSpec` factories. See `PublishAsRavenDBCloud`.
+   */
+
+  publishAsRavenDBCloud(apiKey: string | ParameterResource, productName: string, spec: (obj: RavenDBCloudSpecBuilder) => Promise<void>, configure?: (obj: RavenDBCloudOptions) => Promise<void>): this;
 }
 
 // augments handle type RedisCommanderResource with extension methods
@@ -237106,6 +239095,65 @@ export interface StripeResource {
    */
 
   withStripeReference(source: StripeResource, webhookSigningSecretEnvVarName?: string): this;
+}
+
+// augments handle type TraefikResource with extension methods
+export interface TraefikResource {
+  /**
+   * Gets the public URL of this resource through Traefik, from its first Traefik route.
+   */
+
+  getTraefikUrl(): ReferenceExpression;
+  /**
+   * Gets the public URL of this resource through Traefik, from the route with the given router name.
+   */
+
+  getTraefikUrlForRouter(routerName: string): ReferenceExpression;
+  /**
+   * Applies Traefik middlewares to every route of this resource that goes through the middlewares' Traefik.
+   */
+
+  withTraefikMiddleware(middlewares: TraefikMiddlewareResource[]): this;
+  /**
+   * Routes HTTP requests for `host` through `traefik` to this resource.
+   */
+
+  withTraefikRoute(traefik: TraefikResource, host: string | ReferenceExpression, options?: { middlewares?: TraefikMiddlewareResource[] }): this;
+  /**
+   * Routes HTTP requests for `host` through `traefik` to this resource.
+   */
+
+  withTraefikRoute(traefik: TraefikResource, host: string | ReferenceExpression, middlewares?: TraefikMiddlewareResource[]): this;
+  /**
+   * Routes HTTP requests through `traefik` to this resource, with the route described by `configure`.
+   */
+
+  withTraefikRouteOptions(traefik: TraefikResource, configure: (obj: TraefikRouteOptions) => Promise<void>): this;
+  /**
+   * Routes every TCP connection on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikTcpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, options?: { endpointName?: string }): this;
+  /**
+   * Routes every TCP connection on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikTcpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, endpointName?: string): this;
+  /**
+   * Routes TCP connections through `traefik` to this resource, with the route described by `configure`.
+   */
+
+  withTraefikTcpRouteOptions(traefik: TraefikResource, configure: (obj: TraefikTcpRouteOptions) => Promise<void>): this;
+  /**
+   * Routes every UDP datagram on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikUdpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, options?: { endpointName?: string }): this;
+  /**
+   * Routes every UDP datagram on `entryPoint` through `traefik` to this resource.
+   */
+
+  withTraefikUdpRouteOnEntryPoint(traefik: TraefikResource, entryPoint: string, endpointName?: string): this;
 }
 
 // augments handle type TurborepoAppResource with extension methods
